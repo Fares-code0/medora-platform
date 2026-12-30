@@ -10,6 +10,7 @@ import { abortAllAiTurns } from '@/api/ai-turns';
 import { apiClient } from '@/api/client';
 import { patientAiEndpoints } from '@/api/endpoints/patient-ai';
 import { clearPhiCache } from '@/api/query-client';
+import { env } from '@/configs/env';
 import { clearAllDrafts, getDraft } from '@/drafts/draft-store';
 import * as consent from '@/features/auth/consent';
 import { patientLinkService } from '@/features/patient-link/service';
@@ -946,6 +947,52 @@ describe('503 service_unavailable', () => {
     expect(screen.getByTestId('ai-composer-reason')).toBeTruthy();
     // No assistant-authored bubble of any kind.
     expect(screen.queryByText(/ said:/)).toBeNull();
+  });
+
+  describe('in a build with no provider', () => {
+    let assistant: { restore: () => void };
+    beforeEach(() => {
+      assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+      jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    });
+    afterEach(() => assistant.restore());
+
+    it.each([
+      ['en', 'The assistant is not available yet', /Emergency button at the top/],
+      ['ar', 'المساعد غير متاح بعد', /زر الطوارئ أعلى الشاشة/],
+    ] as const)('says so before anything is typed (%s)', async (locale, title, instead) => {
+      const create = jest.spyOn(aiService, 'createConversation');
+      renderWithProviders(chat({}), { locale });
+      expect(await screen.findByTestId('ai-unavailable')).toBeTruthy();
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.getByText(instead)).toBeTruthy();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('still sends, so the server can answer an emergency sign, and shows one notice on 503', async () => {
+      const create = jest
+        .spyOn(aiService, 'createConversation')
+        .mockRejectedValue(unavailable503());
+      renderWithProviders(chat({}));
+      await screen.findByTestId('ai-unavailable');
+      typeAndSend('Hello');
+      await waitFor(() => expect(screen.getByTestId('ai-composer-reason')).toBeTruthy());
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByTestId('ai-unavailable')).toHaveLength(1);
+    });
+
+    it('drops the notice once a reply has arrived', async () => {
+      jest.spyOn(aiService, 'createConversation').mockResolvedValue(summary('c1'));
+      jest
+        .spyOn(aiService, 'sendMessage')
+        .mockImplementation(() => stream([{ type: 'delta', text: 'Call now.' }, done(true)]));
+      renderWithProviders(chat({}));
+      await screen.findByTestId('ai-unavailable');
+      typeAndSend('Hello');
+      expect(await screen.findByText('Call now.')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByTestId('ai-typing')).toBeNull());
+      expect(screen.queryByTestId('ai-unavailable')).toBeNull();
+    });
   });
 
   it('is what mock builds see too (the fixture refuses like the server)', async () => {

@@ -5,11 +5,14 @@ import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Card, LinkButton } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
 
+import { useCanAttachRecordFile } from '../api/useAttachRecordFile';
 import { RECORD_NOT_FOUND, useMedicalRecordQuery } from '../api/useMedicalRecordsQuery';
 import { AmendRecordDialog } from '../components/AmendRecordDialog';
+import { AttachRecordFileDialog } from '../components/AttachRecordFileDialog';
 import { RecordAllergiesSection } from '../components/detail/RecordAllergiesSection';
 import { RecordAttachmentsSection } from '../components/detail/RecordAttachmentsSection';
 import { RecordDiagnosesSection } from '../components/detail/RecordDiagnosesSection';
@@ -26,6 +29,7 @@ import { EditRecordDialog } from '../components/EditRecordDialog';
 import { ReportRecordIssueDialog } from '../components/ReportRecordIssueDialog';
 import { SignNoteDialog } from '../components/SignNoteDialog';
 import { useRecordLifecycleActions } from '../hooks/useRecordLifecycleActions';
+import { inline, visitTypeLabel } from '../model/localize';
 import { RECORD_ALLERGY_SEVERITY_META } from '../model/types';
 
 /**
@@ -73,11 +77,14 @@ function DetailSkeleton() {
  * the write lands.
  */
 export function MedicalRecordDetailPage() {
+  const t = useT();
   const { recordId = '' } = useParams();
   const query = useMedicalRecordQuery(recordId);
   const actions = useRecordLifecycleActions();
   const reportIssue = useDisclosure();
   const editRecord = useDisclosure();
+  const attachFile = useDisclosure();
+  const canAttach = useCanAttachRecordFile(query.data);
 
   const notFound =
     query.isError && query.error instanceof Error && query.error.message === RECORD_NOT_FOUND;
@@ -85,9 +92,9 @@ export function MedicalRecordDetailPage() {
   const breadcrumb = (
     <Breadcrumb
       items={[
-        { label: 'Overview', href: routes.doctor.overview },
-        { label: 'Medical records', href: routes.doctor.medicalRecords },
-        { label: query.data?.id ?? 'Record' },
+        { label: t('nav.overview'), href: routes.doctor.overview },
+        { label: t('route.medicalRecords'), href: routes.doctor.medicalRecords },
+        { label: query.data?.id ?? t('records.field.record') },
       ]}
     />
   );
@@ -110,12 +117,12 @@ export function MedicalRecordDetailPage() {
           {breadcrumb}
           <EmptyState
             icon={FileQuestion}
-            title="Record not found"
+            title={t('records.detail.notFound.title')}
             headingLevel="h1"
-            description={`No medical record with id "${recordId}" exists.`}
+            description={t('records.detail.notFound.body', { id: recordId })}
             action={
               <LinkButton href={routes.doctor.medicalRecords} variant="secondary">
-                Back to medical records
+                {t('records.detail.back')}
               </LinkButton>
             }
           />
@@ -130,7 +137,7 @@ export function MedicalRecordDetailPage() {
         <PageSections>
           {breadcrumb}
           <ErrorState
-            title="Couldn't load this record"
+            title={t('records.detail.loadError')}
             headingLevel="h1"
             onRetry={() => void query.refetch()}
           />
@@ -152,11 +159,12 @@ export function MedicalRecordDetailPage() {
           // Shown: the caption names the patient above the document, and the
           // patient summary card stacks after it below lg.
           showCaption
-          caption={`${record.visitType} · ${record.department} · ${formatDate(record.visitDate)} · ${record.patient.name}`}
+          caption={`${visitTypeLabel(t, record.visitType)} · ${inline(record.department)} · ${formatDate(record.visitDate)} · ${inline(record.patient.name)}`}
           breadcrumb={breadcrumb}
           actions={
             <RecordQuickActions
               record={record}
+              onAttach={canAttach ? attachFile.open : undefined}
               onAmend={() => actions.openAmend(record)}
               onEdit={editRecord.open}
               onReportIssue={reportIssue.open}
@@ -170,14 +178,16 @@ export function MedicalRecordDetailPage() {
           <Alert
             variant={hasSevereAllergy ? 'error' : 'warning'}
             critical
-            title={`Allergies: ${record.allergies
-              .map(
-                (allergy) =>
-                  `${allergy.allergen} (${RECORD_ALLERGY_SEVERITY_META[
-                    allergy.severity
-                  ].label.toLowerCase()})`,
-              )
-              .join(' · ')}`}
+            title={t('records.detail.allergies', {
+              list: record.allergies
+                .map(
+                  (allergy) =>
+                    `${inline(allergy.allergen)} (${t(
+                      RECORD_ALLERGY_SEVERITY_META[allergy.severity].labelKey,
+                    ).toLowerCase()})`,
+                )
+                .join(' · '),
+            })}
           />
         ) : null}
 
@@ -186,15 +196,15 @@ export function MedicalRecordDetailPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-8 xl:col-span-9">
             <Stack gap={6}>
-              <RecordSectionCard title="Chief complaint">
+              <RecordSectionCard title={t('records.field.chiefComplaint')}>
                 <p className="text-body-sm text-text-secondary">{record.chiefComplaint}</p>
               </RecordSectionCard>
 
-              <RecordSectionCard title="History of present illness">
+              <RecordSectionCard title={t('records.field.history')}>
                 <p className="text-body-sm text-text-secondary">{record.historyOfPresentIllness}</p>
               </RecordSectionCard>
 
-              <RecordSectionCard title="Physical examination">
+              <RecordSectionCard title={t('records.field.examination')}>
                 <p className="text-body-sm text-text-secondary">{record.physicalExamination}</p>
               </RecordSectionCard>
 
@@ -202,9 +212,9 @@ export function MedicalRecordDetailPage() {
 
               <RecordDiagnosesSection record={record} />
 
-              <RecordSectionCard title="Treatment plan">
+              <RecordSectionCard title={t('records.field.treatmentPlan')}>
                 {record.treatmentPlan.length === 0 ? (
-                  <EmptySectionNote>No treatment plan recorded.</EmptySectionNote>
+                  <EmptySectionNote>{t('records.detail.noPlan')}</EmptySectionNote>
                 ) : (
                   <ol className="flex list-decimal flex-col gap-2 ps-5 text-body-sm text-text-secondary">
                     {record.treatmentPlan.map((step, index) => (
@@ -261,6 +271,12 @@ export function MedicalRecordDetailPage() {
         onConfirm={actions.confirmAmend}
         submitting={actions.amendSubmitting}
         errorMessage={actions.amendError}
+      />
+
+      <AttachRecordFileDialog
+        open={attachFile.isOpen}
+        record={record}
+        onClose={attachFile.close}
       />
 
       <EditRecordDialog open={editRecord.isOpen} record={record} onClose={editRecord.close} />

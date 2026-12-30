@@ -1,9 +1,9 @@
 import { Badge, LinkButton } from '@/components/ui';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, isolateLtr, useIsRtl, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate, formatTime } from '@/utils/dates';
 
-import { STRAND_REASON_LABELS, type StrandedRow } from '../../model/availability';
+import { STRAND_REASON_LABEL_KEYS, type StrandedRow } from '../../model/availability';
 
 /**
  * Upcoming appointments the hours do not cover (DEC-005) — the editor's
@@ -32,6 +32,8 @@ export function StrandedAppointmentsList({
   /** The clinic's zone, when the server has said; `null` for none. */
   readonly clinicZone?: string | null;
 }) {
+  const t = useT();
+  const rtl = useIsRtl();
   return (
     <ul className="flex max-h-72 flex-col divide-y divide-border overflow-y-auto rounded-control border border-border">
       {rows.map(({ id, dateTime, patientLabel, reason, alreadyOutside }) => {
@@ -42,14 +44,16 @@ export function StrandedAppointmentsList({
               <p className="text-body-sm font-medium text-text-primary">
                 <span className="tabular-nums">
                   {formatDate(dateTime)} · {formatTime(dateTime)}
-                  {there === null ? null : ` (${there} clinic time)`}
+                  {there === null ? null : ` ${t('appt.stranded.clinicTime', { time: there })}`}
                 </span>{' '}
                 — {patientLabel}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
-                {reason === null ? 'Outside the saved hours' : STRAND_REASON_LABELS[reason]}
+                {reason === null
+                  ? t('appt.stranded.outsideSaved')
+                  : t(STRAND_REASON_LABEL_KEYS[reason])}
                 {alreadyOutside ? (
-                  <Badge variant="neutral">Already outside your current hours</Badge>
+                  <Badge variant="neutral">{t('appt.stranded.alreadyOutside')}</Badge>
                 ) : null}
               </p>
             </div>
@@ -57,9 +61,9 @@ export function StrandedAppointmentsList({
               href={routes.doctor.appointment(id)}
               variant="secondary"
               size="sm"
-              aria-label={`Open appointment ${id} to reschedule`}
+              aria-label={t('appt.stranded.openLabel', { id: rtl ? isolateLtr(id) : id })}
             >
-              Open to reschedule
+              {t('appt.stranded.open')}
             </LinkButton>
           </li>
         );

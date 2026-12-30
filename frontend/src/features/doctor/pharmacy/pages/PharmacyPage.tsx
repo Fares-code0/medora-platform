@@ -11,7 +11,7 @@ import { Breadcrumb, Button, DataTable, IconButton, Pagination, Tooltip } from '
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSearchBox } from '@/hooks/useSearchBox';
-import { formatDate } from '@/i18n';
+import { formatDate, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
 import { pageSlice } from '@/utils/pagination';
@@ -55,6 +55,7 @@ function pharmacyDataset(rows: readonly PrescriptionSummary[]): ExportDataset {
 }
 
 export function PharmacyPage() {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   // The same capability the authoring route and the sidebar entry require.
@@ -93,16 +94,20 @@ export function PharmacyPage() {
 
   const columns = useMemo(
     () =>
-      buildPrescriptionColumns({
-        onOpen: openPrescription,
-        onRenew: lifecycle.onRenew,
-        onEnd: lifecycle.openEnd,
-      }),
-    [openPrescription, lifecycle.onRenew, lifecycle.openEnd],
+      buildPrescriptionColumns(
+        {
+          onOpen: openPrescription,
+          onRenew: lifecycle.onRenew,
+          onEnd: lifecycle.openEnd,
+        },
+        t,
+      ),
+    [openPrescription, lifecycle.onRenew, lifecycle.openEnd, t],
   );
 
   const activeChips = toActiveFilterChips(
     list.filters,
+    t,
     (patientId) =>
       prescriptions.find((prescription) => prescription.patient.id === patientId)?.patient.name,
   );
@@ -111,8 +116,8 @@ export function PharmacyPage() {
   const emptyState = hasSearchOrFilters ? (
     <EmptyState
       icon={SearchX}
-      title="No prescriptions match"
-      description="Nothing matches the current search and filters."
+      title={t('pharmacy.page.noMatchTitle')}
+      description={t('pharmacy.page.noMatchBody')}
       action={
         <Button
           variant="secondary"
@@ -121,7 +126,7 @@ export function PharmacyPage() {
             list.clearSearchAndFilters();
           }}
         >
-          Clear search & filters
+          {t('pharmacy.page.clearSearchAndFilters')}
         </Button>
       }
     />
@@ -129,26 +134,29 @@ export function PharmacyPage() {
     <EmptyState
       icon={Pill}
       tone="success"
-      title="No prescriptions yet"
-      description="Prescriptions appear here as they are issued to patients."
+      title={t('pharmacy.page.emptyTitle')}
+      description={t('pharmacy.page.emptyBody')}
     />
   );
 
   const tableError = isError
-    ? { title: "Couldn't load prescriptions", onRetry: () => void refetch(), error }
+    ? { title: t('pharmacy.page.loadError'), onRetry: () => void refetch(), error }
     : undefined;
 
   return (
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Pharmacy"
-          caption="Search, review, and manage patient prescriptions and medications."
+          title={t('nav.pharmacy')}
+          caption={t('pharmacy.page.caption')}
           icon={Pill}
           tone="success"
           breadcrumb={
             <Breadcrumb
-              items={[{ label: 'Overview', href: routes.doctor.overview }, { label: 'Pharmacy' }]}
+              items={[
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.pharmacy') },
+              ]}
             />
           }
           actions={
@@ -158,7 +166,7 @@ export function PharmacyPage() {
                   leadingIcon={FilePlus2}
                   onClick={() => navigate(routes.doctor.newPrescription())}
                 >
-                  New prescription
+                  {t('route.newPrescription')}
                 </Button>
               ) : null}
               <ExportButton
@@ -166,7 +174,7 @@ export function PharmacyPage() {
                 onExported={(format) =>
                   toast({
                     variant: 'success',
-                    title: `Prescriptions exported (${format.toUpperCase()})`,
+                    title: t('pharmacy.page.exported', { format: format.toUpperCase() }),
                   })
                 }
               />
@@ -183,8 +191,8 @@ export function PharmacyPage() {
             onClearAll={list.clearFilters}
             search={
               <SearchBar
-                label="Search prescriptions"
-                placeholder="Search patient, MRN, Rx ID, medication, doctor…"
+                label={t('pharmacy.page.searchLabel')}
+                placeholder={t('pharmacy.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
                 resultCount={isPending ? null : filtered.length}
@@ -192,10 +200,10 @@ export function PharmacyPage() {
             }
             actions={
               <>
-                <Tooltip content="Refresh">
+                <Tooltip content={t('pharmacy.page.refresh')}>
                   <IconButton
                     icon={RefreshCw}
-                    aria-label="Refresh prescriptions"
+                    aria-label={t('pharmacy.page.refreshLabel')}
                     loading={isFetching && !isPending}
                     onClick={() => void refetch()}
                   />
@@ -206,7 +214,9 @@ export function PharmacyPage() {
                   onClick={filtersDrawer.open}
                   aria-expanded={filtersDrawer.isOpen}
                 >
-                  Filters{activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
+                  {activeChips.length > 0
+                    ? t('pharmacy.page.filtersCount', { count: activeChips.length })
+                    : t('ui.filters')}
                 </Button>
               </>
             }
@@ -218,7 +228,7 @@ export function PharmacyPage() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-primary-subtle px-4 py-2"
             >
               <p className="text-body-sm font-medium text-primary">
-                {selectedIds.length} prescription{selectedIds.length === 1 ? '' : 's'} selected
+                {t('pharmacy.page.selected', { count: selectedIds.length })}
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -231,13 +241,16 @@ export function PharmacyPage() {
                       ...pharmacyDataset(selected),
                       filename: 'medora-prescriptions-selected',
                     });
-                    toast({ variant: 'success', title: `Exported ${String(selected.length)} prescriptions` });
+                    toast({
+                      variant: 'success',
+                      title: t('pharmacy.page.exportedSelected', { count: selected.length }),
+                    });
                   }}
                 >
-                  Export selected
+                  {t('pharmacy.page.exportSelected')}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-                  Clear selection
+                  {t('pharmacy.page.clearSelection')}
                 </Button>
               </div>
             </div>
@@ -245,7 +258,7 @@ export function PharmacyPage() {
 
           {isMd ? (
             <DataTable
-              caption="Prescriptions with patient, medication, dosage, schedule, prescriber, and status"
+              caption={t('pharmacy.page.tableCaption')}
               columns={columns}
               rows={pageRows}
               getRowId={(prescription) => prescription.id}

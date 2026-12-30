@@ -27,7 +27,7 @@ import {
   SearchInput,
   Select,
 } from '@/components/ui';
-import { isolate, useT, type TranslateFn } from '@/i18n';
+import { isolate, translate, useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import type { ExportDataset } from '@/utils/export';
 
@@ -58,6 +58,7 @@ import {
   DATE_RANGE_LABEL,
   EMPTY_FILTERS,
   FLAG_LABEL,
+  FLAG_LABEL_KEY,
   FLAG_VARIANT,
   filterAppointments,
   flagsFor,
@@ -136,15 +137,19 @@ function statusOptions(t: TranslateFn) {
 /** The flags the toolbar filters on — and so the only ones `?flag=` may seed. */
 const OVERSIGHT_FLAGS = ['stuck-pending', 'repeated-reschedules', 'complaint-attached'] as const;
 
-const FLAG_OPTIONS = [
-  { value: 'all', label: 'All rows' },
-  ...OVERSIGHT_FLAGS.map((flag) => ({ value: flag, label: FLAG_LABEL[flag] })),
-];
+/** Built at render for the same reason as `statusOptions`. */
+function flagOptions(t: TranslateFn) {
+  return [
+    { value: 'all', label: t('oversight.flag.all') },
+    ...OVERSIGHT_FLAGS.map((flag) => ({ value: flag, label: FLAG_LABEL[flag] })),
+  ];
+}
 
-const RANGE_OPTIONS = (['today', '7d', '30d', 'all'] as const).map((range) => ({
-  value: range,
-  label: DATE_RANGE_LABEL[range],
-}));
+const rangeOptions = () =>
+  (['today', '7d', '30d', 'all'] as const).map((range) => ({
+    value: range,
+    label: DATE_RANGE_LABEL[range],
+  }));
 
 /**
  * `hospital` is given by the Hospital Admin workspace: the book is then keyed
@@ -244,10 +249,10 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       if (!names.has(row.doctorId)) names.set(row.doctorId, row.doctorName);
     }
     return [
-      { value: 'all', label: 'All doctors' },
+      { value: 'all', label: t('appointments.filters.allDoctors') },
       ...[...names].map(([id, name]) => ({ value: id, label: name })),
     ];
-  }, [document.data, appointments]);
+  }, [document.data, appointments, t]);
   // A `?doctor=` link to someone the filter cannot name must not narrow the
   // table to rows the reader cannot see why are missing.
   const effectiveFilters = useMemo<OversightFilters>(
@@ -265,10 +270,10 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
   const departmentOptions = useMemo(() => {
     const names = [...new Set(appointments.map((a) => a.department))].sort();
     return [
-      { value: 'all', label: 'All departments' },
+      { value: 'all', label: t('appointments.filters.allDepartments') },
       ...names.map((name) => ({ value: name, label: name })),
     ];
-  }, [appointments]);
+  }, [appointments, t]);
 
   /* ── Selection (nudges only) ────────────────────────────────── */
 
@@ -329,9 +334,11 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             variant: 'success',
             title:
               targets.length === 1
-                ? t('oversight.nudge.doneOne', { reference: targets[0]?.reference ?? '' })
-                : t('oversight.nudge.doneMany', { count: targets.length }),
-            description: t('oversight.nudge.doneBody'),
+                ? targets[0] === undefined
+                  ? t('oversight.nudge.toastOneUnnamed')
+                  : t('oversight.nudge.toastOne', { reference: targets[0].reference })
+                : t('oversight.nudge.toastMany', { count: targets.length }),
+            description: t('oversight.nudge.toastBody'),
           });
         },
         onError: (error) => {
@@ -372,7 +379,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           setReassigning(null);
           toast({
             variant: 'success',
-            title: `${appointment.reference} reassigned`,
+            title: t('oversight.reassign.toastTitle', { reference: appointment.reference }),
             description:
               receiving === undefined
                 ? t('oversight.reassign.doneUnnamed')
@@ -409,8 +416,8 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           setCancelling(null);
           toast({
             variant: 'success',
-            title: `${appointment.reference} cancelled`,
-            description: t('oversight.cancel.done'),
+            title: t('oversight.cancel.toastTitle', { reference: appointment.reference }),
+            description: t('oversight.cancel.toastBody'),
           });
         },
         onError: (error) => setActionError(failed(oversightFailure(error))),
@@ -445,9 +452,9 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       row.department,
       row.visitType,
       STATUS_LABEL[row.status],
-      isTerminal(row.status) ? '—' : formatAge(ageInStateMs(row, now)),
+      isTerminal(row.status) ? '—' : formatAge(ageInStateMs(row, now), 'en'),
       flagsFor(row, now)
-        .map((flag) => FLAG_LABEL[flag])
+        .map((flag) => translate('en', FLAG_LABEL_KEY[flag]))
         .join(' · '),
     ]),
   });
@@ -464,13 +471,13 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           <Checkbox
             checked={selected.includes(row.id)}
             onChange={() => toggleRow(row.id)}
-            aria-label={`Select ${row.reference} for a reminder`}
+            aria-label={t('oversight.select.row', { reference: row.reference })}
           />
         ) : null,
     },
     {
       id: 'when',
-      header: 'When',
+      header: t('appointments.card.when'),
       cell: (row) => (
         <div>
           <div className="whitespace-nowrap font-medium text-text-primary">
@@ -482,7 +489,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     },
     {
       id: 'doctor',
-      header: 'Doctor',
+      header: t('appointmentDetail.doctor'),
       cell: (row) => (
         <div>
           <div className="whitespace-nowrap text-text-primary">{row.doctorName}</div>
@@ -492,7 +499,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('appointments.column.patient'),
       cell: (row) => (
         <PatientIdentity
           subjectId={row.id}
@@ -504,20 +511,20 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     },
     {
       id: 'type',
-      header: 'Type',
+      header: t('appointments.card.type'),
       hideBelowMd: true,
       cell: (row) => row.visitType,
     },
     {
       id: 'status',
-      header: 'Status',
+      header: t('appointments.column.status'),
       cell: (row) => (
         <StatusBadge status={STATUS_KIND[row.status]} label={STATUS_LABEL[row.status]} />
       ),
     },
     {
       id: 'age',
-      header: 'Age in state',
+      header: t('oversight.column.age'),
       cell: (row) =>
         isTerminal(row.status) ? (
           <span className="text-text-tertiary">—</span>
@@ -528,7 +535,6 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
                 ? 'font-semibold tabular-nums text-error'
                 : 'tabular-nums'
             }
-            dir="ltr"
           >
             {formatAge(ageInStateMs(row, now))}
           </span>
@@ -536,7 +542,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     },
     {
       id: 'flags',
-      header: 'Flags',
+      header: t('oversight.column.flags'),
       hideBelowMd: true,
       cell: (row) => {
         const flags = flagsFor(row, now);
@@ -564,12 +570,12 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
   function RowMenu({ row }: { row: OversightAppointment }) {
     const actions = availableActions(row, permissions, now);
     const entries: MenuEntry[] = [
-      { id: 'view', label: 'View detail', icon: Eye, onSelect: () => setDetail(row) },
+      { id: 'view', label: t('oversight.action.view'), icon: Eye, onSelect: () => setDetail(row) },
     ];
     if (actions.includes('nudge')) {
       entries.push({
         id: 'nudge',
-        label: toPatient ? t('oversight.nudge.action') : 'Nudge doctor',
+        label: toPatient ? t('oversight.nudge.action') : t('oversight.action.nudgeDoctor'),
         icon: BellRing,
         onSelect: () => {
           beginAction();
@@ -580,7 +586,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     if (actions.includes('reassign')) {
       entries.push({
         id: 'reassign',
-        label: 'Reassign',
+        label: t('oversight.action.reassign'),
         icon: ArrowRightLeft,
         onSelect: () => {
           beginAction();
@@ -593,7 +599,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         { type: 'separator', id: 'sep' },
         {
           id: 'cancel',
-          label: 'Cancel administratively',
+          label: t('oversight.action.cancel'),
           icon: Ban,
           destructive: true,
           onSelect: () => {
@@ -607,14 +613,14 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     return (
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${row.reference}`}
+        menuLabel={t('appointments.row.actionsFor', { reference: row.reference })}
         entries={entries}
         trigger={
           <Button
             variant="ghost"
             size="sm"
             leadingIcon={MoreHorizontal}
-            aria-label={`Actions for ${row.reference}`}
+            aria-label={t('appointments.row.actionsFor', { reference: row.reference })}
           />
         }
       />
@@ -635,7 +641,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
               setNudging(selectedRows);
             }}
           >
-            {toPatient ? t('oversight.nudge.selected') : 'Nudge selected'}
+            {toPatient ? t('oversight.nudge.selected') : t('oversight.action.nudgeSelected')}
             {selectedRows.length > 0 ? ` (${String(selectedRows.length)})` : ''}
           </Button>
           <ExportButton
@@ -644,8 +650,8 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             onExported={() =>
               toast({
                 variant: 'success',
-                title: 'Export ready',
-                description: 'Patient identifiers are excluded from the file.',
+                title: t('oversight.export.ready'),
+                description: t('oversight.export.readyBody'),
               })
             }
           />
@@ -658,8 +664,8 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
               value={filters.query}
               onChange={(event) => setFilters({ ...filters, query: event.target.value })}
               onClear={() => setFilters({ ...filters, query: '' })}
-              placeholder="Search reference, doctor, department or type"
-              aria-label="Search appointments"
+              placeholder={t('oversight.filter.search')}
+              aria-label={t('oversight.filter.searchLabel')}
             />
           </ToolbarGrow>
           <Select
@@ -668,35 +674,35 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             onChange={(value) =>
               setFilters({ ...filters, status: value as OversightStatus | 'all' })
             }
-            aria-label="Filter by status"
+            aria-label={t('admin.staff.filter.statusLabel')}
             containerClassName="sm:w-44"
           />
           <Select
             options={doctorOptions}
             value={effectiveFilters.doctorId}
             onChange={(value) => setFilters({ ...filters, doctorId: value })}
-            aria-label="Filter by doctor"
+            aria-label={t('oversight.filter.doctor')}
             containerClassName="sm:w-52"
           />
           <Select
             options={departmentOptions}
             value={filters.department}
             onChange={(value) => setFilters({ ...filters, department: value })}
-            aria-label="Filter by department"
+            aria-label={t('admin.staff.filter.departmentLabel')}
             containerClassName="sm:w-48"
           />
           <Select
-            options={RANGE_OPTIONS}
+            options={rangeOptions()}
             value={filters.range}
             onChange={(value) => setFilters({ ...filters, range: value as DateRangeKey })}
-            aria-label="Filter by date range"
+            aria-label={t('oversight.filter.range')}
             containerClassName="sm:w-52"
           />
           <Select
-            options={FLAG_OPTIONS}
+            options={flagOptions(t)}
             value={filters.flag}
             onChange={(value) => setFilters({ ...filters, flag: value as OversightFlag | 'all' })}
-            aria-label="Filter by flag"
+            aria-label={t('oversight.filter.flag')}
             containerClassName="sm:w-52"
           />
           <Button
@@ -705,7 +711,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             onClick={() => setShowHeatmap((current) => !current)}
             aria-pressed={showHeatmap}
           >
-            Heatmap
+            {t('oversight.heatmap.toggle')}
           </Button>
         </>
       }
@@ -732,8 +738,11 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           {showHeatmap ? <UtilizationHeatmap appointments={rows} timeZone={timeZone} /> : null}
 
           <Panel
-            title="Appointments"
-            description={`${String(rows.length)} of ${String(appointments.length)} across every doctor`}
+            title={t('nav.appointments')}
+            description={t('oversight.table.count', {
+              shown: rows.length,
+              total: appointments.length,
+            })}
             icon={CalendarCheck}
             tone="primary"
             bodyClassName="p-0"
@@ -743,7 +752,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
                   checked={allNudgeableSelected}
                   indeterminate={selectedRows.length > 0 && !allNudgeableSelected}
                   onChange={toggleAll}
-                  label={`Select all pending (${String(nudgeableRows.length)})`}
+                  label={t('oversight.select.allPending', { count: nudgeableRows.length })}
                 />
               ) : null
             }
@@ -758,8 +767,8 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
                 columns={columns}
                 rows={rows}
                 getRowId={(row) => row.id}
-                caption="Appointments across every doctor"
-                emptyState={<GridEmpty>No appointments match these filters.</GridEmpty>}
+                caption={t('oversight.table.caption')}
+                emptyState={<GridEmpty>{t('oversight.table.empty')}</GridEmpty>}
               />
             </div>
           </Panel>
@@ -767,9 +776,10 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           {summary !== undefined && summary.pendingOverThreshold > 0 ? (
             <p className="flex items-center gap-2 text-caption text-text-secondary">
               <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-error" />
-              {summary.pendingOverThreshold} request
-              {summary.pendingOverThreshold === 1 ? ' has' : 's have'} been waiting on a doctor for
-              more than {STUCK_PENDING_HOURS} hours. Select them to send reminders.
+              {t('oversight.stuck.notice', {
+                count: summary.pendingOverThreshold,
+                hours: STUCK_PENDING_HOURS,
+              })}
             </p>
           ) : null}
         </div>
@@ -824,56 +834,57 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
 
 /** The four headline numbers above the table. */
 function SummaryStrip({ summary }: { summary: OversightSummary }) {
+  const t = useT();
   return (
     <div className={`${TILE_GRID_CLASS} gap-4`}>
       <StatisticCard
         layout="stacked"
         size="lg"
         labelVoice="overline"
-        label="Today"
+        label={t('appointments.calendar.today')}
         value={summary.todayTotal}
         icon={CalendarCheck}
         tone="primary"
-        hint="Appointments scheduled for today"
+        hint={t('oversight.kpi.todayHint')}
       />
       <StatisticCard
         layout="stacked"
         size="lg"
         labelVoice="overline"
-        label={`Pending > ${String(STUCK_PENDING_HOURS)}h`}
+        label={t('oversight.kpi.pendingOver', { hours: STUCK_PENDING_HOURS })}
         value={summary.pendingOverThreshold}
         icon={TimerReset}
         tone={summary.pendingOverThreshold > 0 ? 'error' : 'success'}
-        hint="Requests a doctor has not answered"
+        hint={t('oversight.kpi.pendingHint')}
       />
       <StatisticCard
         layout="stacked"
         size="lg"
         labelVoice="overline"
-        label="Cancellation 7d"
+        label={t('oversight.kpi.cancellation')}
         value={summary.window7dTotal === 0 ? '—' : summary.cancellationRate7d}
         unit={summary.window7dTotal === 0 ? undefined : '%'}
         icon={Ban}
         tone="warning"
         hint={
           summary.window7dTotal === 0
-            ? 'No appointments in the last 7 days'
-            : `of ${String(summary.window7dTotal)} in the last 7 days`
+            ? t('oversight.kpi.windowEmpty')
+            : t('oversight.kpi.window', { count: summary.window7dTotal })
         }
       />
       <StatisticCard
         layout="stacked"
         size="lg"
         labelVoice="overline"
-        label="No-show 7d"
+        label={t('oversight.kpi.noShow')}
         value={summary.window7dTotal === 0 ? '—' : summary.noShowRate7d}
         unit={summary.window7dTotal === 0 ? undefined : '%'}
         icon={UserRoundX}
         tone="info"
         hint={
           summary.window7dTotal === 0
-            ? 'No appointments in the last 7 days'
-            : `of ${String(summary.window7dTotal)} in the last 7 days`
+            ? t('oversight.kpi.windowEmpty')
+            : t('oversight.kpi.window', { count: summary.window7dTotal })
         }
       />
     </div>

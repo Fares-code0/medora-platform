@@ -261,11 +261,11 @@ export type AppointmentPage = PagedResult<Appointment> & {
 };
 
 /**
- * Which appointments a list holds. `upcoming` is everything after now,
- * whatever its status; `next` is the part of it still going ahead, for a
- * card that names one visit and shows no status.
+ * Which appointments a list holds. `upcoming` is what is still going
+ * ahead; `past` is everything else — the visits before now, and the ones
+ * after now that are closed, such as a cancelled visit next week.
  */
-export type AppointmentScope = 'upcoming' | 'next' | 'past';
+export type AppointmentScope = 'upcoming' | 'past';
 
 /** Every status but the closed ones: completed, cancelled and no-show. */
 export const OPEN_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
@@ -274,6 +274,12 @@ export const OPEN_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
   'pending',
   'rescheduled',
   'awaiting-patient',
+];
+
+export const CLOSED_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
+  'completed',
+  'cancelled',
+  'no-show',
 ];
 
 export interface AppointmentService {

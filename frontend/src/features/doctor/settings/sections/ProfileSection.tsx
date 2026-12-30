@@ -9,6 +9,7 @@ import { useDoctorProfile, useToast, type DoctorProfile } from '@/app/providers'
 import { Grid } from '@/components/layout';
 import { ProfilePhotoField, TagListField } from '@/components/patterns';
 import { Input, Textarea } from '@/components/ui';
+import { translateIfKey, useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { dataUrlToBlob } from '@/utils/data-url';
 
@@ -17,7 +18,7 @@ import { ProfileCompletionWidget } from '../components/ProfileCompletionWidget';
 import { SettingsCard } from '../components/SettingsCard';
 import { StickySaveBar } from '../components/StickySaveBar';
 import { selectProfileCompletion } from '../model/selectors';
-import { profileSchema, type ProfileFormValues } from '../schemas';
+import { FIELD_MAX_LENGTH, profileSchema, type ProfileFormValues } from '../schemas';
 
 /**
  * Profile section — the doctor's professional identity. A validated
@@ -55,11 +56,11 @@ function toFormValues(profile: DoctorProfile): ProfileFormValues {
 }
 
 /** Why a save failed, in the server's words where it gave some. */
-function saveFailure(error: unknown): string {
+function saveFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error) && error.kind === 'validation') {
-    return Object.values(error.fieldErrors)[0]?.[0] ?? 'Some of the details were not accepted.';
+    return Object.values(error.fieldErrors)[0]?.[0] ?? t('settings.profile.rejected');
   }
-  return writeRefusal(error) ?? 'Nothing was changed. Please try again.';
+  return writeRefusal(error) ?? t('settings.profile.unchanged');
 }
 
 /**
@@ -67,20 +68,21 @@ function saveFailure(error: unknown): string {
  * server's, so its own words are shown; a 503 is storage not being wired in
  * this deployment, which no retry by the doctor can fix.
  */
-function photoFailure(error: unknown): string {
+function photoFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error) && error.kind === 'validation') {
-    return error.fieldErrors.photo?.[0] ?? 'The image was not accepted.';
+    return error.fieldErrors.photo?.[0] ?? t('settings.profile.imageRejected');
   }
   if (
     isApiError(error) &&
     (error.code === 'service_unavailable' || (error.kind === 'server' && error.ref === 'HTTP-503'))
   ) {
-    return 'No file storage is connected to this deployment, so photos cannot be uploaded yet.';
+    return t('settings.profile.noStorage');
   }
-  return writeRefusal(error) ?? 'The photo was not saved. Please try again.';
+  return writeRefusal(error) ?? t('settings.profile.photoRetry');
 }
 
 export function ProfileSection() {
+  const t = useT();
   const { toast } = useToast();
   const { profile, updateProfile, editable, uploadPhoto } = useDoctorProfile();
   const [saving, setSaving] = useState(false);
@@ -102,13 +104,17 @@ export function ProfileSection() {
         saved.photo === null
           ? {
               variant: 'success',
-              title: 'Photo saved',
-              description: 'The server stored it, but this deployment cannot display it yet.',
+              title: t('settings.profile.photoSaved'),
+              description: t('settings.profile.photoNotShown'),
             }
-          : { variant: 'success', title: 'Photo saved' },
+          : { variant: 'success', title: t('settings.profile.photoSaved') },
       );
     } catch (error) {
-      toast({ variant: 'error', title: 'Photo not saved', description: photoFailure(error) });
+      toast({
+        variant: 'error',
+        title: t('settings.profile.photoNotSaved'),
+        description: photoFailure(t, error),
+      });
     } finally {
       setUploadingPhoto(false);
     }
@@ -127,6 +133,16 @@ export function ProfileSection() {
     resolver: zodResolver(profileSchema),
     defaultValues: toFormValues(profile),
   });
+
+  // A schema message is a key; `count` fills the "too long" one.
+  const errorOf = (field: keyof ProfileFormValues): string | undefined =>
+    translateIfKey(
+      t,
+      errors[field]?.message,
+      field in FIELD_MAX_LENGTH
+        ? { count: FIELD_MAX_LENGTH[field as keyof typeof FIELD_MAX_LENGTH] }
+        : undefined,
+    );
 
   // Re-sync the form to the profile whenever it changes (i.e. after a save).
   // Doing this in an effect clears the dirty state reliably even under
@@ -164,16 +180,16 @@ export function ProfileSection() {
         recordUpdate.mutate();
         toast({
           variant: 'success',
-          title: 'Profile saved',
-          description: 'Updated across the app.',
+          title: t('settings.profile.saved'),
+          description: t('settings.profile.savedBody'),
         });
       },
       (error: unknown) => {
         setSaving(false);
         toast({
           variant: 'error',
-          title: 'Profile not saved',
-          description: saveFailure(error),
+          title: t('settings.profile.notSaved'),
+          description: saveFailure(t, error),
         });
       },
     );
@@ -186,8 +202,8 @@ export function ProfileSection() {
       <div className="flex flex-col gap-5 lg:flex-row lg:flex-wrap lg:items-start">
         <div className="lg:min-w-[min(100%,18rem)] lg:grow lg:basis-[calc(66.666%-0.4167rem)]">
           <SettingsCard
-            title="Professional profile"
-            description="How you appear to colleagues, staff, and in shared clinical views."
+            title={t('settings.profile.professional')}
+            description={t('settings.profile.professionalBody')}
             icon={UserRound}
           >
             <div className="flex flex-col gap-5">
@@ -200,7 +216,11 @@ export function ProfileSection() {
                   busy={uploadingPhoto}
                   onChange={(dataUrl) => void savePhoto(dataUrl)}
                   onError={(message) =>
-                    toast({ variant: 'error', title: 'Photo not added', description: message })
+                    toast({
+                      variant: 'error',
+                      title: t('settings.profile.photoNotAdded'),
+                      description: message,
+                    })
                   }
                 />
               ) : editable.has('photo') ? (
@@ -214,7 +234,11 @@ export function ProfileSection() {
                       value={field.value}
                       onChange={field.onChange}
                       onError={(message) =>
-                        toast({ variant: 'error', title: 'Photo not added', description: message })
+                        toast({
+                          variant: 'error',
+                          title: t('settings.profile.photoNotAdded'),
+                          description: message,
+                        })
                       }
                     />
                   )}
@@ -223,58 +247,58 @@ export function ProfileSection() {
 
               <Grid columns={{ base: 1, md: 2 }} gap={4}>
                 <Input
-                  label="Full name"
+                  label={t('admin.staff.field.name')}
                   required
-                  error={errors.fullName?.message}
+                  error={errorOf('fullName')}
                   {...register('fullName')}
                 />
                 <Input
-                  label="Medical title"
+                  label={t('settings.profile.field.title')}
                   placeholder="MD, FACP"
-                  error={errors.title?.message}
+                  error={errorOf('title')}
                   {...register('title')}
                 />
                 <Input
-                  label="Specialty"
+                  label={t('signup.specialty')}
                   required
-                  error={errors.specialty?.message}
+                  error={errorOf('specialty')}
                   {...register('specialty')}
                 />
                 <Input
-                  label="Years of experience"
+                  label={t('settings.profile.field.experience')}
                   type="number"
                   min={0}
                   required
-                  error={errors.yearsOfExperience?.message}
+                  error={errorOf('yearsOfExperience')}
                   {...register('yearsOfExperience', { valueAsNumber: true })}
                 />
                 <Input
-                  label="License number"
+                  label={t('settings.profile.field.license')}
                   required
-                  error={errors.licenseNumber?.message}
+                  error={errorOf('licenseNumber')}
                   {...register('licenseNumber')}
                 />
                 {editable.has('employeeId') ? (
                   <Input
-                    label="Employee ID"
-                    error={errors.employeeId?.message}
+                    label={t('settings.profile.field.employeeId')}
+                    error={errorOf('employeeId')}
                     {...register('employeeId')}
                   />
                 ) : null}
                 <Input
-                  label="Department"
-                  error={errors.department?.message}
+                  label={t('appointments.column.department')}
+                  error={errorOf('department')}
                   readOnly={!editable.has('department')}
                   helperText={
-                    editable.has('department') ? undefined : 'Set by your clinic administrator.'
+                    editable.has('department') ? undefined : t('settings.profile.departmentLocked')
                   }
                   {...register('department')}
                 />
                 {editable.has('hospital') ? (
                   <Input
-                    label="Hospital"
+                    label={t('appointmentDetail.hospital')}
                     leadingIcon={Building2}
-                    error={errors.hospital?.message}
+                    error={errorOf('hospital')}
                     {...register('hospital')}
                   />
                 ) : null}
@@ -285,23 +309,23 @@ export function ProfileSection() {
                 name="languages"
                 render={({ field }) => (
                   <TagListField
-                    label="Languages"
-                    placeholder="Add a language"
+                    label={t('settings.profile.field.languages')}
+                    placeholder={t('settings.profile.addLanguage')}
                     value={field.value}
                     onChange={field.onChange}
-                    error={errors.languages?.message}
+                    error={errorOf('languages')}
                   />
                 )}
               />
 
               <Textarea
-                label="Biography"
+                label={t('settings.profile.field.biography')}
                 rows={4}
                 maxLength={600}
                 showCount
                 enforceMaxLength={false}
-                helperText="A short professional summary for your profile."
-                error={errors.biography?.message}
+                helperText={t('settings.profile.biographyHint')}
+                error={errorOf('biography')}
                 {...register('biography')}
               />
             </div>
@@ -314,8 +338,8 @@ export function ProfileSection() {
       </div>
 
       <SettingsCard
-        title="Credentials & expertise"
-        description="Education, certifications, and the clinical skills you want highlighted."
+        title={t('settings.profile.credentials')}
+        description={t('settings.profile.credentialsBody')}
         icon={GraduationCap}
       >
         <div className="flex flex-col gap-5">
@@ -324,12 +348,12 @@ export function ProfileSection() {
             name="education"
             render={({ field }) => (
               <TagListField
-                label="Education & training"
-                placeholder="e.g. MD — Johns Hopkins University, 2009"
+                label={t('settings.profile.education')}
+                placeholder={t('settings.profile.educationExample')}
                 wide
                 value={field.value}
                 onChange={field.onChange}
-                error={errors.education?.message}
+                error={errorOf('education')}
               />
             )}
           />
@@ -338,12 +362,12 @@ export function ProfileSection() {
             name="certifications"
             render={({ field }) => (
               <TagListField
-                label="Certifications & licenses"
-                placeholder="e.g. Board Certified, Internal Medicine (ABIM)"
+                label={t('settings.profile.certifications')}
+                placeholder={t('settings.profile.certificationsExample')}
                 wide
                 value={field.value}
                 onChange={field.onChange}
-                error={errors.certifications?.message}
+                error={errorOf('certifications')}
               />
             )}
           />
@@ -352,11 +376,11 @@ export function ProfileSection() {
             name="skills"
             render={({ field }) => (
               <TagListField
-                label="Skills & areas of focus"
-                placeholder="Add a skill"
+                label={t('settings.profile.skills')}
+                placeholder={t('settings.profile.addSkill')}
                 value={field.value}
                 onChange={field.onChange}
-                error={errors.skills?.message}
+                error={errorOf('skills')}
               />
             )}
           />
@@ -364,49 +388,49 @@ export function ProfileSection() {
       </SettingsCard>
 
       <SettingsCard
-        title="Contact information"
-        description="How patients and staff reach you, plus who to call in an emergency."
+        title={t('settings.profile.contact')}
+        description={t('settings.profile.contactBody')}
         icon={Mail}
       >
         <Grid columns={{ base: 1, md: 2 }} gap={4}>
           <Input
-            label="Email"
+            label={t('admin.staff.field.email')}
             type="email"
             leadingIcon={Mail}
             required
-            error={errors.contactEmail?.message}
+            error={errorOf('contactEmail')}
             {...register('contactEmail')}
           />
           <Input
-            label="Phone"
+            label={t('admin.staff.field.phone')}
             leadingIcon={Phone}
             required
-            error={errors.contactPhone?.message}
+            error={errorOf('contactPhone')}
             {...register('contactPhone')}
           />
           <Input
-            label="Office location"
-            error={errors.officeLocation?.message}
+            label={t('settings.profile.officeLocation')}
+            error={errorOf('officeLocation')}
             {...register('officeLocation')}
           />
           <Input
-            label="Office hours"
-            placeholder="Mon–Fri, 9:00–17:00"
-            error={errors.officeHours?.message}
+            label={t('settings.profile.officeHours')}
+            placeholder={t('settings.profile.officeHoursExample')}
+            error={errorOf('officeHours')}
             {...register('officeHours')}
           />
           {editable.has('emergencyContactName') ? (
             <Input
-              label="Emergency contact name"
-              error={errors.emergencyContactName?.message}
+              label={t('settings.profile.emergencyName')}
+              error={errorOf('emergencyContactName')}
               {...register('emergencyContactName')}
             />
           ) : null}
           {editable.has('emergencyContactPhone') ? (
             <Input
-              label="Emergency contact phone"
+              label={t('settings.profile.emergencyPhone')}
               leadingIcon={Phone}
-              error={errors.emergencyContactPhone?.message}
+              error={errorOf('emergencyContactPhone')}
               {...register('emergencyContactPhone')}
             />
           ) : null}
@@ -414,8 +438,8 @@ export function ProfileSection() {
       </SettingsCard>
 
       <SettingsCard
-        title="Links"
-        description="Professional profiles shown alongside your name."
+        title={t('settings.profile.links')}
+        description={t('settings.profile.linksBody')}
         icon={Link2}
       >
         <Grid columns={{ base: 1, md: 2 }} gap={4}>
@@ -424,15 +448,15 @@ export function ProfileSection() {
             type="url"
             placeholder="https://linkedin.com/in/…"
             leadingIcon={Link2}
-            error={errors.linkedinUrl?.message}
+            error={errorOf('linkedinUrl')}
             {...register('linkedinUrl')}
           />
           <Input
-            label="Website"
+            label={t('settings.profile.website')}
             type="url"
             placeholder="https://…"
             leadingIcon={Link2}
-            error={errors.websiteUrl?.message}
+            error={errorOf('websiteUrl')}
             {...register('websiteUrl')}
           />
         </Grid>

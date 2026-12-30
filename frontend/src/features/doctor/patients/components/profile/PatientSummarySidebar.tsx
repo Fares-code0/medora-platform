@@ -1,6 +1,7 @@
 import { Stack } from '@/components/layout';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Avatar, Card } from '@/components/ui';
+import { useT, useTx } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { primaryEmergencyContact, type PatientProfileBundle } from '../../model/profile-types';
@@ -25,6 +26,8 @@ export function PatientSummarySidebar({
   bundle: PatientProfileBundle;
   onViewMedications: () => void;
 }) {
+  const t = useT();
+  const tx = useTx();
   const { patient, profile } = bundle;
 
   return (
@@ -35,21 +38,26 @@ export function PatientSummarySidebar({
           <div>
             <p className="text-body font-semibold text-text-primary">{patient.name}</p>
             <p className="font-mono text-caption text-text-primary">
-              MRN {patient.mrn} · {patient.id}
+              {tx('appointments.drawer.mrnLine', {
+                mrn: <span dir="ltr">{patient.mrn}</span>,
+                id: <span dir="ltr">{patient.id}</span>,
+              })}
             </p>
           </div>
         </div>
         <FactGrid className="mt-4">
-          <Fact label="Phone" truncate={false}>
+          <Fact label={t('patients.field.phone')} truncate={false}>
             <span className="font-mono" dir="ltr">
               {patient.phone}
             </span>
           </Fact>
-          <Fact label="Date of birth">{formatDate(patient.dateOfBirth)}</Fact>
-          <Fact label="Blood group">
+          <Fact label={t('staff.directory.column.dateOfBirth')}>
+            {formatDate(patient.dateOfBirth)}
+          </Fact>
+          <Fact label={t('patients.sidebar.bloodGroup')}>
             <span dir="ltr">{patient.bloodType}</span>
           </Fact>
-          <Fact label="Registered">{formatDate(patient.registeredAt)}</Fact>
+          <Fact label={t('patients.sidebar.registered')}>{formatDate(patient.registeredAt)}</Fact>
         </FactGrid>
       </Card>
 

@@ -6,6 +6,7 @@ import { failureTitle, writeFailure } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Button, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
 import { useAddPrescriptionNoteMutation } from '../../api/usePrescriptionMutations';
@@ -24,6 +25,7 @@ import { EmptySectionNote, PharmacySectionCard } from './PharmacySectionCard';
  * failure keeps the text in the composer with the reason beside it.
  */
 export function PrescriptionNotesSection({ prescription }: { prescription: Prescription }) {
+  const t = useT();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
   const addNote = useAddPrescriptionNoteMutation();
@@ -46,7 +48,7 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
       {
         onSuccess: () => {
           close();
-          toast({ variant: 'success', title: 'Note added' });
+          toast({ variant: 'success', title: t('rx.timeline.noteAdded') });
         },
       },
     );
@@ -54,7 +56,7 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
 
   return (
     <PharmacySectionCard
-      title="Notes"
+      title={t('pharmacy.notes.title')}
       actions={
         composing ? null : (
           <Button
@@ -63,13 +65,13 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
             leadingIcon={MessageSquarePlus}
             onClick={() => setComposing(true)}
           >
-            Add note
+            {t('pharmacy.notes.add')}
           </Button>
         )
       }
     >
       {prescription.notes.length === 0 && !composing ? (
-        <EmptySectionNote>No notes have been added to this prescription.</EmptySectionNote>
+        <EmptySectionNote>{t('pharmacy.notes.empty')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {prescription.notes.map((note) => (
@@ -97,27 +99,27 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
           }}
         >
           <Textarea
-            label="New note"
+            label={t('pharmacy.notes.new')}
             rows={3}
             maxLength={PRESCRIPTION_NOTE_MAX}
             showCount
             autoFocus
             value={body}
             onChange={(event) => setBody(event.target.value)}
-            helperText="Added under your name. Notes cannot be edited or removed afterwards."
+            helperText={t('pharmacy.notes.hint')}
             disabled={addNote.isPending}
           />
           {addNote.isError ? (
-            <Alert variant="error" title={failureTitle(addNote.error, 'The note was not saved')}>
-              {writeFailure(addNote.error, 'Nothing was saved. Please try again.')}
+            <Alert variant="error" title={failureTitle(addNote.error, t('pharmacy.notes.failed'))}>
+              {writeFailure(addNote.error, t('pharmacy.notes.failedBody'))}
             </Alert>
           ) : null}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" onClick={close} disabled={addNote.isPending}>
-              Cancel
+              {t('ui.cancel')}
             </Button>
             <Button type="submit" disabled={trimmed === ''} loading={addNote.isPending}>
-              Save note
+              {t('pharmacy.notes.save')}
             </Button>
           </div>
         </form>

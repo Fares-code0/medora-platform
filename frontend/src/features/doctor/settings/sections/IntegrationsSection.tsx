@@ -4,6 +4,7 @@ import { CalendarDays, CheckCircle2, Video } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Badge, Button, ConfirmationDialog } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import { useToggleIntegrationMutation } from '../api/useSettingsQueries';
 import { SettingsCard } from '../components/SettingsCard';
@@ -33,7 +34,22 @@ const CATEGORY_ICON: Record<IntegrationMeta['category'], typeof CalendarDays> = 
   Meetings: Video,
 };
 
+const CATEGORY_COPY: Record<
+  IntegrationMeta['category'],
+  { readonly titleKey: MessageKey; readonly descriptionKey: MessageKey }
+> = {
+  Calendar: {
+    titleKey: 'settings.integrations.calendar',
+    descriptionKey: 'settings.integrations.calendarBody',
+  },
+  Meetings: {
+    titleKey: 'settings.integrations.meetings',
+    descriptionKey: 'settings.integrations.meetingsBody',
+  },
+};
+
 export function IntegrationsSection({ document }: { document: SettingsDocument }) {
+  const t = useT();
   const { toast } = useToast();
   const toggle = useToggleIntegrationMutation();
   const [disconnectId, setDisconnectId] = useState<IntegrationId | null>(null);
@@ -51,12 +67,13 @@ export function IntegrationsSection({ document }: { document: SettingsDocument }
     toggle.mutate(
       { id, connect: true, account: null },
       {
-        onSuccess: () => toast({ variant: 'success', title: 'Connected' }),
+        onSuccess: () =>
+          toast({ variant: 'success', title: t('settings.integrations.connectedToast') }),
         onError: () =>
           toast({
             variant: 'error',
-            title: 'Could not connect',
-            description: 'Nothing was changed.',
+            title: t('settings.integrations.connectFailed'),
+            description: t('settings.integrations.nothingChanged'),
           }),
       },
     );
@@ -70,12 +87,8 @@ export function IntegrationsSection({ document }: { document: SettingsDocument }
         return (
           <SettingsCard
             key={category}
-            title={category}
-            description={
-              category === 'Calendar'
-                ? 'Sync appointments with your calendar.'
-                : 'Launch telehealth visits from Medora.'
-            }
+            title={t(CATEGORY_COPY[category].titleKey)}
+            description={t(CATEGORY_COPY[category].descriptionKey)}
             icon={Icon}
             flush
           >
@@ -96,25 +109,28 @@ export function IntegrationsSection({ document }: { document: SettingsDocument }
                         {meta.name}
                         {connected ? (
                           <Badge variant="success" icon={CheckCircle2}>
-                            Connected
+                            {t('settings.integrations.connected')}
                           </Badge>
                         ) : null}
                       </p>
                       <p className="text-caption text-text-tertiary">
                         {connected && state?.account
-                          ? `${state.account}${
-                              state.connectedAt ? ` · since ${formatDate(state.connectedAt)}` : ''
-                            }`
-                          : meta.description}
+                          ? state.connectedAt
+                            ? t('settings.integrations.since', {
+                                account: state.account,
+                                date: formatDate(state.connectedAt),
+                              })
+                            : state.account
+                          : t(meta.descriptionKey)}
                       </p>
                     </div>
                     {connected ? (
                       <Button variant="ghost" size="sm" onClick={() => setDisconnectId(meta.id)}>
-                        Disconnect
+                        {t('settings.integrations.disconnect')}
                       </Button>
                     ) : !settingsService.capabilities.integrationConnect ? (
                       <span className="max-w-40 text-end text-caption text-text-tertiary">
-                        Connecting is not available yet
+                        {t('settings.integrations.unavailable')}
                       </span>
                     ) : (
                       <Button
@@ -123,7 +139,7 @@ export function IntegrationsSection({ document }: { document: SettingsDocument }
                         loading={toggle.isPending && toggle.variables?.id === meta.id}
                         onClick={() => connect(meta.id)}
                       >
-                        Connect
+                        {t('settings.integrations.connect')}
                       </Button>
                     )}
                   </li>
@@ -145,19 +161,24 @@ export function IntegrationsSection({ document }: { document: SettingsDocument }
           toggle.mutate(
             { id, connect: false, account: null },
             {
-              onSuccess: () => toast({ variant: 'success', title: 'Disconnected' }),
+              onSuccess: () =>
+                toast({ variant: 'success', title: t('settings.integrations.disconnected') }),
               onError: () =>
                 toast({
                   variant: 'error',
-                  title: 'Could not disconnect',
-                  description: 'It is still connected. Please try again.',
+                  title: t('settings.integrations.disconnectFailed'),
+                  description: t('settings.integrations.stillConnected'),
                 }),
             },
           );
         }}
-        title={`Disconnect ${disconnectMeta?.name ?? 'integration'}?`}
-        description="Medora will stop syncing with this service. You can reconnect at any time."
-        confirmLabel="Disconnect"
+        title={
+          disconnectMeta === undefined
+            ? t('settings.integrations.disconnectUnnamed')
+            : t('settings.integrations.disconnectNamed', { name: disconnectMeta.name })
+        }
+        description={t('settings.integrations.disconnectBody')}
+        confirmLabel={t('settings.integrations.disconnect')}
       />
     </div>
   );

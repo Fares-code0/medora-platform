@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 
 import { Button, IconButton, Input } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   canAddPlanStep,
@@ -34,6 +35,7 @@ export function TreatmentPlanEditor({
   issues: Readonly<Record<string, string>>;
   onChange: (steps: readonly PlanStepDraft[]) => void;
 }) {
+  const t = useT();
   const list = useRef<HTMLOListElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
@@ -59,9 +61,11 @@ export function TreatmentPlanEditor({
 
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="text-body-sm font-medium text-text-primary">Treatment plan</legend>
+      <legend className="text-body-sm font-medium text-text-primary">
+        {t('records.field.treatmentPlan')}
+      </legend>
       {steps.length === 0 ? (
-        <p className="text-body-sm text-text-secondary">No treatment plan on this record.</p>
+        <p className="text-body-sm text-text-secondary">{t('records.plan.none')}</p>
       ) : (
         <ol ref={list} className="flex flex-col gap-2">
           {steps.map((step, index) => {
@@ -69,7 +73,7 @@ export function TreatmentPlanEditor({
             return (
               <li key={step.id} className="flex items-start gap-2">
                 <Input
-                  label={`Step ${number}`}
+                  label={t('records.plan.step', { number })}
                   containerClassName="min-w-0 flex-1"
                   data-focus-key={`${step.id}:text`}
                   maxLength={RECORD_PLAN_STEP_MAX}
@@ -84,7 +88,7 @@ export function TreatmentPlanEditor({
                   <IconButton
                     icon={ArrowUp}
                     size="sm"
-                    aria-label={`Move step ${number} up`}
+                    aria-label={t('records.plan.moveUp', { number })}
                     data-focus-key={`${step.id}:up`}
                     disabled={index === 0}
                     onClick={() => {
@@ -95,7 +99,7 @@ export function TreatmentPlanEditor({
                   <IconButton
                     icon={ArrowDown}
                     size="sm"
-                    aria-label={`Move step ${number} down`}
+                    aria-label={t('records.plan.moveDown', { number })}
                     data-focus-key={`${step.id}:down`}
                     disabled={index === steps.length - 1}
                     onClick={() => {
@@ -108,7 +112,7 @@ export function TreatmentPlanEditor({
                   <IconButton
                     icon={Trash2}
                     size="sm"
-                    aria-label={`Remove step ${number}`}
+                    aria-label={t('records.plan.remove', { number })}
                     onClick={() => {
                       onChange(withPlanStepRemoved(steps, step.id));
                       setFocusTarget('add');
@@ -130,11 +134,11 @@ export function TreatmentPlanEditor({
           disabled={full}
           onClick={add}
         >
-          Add step
+          {t('records.plan.add')}
         </Button>
         {full ? (
           <p className="text-caption text-text-tertiary">
-            A plan holds at most {RECORD_PLAN_STEPS_MAX} steps.
+            {t('records.plan.full', { max: RECORD_PLAN_STEPS_MAX })}
           </p>
         ) : null}
       </div>

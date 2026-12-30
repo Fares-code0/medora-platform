@@ -1,3 +1,5 @@
+import { formatLocale, translate } from '@/i18n';
+
 import {
   DOCUMENT_STORAGE_UNAVAILABLE,
   type DocumentStorageState,
@@ -38,8 +40,8 @@ export const unconfiguredDocumentsService: PatientDocumentsService = {
   storageState: (): Promise<DocumentStorageState> => Promise.resolve(STORAGE_UNCONFIGURED),
 
   resolve: (): Promise<ResolvedDocument> =>
-    Promise.resolve({ kind: 'unavailable', reason: DOCUMENT_STORAGE_UNAVAILABLE }),
+    Promise.resolve({ kind: 'unavailable', reason: translate(formatLocale(), DOCUMENT_STORAGE_UNAVAILABLE) }),
 
   upload: (): Promise<UploadOutcome> =>
-    Promise.resolve({ kind: 'unavailable', reason: DOCUMENT_STORAGE_UNAVAILABLE }),
+    Promise.resolve({ kind: 'unavailable', reason: translate(formatLocale(), DOCUMENT_STORAGE_UNAVAILABLE) }),
 };

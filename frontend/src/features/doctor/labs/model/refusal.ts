@@ -1,8 +1,11 @@
 import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
+import type { AttachBlockedReason } from '@/features/shared-domain/record-attachments';
 import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import { LAB_NOT_FOUND, PartialLabOrderError } from './lab-service';
+
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
 
 /**
  * Why a laboratory write was refused, in words a doctor can act on: the
@@ -19,21 +22,28 @@ export function refusalOf(error: Error): string {
     case 'conflict':
       return error.detail;
     case 'validation':
-      return Object.values(error.fieldErrors)[0]?.[0] ?? 'The request was not accepted.';
+      return Object.values(error.fieldErrors)[0]?.[0] ?? say('labs.refusal.notAccepted');
     case 'not_found':
-      return 'This order is no longer available to you.';
+      return say('labs.refusal.notFound');
     case 'forbidden':
-      return 'You are not allowed to make this change.';
+      return say('labs.refusal.forbidden');
     case 'server':
       return error.code === 'not_connected'
-        ? 'This is not available from the laboratory service yet.'
-        : 'The server could not complete this. Nothing was changed.';
+        ? say('labs.refusal.notConnected')
+        : say('labs.refusal.server');
     default:
-      return 'Nothing was changed. Please try again.';
+      return say('labs.refusal.generic');
   }
 }
 
-const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+/** Why attaching a report is refused, by `assessAttachability`'s reason. */
+export const ATTACH_BLOCKED_KEYS: Record<AttachBlockedReason, MessageKey> = {
+  'no-target': 'labs.attachBlocked.noTarget',
+  'no-results': 'labs.attachBlocked.noResults',
+  'patient-mismatch': 'labs.attachBlocked.patientMismatch',
+  unconfirmed: 'labs.attachBlocked.unconfirmed',
+  'already-attached': 'labs.attachBlocked.alreadyAttached',
+};
 
 /** Why an order was not placed, or not known to be, for the form that sent it. */
 export interface LabOrderFailure {

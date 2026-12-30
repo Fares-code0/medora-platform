@@ -1,3 +1,4 @@
+import { useT } from '@/i18n';
 import type { PhiFieldKind } from '@/utils/phi-mask';
 
 import { MaskedIdentifier } from '../phi';
@@ -22,11 +23,12 @@ export function PatientIdentity({
   kind: PhiFieldKind;
   value: string | null;
 }) {
+  const t = useT();
   if (value === null) {
     return (
       <span className="text-text-secondary">
-        Withheld
-        <span className="sr-only"> — the server does not send patient identifiers here</span>
+        {t('oversight.identity.withheld')}
+        <span className="sr-only">{t('oversight.identity.withheldReason')}</span>
       </span>
     );
   }

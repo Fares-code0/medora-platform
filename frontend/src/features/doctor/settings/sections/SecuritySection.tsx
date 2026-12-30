@@ -15,7 +15,7 @@ import { type LucideIcon } from 'lucide-react';
 import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Badge, Button, ConfirmationDialog, Switch } from '@/components/ui';
-import { useT, type MessageKey } from '@/i18n';
+import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 
 import {
   useRemoveTrustedDeviceMutation,
@@ -31,7 +31,12 @@ import {
   TwoFactorReenrollDialog,
 } from '../components/TwoFactorDialogs';
 import { formatDate, formatDateTime, selectSecurityPosture } from '../model/selectors';
-import type { SettingsDocument, TrustedDevice } from '../model/types';
+import {
+  UNKNOWN_DEVICE,
+  UNKNOWN_LOCATION,
+  type SettingsDocument,
+  type TrustedDevice,
+} from '../model/types';
 import { settingsService } from '../service';
 
 const PLATFORM_ICON: Record<TrustedDevice['platform'], LucideIcon> = {
@@ -52,6 +57,12 @@ const POSTURE_STYLE: Record<
   good: { chip: 'bg-info-subtle text-info', icon: ShieldCheck },
   'at-risk': { chip: 'bg-error-subtle text-error', icon: ShieldAlert },
 };
+
+const deviceName = (t: TranslateFn, device: string): string =>
+  device === UNKNOWN_DEVICE ? t('settings.security.unknownDevice') : device;
+
+const locationName = (t: TranslateFn, location: string): string =>
+  location === UNKNOWN_LOCATION ? t('settings.security.unknownLocation') : location;
 
 export function SecuritySection({ document }: { document: SettingsDocument }) {
   const { toast } = useToast();
@@ -93,9 +104,9 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
   const [working, setWorking] = useState<ReadonlySet<string>>(new Set());
   const run = (id: string, action: Promise<unknown>, title: MessageKey) => {
     setWorking((ids) => new Set(ids).add(id));
-    void action.catch(failed(title)).finally(() =>
-      setWorking((ids) => new Set([...ids].filter((other) => other !== id))),
-    );
+    void action
+      .catch(failed(title))
+      .finally(() => setWorking((ids) => new Set([...ids].filter((other) => other !== id))));
   };
 
   const setTwoFactor = (enabled: boolean) => {
@@ -105,7 +116,9 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
         onSuccess: () =>
           toast({
             variant: 'success',
-            title: enabled ? 'Two-factor authentication on' : 'Two-factor authentication off',
+            title: enabled
+              ? t('settings.security.twoFactorOn')
+              : t('settings.security.twoFactorOff'),
           }),
       },
     );
@@ -123,10 +136,10 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
             <PostureIcon className="h-5 w-5" strokeWidth={1.75} />
           </span>
           <div className="min-w-0">
-            <h2 className="text-h5 font-semibold text-text-primary">{posture.headline}</h2>
+            <h2 className="text-h5 font-semibold text-text-primary">{t(posture.headlineKey)}</h2>
             <ul className="mt-2 flex flex-col gap-1.5">
               {posture.items.map((item) => (
-                <li key={item.label} className="flex items-center gap-2 text-body-sm">
+                <li key={item.labelKey} className="flex items-center gap-2 text-body-sm">
                   {item.ok ? (
                     <CheckCircle2
                       className="h-4 w-4 shrink-0 text-success"
@@ -141,7 +154,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                     />
                   )}
                   <span className={item.ok ? 'text-text-secondary' : 'text-text-primary'}>
-                    {item.label}
+                    {t(item.labelKey)}
                   </span>
                 </li>
               ))}
@@ -152,20 +165,18 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
 
       {/* Two-factor authentication */}
       <SettingsCard
-        title="Two-factor authentication"
-        description="Require a one-time code at sign-in for an extra layer of protection."
+        title={t('settings.security.twoFactor')}
+        description={t('settings.security.twoFactorBody')}
         icon={ShieldCheck}
       >
         <SettingsRow
-          title="Authenticator app"
+          title={t('settings.security.app')}
           description={
-            security.twoFactorEnabled
-              ? 'Enabled — codes come from your authenticator app.'
-              : 'Add a second step to every sign-in. Recommended.'
+            security.twoFactorEnabled ? t('settings.security.appOn') : t('settings.security.appOff')
           }
           control={
             <Switch
-              aria-label="Two-factor authentication"
+              aria-label={t('settings.security.twoFactor')}
               checked={security.twoFactorEnabled}
               onCheckedChange={(checked) => {
                 if (enrolment) {
@@ -182,24 +193,24 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
         {showRecovery ? (
           <>
             <SettingsRow
-              title="Recovery codes"
-              description={recoveryCodesDescription(recoveryCodes)}
+              title={t('invitation.recoveryLabel')}
+              description={t(recoveryCodesDescription(recoveryCodes))}
               control={
                 <Badge
                   variant={
                     recoveryCodes === 0 ? 'error' : recoveryCodes <= 2 ? 'warning' : 'neutral'
                   }
                 >
-                  {recoveryCodes === 1 ? '1 left' : `${String(recoveryCodes)} left`}
+                  {t('settings.security.codesLeft', { count: recoveryCodes })}
                 </Badge>
               }
             />
             <SettingsRow
-              title="Replace authenticator app"
-              description="Move Medora to a new phone or app. Needs your password and a code from the app you use now, and issues a new set of recovery codes."
+              title={t('settings.security.replaceApp')}
+              description={t('settings.security.replaceAppBody')}
               control={
                 <Button variant="secondary" size="sm" onClick={() => setReenrolling(true)}>
-                  Replace…
+                  {t('settings.security.replace')}
                 </Button>
               }
             />
@@ -209,8 +220,8 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
 
       {/* Trusted devices */}
       <SettingsCard
-        title="Trusted devices"
-        description="Devices that skip two-factor prompts for 30 days."
+        title={t('settings.security.devices')}
+        description={t('settings.security.devicesBody')}
         icon={Laptop}
         flush
       >
@@ -228,12 +239,15 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-body-sm font-medium text-text-primary">{device.name}</p>
                   <p className="text-caption text-text-tertiary">
-                    Added {formatDate(device.addedAt)} · Last active {formatDate(device.lastSeenAt)}
+                    {t('settings.security.deviceDates', {
+                      added: formatDate(device.addedAt),
+                      seen: formatDate(device.lastSeenAt),
+                    })}
                   </p>
                 </div>
                 {device.current ? (
                   <Badge variant="success" dot>
-                    Current
+                    {t('settings.security.current')}
                   </Badge>
                 ) : (
                   <Button
@@ -248,7 +262,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                       )
                     }
                   >
-                    Remove
+                    {t('ui.remove')}
                   </Button>
                 )}
               </li>
@@ -259,8 +273,8 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
 
       {/* Active sessions */}
       <SettingsCard
-        title="Active sessions"
-        description="Where you're currently signed in."
+        title={t('settings.security.sessions')}
+        description={t('settings.security.sessionsBody')}
         icon={Monitor}
         action={
           otherSessions > 0 ? (
@@ -270,7 +284,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
               leadingIcon={LogOut}
               onClick={() => setConfirmLogoutOthers(true)}
             >
-              Sign out others
+              {t('settings.security.signOutOthers')}
             </Button>
           ) : undefined
         }
@@ -289,18 +303,18 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 text-body-sm font-medium text-text-primary">
-                    {session.device}
+                    {deviceName(t, session.device)}
                     {session.current ? (
                       <Badge variant="success" dot>
-                        This device
+                        {t('settings.security.thisDevice')}
                       </Badge>
                     ) : null}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    {session.browser} · {session.location} · {session.ipAddress}
+                    {session.browser} · {locationName(t, session.location)} · {session.ipAddress}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    Started {formatDateTime(session.startedAt)}
+                    {t('settings.security.started', { date: formatDateTime(session.startedAt) })}
                   </p>
                 </div>
                 {!session.current ? (
@@ -316,7 +330,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                       )
                     }
                   >
-                    Revoke
+                    {t('settings.security.revoke')}
                   </Button>
                 ) : null}
               </li>
@@ -327,8 +341,8 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
 
       {/* Login history */}
       <SettingsCard
-        title="Recent login history"
-        description="The last few sign-in attempts on your account."
+        title={t('settings.security.history')}
+        description={t('settings.security.historyBody')}
         icon={Monitor}
         flush
       >
@@ -350,10 +364,12 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
               )}
               <div className="min-w-0 flex-1">
                 <p className="text-body-sm text-text-primary">
-                  {event.status === 'success' ? 'Successful sign-in' : 'Failed sign-in attempt'}
+                  {event.status === 'success'
+                    ? t('settings.security.signInOk')
+                    : t('settings.security.signInFailed')}
                 </p>
                 <p className="text-caption text-text-tertiary">
-                  {event.device} · {event.location}
+                  {deviceName(t, event.device)} · {locationName(t, event.location)}
                 </p>
               </div>
               <time className="shrink-0 text-caption text-text-tertiary">
@@ -371,15 +387,15 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
           setConfirmDisable2fa(false);
           setTwoFactor(false);
         }}
-        title="Turn off two-factor authentication?"
-        description="Your account will be less protected. You can turn it back on at any time."
-        confirmLabel="Turn off"
+        title={t('settings.twoFactor.disable.title')}
+        description={t('settings.security.disableBody')}
+        confirmLabel={t('settings.twoFactor.turnOff')}
       />
 
       <TwoFactorEnrolDialog
         open={enrolling}
         onClose={() => setEnrolling(false)}
-        onEnabled={() => toast({ variant: 'success', title: 'Two-factor authentication on' })}
+        onEnabled={() => toast({ variant: 'success', title: t('settings.security.twoFactorOn') })}
         onSignedOut={() => void logout()}
       />
       <TwoFactorDisableDialog
@@ -392,8 +408,8 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
             await logout();
             toast({
               variant: 'success',
-              title: 'Two-factor authentication off',
-              description: 'You have been signed out everywhere. Sign in again to continue.',
+              title: t('settings.security.twoFactorOff'),
+              description: t('settings.security.signedOutEverywhere'),
             });
           })();
         }}
@@ -406,8 +422,8 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
         onReplaced={() =>
           toast({
             variant: 'success',
-            title: 'Authenticator app replaced',
-            description: 'Your old app and old recovery codes no longer work.',
+            title: t('settings.security.replaced'),
+            description: t('settings.security.replacedBody'),
           })
         }
         onSignedOut={() => void logout()}
@@ -420,13 +436,14 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
         onConfirm={() => {
           setConfirmLogoutOthers(false);
           revokeOthers.mutate(undefined, {
-            onSuccess: () => toast({ variant: 'success', title: 'Signed out of other sessions' }),
+            onSuccess: () =>
+              toast({ variant: 'success', title: t('settings.security.othersSignedOut') }),
             onError: failed('settings.security.othersNotRevoked'),
           });
         }}
-        title="Sign out of all other sessions?"
-        description="You'll stay signed in on this device. Every other session will be ended."
-        confirmLabel="Sign out others"
+        title={t('settings.security.othersConfirm')}
+        description={t('settings.security.othersConfirmBody')}
+        confirmLabel={t('settings.security.signOutOthers')}
       />
     </div>
   );
@@ -436,12 +453,12 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
  * The server issues new recovery codes only with a new authenticator — no
  * route regenerates them alone — so running low points at re-enrolment.
  */
-function recoveryCodesDescription(remaining: number): string {
+function recoveryCodesDescription(remaining: number): MessageKey {
   if (remaining === 0) {
-    return 'None left. If you lose your authenticator app you cannot sign in. Replace the app to get a new set.';
+    return 'settings.security.codesNone';
   }
   if (remaining <= 2) {
-    return 'Running low. Each code signs you in once without your app; replacing the app issues a new set.';
+    return 'settings.security.codesLow';
   }
-  return 'Each code signs you in once if you lose your authenticator app.';
+  return 'settings.security.codesOk';
 }

@@ -2,8 +2,10 @@ import { PenLine } from 'lucide-react';
 
 import { MarkdownContent } from '@/components/patterns';
 import { Badge, Button } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
+import { inline } from '../../model/localize';
 import type { MedicalRecord, RecordClinicalNote } from '../../model/types';
 
 import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
@@ -33,12 +35,13 @@ export function RecordNotesSection({
   signedBy?: string | undefined;
   onSign?: ((note: RecordClinicalNote) => void) | undefined;
 }) {
+  const t = useT();
   const notes = [...record.notes].sort((a, b) => b.authoredAt.localeCompare(a.authoredAt));
 
   return (
-    <RecordSectionCard title="Clinical notes">
+    <RecordSectionCard title={t('records.notes.title')}>
       {notes.length === 0 ? (
-        <EmptySectionNote>No clinical notes have been added to this record.</EmptySectionNote>
+        <EmptySectionNote>{t('records.notes.none')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col gap-4">
           {notes.map((note) => (
@@ -46,11 +49,11 @@ export function RecordNotesSection({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-body-sm font-semibold text-text-primary">{note.title}</p>
                 <Badge variant={note.signed ? 'success' : 'warning'}>
-                  {note.signed ? 'Signed' : 'Unsigned'}
+                  {t(note.signed ? 'records.notes.signed' : 'records.notes.unsigned')}
                 </Badge>
               </div>
               <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-                {note.author} · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
+                <bdi>{note.author}</bdi> · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
               </p>
               <div className="mt-2 text-body-sm text-text-secondary">
                 <MarkdownContent markdown={note.body} />
@@ -66,9 +69,9 @@ export function RecordNotesSection({
                     size="sm"
                     leadingIcon={PenLine}
                     onClick={() => onSign(note)}
-                    aria-label={`Sign the note "${note.title}"`}
+                    aria-label={t('records.notes.signNamed', { title: inline(note.title) })}
                   >
-                    Sign note
+                    {t('records.notes.sign')}
                   </Button>
                 </div>
               ) : null}

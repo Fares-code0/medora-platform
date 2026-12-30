@@ -2,7 +2,9 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { StatusBadge, Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Card, Divider, IconButton } from '@/components/ui';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
+import { useT } from '@/i18n';
+import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import {
   ALLERGY_SEVERITY_META,
@@ -21,10 +23,15 @@ import {
  */
 
 export function AllergiesCard({ allergies }: { allergies: readonly AllergyRecord[] }) {
+  const t = useT();
   return (
-    <Card padding="compact" title="Allergies" subtitle={`${String(allergies.length)} on record`}>
+    <Card
+      padding="compact"
+      title={t('patients.field.allergies')}
+      subtitle={t('patients.allergies.count', { count: allergies.length })}
+    >
       {allergies.length === 0 ? (
-        <p className="text-body-sm text-text-tertiary">No known allergies.</p>
+        <p className="text-body-sm text-text-tertiary">{t('patients.allergies.noneKnown')}</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {allergies.map((allergy) => {
@@ -34,7 +41,7 @@ export function AllergiesCard({ allergies }: { allergies: readonly AllergyRecord
                 <span className="truncate text-body-sm font-medium text-text-primary">
                   {allergy.allergen}
                 </span>
-                <StatusBadge status={meta.kind} label={meta.label} />
+                <StatusBadge status={meta.kind} label={t(meta.labelKey)} />
               </li>
             );
           })}
@@ -51,23 +58,24 @@ export function CurrentMedicationsCard({
   medications: readonly MedicationRecord[];
   onViewAll?: (() => void) | undefined;
 }) {
+  const t = useT();
   const active = medications.filter((medication) => medication.status === 'active');
   const shown = active.slice(0, 5);
   return (
     <Card
       padding="compact"
-      title="Current medications"
-      subtitle={`${String(active.length)} active`}
+      title={t('patients.medications.current')}
+      subtitle={t('patients.medications.activeCount', { count: active.length })}
       headerAction={
         onViewAll && active.length > 0 ? (
           <Button variant="ghost" size="sm" onClick={onViewAll}>
-            View all
+            {t('doctorDashboard.viewAll')}
           </Button>
         ) : undefined
       }
     >
       {shown.length === 0 ? (
-        <p className="text-body-sm text-text-tertiary">No active medications.</p>
+        <p className="text-body-sm text-text-tertiary">{t('patients.medications.noneActive')}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {shown.map((medication) => (
@@ -86,19 +94,20 @@ export function CurrentMedicationsCard({
 }
 
 export function EmergencyContactCard({ contact }: { contact: EmergencyContact | null }) {
+  const t = useT();
   if (contact === null) {
     return (
-      <Card padding="compact" title="Emergency contact">
-        <p className="text-body-sm text-text-secondary">No emergency contact on file.</p>
+      <Card padding="compact" title={t('patients.contact.title')}>
+        <p className="text-body-sm text-text-secondary">{t('patients.contact.none')}</p>
       </Card>
     );
   }
   return (
-    <Card padding="compact" title="Emergency contact">
+    <Card padding="compact" title={t('patients.contact.title')}>
       <FactGrid columns={1}>
-        <Fact label="Name">{contact.name}</Fact>
-        <Fact label="Relationship">{contact.relationship}</Fact>
-        <Fact label="Phone" truncate={false}>
+        <Fact label={t('patients.contact.name')}>{contact.name}</Fact>
+        <Fact label={t('patients.contact.relationship')}>{contact.relationship}</Fact>
+        <Fact label={t('patients.field.phone')} truncate={false}>
           <span className="font-mono" dir="ltr">
             {contact.phone}
           </span>
@@ -124,17 +133,18 @@ export function EmergencyContactsCard({
   onEdit?: ((contact: EmergencyContact) => void) | undefined;
   onRemove?: ((contact: EmergencyContact) => void) | undefined;
 }) {
+  const t = useT();
   const ordered = [...contacts].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
   const add =
     onAdd === undefined ? undefined : (
       <Button variant="ghost" size="sm" leadingIcon={Plus} onClick={onAdd}>
-        Add
+        {t('ui.add')}
       </Button>
     );
   return (
-    <Card padding="compact" title="Emergency contacts" headerAction={add}>
+    <Card padding="compact" title={t('patients.contact.titlePlural')} headerAction={add}>
       {ordered.length === 0 ? (
-        <p className="text-body-sm text-text-secondary">No emergency contact on file.</p>
+        <p className="text-body-sm text-text-secondary">{t('patients.contact.none')}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {ordered.map((contact) => (
@@ -145,7 +155,9 @@ export function EmergencyContactsCard({
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-body-sm font-medium text-text-primary">
                   {contact.name}
-                  {contact.isPrimary ? <Badge variant="info">Primary</Badge> : null}
+                  {contact.isPrimary ? (
+                    <Badge variant="info">{t('patients.contact.primary')}</Badge>
+                  ) : null}
                 </p>
                 <p className="text-caption text-text-secondary">
                   {contact.relationship} ·{' '}
@@ -159,7 +171,7 @@ export function EmergencyContactsCard({
                   <IconButton
                     icon={Pencil}
                     size="sm"
-                    aria-label={`Edit ${contact.name}`}
+                    aria-label={t('patients.contact.editNamed', { name: contact.name })}
                     onClick={() => onEdit(contact)}
                   />
                 )}
@@ -167,7 +179,7 @@ export function EmergencyContactsCard({
                   <IconButton
                     icon={Trash2}
                     size="sm"
-                    aria-label={`Remove ${contact.name}`}
+                    aria-label={t('patients.contact.removeNamed', { name: contact.name })}
                     onClick={() => onRemove(contact)}
                   />
                 )}
@@ -181,22 +193,25 @@ export function EmergencyContactsCard({
 }
 
 export function InsuranceCard({ insurance }: { insurance: InsuranceInfo | null }) {
+  const t = useT();
   if (insurance === null) {
     return (
-      <Card padding="compact" title="Insurance">
-        <p className="text-body-sm text-text-secondary">No insurance details on file.</p>
+      <Card padding="compact" title={t('patients.insurance.title')}>
+        <p className="text-body-sm text-text-secondary">{t('patients.insurance.none')}</p>
       </Card>
     );
   }
   return (
-    <Card padding="compact" title="Insurance">
+    <Card padding="compact" title={t('patients.insurance.title')}>
       <FactGrid>
-        <Fact label="Provider">{insurance.provider}</Fact>
-        <Fact label="Plan">{insurance.plan}</Fact>
-        <Fact label="Policy no.">
-          <span className="font-mono">{insurance.policyNumber}</span>
+        <Fact label={t('patients.insurance.provider')}>{insurance.provider}</Fact>
+        <Fact label={t('patients.insurance.plan')}>{insurance.plan}</Fact>
+        <Fact label={t('patients.insurance.policy')}>
+          <span className="font-mono" dir="ltr">
+            {insurance.policyNumber}
+          </span>
         </Fact>
-        <Fact label="Valid until">{formatDate(insurance.validUntil)}</Fact>
+        <Fact label={t('patients.insurance.validUntil')}>{formatDate(insurance.validUntil)}</Fact>
       </FactGrid>
     </Card>
   );
@@ -207,6 +222,7 @@ export function UpcomingAppointmentCard({
 }: {
   appointments: readonly AppointmentRecord[];
 }) {
+  const t = useT();
   // The soonest appointment still ahead and still going to happen. Sorted
   // here rather than trusted from the source's order, which is not ours.
   const now = Date.now();
@@ -218,20 +234,23 @@ export function UpcomingAppointmentCard({
     )
     .sort((a, b) => a.dateTime.localeCompare(b.dateTime))[0];
   return (
-    <Card padding="compact" title="Upcoming appointment">
+    <Card padding="compact" title={t('patients.filters.upcoming')}>
       {next === undefined ? (
-        <p className="text-body-sm text-text-tertiary">Nothing scheduled.</p>
+        <p className="text-body-sm text-text-tertiary">{t('patients.upcoming.nothing')}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <p className="text-body font-semibold text-text-primary tabular-nums">
             {formatDate(next.dateTime)} · {formatTime(next.dateTime)}
           </p>
           <p className="text-body-sm text-text-secondary">
-            {next.department === null ? next.type : `${next.type} · ${next.department}`}
+            {next.department === null ? visitTypeLabel(t, next.type) : `${visitTypeLabel(t, next.type)} · ${next.department}`}
           </p>
           <Divider />
           <p className="text-caption text-text-tertiary">
-            {relativeDayLabel(next.dateTime)} with {next.doctor}
+            {t('patients.upcoming.with', {
+              when: localizedRelativeDayLabel(next.dateTime),
+              doctor: next.doctor,
+            })}
           </p>
         </div>
       )}

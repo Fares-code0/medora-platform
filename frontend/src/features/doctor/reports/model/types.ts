@@ -19,6 +19,7 @@ import type {
   SeriesPoint,
   Slice,
 } from '@/components/charts';
+import type { MessageKey } from '@/i18n';
 
 /**
  * Reports & Analytics domain model — feature-local types for the enterprise
@@ -42,7 +43,7 @@ export type ReportCategory =
 
 export interface CategoryMeta {
   readonly id: ReportCategory;
-  readonly label: string;
+  readonly labelKey: MessageKey;
   readonly icon: LucideIcon;
   /**
    * UI accent for the category chip and its KPI cards — a semantic tone, not
@@ -55,15 +56,15 @@ export interface CategoryMeta {
 export type { AnalyticsTone, SemanticTone, SeriesPoint, NamedSeries, Slice, HeatmapData };
 
 export const REPORT_CATEGORIES: readonly CategoryMeta[] = [
-  { id: 'overview', label: 'Executive overview', icon: Activity, tone: 'primary' },
-  { id: 'revenue', label: 'Revenue', icon: DollarSign, tone: 'success' },
-  { id: 'patients', label: 'Patients', icon: Users, tone: 'primary' },
-  { id: 'appointments', label: 'Appointments', icon: Calendar, tone: 'info' },
-  { id: 'laboratory', label: 'Laboratory', icon: FlaskConical, tone: 'error' },
-  { id: 'records', label: 'Medical records', icon: FileText, tone: 'secondary' },
-  { id: 'pharmacy', label: 'Pharmacy', icon: Pill, tone: 'warning' },
-  { id: 'messages', label: 'Messages', icon: MessageSquare, tone: 'info' },
-  { id: 'ai', label: 'AI usage', icon: Bot, tone: 'accent' },
+  { id: 'overview', labelKey: 'reports.category.overview', icon: Activity, tone: 'primary' },
+  { id: 'revenue', labelKey: 'reports.category.revenue', icon: DollarSign, tone: 'success' },
+  { id: 'patients', labelKey: 'nav.patients', icon: Users, tone: 'primary' },
+  { id: 'appointments', labelKey: 'nav.appointments', icon: Calendar, tone: 'info' },
+  { id: 'laboratory', labelKey: 'reports.category.laboratory', icon: FlaskConical, tone: 'error' },
+  { id: 'records', labelKey: 'route.medicalRecords', icon: FileText, tone: 'secondary' },
+  { id: 'pharmacy', labelKey: 'nav.pharmacy', icon: Pill, tone: 'warning' },
+  { id: 'messages', labelKey: 'nav.messages', icon: MessageSquare, tone: 'info' },
+  { id: 'ai', labelKey: 'reports.category.ai', icon: Bot, tone: 'accent' },
 ];
 
 export function isReportCategory(value: string): value is ReportCategory {
@@ -147,13 +148,13 @@ export const CATEGORY_VIEW: Record<ReportCategory, CategoryView> = {
 
 export type DateRangeKey = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
 
-export const DATE_RANGES: readonly { readonly id: DateRangeKey; readonly label: string }[] = [
-  { id: 'today', label: 'Today' },
-  { id: 'week', label: 'This week' },
-  { id: 'month', label: 'This month' },
-  { id: 'quarter', label: 'This quarter' },
-  { id: 'year', label: 'This year' },
-  { id: 'custom', label: 'Custom' },
+export const DATE_RANGES: readonly { readonly id: DateRangeKey; readonly labelKey: MessageKey }[] = [
+  { id: 'today', labelKey: 'appointments.calendar.today' },
+  { id: 'week', labelKey: 'reports.range.week' },
+  { id: 'month', labelKey: 'reports.range.month' },
+  { id: 'quarter', labelKey: 'reports.range.quarter' },
+  { id: 'year', labelKey: 'reports.range.year' },
+  { id: 'custom', labelKey: 'reports.range.custom' },
 ];
 
 /* ── Advanced filters ───────────────────────────────────────────── */
@@ -190,6 +191,27 @@ export const DEFAULT_FILTERS: ReportFilters = {
   labTest: 'all',
   age: 'all',
   gender: 'all',
+};
+
+/**
+ * The words for the filter values the app itself defines. The values are the
+ * filter's own (and part of the URL), so they stay as they are; a department
+ * or a lab test name is data and is shown as it is.
+ */
+export const STATUS_VALUE_KEY: Readonly<Record<string, MessageKey>> = {
+  Completed: 'reports.status.completed',
+  'In progress': 'reports.status.inProgress',
+  Pending: 'reports.status.pending',
+  Critical: 'reports.status.critical',
+  Cancelled: 'reports.status.cancelled',
+};
+
+export const MEDICATION_VALUE_KEY: Readonly<Record<string, MessageKey>> = {
+  Antibiotics: 'reports.medication.antibiotics',
+  Analgesics: 'reports.medication.analgesics',
+  Cardiovascular: 'reports.medication.cardiovascular',
+  Antidiabetic: 'reports.medication.antidiabetic',
+  Respiratory: 'reports.medication.respiratory',
 };
 
 /* ── KPIs ───────────────────────────────────────────────────────── */
@@ -277,13 +299,13 @@ export type ExportFormat = 'csv' | 'excel' | 'pdf' | 'print';
 
 export const EXPORT_FORMATS: readonly {
   readonly id: ExportFormat;
-  readonly label: string;
-  readonly description: string;
+  readonly labelKey: MessageKey;
+  readonly descriptionKey: MessageKey;
 }[] = [
-  { id: 'csv', label: 'CSV', description: 'Comma-separated values for spreadsheets.' },
-  { id: 'excel', label: 'Excel', description: 'Formatted .xlsx workbook.' },
-  { id: 'pdf', label: 'PDF', description: 'Print-ready document with charts.' },
-  { id: 'print', label: 'Print', description: 'Send to your printer.' },
+  { id: 'csv', labelKey: 'reports.format.csv', descriptionKey: 'reports.format.csv.body' },
+  { id: 'excel', labelKey: 'reports.format.excel', descriptionKey: 'reports.format.excel.body' },
+  { id: 'pdf', labelKey: 'reports.format.pdf', descriptionKey: 'reports.format.pdf.body' },
+  { id: 'print', labelKey: 'ui.print', descriptionKey: 'reports.format.print.body' },
 ];
 
 export interface ScheduleRun {

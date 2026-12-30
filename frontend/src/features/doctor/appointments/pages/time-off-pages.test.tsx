@@ -359,7 +359,7 @@ describe('BlockTimeOffPage', () => {
     ).toBeInTheDocument();
     expect(resolve).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('radio', { name: /Cancel with an apology/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /Cancel the appointments/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Apply to 2 appointments' }));
 
     await waitFor(() => {
@@ -638,7 +638,7 @@ describe('Upcoming Time Off — recovering an interrupted follow-up', () => {
     ).toBeInTheDocument();
     expect(preview).toHaveBeenCalledWith(CREATED.block);
 
-    await userEvent.click(screen.getByRole('radio', { name: /Cancel with an apology/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /Cancel the appointments/ }));
     const notify = screen.getByRole('button', { name: 'Apply to 2 appointments' });
     await userEvent.click(notify);
     fireEvent.click(notify);

@@ -19,7 +19,9 @@
 
 import type { StatusKind } from '@/components/patterns';
 import type { BadgeVariant } from '@/components/ui';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, type MessageKey } from '@/i18n';
+
+import { say } from '../localized';
 
 import type {
   AccessGrant,
@@ -81,11 +83,11 @@ export interface ReasonValidation {
 
 export function validateReason(reason: string): ReasonValidation {
   const trimmed = reason.trim();
-  if (trimmed.length === 0) return { ok: false, message: 'A written reason is required.' };
+  if (trimmed.length === 0) return { ok: false, message: say('adminx.reason.required') };
   if (trimmed.length < REASON_MIN_LENGTH) {
     return {
       ok: false,
-      message: `Give at least ${String(REASON_MIN_LENGTH)} characters — this is kept on the account record.`,
+      message: say('adminx.reason.tooShort.record', { count: REASON_MIN_LENGTH }),
     };
   }
   return { ok: true };
@@ -261,6 +263,13 @@ export const STATUS_LABEL: Record<PatientAccountStatus, string> = {
   locked: 'Locked',
 };
 
+/** The same names as catalogue keys, for screens already localized. */
+export const STATUS_LABEL_KEY: Record<PatientAccountStatus, MessageKey> = {
+  active: 'adminx.patientStatus.active',
+  inactive: 'adminx.patientStatus.inactive',
+  locked: 'adminx.patientStatus.locked',
+};
+
 /*
  * `locked` takes `cancelled` rather than a bare alarm hue: a lock is an
  * imposed stop the administrator can lift, which is what the Ban glyph says,
@@ -387,9 +396,9 @@ export function formatSince(iso: string, now: number): string {
   const ms = Math.max(0, now - at);
   if (ms < 60 * 60_000) {
     const minutes = Math.max(1, Math.floor(ms / 60_000));
-    return `${String(minutes)} min ago`;
+    return say('adminx.since.minutes', { count: minutes });
   }
   const hours = Math.floor(ms / 3_600_000);
-  if (hours < 48) return `${String(hours)} h ago`;
-  return `${String(Math.floor(hours / 24))} d ago`;
+  if (hours < 48) return say('adminx.since.hours', { count: hours });
+  return say('adminx.since.days', { count: Math.floor(hours / 24) });
 }

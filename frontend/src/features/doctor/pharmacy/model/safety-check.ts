@@ -1,9 +1,14 @@
 import { contextRefusal } from '@/api/write-refusal';
-import type { MessageKey } from '@/i18n';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import type { CompleteDraft } from './authoring';
 import type { MedicationCategory, SafetyWarning, SafetyWarningSeverity } from './types';
+import { MEDICATION_CATEGORY_KEY } from './vocabulary';
+
+/** This module runs outside React, so it words its findings in the active language. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+const sayList = (names: readonly string[]) => names.join(say('pharmacy.listSeparator'));
 
 /**
  * The blocking safety screen (D-17, UX §2.7) — and the one correctness
@@ -179,11 +184,19 @@ function allergyWarnings(subject: SafetyCheckSubject): readonly AuthoringSafetyW
       id: 'safety-allergy',
       kind: 'allergy',
       severity,
-      title: `Allergy conflict — ${allergyClass}`,
-      detail: `${subject.patientName} has a recorded ${allergyClass} allergy${
-        subject.hasSevereAllergy ? ', flagged severe' : ''
-      }. ${subject.brandName} (${subject.genericName}) belongs to that class and may cross-react. Choose a different medication — this cannot be overridden.`,
-      against: [`Recorded allergy: ${allergyClass}`],
+      title: say('pharmacy.finding.allergy.title', { allergen: allergyClass }),
+      detail: say(
+        subject.hasSevereAllergy
+          ? 'pharmacy.finding.allergy.detailSevere'
+          : 'pharmacy.finding.allergy.detail',
+        {
+          patient: subject.patientName,
+          allergen: allergyClass,
+          brand: subject.brandName,
+          generic: subject.genericName,
+        },
+      ),
+      against: [say('pharmacy.finding.allergy.against', { allergen: allergyClass })],
       blocking: true,
       source: 'demo-formulary',
     },
@@ -207,9 +220,14 @@ function interactionWarnings(subject: SafetyCheckSubject): readonly AuthoringSaf
       severity,
       title:
         severity === 'critical'
-          ? `Interaction with a high-alert medication — ${names.join(', ')}`
-          : `Possible interaction with ${names.join(', ')}`,
-      detail: `${subject.brandName} (${subject.genericName}): ${interactionNote} The patient is currently taking ${names.join(', ')}. Review before signing.`,
+          ? say('pharmacy.finding.interaction.titleHighAlert', { names: sayList(names) })
+          : say('pharmacy.finding.interaction.title', { names: sayList(names) }),
+      detail: say('pharmacy.finding.interaction.detail', {
+        brand: subject.brandName,
+        generic: subject.genericName,
+        note: interactionNote,
+        names: sayList(names),
+      }),
       against: names,
       blocking: false,
       source: 'demo-formulary',
@@ -228,8 +246,12 @@ function duplicateWarnings(subject: SafetyCheckSubject): readonly AuthoringSafet
         id: 'safety-duplicate',
         kind: 'duplicate',
         severity: 'critical',
-        title: `Duplicate therapy — ${subject.genericName} is already active`,
-        detail: `${subject.patientName} already has an active prescription for ${subject.genericName} (${names.join(', ')}). Signing this one doubles the dose unless the existing prescription is cancelled first.`,
+        title: say('pharmacy.finding.duplicate.title', { generic: subject.genericName }),
+        detail: say('pharmacy.finding.duplicate.detail', {
+          patient: subject.patientName,
+          generic: subject.genericName,
+          names: sayList(names),
+        }),
         against: names,
         blocking: false,
         source: 'demo-formulary',
@@ -242,14 +264,19 @@ function duplicateWarnings(subject: SafetyCheckSubject): readonly AuthoringSafet
   );
   if (sameClass.length === 0) return [];
 
+  const category = say(MEDICATION_CATEGORY_KEY[subject.category]);
   const names = sameClass.map((medication) => `${medication.name} (${medication.genericName})`);
   return [
     {
       id: 'safety-duplicate',
       kind: 'duplicate',
       severity: 'warning',
-      title: `Duplicate therapy — another ${subject.category.toLowerCase()} is active`,
-      detail: `${subject.patientName} is already taking ${names.join(', ')}, in the same class (${subject.category}). Confirm both are intended.`,
+      title: say('pharmacy.finding.duplicate.classTitle', { category: category.toLowerCase() }),
+      detail: say('pharmacy.finding.duplicate.classDetail', {
+        patient: subject.patientName,
+        names: sayList(names),
+        category,
+      }),
       against: names,
       blocking: false,
       source: 'demo-formulary',
@@ -278,10 +305,10 @@ export function screenPrescription(
 
 export type SafetyFailureReason = 'error' | 'timeout' | 'unreadable';
 
-export const SAFETY_FAILURE_META: Record<SafetyFailureReason, string> = {
-  error: 'The interaction check failed.',
-  timeout: 'The interaction check timed out.',
-  unreadable: 'The interaction check returned a result that could not be read.',
+export const SAFETY_FAILURE_KEY: Record<SafetyFailureReason, MessageKey> = {
+  error: 'pharmacy.safety.failure.error',
+  timeout: 'pharmacy.safety.failure.timeout',
+  unreadable: 'pharmacy.safety.failure.unreadable',
 };
 
 export interface CompletedSafetyVerdict {
@@ -409,7 +436,7 @@ export async function runSafetyCheck(
     subjectKey: key,
     attemptedAt: now().toISOString(),
     reason,
-    message: message ?? SAFETY_FAILURE_META[reason],
+    message: message ?? say(SAFETY_FAILURE_KEY[reason]),
   });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -556,13 +583,13 @@ export type SignBlockedReason =
   | 'blocking-warning'
   | 'unacknowledged';
 
-export const SIGN_BLOCKED_META: Record<SignBlockedReason, string> = {
-  'incomplete-draft': 'The prescription is not complete yet.',
-  'not-checked': 'The safety screen has not run for this prescription.',
-  'stale-check': 'The prescription changed after the last safety screen. Re-run the check.',
-  'check-failed': 'The safety screen could not complete, so this prescription cannot be signed.',
-  'blocking-warning': 'A blocking safety warning stands. Change the medication.',
-  'unacknowledged': 'Acknowledge every safety warning before signing.',
+export const SIGN_BLOCKED_KEY: Record<SignBlockedReason, MessageKey> = {
+  'incomplete-draft': 'pharmacy.signBlocked.incompleteDraft',
+  'not-checked': 'pharmacy.signBlocked.notChecked',
+  'stale-check': 'pharmacy.signBlocked.staleCheck',
+  'check-failed': 'pharmacy.signBlocked.checkFailed',
+  'blocking-warning': 'pharmacy.signBlocked.blockingWarning',
+  'unacknowledged': 'pharmacy.signBlocked.unacknowledged',
 };
 
 export type SignabilityResult =

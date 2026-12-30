@@ -12,6 +12,7 @@ import {
   SearchInput,
   Textarea,
 } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT, type TranslateFn } from '@/i18n';
 
 import type { CandidatesFailure, OversightFailure } from './api/oversight-failure';
@@ -104,12 +105,16 @@ export function ReassignDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Reassign ${appointment.reference}`}
-      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt, timeZone)} · currently with ${appointment.doctorName}`}
+      title={t('oversight.reassign.title', { reference: appointment.reference })}
+      description={t('oversight.reassign.description', {
+        visitType: visitTypeLabel(t, appointment.visitType),
+        when: formatSlot(appointment.startsAt, timeZone),
+        doctor: appointment.doctorName,
+      })}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             leadingIcon={ArrowRightLeft}
@@ -117,7 +122,7 @@ export function ReassignDialog({
             onClick={submit}
             disabled={targets.length === 0 || doctorId === ''}
           >
-            Reassign and notify
+            {t('oversight.reassign.confirm')}
           </Button>
         </>
       }
@@ -133,7 +138,7 @@ export function ReassignDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed')}
+            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : t('oversight.reassign.nothingChanged'))}
           >
             {error.message}
           </Alert>
@@ -176,7 +181,7 @@ export function ReassignDialog({
         ) : (
           <RadioGroup
             name="reassign-target"
-            label="Move to"
+            label={t('oversight.reassign.moveTo')}
             value={doctorId}
             onChange={setDoctorId}
           >
@@ -199,8 +204,8 @@ export function ReassignDialog({
         {targets.length > 0 ? (
           <>
             <Textarea
-              label="Why is this being moved?"
-              placeholder="e.g. Dr. Khalil is on emergency cover until Thursday and cannot keep this slot."
+              label={t('oversight.reassign.reason')}
+              placeholder={t('oversight.reassign.reasonPlaceholder')}
               rows={3}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -233,8 +238,8 @@ function describe({ department, onVacation, capacity }: ReassignTarget, t: Trans
   const { specialty, openSlotsToday, loadPercent, note } = capacity;
   const parts = [
     specialty,
-    `${String(openSlotsToday)} open ${openSlotsToday === 1 ? 'slot' : 'slots'} today`,
-    `${String(loadPercent)}% loaded`,
+    t('oversight.reassign.openSlots', { count: openSlotsToday }),
+    t('oversight.reassign.load', { percent: loadPercent }),
   ];
   if (note !== null) parts.push(note);
   return parts.join(' · ');

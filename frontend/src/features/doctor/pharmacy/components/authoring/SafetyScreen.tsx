@@ -65,17 +65,18 @@ function announcement(
   t: ReturnType<typeof useT>,
 ): string {
   const { phase, verdict } = props;
-  if (phase === 'running')
-    return 'Checking interactions. The prescription cannot be signed until this completes.';
+  if (phase === 'running') return t('pharmacy.safety.announce.running');
   if (verdict === null) return '';
   if (verdict.status === 'failed') {
-    return `${verdict.message} The prescription cannot be signed. Retry the check or save it as a draft.`;
+    return t('pharmacy.safety.announce.failed', { message: verdict.message });
   }
   if (verdict.warnings.length === 0) return t('rx.screen.announce.clean');
   const critical = verdict.warnings.filter((warning) => warning.severity === 'critical').length;
-  return `Safety screen complete. ${String(verdict.warnings.length)} warning${
-    verdict.warnings.length === 1 ? '' : 's'
-  } raised, ${String(critical)} critical. Review and acknowledge each one before signing. ${t('rx.dose.notChecked')}.`;
+  return t('pharmacy.safety.announce.warnings', {
+    count: verdict.warnings.length,
+    critical,
+    dose: t('rx.dose.notChecked'),
+  });
 }
 
 export function SafetyScreen(props: SafetyScreenProps) {
@@ -121,9 +122,9 @@ export function SafetyScreen(props: SafetyScreenProps) {
        * the card with no heading at all — which is how an h2 → h4 skip crept
        * in here before F-17's rule was re-checked against the live DOM.
        */
-      title="Safety screen"
+      title={t('pharmacy.safety.title')}
       headingAs="h3"
-      subtitle="Allergy conflicts, drug–drug interactions, and duplicate therapy, screened against this hospital's record of the patient."
+      subtitle={t('pharmacy.safety.subtitle')}
       // Never the success tone: the dose is not part of the screen (#483).
       tone={failed || blocking.length > 0 ? 'error' : 'none'}
     >
@@ -135,7 +136,7 @@ export function SafetyScreen(props: SafetyScreenProps) {
       {/* Focus target while the screen blocks. Not a heading — the card's
           own h3 is the heading, and a second one would skip a level. */}
       <span ref={headingRef} tabIndex={-1} className="sr-only">
-        Safety screen
+        {t('pharmacy.safety.title')}
       </span>
 
       <Stack gap={4}>
@@ -144,11 +145,13 @@ export function SafetyScreen(props: SafetyScreenProps) {
             className="flex items-center gap-3 rounded-surface border border-border bg-surface-sunken p-4"
             data-testid="safety-blocking"
           >
-            <Spinner size="sm" label="Checking interactions" />
+            <Spinner size="sm" label={t('pharmacy.safety.checkingLabel')} />
             <div>
-              <p className="text-body-sm font-medium text-text-primary">Checking interactions…</p>
+              <p className="text-body-sm font-medium text-text-primary">
+                {t('pharmacy.safety.checking')}
+              </p>
               <p className="text-caption text-text-secondary">
-                The prescription cannot be reviewed or signed until this check completes.
+                {t('pharmacy.safety.checkingBody')}
               </p>
             </div>
           </div>
@@ -156,30 +159,26 @@ export function SafetyScreen(props: SafetyScreenProps) {
 
         {failed && verdict.status === 'failed' ? (
           <>
-            <Alert
-              variant="error"
-              critical
-              title="Interaction check unavailable — this prescription cannot be signed right now"
-            >
+            <Alert variant="error" critical title={t('pharmacy.safety.failedTitle')}>
               <Stack gap={2}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status="critical" label="Check failed" />
+                  <StatusBadge status="critical" label={t('pharmacy.safety.failedBadge')} />
                   <StatusBadge
                     status="info"
-                    label={verdict.reason === 'timeout' ? 'Timed out' : 'No usable result'}
+                    label={t(
+                      verdict.reason === 'timeout'
+                        ? 'pharmacy.safety.timedOut'
+                        : 'pharmacy.safety.noResult',
+                    )}
                   />
                 </div>
-                <p>
-                  {verdict.message} A prescription is only signable on a completed screen, so
-                  signing stays unavailable until this check succeeds. Retry it, or keep the work as
-                  a draft and come back.
-                </p>
+                <p>{t('pharmacy.safety.failedBody', { message: verdict.message })}</p>
               </Stack>
             </Alert>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={onRetry}>Retry check</Button>
+              <Button onClick={onRetry}>{t('pharmacy.safety.retry')}</Button>
               <Button variant="secondary" onClick={onSaveDraft} loading={savingDraft}>
-                Save as draft
+                {t('pharmacy.new.saveDraft')}
               </Button>
             </div>
           </>
@@ -197,7 +196,7 @@ export function SafetyScreen(props: SafetyScreenProps) {
                 label={
                   completed.warnings.length === 0
                     ? t('rx.screen.clean.badge')
-                    : `Checked — ${String(completed.warnings.length)} warning${completed.warnings.length === 1 ? '' : 's'}`
+                    : t('pharmacy.safety.checkedWarnings', { count: completed.warnings.length })
                 }
               />
               {evidence.isDemo ? <StatusBadge status="info" label={t(evidence.labelKey)} /> : null}
@@ -215,9 +214,7 @@ export function SafetyScreen(props: SafetyScreenProps) {
 
             {completed.warnings.length === 0 ? (
               <Alert variant="info" title={t('rx.screen.clean.title')}>
-                No allergy conflict, interaction, or duplicate therapy was found against the
-                allergies and active medications in this hospital&apos;s record of the patient.
-                Older visit records with no known hospital are not part of this check.
+                {t('pharmacy.safety.cleanBody')}
               </Alert>
             ) : (
               <Stack gap={3}>
@@ -243,9 +240,11 @@ export function SafetyScreen(props: SafetyScreenProps) {
 
             {blocking.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={onChangeMedication}>Change medication</Button>
+                <Button onClick={onChangeMedication}>
+                  {t('pharmacy.safety.changeMedication')}
+                </Button>
                 <Button variant="secondary" onClick={onSaveDraft} loading={savingDraft}>
-                  Save as draft
+                  {t('pharmacy.new.saveDraft')}
                 </Button>
               </div>
             ) : null}
@@ -254,15 +253,15 @@ export function SafetyScreen(props: SafetyScreenProps) {
               <Textarea
                 label={
                   pastCritical
-                    ? 'Reason for proceeding past a critical warning'
-                    : 'Reason for proceeding past these warnings'
+                    ? t('pharmacy.safety.reasonCritical')
+                    : t('pharmacy.safety.reasonWarnings')
                 }
                 required
                 rows={2}
                 value={acknowledgmentReason}
                 onChange={(event) => onReasonChange(event.target.value)}
-                placeholder="e.g. Benefit outweighs the risk; INR monitoring arranged weekly."
-                helperText="Recorded on the prescription and audit-logged. Required before signing past these warnings."
+                placeholder={t('pharmacy.safety.reasonPlaceholder')}
+                helperText={t('pharmacy.safety.reasonHint')}
               />
             ) : null}
 

@@ -6,6 +6,7 @@ import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Stack } from '@/components/layout';
 import { Badge, Button, IconButton, Input, Modal, Select, Textarea } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import {
   useCreateScheduleMutation,
@@ -30,23 +31,24 @@ import { reportsService } from '../service';
  * no email is actually sent.
  */
 
-const FREQUENCY_LABEL: Record<ScheduleFrequency, string> = {
-  daily: 'Daily',
-  weekly: 'Weekly',
-  monthly: 'Monthly',
+const FREQUENCY_LABEL_KEY: Record<ScheduleFrequency, MessageKey> = {
+  daily: 'reports.schedule.daily',
+  weekly: 'reports.schedule.weekly',
+  monthly: 'reports.schedule.monthly',
 };
 
 export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly ScheduledReport[] }) {
   const { toast } = useToast();
+  const t = useT();
   const toggleStatus = useToggleScheduleStatusMutation();
   const deleteSchedule = useDeleteScheduleMutation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const delivered = reportsService.capabilities.scheduleDelivery;
-  const failed = (title: string) => (error: Error) =>
+  const failed = (title: MessageKey) => (error: Error) =>
     toast({
       variant: 'error',
-      title,
-      description: writeRefusal(error) ?? 'Nothing was changed. Please try again.',
+      title: t(title),
+      description: writeRefusal(error) ?? t('reports.nothingChanged'),
     });
 
   return (
@@ -59,7 +61,9 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
           >
             <CalendarClock className="h-4 w-4" strokeWidth={1.75} />
           </span>
-          <h3 className="text-h5 font-semibold text-text-primary">Scheduled reports</h3>
+          <h3 className="text-h5 font-semibold text-text-primary">
+            {t('reports.schedule.title')}
+          </h3>
         </div>
         <Button
           variant="secondary"
@@ -67,26 +71,26 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
           leadingIcon={Plus}
           onClick={() => setDialogOpen(true)}
         >
-          New schedule
+          {t('reports.schedule.new')}
         </Button>
       </div>
 
       {delivered ? null : (
         <p className="mb-3 rounded-surface bg-surface-sunken p-3 text-body-sm text-text-secondary">
-          Schedules are saved on the Medora server, but reports are not sent yet — the server has no
-          way to deliver them to recipients. Nothing will arrive by email.
+          {t('reports.schedule.notDelivered')}
         </p>
       )}
 
       {scheduled.length === 0 ? (
         <p className="text-body-sm text-text-secondary">
           {delivered
-            ? 'No scheduled reports. Create one to deliver analytics automatically.'
-            : 'No scheduled reports.'}
+            ? t('reports.schedule.emptyDelivered')
+            : t('reports.schedule.empty')}
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {scheduled.map((schedule) => {
+            const format = EXPORT_FORMATS.find((f) => f.id === schedule.format);
             const lastRun = schedule.history[0];
             return (
               <li key={schedule.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
@@ -96,23 +100,24 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
                       {schedule.name}
                     </span>
                     <Badge variant={schedule.status === 'active' ? 'success' : 'neutral'} dot>
-                      {schedule.status === 'active' ? 'Active' : 'Paused'}
+                      {t(
+                        schedule.status === 'active'
+                          ? 'reports.schedule.active'
+                          : 'reports.schedule.paused',
+                      )}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-caption text-text-tertiary">
                     {[
-                      FREQUENCY_LABEL[schedule.frequency],
-                      EXPORT_FORMATS.find((f) => f.id === schedule.format)?.label ??
-                        schedule.format,
-                      `${String(schedule.recipients.length)} ${
-                        schedule.recipients.length === 1 ? 'recipient' : 'recipients'
-                      }`,
+                      t(FREQUENCY_LABEL_KEY[schedule.frequency]),
+                      format ? t(format.labelKey) : schedule.format,
+                      t('reports.schedule.recipientCount', { count: schedule.recipients.length }),
                     ].join(' · ')}
                   </p>
                   <p className="mt-0.5 text-caption text-text-tertiary">
-                    {delivered
-                      ? `Next run ${formatDateTime(schedule.nextRunAt)}`
-                      : `Due ${formatDateTime(schedule.nextRunAt)} · not sent while delivery is unavailable`}
+                    {t(delivered ? 'reports.schedule.nextRun' : 'reports.schedule.dueNotSent', {
+                      when: formatDateTime(schedule.nextRunAt),
+                    })}
                   </p>
                   {lastRun ? (
                     <p className="mt-1 flex items-center gap-1 text-caption text-text-tertiary">
@@ -129,29 +134,39 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
                           aria-hidden="true"
                         />
                       )}
-                      {`Last ${lastRun.status === 'sent' ? 'sent' : 'failed'} ${formatDateTime(lastRun.at)}`}
+                      {t(
+                        lastRun.status === 'sent'
+                          ? 'reports.schedule.lastSent'
+                          : 'reports.schedule.lastFailed',
+                        { when: formatDateTime(lastRun.at) },
+                      )}
                     </p>
                   ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <IconButton
                     icon={schedule.status === 'active' ? Pause : Play}
-                    aria-label={schedule.status === 'active' ? 'Pause schedule' : 'Resume schedule'}
+                    aria-label={t(
+                      schedule.status === 'active'
+                        ? 'reports.schedule.pause'
+                        : 'reports.schedule.resume',
+                    )}
                     size="sm"
                     onClick={() =>
                       toggleStatus.mutate(schedule.id, {
-                        onError: failed('Could not change the schedule'),
+                        onError: failed('reports.schedule.changeFailed'),
                       })
                     }
                   />
                   <IconButton
                     icon={Trash2}
-                    aria-label="Delete schedule"
+                    aria-label={t('reports.schedule.delete')}
                     size="sm"
                     onClick={() =>
                       deleteSchedule.mutate(schedule.id, {
-                        onSuccess: () => toast({ variant: 'success', title: 'Schedule deleted' }),
-                        onError: failed('Could not delete the schedule'),
+                        onSuccess: () =>
+                          toast({ variant: 'success', title: t('reports.schedule.deleted') }),
+                        onError: failed('reports.schedule.deleteFailed'),
                       })
                     }
                   />
@@ -167,7 +182,7 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
         onClose={() => setDialogOpen(false)}
         onCreated={() => {
           setDialogOpen(false);
-          toast({ variant: 'success', title: 'Schedule created' });
+          toast({ variant: 'success', title: t('reports.schedule.created') });
         }}
       />
     </div>
@@ -185,6 +200,7 @@ function ScheduleDialog({
 }) {
   const createMutation = useCreateScheduleMutation();
   const { toast } = useToast();
+  const t = useT();
   const { user } = useAuth();
   // The signed-in doctor's own address — never a seeded one.
   const ownEmail = user?.email ?? '';
@@ -214,8 +230,8 @@ function ScheduleDialog({
         onError: () =>
           toast({
             variant: 'error',
-            title: 'Could not create the schedule',
-            description: 'Check the name and that every recipient is a valid email address.',
+            title: t('reports.schedule.createFailed'),
+            description: t('reports.schedule.createFailedBody'),
           }),
       },
     );
@@ -225,64 +241,64 @@ function ScheduleDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="New scheduled report"
+      title={t('reports.schedule.dialogTitle')}
       description={
         delivered
-          ? 'Deliver an analytics report automatically on a recurring schedule.'
-          : 'Save a recurring report. The server keeps it, but does not send reports yet.'
+          ? t('reports.schedule.dialogDelivered')
+          : t('reports.schedule.dialogStored')
       }
       size="md"
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={createMutation.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} disabled={!valid} loading={createMutation.isPending}>
-            Create schedule
+            {t('reports.schedule.create')}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
         <Input
-          label="Report name"
+          label={t('reports.saved.name')}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Weekly revenue report"
+          placeholder={t('reports.schedule.namePlaceholder')}
         />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
-            label="Category"
+            label={t('reports.schedule.category')}
             value={category}
             onChange={(value) => setCategory(value as ReportCategory)}
-            options={REPORT_CATEGORIES.map((c) => ({ value: c.id, label: c.label }))}
+            options={REPORT_CATEGORIES.map((c) => ({ value: c.id, label: t(c.labelKey) }))}
           />
           <Select
-            label="Frequency"
+            label={t('reports.schedule.frequency')}
             value={frequency}
             onChange={(value) => setFrequency(value as ScheduleFrequency)}
             options={[
-              { value: 'daily', label: 'Daily' },
-              { value: 'weekly', label: 'Weekly' },
-              { value: 'monthly', label: 'Monthly' },
+              { value: 'daily', label: t('reports.schedule.daily') },
+              { value: 'weekly', label: t('reports.schedule.weekly') },
+              { value: 'monthly', label: t('reports.schedule.monthly') },
             ]}
           />
         </div>
         <Select
-          label="Format"
+          label={t('reports.schedule.format')}
           value={format}
           onChange={(value) => setFormat(value as ScheduleInput['format'])}
           options={EXPORT_FORMATS.filter((f) => f.id !== 'print').map((f) => ({
             value: f.id,
-            label: f.label,
+            label: t(f.labelKey),
           }))}
         />
         <Textarea
-          label="Recipients"
+          label={t('reports.schedule.recipients')}
           value={recipients}
           onChange={(event) => setRecipients(event.target.value)}
           rows={2}
-          helperText="Comma- or newline-separated email addresses."
+          helperText={t('reports.schedule.recipientsHelp')}
         />
       </Stack>
     </Modal>

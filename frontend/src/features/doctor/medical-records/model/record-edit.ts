@@ -1,3 +1,4 @@
+import { activeT as t } from './localize';
 import {
   RECORD_EDIT_REASON_MAX,
   RECORD_PLAN_STEP_MAX,
@@ -121,31 +122,31 @@ export interface RecordEditIssues {
 }
 
 const narrativeIssue = (value: string) =>
-  value.trim() === '' ? 'Required — the record cannot be left without it' : undefined;
+  value.trim() === '' ? t('records.edit.issue.narrative') : undefined;
 
 /** Every rule the server would refuse, plus one it would not: a follow-up before the visit. */
 export function editIssuesOf(form: RecordEditForm, reason: string): RecordEditIssues {
   const plan: Record<string, string> = {};
   for (const step of form.treatmentPlan) {
     const text = step.text.trim();
-    if (text === '') plan[step.id] = 'Write the step, or remove it';
+    if (text === '') plan[step.id] = t('records.edit.issue.stepEmpty');
     else if (text.length > RECORD_PLAN_STEP_MAX) {
-      plan[step.id] = `Keep each step to ${String(RECORD_PLAN_STEP_MAX)} characters`;
+      plan[step.id] = t('records.edit.issue.stepLong', { max: RECORD_PLAN_STEP_MAX });
     }
   }
   return {
     reason:
       reason.trim().length > RECORD_EDIT_REASON_MAX
-        ? `Keep it to ${String(RECORD_EDIT_REASON_MAX)} characters`
+        ? t('records.edit.issue.reasonLong', { max: RECORD_EDIT_REASON_MAX })
         : undefined,
-    visitDate: form.visitDate === '' ? 'Enter the visit date' : undefined,
+    visitDate: form.visitDate === '' ? t('records.edit.issue.visitDate') : undefined,
     chiefComplaint: narrativeIssue(form.chiefComplaint),
     historyOfPresentIllness: narrativeIssue(form.historyOfPresentIllness),
     physicalExamination: narrativeIssue(form.physicalExamination),
     // Both are `YYYY-MM-DD`, so the string order is the calendar order.
     followUpDate:
       form.followUpDate !== '' && form.visitDate !== '' && form.followUpDate < form.visitDate
-        ? 'The follow-up cannot be before the visit'
+        ? t('records.edit.issue.followUpBeforeVisit')
         : undefined,
     treatmentPlan: plan,
   };

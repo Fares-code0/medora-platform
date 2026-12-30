@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { Alert } from '@/components/feedback';
 import { Button } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
@@ -94,6 +95,7 @@ function CountedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
 }
 
 function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
+  const t = useT();
   const document = useOversightDocument();
   const now = Date.now();
 
@@ -109,16 +111,16 @@ function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
 
   if (document.isLoading) {
     return (
-      <Alert variant="info" title="Checking their diary…">
-        Counting the appointments this would affect.
+      <Alert variant="info" title={t('adminx.impact.checking')}>
+        {t('admin.suspendImpact.checking.body')}
       </Alert>
     );
   }
 
   if (affected.length === 0) {
     return (
-      <Alert variant="info" title="Nothing in their diary">
-        {doctorName} has no upcoming appointments, so no patient needs rebooking.
+      <Alert variant="info" title={t('adminx.impact.none')}>
+        {t('admin.suspendImpact.none.body', { name: doctorName })}
       </Alert>
     );
   }
@@ -126,22 +128,21 @@ function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
   const shown = affected.slice(0, 4);
 
   return (
-    <Alert variant="warning" title="Their appointments will require reassignment">
+    <Alert variant="warning" title={t('adminx.impact.title')}>
       <span className="block">
-        {affected.length} upcoming appointment{affected.length === 1 ? '' : 's'} affected. Suspending{' '}
-        {doctorName} does not move them — each one still needs a doctor.
+        {t('adminx.impact.body', { count: affected.length, name: doctorName })}
       </span>
 
       <ul className="mt-2 flex flex-col gap-0.5">
         {shown.map((appointment) => (
           <li key={appointment.id} className="text-caption text-text-secondary">
             <span className="font-medium">{appointment.reference}</span> ·{' '}
-            {formatSlot(appointment.startsAt)} · {appointment.visitType}
+            {formatSlot(appointment.startsAt)} · {visitTypeLabel(t, appointment.visitType)}
           </li>
         ))}
         {affected.length > shown.length ? (
           <li className="text-caption text-text-tertiary">
-            and {affected.length - shown.length} more
+            {t('adminx.impact.more', { count: affected.length - shown.length })}
           </li>
         ) : null}
       </ul>
@@ -151,7 +152,7 @@ function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
         className="mt-2 inline-flex items-center gap-1.5 text-caption font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
-        Reassign them first
+        {t('adminx.impact.reassign')}
       </Link>
     </Alert>
   );

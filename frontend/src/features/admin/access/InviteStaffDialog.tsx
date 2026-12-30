@@ -4,8 +4,9 @@ import { Send } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Input, Modal, Select } from '@/components/ui';
+import { useT } from '@/i18n';
 
-import { PLATFORM_ROLE_LABEL } from '../permissions';
+import { PLATFORM_ROLE_LABEL_KEY } from '../permissions';
 
 import { INVITABLE_ROLES, type InvitableRole } from './access-service';
 
@@ -18,11 +19,6 @@ import { INVITABLE_ROLES, type InvitableRole } from './access-service';
  * the account can sign in. Doctors are not invited here: they register
  * themselves and are verified from the Doctors screen.
  */
-const ROLE_OPTIONS = INVITABLE_ROLES.map((role) => ({
-  value: role,
-  label: PLATFORM_ROLE_LABEL[role],
-}));
-
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function InviteStaffDialog({
@@ -39,6 +35,7 @@ export function InviteStaffDialog({
   onClose: () => void;
   onConfirm: (email: string, role: InvitableRole) => void;
 }) {
+  const t = useT();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<InvitableRole>('reception');
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
@@ -54,11 +51,11 @@ export function InviteStaffDialog({
   const submit = () => {
     const address = email.trim();
     if (address.length === 0) {
-      setEmailError('Enter an email address.');
+      setEmailError(t('adminx.invite.enterEmail'));
       return;
     }
     if (!EMAIL.test(address)) {
-      setEmailError('Enter a valid email address.');
+      setEmailError(t('adminx.invite.validEmail'));
       return;
     }
     setEmailError(undefined);
@@ -69,15 +66,15 @@ export function InviteStaffDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Invite a staff member"
-      description="They receive a link to set their own password. Nobody else ever sees it."
+      title={t('adminx.invite.title')}
+      description={t('adminx.invite.body')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button leadingIcon={Send} loading={submitting} onClick={submit}>
-            Send invitation
+            {t('adminDoctors.invite.send')}
           </Button>
         </>
       }
@@ -91,14 +88,14 @@ export function InviteStaffDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="No invitation was sent">
+          <Alert variant="error" title={t('adminx.invite.nothingSent')}>
             {error}
           </Alert>
         ) : null}
 
         <Input
           type="email"
-          label="Work email"
+          label={t('adminDoctors.invite.email')}
           placeholder="name@medora.health"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -107,17 +104,18 @@ export function InviteStaffDialog({
         />
 
         <Select
-          label="Role"
-          options={ROLE_OPTIONS}
+          label={t('adminx.invite.role')}
+          options={INVITABLE_ROLES.map((code) => ({
+            value: code,
+            label: t(PLATFORM_ROLE_LABEL_KEY[code]),
+          }))}
           value={role}
           onChange={(value) => setRole(value as InvitableRole)}
         />
 
         <p className="text-caption text-text-secondary">
-          {role === 'admin'
-            ? 'An administrator must enrol an authenticator app while accepting, before the account can sign in.'
-            : 'Their account starts with the role’s permissions from the matrix.'}{' '}
-          Doctors register themselves and are verified from the Doctors screen.
+          {t(role === 'admin' ? 'adminx.invite.adminNote' : 'adminx.invite.roleNote')}{' '}
+          {t('adminx.invite.doctorsNote')}
         </p>
       </form>
     </Modal>

@@ -4,6 +4,7 @@ import { Database, Download, ShieldCheck, Trash2, TriangleAlert } from 'lucide-r
 
 import { useAuth, useDoctorProfile, useToast } from '@/app/providers';
 import { Button, ConfirmationDialog, Switch } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import { useSettingsQuery, useUpdatePrivacyMutation } from '../api/useSettingsQueries';
 import { SettingsCard } from '../components/SettingsCard';
@@ -31,32 +32,33 @@ import { settingsService } from '../service';
 
 const TOGGLES: readonly {
   key: keyof PrivacySettings;
-  title: string;
-  description: string;
+  titleKey: MessageKey;
+  descriptionKey: MessageKey;
 }[] = [
   {
     key: 'dataSharing',
-    title: 'Share profile with in-network providers',
-    description: 'Let other Medora providers see your professional profile for referrals.',
+    titleKey: 'settings.privacy.sharing',
+    descriptionKey: 'settings.privacy.sharingBody',
   },
   {
     key: 'analytics',
-    title: 'Product analytics',
-    description: 'Help improve Medora with anonymous usage analytics.',
+    titleKey: 'settings.privacy.analytics',
+    descriptionKey: 'settings.privacy.analyticsBody',
   },
   {
     key: 'cookies',
-    title: 'Functional cookies',
-    description: 'Remember preferences and keep you signed in across visits.',
+    titleKey: 'settings.privacy.cookies',
+    descriptionKey: 'settings.privacy.cookiesBody',
   },
   {
     key: 'aiDataUsage',
-    title: 'AI model improvement',
-    description: 'Allow de-identified interactions to improve AI assistance. Off by default.',
+    titleKey: 'settings.privacy.ai',
+    descriptionKey: 'settings.privacy.aiBody',
   },
 ];
 
 export function PrivacySection({ document }: { document: SettingsDocument }) {
+  const t = useT();
   const { toast } = useToast();
   const { user } = useAuth();
   const { profile } = useDoctorProfile();
@@ -70,14 +72,13 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
 
   const save = () => {
     updatePrivacy.mutate(draft, {
-      onSuccess: () => toast({ variant: 'success', title: 'Privacy preferences saved' }),
+      onSuccess: () => toast({ variant: 'success', title: t('settings.privacy.saved') }),
       onError: (error) => {
         if (error instanceof SettingsConflictError) {
           toast({
             variant: 'error',
-            title: 'Your privacy settings changed elsewhere',
-            description:
-              'Nothing was saved. The current settings are shown — review them and save again.',
+            title: t('settings.privacy.conflict'),
+            description: t('settings.privacy.conflictBody'),
           });
           // Re-read, then show what is stored. The draft must be replaced
           // explicitly: when the stored consents equal the ones this screen
@@ -88,7 +89,11 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
           });
           return;
         }
-        toast({ variant: 'error', title: 'Could not save', description: 'Please try again.' });
+        toast({
+          variant: 'error',
+          title: t('settings.couldNotSave'),
+          description: t('settings.tryAgain'),
+        });
       },
     });
   };
@@ -109,7 +114,11 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
     anchor.download = 'medora-my-data.json';
     anchor.click();
     URL.revokeObjectURL(url);
-    toast({ variant: 'success', title: 'Export started', description: 'medora-my-data.json' });
+    toast({
+      variant: 'success',
+      title: t('settings.privacy.exportStarted'),
+      description: 'medora-my-data.json',
+    });
   };
 
   return (
@@ -121,19 +130,19 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
         }}
       >
         <SettingsCard
-          title="Data sharing"
-          description="Control how your data is used across Medora."
+          title={t('settings.privacy.title')}
+          description={t('settings.privacy.description')}
           icon={ShieldCheck}
         >
           <SettingsRowList>
             {TOGGLES.map((toggle) => (
               <SettingsRow
                 key={toggle.key}
-                title={toggle.title}
-                description={toggle.description}
+                title={t(toggle.titleKey)}
+                description={t(toggle.descriptionKey)}
                 control={
                   <Switch
-                    aria-label={toggle.title}
+                    aria-label={t(toggle.titleKey)}
                     checked={draft[toggle.key]}
                     onCheckedChange={(checked) => patch({ [toggle.key]: checked })}
                   />
@@ -151,16 +160,16 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
       </form>
 
       <SettingsCard
-        title="Your data"
-        description="Export a copy of your account data at any time."
+        title={t('settings.privacy.yourData')}
+        description={t('settings.privacy.yourDataBody')}
         icon={Database}
       >
         <SettingsRow
-          title="Download my data"
-          description="A JSON file with your profile, preferences, and integrations."
+          title={t('settings.privacy.downloadData')}
+          description={t('settings.privacy.downloadDataBody')}
           control={
             <Button variant="secondary" size="sm" leadingIcon={Download} onClick={downloadData}>
-              Download
+              {t('settings.privacy.download')}
             </Button>
           }
         />
@@ -177,9 +186,11 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
               <TriangleAlert className="h-4 w-4" strokeWidth={1.75} />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-h5 font-semibold text-text-primary">Delete account</h2>
+              <h2 className="text-h5 font-semibold text-text-primary">
+                {t('settings.privacy.delete')}
+              </h2>
               <p className="mt-0.5 max-w-prose text-body-sm text-text-secondary">
-                Permanently remove your account and all associated data. This cannot be undone.
+                {t('settings.privacy.deleteBody')}
               </p>
               <div className="mt-3">
                 <Button
@@ -188,7 +199,7 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
                   leadingIcon={Trash2}
                   onClick={() => setConfirmDelete(true)}
                 >
-                  Delete my account
+                  {t('settings.privacy.deleteMine')}
                 </Button>
               </div>
             </div>
@@ -203,13 +214,13 @@ export function PrivacySection({ document }: { document: SettingsDocument }) {
           setConfirmDelete(false);
           toast({
             variant: 'info',
-            title: 'Deletion is disabled in the demo',
-            description: 'No data was removed. This flow is UI-only in Medora’s mock environment.',
+            title: t('settings.privacy.deleteDisabled'),
+            description: t('settings.privacy.deleteDisabledBody'),
           });
         }}
-        title="Delete your account?"
-        description="This permanently deletes your profile, preferences, and history. This action cannot be undone."
-        confirmLabel="Delete account"
+        title={t('settings.privacy.deleteConfirm')}
+        description={t('settings.privacy.deleteConfirmBody')}
+        confirmLabel={t('settings.privacy.delete')}
       />
     </div>
   );

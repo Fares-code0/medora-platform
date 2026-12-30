@@ -13,6 +13,7 @@
 import type { StatusKind } from '@/components/patterns';
 import type { BadgeVariant } from '@/components/ui';
 import { formatDateWith, formatLocale, translate, wallClockIn } from '@/i18n';
+import type { Locale, MessageKey } from '@/i18n';
 
 import type {
   CancelCategory,
@@ -26,6 +27,21 @@ import type {
   PlatformDoctor,
   ReassignTarget,
 } from './oversight.types';
+
+/**
+ * A label map whose values are read in the active language each time they are
+ * read, for the maps below that are looked up by value outside a component.
+ */
+function localized<K extends string>(keys: Readonly<Record<K, MessageKey>>): Record<K, string> {
+  const labels = {} as Record<K, string>;
+  for (const id of Object.keys(keys) as K[]) {
+    Object.defineProperty(labels, id, {
+      enumerable: true,
+      get: () => translate(formatLocale(), keys[id]),
+    });
+  }
+  return labels;
+}
 
 /* ── Thresholds ───────────────────────────────────────────────── */
 
@@ -59,19 +75,26 @@ export function ageInStateMs(appointment: OversightAppointment, now: number): nu
   return Math.max(0, now - since);
 }
 
-/** `2 d 4 h` · `26 h` · `45 min` — compact enough for a table cell. */
-export function formatAge(ms: number): string {
-  if (ms < 60_000) return 'just now';
+/**
+ * `2 d 4 h` · `26 h` · `45 min` — compact enough for a table cell. In the
+ * active language unless one is given (the export is always English).
+ */
+export function formatAge(ms: number, locale: Locale = formatLocale()): string {
+  const part = (unit: 'days' | 'hours' | 'minutes', count: number) =>
+    translate(locale, `oversight.age.${unit}`, { count });
+  const pair = (larger: string, smaller: string) =>
+    translate(locale, 'oversight.age.pair', { larger, smaller });
+  if (ms < 60_000) return translate(locale, 'oversight.age.now');
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return `${String(minutes)} min`;
+  if (minutes < 60) return part('minutes', minutes);
   const hours = Math.floor(minutes / 60);
   if (hours < 48) {
     const rest = minutes % 60;
-    return rest === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(rest)} min`;
+    return rest === 0 ? part('hours', hours) : pair(part('hours', hours), part('minutes', rest));
   }
   const days = Math.floor(hours / 24);
   const restHours = hours % 24;
-  return restHours === 0 ? `${String(days)} d` : `${String(days)} d ${String(restHours)} h`;
+  return restHours === 0 ? part('days', days) : pair(part('days', days), part('hours', restHours));
 }
 
 /**
@@ -149,12 +172,12 @@ export function summarize(
 
 /* ── Filtering ────────────────────────────────────────────────── */
 
-export const DATE_RANGE_LABEL: Record<DateRangeKey, string> = {
-  today: 'Today',
-  '7d': 'Next & last 7 days',
-  '30d': 'Next & last 30 days',
-  all: 'All dates',
-};
+export const DATE_RANGE_LABEL: Record<DateRangeKey, string> = localized({
+  today: 'appointments.calendar.today',
+  '7d': 'oversight.range.7d',
+  '30d': 'oversight.range.30d',
+  all: 'oversight.range.all',
+});
 
 /** Ranges are symmetric around now: oversight looks both ways. */
 function inRange(iso: string, range: DateRangeKey, now: number, zone: string | null): boolean {
@@ -291,11 +314,13 @@ export interface ReasonValidation {
 
 export function validateReason(reason: string): ReasonValidation {
   const trimmed = reason.trim();
-  if (trimmed.length === 0) return { ok: false, message: 'A written reason is required.' };
+  if (trimmed.length === 0) {
+    return { ok: false, message: translate(formatLocale(), 'shell.reason.required') };
+  }
   if (trimmed.length < REASON_MIN_LENGTH) {
     return {
       ok: false,
-      message: `Give at least ${String(REASON_MIN_LENGTH)} characters — this is read by whoever reviews the intervention.`,
+      message: translate(formatLocale(), 'oversight.reason.tooShort', { count: REASON_MIN_LENGTH }),
     };
   }
   return { ok: true };
@@ -307,11 +332,11 @@ export function validateReason(reason: string): ReasonValidation {
  * process rather than as one administrator's opinion.
  */
 export function nudgeMessage(appointment: OversightAppointment, now: number): string {
-  const age = formatAge(ageInStateMs(appointment, now));
-  return (
-    `${appointment.reference} (${appointment.visitType}) has been awaiting your response for ${age}. ` +
-    `Please confirm, propose another time, or decline so the patient can be rebooked.`
-  );
+  return translate(formatLocale(), 'oversight.nudge.message', {
+    reference: appointment.reference,
+    visitType: appointment.visitType,
+    age: formatAge(ageInStateMs(appointment, now)),
+  });
 }
 
 /* ── Utilization heatmap ──────────────────────────────────────── */
@@ -435,11 +460,13 @@ export const STATUS_KIND: Record<OversightStatus, StatusKind> = {
   'awaiting-patient': 'awaiting',
 };
 
-export const FLAG_LABEL: Record<OversightFlag, string> = {
-  'stuck-pending': 'Stuck pending',
-  'repeated-reschedules': 'Repeated reschedules',
-  'complaint-attached': 'Complaint attached',
+export const FLAG_LABEL_KEY: Record<OversightFlag, MessageKey> = {
+  'stuck-pending': 'oversight.flag.stuckPending',
+  'repeated-reschedules': 'oversight.flag.repeatedReschedules',
+  'complaint-attached': 'oversight.flag.complaintAttached',
 };
+
+export const FLAG_LABEL = localized(FLAG_LABEL_KEY);
 
 /*
  * `complaint-attached` was `ai`. A patient complaint is the opposite of
@@ -455,12 +482,12 @@ export const FLAG_VARIANT: Record<OversightFlag, BadgeVariant> = {
   'complaint-attached': 'error',
 };
 
-export const DELIVERY_LABEL: Record<string, string> = {
-  delivered: 'Delivered',
-  sent: 'Sent',
-  pending: 'Pending',
-  failed: 'Failed',
-};
+export const DELIVERY_LABEL: Record<string, string> = localized({
+  delivered: 'oversight.delivery.delivered',
+  sent: 'oversight.delivery.sent',
+  pending: 'oversight.delivery.pending',
+  failed: 'oversight.delivery.failed',
+});
 
 /**
  * Notification delivery is a lifecycle: queued → in flight → landed, or not.
@@ -478,54 +505,55 @@ export const DELIVERY_KIND: Record<string, StatusKind> = {
   failed: 'critical',
 };
 
-export const EVENT_LABEL: Record<string, string> = {
-  requested: 'Requested',
-  confirmed: 'Confirmed',
-  rescheduled: 'Rescheduled',
-  nudged: 'Reminder recorded',
-  reassigned: 'Reassigned',
-  cancelled: 'Cancelled',
-  'cancelled-administratively': 'Cancelled administratively',
-  completed: 'Completed',
-  'no-show': 'Marked no-show',
-};
+export const EVENT_LABEL: Record<string, string> = localized({
+  requested: 'oversight.event.requested',
+  confirmed: 'appointmentStatus.confirmed',
+  rescheduled: 'appointmentStatus.rescheduled',
+  nudged: 'oversight.event.nudged',
+  reassigned: 'oversight.event.reassigned',
+  cancelled: 'appointmentStatus.cancelled',
+  'cancelled-administratively': 'oversight.event.cancelledAdministratively',
+  completed: 'appointmentStatus.completed',
+  'no-show': 'oversight.event.noShow',
+});
 
 export interface CancelCategoryMeta {
   readonly id: CancelCategory;
-  readonly label: string;
-  readonly description: string;
+  readonly labelKey: MessageKey;
+  readonly descriptionKey: MessageKey;
 }
 
 export const CANCEL_CATEGORIES: readonly CancelCategoryMeta[] = [
   {
     id: 'doctor-unavailable',
-    label: 'Doctor unavailable',
-    description: 'Illness, emergency, or leave with no colleague able to take the slot.',
+    labelKey: 'oversight.cancelCategory.doctorUnavailable',
+    descriptionKey: 'oversight.cancelCategory.doctorUnavailable.body',
   },
   {
     id: 'clinic-closure',
-    label: 'Clinic closure',
-    description: 'Holiday, facility issue, or an unplanned closure of the department.',
+    labelKey: 'oversight.cancelCategory.clinicClosure',
+    descriptionKey: 'oversight.cancelCategory.clinicClosure.body',
   },
   {
     id: 'duplicate-booking',
-    label: 'Duplicate booking',
-    description: 'The same visit exists twice; the surviving booking stays.',
+    labelKey: 'oversight.cancelCategory.duplicateBooking',
+    descriptionKey: 'oversight.cancelCategory.duplicateBooking.body',
   },
   {
     id: 'policy-breach',
-    label: 'Policy breach',
-    description: 'The booking breaks a scheduling or eligibility policy.',
+    labelKey: 'oversight.cancelCategory.policyBreach',
+    descriptionKey: 'oversight.cancelCategory.policyBreach.body',
   },
   {
     id: 'patient-safety',
-    label: 'Patient safety',
-    description: 'Cancelled on clinical or safety grounds, with follow-up arranged.',
+    labelKey: 'oversight.cancelCategory.patientSafety',
+    descriptionKey: 'oversight.cancelCategory.patientSafety.body',
   },
 ];
 
 export function cancelCategoryLabel(id: CancelCategory): string {
-  return CANCEL_CATEGORIES.find((entry) => entry.id === id)?.label ?? id;
+  const meta = CANCEL_CATEGORIES.find((entry) => entry.id === id);
+  return meta === undefined ? id : translate(formatLocale(), meta.labelKey);
 }
 
 /**

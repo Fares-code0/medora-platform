@@ -1,4 +1,5 @@
 import type { Patient } from '@/features/shared-domain/patient-identity';
+import type { MessageKey, MessageParams, TranslateFn } from '@/i18n';
 
 import type { Formulary, MedicationSpec } from './catalogue';
 import type { MedicationRoute, PrescriptionPatientSnapshot } from './types';
@@ -21,15 +22,31 @@ export type AuthoringStepId = 'patient' | 'medication' | 'dosage' | 'review';
 
 export interface AuthoringStepMeta {
   readonly id: AuthoringStepId;
-  readonly label: string;
-  readonly caption: string;
+  readonly labelKey: MessageKey;
+  readonly captionKey: MessageKey;
 }
 
 export const AUTHORING_STEPS: readonly AuthoringStepMeta[] = [
-  { id: 'patient', label: 'Patient', caption: 'Who is this prescription for?' },
-  { id: 'medication', label: 'Medication', caption: 'Choose the drug and strength.' },
-  { id: 'dosage', label: 'Dosage', caption: 'Dose, schedule, duration, and instructions.' },
-  { id: 'review', label: 'Review & sign', caption: 'Confirm the safety screen, then sign.' },
+  {
+    id: 'patient',
+    labelKey: 'pharmacy.steps.patient',
+    captionKey: 'pharmacy.steps.patient.caption',
+  },
+  {
+    id: 'medication',
+    labelKey: 'pharmacy.steps.medication',
+    captionKey: 'pharmacy.steps.medication.caption',
+  },
+  {
+    id: 'dosage',
+    labelKey: 'pharmacy.steps.dosage',
+    captionKey: 'pharmacy.steps.dosage.caption',
+  },
+  {
+    id: 'review',
+    labelKey: 'pharmacy.steps.review',
+    captionKey: 'pharmacy.steps.review.caption',
+  },
 ];
 
 export const AUTHORING_STEP_IDS: readonly AuthoringStepId[] = AUTHORING_STEPS.map(
@@ -168,7 +185,9 @@ export function suggestedInstructions(
 export interface FieldIssue {
   /** Field key, so a step can put the message on the control that owns it. */
   readonly field: string;
-  readonly message: string;
+  /** A message key; the step renders it, with `params`, in the active language. */
+  readonly message: MessageKey;
+  readonly params?: MessageParams;
 }
 
 export interface StepValidation {
@@ -177,13 +196,23 @@ export interface StepValidation {
   readonly valid: boolean;
 }
 
+/** The message for `field`, in the reader's language, or undefined when it has none. */
+export function issueMessage(
+  t: TranslateFn,
+  validation: StepValidation,
+  field: string,
+): string | undefined {
+  const issue = validation.issues.find((entry) => entry.field === field);
+  return issue === undefined ? undefined : t(issue.message, issue.params);
+}
+
 const MAX_DURATION_DAYS = 365;
 const MAX_QUANTITY = 1000;
 const MAX_REFILLS = 11;
 
 function validatePatient(draft: PrescriptionDraft): readonly FieldIssue[] {
   if (draft.patient === null) {
-    return [{ field: 'patient', message: 'Select the patient this prescription is for.' }];
+    return [{ field: 'patient', message: 'pharmacy.issue.patient' }];
   }
   return [];
 }
@@ -191,15 +220,15 @@ function validatePatient(draft: PrescriptionDraft): readonly FieldIssue[] {
 function validateMedication(draft: PrescriptionDraft, formulary: Formulary): readonly FieldIssue[] {
   const { medication } = draft;
   if (medication === null) {
-    return [{ field: 'medication', message: 'Choose a medication from the formulary.' }];
+    return [{ field: 'medication', message: 'pharmacy.issue.medication' }];
   }
 
   const spec = findMedicationSpec(medication.genericName, formulary);
   if (spec === null) {
-    return [{ field: 'medication', message: 'That medication is not in the formulary.' }];
+    return [{ field: 'medication', message: 'pharmacy.issue.medicationUnknown' }];
   }
   if (!spec.strengths.includes(medication.strength)) {
-    return [{ field: 'strength', message: `Choose a strength stocked for ${spec.name}.` }];
+    return [{ field: 'strength', message: 'pharmacy.issue.strength', params: { name: spec.name } }];
   }
   return [];
 }
@@ -210,38 +239,38 @@ function validateDosage(draft: PrescriptionDraft, formulary: Formulary): readonl
   const { frequency, durationDays, quantity, refillsAllowed, instructions } = draft.dosage;
 
   if (frequency === null || frequency.trim() === '') {
-    issues.push({ field: 'frequency', message: 'Choose how often the patient takes it.' });
+    issues.push({ field: 'frequency', message: 'pharmacy.issue.frequency' });
   } else if (spec !== null && !spec.frequencies.includes(frequency)) {
-    issues.push({ field: 'frequency', message: `That schedule is not listed for ${spec.name}.` });
+    issues.push({ field: 'frequency', message: 'pharmacy.issue.frequencyUnknown', params: { name: spec.name } });
   }
 
   if (durationDays === null) {
-    issues.push({ field: 'durationDays', message: 'Set a duration in days.' });
+    issues.push({ field: 'durationDays', message: 'pharmacy.issue.duration' });
   } else if (!Number.isInteger(durationDays) || durationDays < 1) {
-    issues.push({ field: 'durationDays', message: 'Duration must be at least one whole day.' });
+    issues.push({ field: 'durationDays', message: 'pharmacy.issue.durationMin' });
   } else if (durationDays > MAX_DURATION_DAYS) {
-    issues.push({ field: 'durationDays', message: 'Duration cannot exceed 365 days.' });
+    issues.push({ field: 'durationDays', message: 'pharmacy.issue.durationMax' });
   }
 
   if (quantity === null) {
-    issues.push({ field: 'quantity', message: 'Set the quantity to dispense.' });
+    issues.push({ field: 'quantity', message: 'pharmacy.issue.quantity' });
   } else if (!Number.isInteger(quantity) || quantity < 1) {
-    issues.push({ field: 'quantity', message: 'Quantity must be a whole number of at least 1.' });
+    issues.push({ field: 'quantity', message: 'pharmacy.issue.quantityMin' });
   } else if (quantity > MAX_QUANTITY) {
-    issues.push({ field: 'quantity', message: 'Quantity cannot exceed 1000 units.' });
+    issues.push({ field: 'quantity', message: 'pharmacy.issue.quantityMax' });
   }
 
   if (!Number.isInteger(refillsAllowed) || refillsAllowed < 0 || refillsAllowed > MAX_REFILLS) {
-    issues.push({ field: 'refillsAllowed', message: 'Refills must be between 0 and 11.' });
+    issues.push({ field: 'refillsAllowed', message: 'pharmacy.issue.refillsRange' });
   } else if (refillsAllowed > 0 && spec?.isControlled === true) {
     issues.push({
       field: 'refillsAllowed',
-      message: 'A controlled medication cannot carry refills.',
+      message: 'pharmacy.issue.refillsControlled',
     });
   }
 
   if (instructions.trim() === '') {
-    issues.push({ field: 'instructions', message: 'Write plain-language instructions for the patient.' });
+    issues.push({ field: 'instructions', message: 'pharmacy.issue.instructions' });
   }
 
   return issues;

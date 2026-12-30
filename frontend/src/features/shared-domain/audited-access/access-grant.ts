@@ -1,4 +1,4 @@
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, formatLocale, translate } from '@/i18n';
 /**
  * An audited, expiring, justified grant — the mechanism behind every gated
  * reveal in the admin area.
@@ -73,11 +73,13 @@ export interface ReasonValidation {
 
 export function validateReason(reason: string, minLength: number): ReasonValidation {
   const trimmed = reason.trim();
-  if (trimmed.length === 0) return { ok: false, message: 'A written reason is required.' };
+  if (trimmed.length === 0) {
+    return { ok: false, message: translate(formatLocale(), 'shell.reason.required') };
+  }
   if (trimmed.length < minLength) {
     return {
       ok: false,
-      message: `Give at least ${String(minLength)} characters — this is read by whoever audits the access.`,
+      message: translate(formatLocale(), 'shell.reason.tooShortAudit', { count: minLength }),
     };
   }
   return { ok: true };

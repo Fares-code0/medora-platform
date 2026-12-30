@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import type { HeatmapData } from './types';
@@ -41,6 +42,7 @@ function intensityClass(ratio: number): string {
 }
 
 export function Heatmap({ data, ariaLabel, formatValue = (v) => String(v) }: HeatmapProps) {
+  const t = useT();
   /*
    * Below 420px the grid scrolls sideways, and a region that scrolls must be
    * reachable without a pointer (WCAG 2.1.1, axe `scrollable-region-focusable`
@@ -97,7 +99,11 @@ export function Heatmap({ data, ariaLabel, formatValue = (v) => String(v) }: Hea
                   return (
                     <div
                       key={col}
-                      title={`${row} ${col}: ${formatValue(value)}`}
+                      title={t('shell.heatmap.cell', {
+                        row,
+                        column: col,
+                        value: formatValue(value),
+                      })}
                       className={cn(
                         'aspect-[3/2] rounded-control transition-transform duration-fast hover:scale-105',
                         intensityClass(ratio),
@@ -112,13 +118,13 @@ export function Heatmap({ data, ariaLabel, formatValue = (v) => String(v) }: Hea
 
         {/* Scale legend */}
         <div className="mt-3 flex items-center justify-end gap-1.5 ps-10">
-          <span className="text-micro text-text-tertiary">Less</span>
+          <span className="text-micro text-text-tertiary">{t('shell.heatmap.less')}</span>
           {['bg-surface-sunken', 'bg-primary/20', 'bg-primary/40', 'bg-primary/60', 'bg-primary/80', 'bg-primary'].map(
             (klass) => (
               <span key={klass} className={cn('h-3 w-3 rounded-control', klass)} aria-hidden="true" />
             ),
           )}
-          <span className="text-micro text-text-tertiary">More</span>
+          <span className="text-micro text-text-tertiary">{t('shell.heatmap.more')}</span>
         </div>
       </div>
     </div>

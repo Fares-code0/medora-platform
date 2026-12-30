@@ -63,7 +63,9 @@ export function CriticalAlertsBanner({
 }
 
 function CriticalAlertRow({ alert }: { alert: CriticalAlert }) {
-  const { icon: Icon, action } = CRITICAL_ALERT_PRESENTATION[alert.kind];
+  const t = useT();
+  const { icon: Icon, actionKey } = CRITICAL_ALERT_PRESENTATION[alert.kind];
+  const action = t(actionKey);
   return (
     <li className="flex items-center gap-3 py-2">
       <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-text-tertiary" strokeWidth={1.75} />

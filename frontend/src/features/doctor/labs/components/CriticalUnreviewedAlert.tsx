@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 
 /**
  * D-12 — "a persistent 'Critical unreviewed: N' alert chip pins to the header
@@ -28,6 +29,7 @@ export interface CriticalUnreviewedAlertProps {
 }
 
 export function CriticalUnreviewedAlert({ count, onShow, showing }: CriticalUnreviewedAlertProps) {
+  const t = useT();
   if (count <= 0) return null;
 
   return (
@@ -37,13 +39,13 @@ export function CriticalUnreviewedAlert({ count, onShow, showing }: CriticalUnre
     >
       <p className="flex items-center gap-2 text-body-sm font-semibold text-error">
         <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={2} />
-        Critical unreviewed: {count}
+        {t('labs.criticalAlert.count', { count })}
       </p>
       {showing ? (
-        <p className="text-caption text-text-secondary">Showing them now.</p>
+        <p className="text-caption text-text-secondary">{t('labs.criticalAlert.showing')}</p>
       ) : (
         <Button variant="secondary" size="sm" onClick={onShow}>
-          Show {count === 1 ? 'it' : 'them'}
+          {t('labs.criticalAlert.show', { count })}
         </Button>
       )}
     </div>

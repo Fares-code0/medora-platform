@@ -12,6 +12,7 @@ import {
   readPage,
   readString,
 } from '@/api/http';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError, type ApiError } from '@/types/api';
 
 import { DEFAULT_PRIVACY } from '../model/defaults';
@@ -26,6 +27,8 @@ import {
 } from '../model/settings-service';
 import { liveWorkflowStore } from '../model/store';
 import {
+  UNKNOWN_DEVICE,
+  UNKNOWN_LOCATION,
   VERIFICATION_DOCUMENT_KINDS,
   type ActiveSession,
   type ActivityEntry,
@@ -98,9 +101,9 @@ function toSession(value: unknown): ActiveSession {
   const dto = asRecord(value, what);
   return {
     id: readString(dto, 'id', what),
-    device: readOptionalString(dto, 'device', what) ?? 'Unknown device',
+    device: readOptionalString(dto, 'device', what) ?? UNKNOWN_DEVICE,
     browser: readOptionalString(dto, 'browser', what) ?? '—',
-    location: readOptionalString(dto, 'location', what) ?? 'Location unknown',
+    location: readOptionalString(dto, 'location', what) ?? UNKNOWN_LOCATION,
     ipAddress: readOptionalString(dto, 'ipAddress', what) ?? '—',
     startedAt: readString(dto, 'startedAt', what),
     current: readBoolean(dto, 'current', what),
@@ -128,8 +131,8 @@ function toLoginEvent(value: unknown): LoginEvent {
   return {
     id: readString(dto, 'id', what),
     at: readString(dto, 'at', what),
-    device: readOptionalString(dto, 'device', what) ?? 'Unknown device',
-    location: readOptionalString(dto, 'location', what) ?? 'Location unknown',
+    device: readOptionalString(dto, 'device', what) ?? UNKNOWN_DEVICE,
+    location: readOptionalString(dto, 'location', what) ?? UNKNOWN_LOCATION,
     status: readEnum(dto, 'status', ['success', 'failed'] as const, what),
   };
 }
@@ -272,8 +275,8 @@ function firstFieldError(error: ApiError, field: string): string | undefined {
   return error.fieldErrors[field]?.[0] ?? Object.values(error.fieldErrors)[0]?.[0];
 }
 
-export const VERIFICATION_STORAGE_UNAVAILABLE =
-  'No file storage is connected to this deployment, so documents cannot be uploaded yet.';
+/** The refusal in the active language: adapters run outside React. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
 
 /**
  * Step 1: the bytes, through `POST /files` as `kind=verification_document`
@@ -299,20 +302,18 @@ async function uploadVerificationFile(file: File): Promise<string> {
   } catch (error) {
     if (!isApiError(error)) throw error;
     if (isStorageUnavailable(error))
-      throw new VerificationSubmitError(VERIFICATION_STORAGE_UNAVAILABLE);
+      throw new VerificationSubmitError(say('settings.verification.error.noStorage'));
     if (error.kind === 'validation') {
       throw new VerificationSubmitError(
-        firstFieldError(error, 'file') ?? 'The server did not accept this file.',
+        firstFieldError(error, 'file') ?? say('settings.verification.error.fileRefused'),
       );
     }
     if (error.kind === 'server' && error.ref === 'HTTP-413') {
-      throw new VerificationSubmitError('The file is larger than the server accepts.');
+      throw new VerificationSubmitError(say('settings.verification.error.fileTooLarge'));
     }
     throw error;
   }
 }
-
-const NOT_FILED = 'The file was uploaded but could not be filed for review.';
 
 /**
  * Discards an upload whose filing failed (`DELETE /files/:id`, API §17.3).
@@ -351,15 +352,17 @@ async function submitVerificationDocument(
     if (!isApiError(error)) throw error;
     if (error.kind === 'validation') {
       const words = firstFieldError(error, 'fileId');
-      throw new VerificationSubmitError(words === undefined ? NOT_FILED : `${NOT_FILED} ${words}`);
+      throw new VerificationSubmitError(
+        words === undefined
+          ? say('settings.verification.error.notFiled')
+          : say('settings.verification.error.notFiledReason', { reason: words }),
+      );
     }
     if (error.kind === 'conflict') {
-      throw new VerificationSubmitError('This upload has already been filed.');
+      throw new VerificationSubmitError(say('settings.verification.error.alreadyFiled'));
     }
     if (error.kind === 'not_found') {
-      throw new VerificationSubmitError(
-        'Only a practitioner account can submit verification documents.',
-      );
+      throw new VerificationSubmitError(say('settings.verification.error.practitionerOnly'));
     }
     throw error;
   }

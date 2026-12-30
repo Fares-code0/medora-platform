@@ -15,6 +15,7 @@ import {
   readString,
 } from '@/api/http';
 import { registerSessionMemoryReset } from '@/api/session-memory';
+import { isFollowableUrl } from '@/api/signed-url';
 import { createUnconfirmed } from '@/api/write-refusal';
 import type { BloodType, Gender } from '@/features/shared-domain/patient-identity';
 import { isApiError } from '@/types/api';
@@ -59,6 +60,7 @@ import type {
  * | `setStatus`    | `POST …/{id}/status` — the server's guarded machine   |
  * | `reportIssue`  | `POST …/{id}/report-issue` — changes nothing on it    |
  * | `updateRecord` | `PATCH …/{id}` — changed fields, plus a reason (DEC-004) |
+ * | `resolveAttachment` | `GET …/{id}/attachments/{attachmentId}/download` |
  * | `listVersions` | `GET …/{id}/versions` — the before/after trail        |
  *
  * The server scopes every read to the caller and answers 404 for a record
@@ -439,6 +441,30 @@ export const httpRecordService: RecordService = {
       }
       if (isApiError(error) && error.code === 'record_not_editable') {
         throw new Error(RECORD_NOT_EDITABLE);
+      }
+      throw error;
+    }
+  },
+
+  async resolveAttachment(recordId, attachmentId) {
+    const what = 'attachment download';
+    try {
+      const body = await apiClient.get(
+        `${recordPath(recordId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+      );
+      const url = readString(asRecord(readData(body, what), what), 'url', what);
+      return isFollowableUrl(url) ? { kind: 'ready', url } : { kind: 'unsafe-link' };
+    } catch (error) {
+      if (!isApiError(error)) throw error;
+      if (error.kind === 'not_found') return { kind: 'not-found' };
+      if (error.kind === 'forbidden') {
+        return { kind: error.code === 'scan_pending' ? 'scan-pending' : 'forbidden' };
+      }
+      if (
+        error.kind === 'server' &&
+        (error.code === 'service_unavailable' || error.ref === 'HTTP-503')
+      ) {
+        return { kind: 'no-storage' };
       }
       throw error;
     }

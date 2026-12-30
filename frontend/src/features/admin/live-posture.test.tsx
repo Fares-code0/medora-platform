@@ -1,7 +1,7 @@
-import type { ComponentType, ReactElement } from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,7 @@ import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { adminRoutes, clinicOperationsLoaders } from './routes';
 import { AdminSettingsSection } from './sections/settings/AdminSettingsSection';
+import { useAdminSearchIndex } from './useAdminSearchIndex';
 
 /**
  * The administration area in a live build (FE-10.10).
@@ -266,10 +267,46 @@ describe('the clinic-operations store', () => {
 });
 
 describe('platform settings', () => {
-  it('says the settings document is not connected', async () => {
-    renderAt(<AdminSettingsSection />, '/admin/settings/general');
-    expect(await screen.findByText('Not connected yet')).toBeInTheDocument();
-    expect(screen.queryByText('Medora Clinic Platform')).not.toBeInTheDocument();
+  it('offers only the connected panels, and none from the settings document', async () => {
+    const { requests } = stubApi({ 'GET /admin/users': () => pageOf([]) });
+    renderAt(<AdminSettingsSection />, '/admin/settings/users');
+
+    const menu = await screen.findByRole('navigation', { name: 'Settings panels' });
+    expect(
+      within(menu)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Users & Permissions', 'Roles & Permissions']);
+    // A group with nothing to offer is not drawn.
+    expect(within(menu).queryByText('Communication')).not.toBeInTheDocument();
+    expect(requests.some((request) => request.path.includes('settings'))).toBe(false);
+  });
+
+  // The bare address and an old bookmark of a hidden panel both land on Users.
+  it.each(['/', '/admin/settings/general', '/admin/settings/audit', '/admin/settings/about'])(
+    'opens Users from %s, never "Not connected yet"',
+    async (path) => {
+      const { requests } = stubApi({ 'GET /admin/users': () => pageOf([]) });
+      renderAt(<AdminSettingsSection />, path);
+      await waitFor(() =>
+        expect(requests.some((request) => request.path === '/admin/users')).toBe(true),
+      );
+      expect(screen.queryByText('Not connected yet')).not.toBeInTheDocument();
+    },
+  );
+
+  it('finds only the connected panels in search', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useAdminSearchIndex(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    const panels = result.current
+      .search('settings ·')
+      .filter((entry) => entry.id.startsWith('set-'))
+      .map((entry) => entry.id);
+    expect(panels).toEqual(['set-users', 'set-roles']);
   });
 
   it('still serves the Users panel from the live API', async () => {

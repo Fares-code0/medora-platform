@@ -12,6 +12,7 @@ import {
 } from '../model/filters';
 import {
   LAB_CATEGORIES,
+  LAB_CATEGORY_KEYS,
   LAB_DEPARTMENTS,
   LAB_PRIORITIES,
   LAB_PRIORITY_META,
@@ -91,22 +92,22 @@ export function LabFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter laboratory tests"
+      title={t('labs.filters.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('ui.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Status"
+          label={t('labs.field.status')}
           options={withAll(
-            'All statuses',
+            t('labs.filters.allStatuses'),
             LAB_STATUSES.map((status) => ({
               value: status,
               label: t(LAB_STATUS_META[status].labelKey),
@@ -115,17 +116,17 @@ export function LabFiltersDrawer({
           {...bindSelect('status')}
         />
         <Select
-          label="Test category"
+          label={t('labs.filters.category')}
           options={withAll(
-            'All categories',
-            LAB_CATEGORIES.map((category) => ({ value: category, label: category })),
+            t('labs.filters.allCategories'),
+            LAB_CATEGORIES.map((category) => ({ value: category, label: t(LAB_CATEGORY_KEYS[category]) })),
           )}
           {...bindSelect('category')}
         />
         <Select
-          label="Priority"
+          label={t('labs.field.priority')}
           options={withAll(
-            'All priorities',
+            t('labs.filters.allPriorities'),
             LAB_PRIORITIES.map((priority) => ({
               value: priority,
               label: t(LAB_PRIORITY_META[priority].labelKey),
@@ -134,46 +135,46 @@ export function LabFiltersDrawer({
           {...bindSelect('priority')}
         />
         <Select
-          label="Department"
+          label={t('labs.field.department')}
           options={withAll(
-            'All departments',
+            t('labs.filters.allDepartments'),
             LAB_DEPARTMENTS.map((department) => ({ value: department, label: department })),
           )}
           {...bindSelect('department')}
         />
         <Select
-          label="Ordered by"
+          label={t('labs.field.orderedBy')}
           options={withAll(
-            'All doctors',
+            t('labs.filters.allDoctors'),
             doctors.map((doctor) => ({ value: doctor, label: doctor })),
           )}
           {...bindSelect('doctor')}
         />
         <Select
-          label="Result flag"
-          helperText="Applies to released results; orders still in the lab match none of the three."
+          label={t('labs.filters.flag')}
+          helperText={t('labs.filters.flagHelp')}
           options={withAll(
-            'Any flag',
+            t('labs.filters.anyFlag'),
             LAB_FLAG_FILTERS.map((flag) => ({
               value: flag,
-              label: LAB_FLAG_FILTER_META[flag].label,
+              label: t(LAB_FLAG_FILTER_META[flag].labelKey),
             })),
           )}
           {...bindSelect('flag')}
         />
         <Select
-          label="Review status"
+          label={t('labs.filters.review')}
           options={withAll(
-            'Any review status',
+            t('labs.filters.anyReview'),
             LAB_REVIEW_FILTERS.map((review) => ({
               value: review,
-              label: LAB_REVIEW_FILTER_META[review].label,
+              label: t(LAB_REVIEW_FILTER_META[review].labelKey),
             })),
           )}
           {...bindSelect('review')}
         />
-        <Input type="date" label="Requested from" {...bindDate('from')} />
-        <Input type="date" label="Requested to" {...bindDate('to')} />
+        <Input type="date" label={t('labs.filters.from')} {...bindDate('from')} />
+        <Input type="date" label={t('labs.filters.to')} {...bindDate('to')} />
       </Stack>
     </Drawer>
   );

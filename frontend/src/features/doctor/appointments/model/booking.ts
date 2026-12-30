@@ -1,6 +1,14 @@
 import { failureTitle, writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import type { Patient } from '@/features/shared-domain/patient-identity';
-import { formatDateWith, formatLocale, isolateLtr, translate, wallClockIn } from '@/i18n';
+import {
+  formatDateWith,
+  formatLocale,
+  isolateLtr,
+  translate,
+  wallClockIn,
+  type MessageKey,
+  type MessageParams,
+} from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -40,28 +48,23 @@ import type { Appointment, AppointmentPatientSnapshot, AppointmentPriority } fro
  * clock, and `instantForWallClock` is the one place it becomes an instant.
  */
 
+/** This module runs outside React; every sentence is in the active language. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+
 /* ── Steps ─────────────────────────────────────────────────────── */
 
 export type BookingStepId = 'patient' | 'schedule' | 'details';
 
 export interface BookingStepMeta {
   readonly id: BookingStepId;
-  readonly label: string;
-  readonly caption: string;
+  readonly labelKey: MessageKey;
+  readonly captionKey: MessageKey;
 }
 
 export const BOOKING_STEPS: readonly BookingStepMeta[] = [
-  { id: 'patient', label: 'Patient & doctor', caption: 'Who the visit is for, and with whom.' },
-  {
-    id: 'schedule',
-    label: 'Date & time',
-    caption: 'A day and an open slot in your working hours.',
-  },
-  {
-    id: 'details',
-    label: 'Visit details',
-    caption: 'Visit type, priority and reason — then confirm.',
-  },
+  { id: 'patient', labelKey: 'appt.step.patient', captionKey: 'appt.step.patient.caption' },
+  { id: 'schedule', labelKey: 'appt.step.schedule', captionKey: 'appt.step.schedule.caption' },
+  { id: 'details', labelKey: 'appt.step.details', captionKey: 'appt.step.details.caption' },
 ];
 
 const STEP_IDS: readonly BookingStepId[] = BOOKING_STEPS.map((step) => step.id);
@@ -119,18 +122,19 @@ export const FIELD_STEP: Readonly<Record<BookingField, BookingStepId>> = {
 export function stepIssues(draft: BookingDraft, step: BookingStepId): BookingIssues {
   const issues: Partial<Record<BookingField, string>> = {};
   if (step === 'patient') {
-    if (draft.patient === null) issues.patient = 'Choose the patient this appointment is for.';
-    if (draft.department.trim() === '') issues.department = 'Choose a department.';
+    if (draft.patient === null) issues.patient = say('appt.issue.patient');
+    if (draft.department.trim() === '') issues.department = say('appt.issue.department');
   } else if (step === 'schedule') {
-    if (draft.date === null) issues.date = 'Choose a date.';
-    if (draft.time === null) issues.time = 'Choose an available time.';
-    if (!BOOKING_DURATIONS.includes(draft.durationMin)) issues.duration = 'Choose a duration.';
+    if (draft.date === null) issues.date = say('publishedSlots.issue.date');
+    if (draft.time === null) issues.time = say('appt.issue.time');
+    if (!BOOKING_DURATIONS.includes(draft.durationMin))
+      issues.duration = say('appt.issue.duration');
   } else {
-    if (draft.visitType.trim() === '') issues.visitType = 'Choose a visit type.';
+    if (draft.visitType.trim() === '') issues.visitType = say('appt.issue.visitType');
     const reason = draft.reason.trim();
-    if (reason === '') issues.reason = 'Give a reason for the visit.';
+    if (reason === '') issues.reason = say('appt.issue.reason');
     else if (reason.length > REASON_MAX_LENGTH)
-      issues.reason = `Keep the reason to ${String(REASON_MAX_LENGTH)} characters.`;
+      issues.reason = say('appt.issue.reasonLength', { max: REASON_MAX_LENGTH });
   }
   return issues;
 }
@@ -221,12 +225,12 @@ export function instantForWallClock(
 /** Why a slot cannot be booked — each one a server rule, plus "already past". */
 export type SlotState = 'available' | 'booked' | 'break' | 'time-off' | 'past';
 
-export const SLOT_STATE_LABELS: Readonly<Record<SlotState, string>> = {
-  available: 'Available',
-  booked: 'Booked',
-  break: 'Break',
-  'time-off': 'Time off',
-  past: 'Past',
+export const SLOT_STATE_LABEL_KEYS: Readonly<Record<SlotState, MessageKey>> = {
+  available: 'appt.slot.available',
+  booked: 'publishedSlots.status.booked',
+  break: 'appt.slot.break',
+  'time-off': 'appt.slot.timeOff',
+  past: 'publishedSlots.status.past',
 };
 
 export interface BookingSlot {
@@ -408,22 +412,20 @@ export type BookingFailure =
       readonly message: string;
     };
 
-const SLOT_TITLE = 'Time slot unavailable';
-
 function slotMessage(detail: string): string {
   if (/working hours|midnight/i.test(detail)) {
-    return "The selected appointment time is outside this doctor's working hours. Please choose an available time slot.";
+    return say('appt.fail.outsideHours');
   }
   if (/break/i.test(detail)) {
-    return 'The selected time overlaps a scheduled break. Please choose an available time slot.';
+    return say('appt.fail.break');
   }
   if (/unavailable/i.test(detail)) {
-    return 'The doctor has time off at the selected time. Please choose an available time slot.';
+    return say('appt.fail.timeOff');
   }
   if (/overlaps appointment/i.test(detail)) {
-    return 'The selected time overlaps another appointment. Please choose an available time slot.';
+    return say('appt.fail.overlap');
   }
-  return 'The server could not book the selected time. Please choose an available time slot.';
+  return say('appt.fail.slot');
 }
 
 /** Where a server field path lands on the form. */
@@ -436,9 +438,6 @@ const SERVER_FIELD: Readonly<Record<string, BookingField>> = {
   reason: 'reason',
 };
 
-const BOOKING_UNCONFIRMED =
-  'We could not confirm whether the appointment was booked. Your entries are unchanged — trying this exact booking again will not create a second appointment.';
-
 /**
  * What a failed `POST /appointments` means for the form. Every branch keeps
  * the draft: the caller shows the failure and changes nothing else.
@@ -447,8 +446,8 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
   if (!isApiError(error)) {
     return {
       kind: 'general',
-      title: 'The appointment was not booked',
-      message: 'Something went wrong on this screen. Your entries are unchanged — try again.',
+      title: say('appointments.booking.notBooked'),
+      message: say('appt.fail.screen'),
     };
   }
 
@@ -457,9 +456,8 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       if (error.code === 'idempotency_request_in_progress') {
         return {
           kind: 'general',
-          title: 'This booking is still being processed',
-          message:
-            'The server is already handling this exact booking. Wait a moment, then check your appointments before trying again.',
+          title: say('appt.fail.inProgressTitle'),
+          message: say('appt.fail.inProgressBody'),
         };
       }
       // #101 (D1): the patient already holds the most open future
@@ -467,13 +465,13 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       if (error.code === 'appointment_limit_reached') {
         return {
           kind: 'general',
-          title: translate(formatLocale(), 'appointments.booking.notBooked'),
-          message: translate(formatLocale(), 'appointments.booking.limitReached'),
+          title: say('appointments.booking.notBooked'),
+          message: say('appointments.booking.limitReached'),
         };
       }
       return {
         kind: 'slot',
-        title: SLOT_TITLE,
+        title: say('appt.fail.slotTitle'),
         message: slotMessage(error.detail),
         serverDetail: error.detail,
         refusedTime,
@@ -489,54 +487,49 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       return {
         kind: 'fields',
         fields,
-        message:
-          unplaced.length > 0
-            ? unplaced.join(' ')
-            : 'The server could not accept some of the details. They are marked below.',
+        message: unplaced.length > 0 ? unplaced.join(' ') : say('appt.fail.fields'),
       };
     }
     case 'not_found':
       // `assertCanReach` answers 404 for a patient outside the doctor's care.
       return {
         kind: 'fields',
-        fields: { patient: 'This patient is not in your care, or no longer exists.' },
-        message: 'The server could not find the selected patient.',
+        fields: { patient: say('appt.fail.patientField') },
+        message: say('appt.fail.patient'),
       };
     case 'forbidden':
       return {
         kind: 'general',
-        title: 'You cannot book appointments',
-        message:
-          writeRefusal(error) ?? 'Your account does not have permission to book appointments.',
+        title: say('appt.fail.forbiddenTitle'),
+        message: writeRefusal(error) ?? say('appt.fail.forbidden'),
       };
     case 'rate_limited':
       return {
         kind: 'general',
-        title: 'Too many requests',
+        title: say('appt.fail.rateLimitedTitle'),
         message:
           error.retryAfterSeconds > 0
-            ? `Wait ${String(error.retryAfterSeconds)} seconds, then try again. Your entries are unchanged.`
-            : translate(formatLocale(), 'appointments.booking.rateLimitedShortly'),
+            ? say('appt.fail.rateLimited', { count: error.retryAfterSeconds })
+            : say('appointments.booking.rateLimitedShortly'),
       };
     case 'network':
       return {
         kind: 'general',
-        title: 'The connection was lost',
-        message: BOOKING_UNCONFIRMED,
+        title: say('appt.fail.networkTitle'),
+        message: say('appt.fail.unconfirmed'),
       };
     default:
       if (writeUnconfirmed(error)) {
         return {
           kind: 'general',
-          title: failureTitle(error, 'The appointment was not booked'),
-          message: BOOKING_UNCONFIRMED,
+          title: failureTitle(error, say('appointments.booking.notBooked')),
+          message: say('appt.fail.unconfirmed'),
         };
       }
       return {
         kind: 'general',
-        title: 'The appointment was not booked',
-        message:
-          'The server could not complete the booking. Your entries are unchanged — try again.',
+        title: say('appointments.booking.notBooked'),
+        message: say('appt.fail.server'),
       };
   }
 }

@@ -37,7 +37,8 @@ import {
   VERIFICATION_KIND,
 } from '../doctors/doctors';
 import type { DoctorRecord } from '../doctors/doctors.types';
-import { openWorkCount, STATUS_KIND, STATUS_LABEL } from '../patients/patients';
+import { say } from '../localized';
+import { openWorkCount, STATUS_KIND, STATUS_LABEL_KEY } from '../patients/patients';
 import type { PatientAccount } from '../patients/patients.types';
 
 import type {
@@ -122,13 +123,13 @@ export function deriveActionQueue(
   return [
     {
       kind: 'verifications',
-      label: 'Doctor verifications pending',
+      label: say('admin.overviewLive.row.verifications'),
       count: tabCounts(doctors).pending,
       to: `${routes.admin.doctors}?tab=pending`,
     },
     {
       kind: 'licence-expiries',
-      label: `Licences expiring in < ${String(LICENCE_EXPIRY_DAYS)} days`,
+      label: say('adminx.overview.licences', { days: LICENCE_EXPIRY_DAYS }),
       count: doctors.filter((doctor) => licenceExpiringSoon(doctor, now)).length,
       // A flag, not a horizon: the window is `LICENCE_EXPIRY_DAYS` on both
       // sides, so a number in the URL would promise a control nobody honours.
@@ -136,19 +137,19 @@ export function deriveActionQueue(
     },
     {
       kind: 'patient-flags',
-      label: 'Accounts with open issues',
+      label: say('adminx.overview.openIssues'),
       count: patients.filter((patient) => openWorkCount(patient) > 0).length,
       to: `${routes.admin.patients}?flag=open`,
     },
     {
       kind: 'stuck-appointments',
-      label: 'Appointments pending > 24h',
+      label: say('adminx.overview.stuck'),
       count: summarize(appointments, now).pendingOverThreshold,
       to: `${routes.admin.appointments}?flag=stuck-pending`,
     },
     {
       kind: 'flagged-communications',
-      label: 'Open safety flags in conversations',
+      label: say('admin.overviewLive.row.flags'),
       // Conversation-level open work, same rule the Safety Flags queue's own
       // status filter uses — not a second count this row could disagree
       // with.
@@ -190,7 +191,11 @@ export function deriveSecurityAlerts(
         id: `failed-sign-ins:${doctor.id}`,
         kind: 'failed-sign-ins',
         severity: 'warning',
-        summary: `${String(failed)} failed sign-ins for ${doctor.name} in ${String(ALERT_WINDOW_DAYS)} days`,
+        summary: say('adminx.overview.alert.failedSignIns', {
+          count: failed,
+          name: doctor.name,
+          days: ALERT_WINDOW_DAYS,
+        }),
         at: mostRecent(
           doctor.logins.filter((login) => login.result !== 'success').map((login) => login.at),
           new Date(now).toISOString(),
@@ -203,7 +208,7 @@ export function deriveSecurityAlerts(
         id: `impossible-travel:${doctor.id}`,
         kind: 'impossible-travel',
         severity: 'critical',
-        summary: `Geographically impossible sign-in for ${doctor.name}`,
+        summary: say('adminx.overview.alert.impossibleTravel', { name: doctor.name }),
         at: mostRecent(
           doctor.logins.filter((login) => login.impossibleTravel).map((login) => login.at),
           new Date(now).toISOString(),
@@ -230,7 +235,11 @@ export function deriveSecurityAlerts(
       id: `${PHI_BURST_ID_PREFIX}${actor}`,
       kind: 'phi-burst',
       severity: 'warning',
-      summary: `${actor} revealed ${String(count)} identifiers in ${String(PHI_BURST_WINDOW_HOURS)}h`,
+      summary: say('adminx.overview.alert.phiBurst', {
+        actor,
+        count,
+        hours: PHI_BURST_WINDOW_HOURS,
+      }),
       at: mostRecent(
         phiLog.filter((event) => event.actor === actor).map((event) => event.at),
         new Date(now).toISOString(),
@@ -265,7 +274,7 @@ export function deriveSecurityAlerts(
       id: 'flagged-communications',
       kind: 'flagged-communications',
       severity: 'warning',
-      summary: `${String(openFlags.length)} unresolved safety flags across patient conversations`,
+      summary: say('adminx.overview.alert.flags', { count: openFlags.length }),
       at: mostRecent(
         openFlags.map((flag) => flag.at),
         new Date(now).toISOString(),
@@ -377,12 +386,12 @@ export function deriveFunnel(
 
   return {
     stages: [
-      { label: 'Requested', value: inWindow.length },
+      { label: say('adminx.overview.funnel.requested'), value: inWindow.length },
       {
-        label: 'Confirmed',
+        label: say('adminx.overview.funnel.confirmed'),
         value: inWindow.filter((a) => CONFIRMED_OR_LATER.includes(a.status)).length,
       },
-      { label: 'Completed', value: inWindow.filter((a) => a.status === 'completed').length },
+      { label: say('adminx.overview.funnel.completed'), value: inWindow.filter((a) => a.status === 'completed').length },
     ],
     cancellationRate7d: summary.cancellationRate7d,
     noShowRate7d: summary.noShowRate7d,
@@ -427,7 +436,7 @@ export function deriveSignups(
     name: patient.name,
     role: 'patient',
     at: patient.registeredAt,
-    stateLabel: STATUS_LABEL[patient.status],
+    stateLabel: say(STATUS_LABEL_KEY[patient.status]),
     stateKind: STATUS_KIND[patient.status],
   }));
 
@@ -447,9 +456,9 @@ export function isFreshDeployment(
 
 export function formatCheckedAt(iso: string, now: number): string {
   const at = new Date(iso).getTime();
-  if (Number.isNaN(at)) return 'unknown';
+  if (Number.isNaN(at)) return say('adminx.since.unknown');
   const minutes = Math.max(0, Math.round((now - at) / 60_000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${String(minutes)} min ago`;
-  return `${String(Math.round(minutes / 60))} h ago`;
+  if (minutes < 1) return say('adminx.since.justNow');
+  if (minutes < 60) return say('adminx.since.minutes', { count: minutes });
+  return say('adminx.since.hours', { count: Math.round(minutes / 60) });
 }

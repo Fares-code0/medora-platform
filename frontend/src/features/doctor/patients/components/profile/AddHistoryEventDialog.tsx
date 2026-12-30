@@ -5,6 +5,7 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Input, Modal, Select, Textarea } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 
 import { useAddHistoryEventMutation } from '../../api/usePatientProfileQuery';
 import {
@@ -46,12 +47,12 @@ interface Draft {
 
 const EMPTY: Draft = { kind: null, title: '', occurredOn: '', facility: '', detail: '' };
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? t('patients.error.nothingSaved');
 }
 
 export function AddHistoryEventDialog({
@@ -60,6 +61,7 @@ export function AddHistoryEventDialog({
   patientName,
   onClose,
 }: AddHistoryEventDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const add = useAddHistoryEventMutation(patientId);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -68,13 +70,13 @@ export function AddHistoryEventDialog({
 
   const title = draft.title.trim();
   const issues = {
-    kind: draft.kind === null ? 'Choose what kind of event this is' : undefined,
-    title: title === '' ? 'Name the event' : undefined,
+    kind: draft.kind === null ? t('patients.historyDialog.issue.kind') : undefined,
+    title: title === '' ? t('patients.historyDialog.issue.title') : undefined,
     occurredOn:
       draft.occurredOn === ''
-        ? 'Enter the date it happened'
+        ? t('patients.historyDialog.issue.date')
         : draft.occurredOn > latest
-          ? 'A history event cannot be in the future'
+          ? t('patients.historyDialog.issue.future')
           : undefined,
   };
   const valid = Object.values(issues).every((issue) => issue === undefined);
@@ -102,8 +104,11 @@ export function AddHistoryEventDialog({
           close();
           toast({
             variant: 'success',
-            title: `${event.title} added to the history`,
-            description: `${HISTORY_KIND_META[event.kind].label} on ${patientName}’s timeline.`,
+            title: t('patients.historyDialog.added', { title: event.title }),
+            description: t('patients.historyDialog.addedBody', {
+              kind: t(HISTORY_KIND_META[event.kind].labelKey),
+              name: patientName,
+            }),
           });
         },
       },
@@ -117,16 +122,16 @@ export function AddHistoryEventDialog({
       open={open}
       onClose={close}
       size="md"
-      title="Add to medical history"
-      description={`For ${patientName}.`}
+      title={t('patients.historyDialog.title')}
+      description={t('patients.forPatient', { name: patientName })}
       dismissible={!add.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={add.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={add.isPending}>
-            Add event
+            {t('patients.history.add')}
           </Button>
         </>
       }
@@ -141,17 +146,20 @@ export function AddHistoryEventDialog({
         <Stack gap={4}>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
             <Select
-              label="Kind"
+              label={t('patients.historyDialog.kind')}
               required
               value={draft.kind}
-              placeholder="Choose…"
+              placeholder={t('patients.choose')}
               onChange={(value) => setDraft({ ...draft, kind: value as HistoryEventKind })}
-              options={KINDS.map((kind) => ({ value: kind, label: HISTORY_KIND_META[kind].label }))}
+              options={KINDS.map((kind) => ({
+                value: kind,
+                label: t(HISTORY_KIND_META[kind].labelKey),
+              }))}
               error={issue('kind')}
             />
             <Input
               type="date"
-              label="Date"
+              label={t('patients.historyDialog.date')}
               required
               max={latest}
               value={draft.occurredOn}
@@ -160,30 +168,33 @@ export function AddHistoryEventDialog({
             />
           </div>
           <Input
-            label="Event"
+            label={t('patients.historyDialog.event')}
             required
             maxLength={HISTORY_TITLE_MAX}
             value={draft.title}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             error={issue('title')}
-            placeholder="e.g. Laparoscopic cholecystectomy"
+            placeholder={t('patients.historyDialog.eventPlaceholder')}
           />
           <Input
-            label="Facility (optional)"
+            label={t('patients.historyDialog.facility')}
             maxLength={HISTORY_FACILITY_MAX}
             value={draft.facility}
             onChange={(event) => setDraft({ ...draft, facility: event.target.value })}
           />
           <Textarea
-            label="Detail (optional)"
+            label={t('patients.historyDialog.detail')}
             rows={3}
             maxLength={HISTORY_DETAIL_MAX}
             value={draft.detail}
             onChange={(event) => setDraft({ ...draft, detail: event.target.value })}
           />
           {add.isError ? (
-            <Alert variant="error" title={failureTitle(add.error, 'The event was not added')}>
-              {failureOf(add.error)}
+            <Alert
+              variant="error"
+              title={failureTitle(add.error, t('patients.historyDialog.failed'))}
+            >
+              {failureOf(t, add.error)}
             </Alert>
           ) : null}
         </Stack>

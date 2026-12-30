@@ -10,6 +10,7 @@ import {
   REFILL_STATUSES,
   REFILL_STATUS_META,
 } from '../model/types';
+import { MEDICATION_CATEGORY_KEY } from '../model/vocabulary';
 
 /**
  * Advanced filters drawer (UX P1). Selections apply immediately to the
@@ -66,22 +67,22 @@ export function PharmacyFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter prescriptions"
+      title={t('pharmacy.filter.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('ui.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Prescription status"
+          label={t('pharmacy.filter.status')}
           options={withAll(
-            'All statuses',
+            t('pharmacy.filter.allStatuses'),
             PRESCRIPTION_STATUSES.map((status) => ({
               value: status,
               label: t(PRESCRIPTION_STATUS_META[status].labelKey),
@@ -90,25 +91,28 @@ export function PharmacyFiltersDrawer({
           {...bindSelect('status')}
         />
         <Select
-          label="Medication category"
+          label={t('pharmacy.filter.category')}
           options={withAll(
-            'All categories',
-            MEDICATION_CATEGORIES.map((category) => ({ value: category, label: category })),
+            t('pharmacy.filter.allCategories'),
+            MEDICATION_CATEGORIES.map((category) => ({
+              value: category,
+              label: t(MEDICATION_CATEGORY_KEY[category]),
+            })),
           )}
           {...bindSelect('category')}
         />
         <Select
-          label="Prescribing doctor"
+          label={t('pharmacy.filter.doctor')}
           options={withAll(
-            'All doctors',
+            t('pharmacy.filter.allDoctors'),
             doctors.map((doctor) => ({ value: doctor, label: doctor })),
           )}
           {...bindSelect('doctor')}
         />
         <Select
-          label="Refill status"
+          label={t('pharmacy.filter.refill')}
           options={withAll(
-            'All refill states',
+            t('pharmacy.filter.allRefills'),
             REFILL_STATUSES.map((status) => ({
               value: status,
               label: t(REFILL_STATUS_META[status].labelKey),
@@ -116,17 +120,17 @@ export function PharmacyFiltersDrawer({
           )}
           {...bindSelect('refillStatus')}
         />
-        <Input type="date" label="Start date from" {...bindDate('from')} />
-        <Input type="date" label="Start date to" {...bindDate('to')} />
+        <Input type="date" label={t('pharmacy.filter.from')} {...bindDate('from')} />
+        <Input type="date" label={t('pharmacy.filter.to')} {...bindDate('to')} />
         <Switch
-          label="High-risk medications only"
-          description="Show only high-alert medications (anticoagulants, insulin, opioids)."
+          label={t('pharmacy.filter.highRisk')}
+          description={t('pharmacy.filter.highRiskHint')}
           checked={filters.highRisk}
           onCheckedChange={(value) => onBooleanChange('highRisk', value)}
         />
         <Switch
-          label="Controlled medications only"
-          description="Show only controlled substances."
+          label={t('pharmacy.filter.controlled')}
+          description={t('pharmacy.filter.controlledHint')}
           checked={filters.controlled}
           onCheckedChange={(value) => onBooleanChange('controlled', value)}
         />

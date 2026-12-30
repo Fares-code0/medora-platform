@@ -10,6 +10,9 @@
  * Everything here is pure. Persistence lives in `admin-settings.api.ts`.
  */
 
+// Types only: the backend's parity spec loads this module by itself, so it
+// must not import the i18n runtime.
+import type { MessageKey } from '@/i18n';
 import type { Permission } from '@/types/auth';
 
 /* ── Roles ────────────────────────────────────────────────────── */
@@ -31,6 +34,15 @@ export const PLATFORM_ROLE_LABEL: Record<PlatformRole, string> = {
   pharmacy: 'Pharmacy',
 };
 
+/** The same names as catalogue keys, for screens. */
+export const PLATFORM_ROLE_LABEL_KEY: Record<PlatformRole, MessageKey> = {
+  admin: 'adminx.role.admin',
+  doctor: 'adminx.role.doctor',
+  reception: 'adminx.role.reception',
+  laboratory: 'adminx.role.laboratory',
+  pharmacy: 'adminx.role.pharmacy',
+};
+
 /* ── Capabilities ─────────────────────────────────────────────── */
 
 export const PERMISSION_GROUPS = [
@@ -44,10 +56,21 @@ export const PERMISSION_GROUPS = [
 
 export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
 
+export const PERMISSION_GROUP_LABEL_KEY: Record<PermissionGroup, MessageKey> = {
+  'Clinical data': 'adminx.group.clinicalData',
+  Scheduling: 'adminx.group.scheduling',
+  Communication: 'adminx.group.communication',
+  Administration: 'adminx.group.administration',
+  Audit: 'adminx.group.audit',
+  'AI assistant': 'adminx.group.ai',
+};
+
 export interface CapabilityMeta {
   readonly id: Permission;
   readonly label: string;
+  readonly labelKey: MessageKey;
   readonly description: string;
+  readonly descriptionKey: MessageKey;
   readonly group: PermissionGroup;
   /**
    * Touches protected health information. Granting one is called out
@@ -61,6 +84,7 @@ export interface CapabilityMeta {
   readonly lockedOff?: readonly PlatformRole[];
   /** Shown in the lock tooltip; explains the rule rather than restating it. */
   readonly lockReason?: string;
+  readonly lockReasonKey?: MessageKey;
 }
 
 const EVERY_ROLE_BUT_ADMIN: readonly PlatformRole[] = [
@@ -75,43 +99,57 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   {
     id: 'patients.view',
     label: 'View patient directory',
+    labelKey: 'adminx.capability.patients.view',
     description: 'See the patient list and demographic summary, identifiers masked.',
+    descriptionKey: 'adminx.capability.patients.view.description',
     group: 'Clinical data',
   },
   {
     id: 'patients.revealIdentity',
     label: 'Reveal patient identity',
+    labelKey: 'adminx.capability.patients.revealIdentity',
     description: 'Unmask a patient name or MRN. Every reveal is audit-logged.',
+    descriptionKey: 'adminx.capability.patients.revealIdentity.description',
     group: 'Clinical data',
     phi: true,
   },
   {
     id: 'records.view',
     label: 'View medical records',
+    labelKey: 'adminx.capability.records.view',
     description: 'Open record bodies, diagnoses, and attached clinical documents.',
+    descriptionKey: 'adminx.capability.records.view.description',
     group: 'Clinical data',
     phi: true,
   },
   {
     id: 'records.edit',
     label: 'Author medical records',
+    labelKey: 'adminx.capability.records.edit',
     description: 'Create and amend records. Amendments are versioned, never overwritten.',
+    descriptionKey: 'adminx.capability.records.edit.description',
     group: 'Clinical data',
     lockedOff: ['reception', 'laboratory', 'pharmacy'],
     lockReason: 'Only clinical roles may author records.',
+    lockReasonKey: 'adminx.capability.records.edit.lock',
   },
   {
     id: 'prescriptions.create',
     label: 'Prescribe',
+    labelKey: 'adminx.capability.prescriptions.create',
     description: 'Issue and renew prescriptions.',
+    descriptionKey: 'adminx.capability.prescriptions.create.description',
     group: 'Clinical data',
     lockedOff: ['reception', 'laboratory', 'pharmacy'],
     lockReason: 'Prescribing is restricted to prescribing clinicians.',
+    lockReasonKey: 'adminx.capability.prescriptions.create.lock',
   },
   {
     id: 'labs.review',
     label: 'Review lab results',
+    labelKey: 'adminx.capability.labs.review',
     description: 'Open lab reports and acknowledge critical values.',
+    descriptionKey: 'adminx.capability.labs.review.description',
     group: 'Clinical data',
     phi: true,
   },
@@ -120,19 +158,25 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   {
     id: 'appointments.manageOwn',
     label: 'Manage own appointments',
+    labelKey: 'adminx.capability.appointments.manageOwn',
     description: 'Confirm, reschedule, and complete appointments on your own calendar.',
+    descriptionKey: 'adminx.capability.appointments.manageOwn.description',
     group: 'Scheduling',
   },
   {
     id: 'appointments.reassign',
     label: 'Reassign across doctors',
+    labelKey: 'adminx.capability.appointments.reassign',
     description: 'Move an appointment from one doctor to another.',
+    descriptionKey: 'adminx.capability.appointments.reassign.description',
     group: 'Scheduling',
   },
   {
     id: 'appointments.cancelAdministratively',
     label: 'Cancel administratively',
+    labelKey: 'adminx.capability.appointments.cancelAdministratively',
     description: 'Cancel any appointment with an attributed administrative reason.',
+    descriptionKey: 'adminx.capability.appointments.cancelAdministratively.description',
     group: 'Scheduling',
   },
 
@@ -140,28 +184,37 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   {
     id: 'messages.send',
     label: 'Send messages',
+    labelKey: 'adminx.capability.messages.send',
     description: 'Participate in conversations from your own account.',
+    descriptionKey: 'adminx.capability.messages.send.description',
     group: 'Communication',
   },
   {
     id: 'communications.viewMetadata',
     label: 'View conversation metadata',
+    labelKey: 'adminx.capability.communications.viewMetadata',
     description: 'See participants, timestamps, and volume — never message bodies.',
+    descriptionKey: 'adminx.capability.communications.viewMetadata.description',
     group: 'Communication',
   },
   {
     id: 'communications.viewContent',
     label: 'Read message content',
+    labelKey: 'adminx.capability.communications.viewContent',
     description: 'Open message bodies through the gated, watermarked reader.',
+    descriptionKey: 'adminx.capability.communications.viewContent.description',
     group: 'Communication',
     phi: true,
     lockedOff: ['laboratory', 'pharmacy'],
     lockReason: 'Content access is limited to oversight and clinical roles.',
+    lockReasonKey: 'adminx.capability.communications.viewContent.lock',
   },
   {
     id: 'communications.resolveFlags',
     label: 'Resolve safety flags',
+    labelKey: 'adminx.capability.communications.resolveFlags',
     description: 'Triage and close flagged conversations.',
+    descriptionKey: 'adminx.capability.communications.resolveFlags.description',
     group: 'Communication',
   },
 
@@ -169,63 +222,84 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   {
     id: 'doctors.manage',
     label: 'Manage doctor accounts',
+    labelKey: 'adminx.capability.doctors.manage',
     description: 'Create, suspend, and edit doctor accounts.',
+    descriptionKey: 'adminx.capability.doctors.manage.description',
     group: 'Administration',
   },
   {
     id: 'doctors.verify',
     label: 'Decide verifications',
+    labelKey: 'adminx.capability.doctors.verify',
     description: 'Approve or reject doctor credential submissions.',
+    descriptionKey: 'adminx.capability.doctors.verify.description',
     group: 'Administration',
     lockedOff: ['doctor'],
     lockReason: 'Doctors cannot sit on their own verification decisions.',
+    lockReasonKey: 'adminx.capability.doctors.verify.lock',
   },
   {
     id: 'patients.manageAccounts',
     label: 'Manage patient accounts',
+    labelKey: 'adminx.capability.patients.manageAccounts',
     description: 'Unlock, reset credentials, and deactivate patient accounts.',
+    descriptionKey: 'adminx.capability.patients.manageAccounts.description',
     group: 'Administration',
   },
   {
     id: 'roles.manage',
     label: 'Edit roles & permissions',
+    labelKey: 'adminx.capability.roles.manage',
     description: 'Change this matrix.',
+    descriptionKey: 'adminx.capability.roles.manage.description',
     group: 'Administration',
     lockedOn: ['admin'],
     lockedOff: EVERY_ROLE_BUT_ADMIN,
     lockReason: 'Only administrators may edit the permission matrix.',
+    lockReasonKey: 'adminx.capability.roles.manage.lock',
   },
   {
     id: 'settings.manageSystem',
     label: 'Manage system settings',
+    labelKey: 'adminx.capability.settings.manageSystem',
     description: 'Change platform-wide configuration and security policy.',
+    descriptionKey: 'adminx.capability.settings.manageSystem.description',
     group: 'Administration',
     lockedOn: ['admin'],
     lockedOff: EVERY_ROLE_BUT_ADMIN,
     lockReason: 'Platform configuration is an administrator responsibility.',
+    lockReasonKey: 'adminx.capability.settings.manageSystem.lock',
   },
   {
     id: 'integrations.manage',
     label: 'Manage integrations',
+    labelKey: 'adminx.capability.integrations.manage',
     description: 'Connect, configure, and disable external services.',
+    descriptionKey: 'adminx.capability.integrations.manage.description',
     group: 'Administration',
     lockedOff: EVERY_ROLE_BUT_ADMIN,
     lockReason: 'Integration credentials are administrator-only.',
+    lockReasonKey: 'adminx.capability.integrations.manage.lock',
   },
 
   /* ── Audit ──────────────────────────────────────────────────── */
   {
     id: 'logs.view',
     label: 'View system logs',
+    labelKey: 'adminx.capability.logs.view',
     description: 'Open the investigation table of platform events.',
+    descriptionKey: 'adminx.capability.logs.view.description',
     group: 'Audit',
     lockedOn: ['admin'],
     lockReason: 'Removing audit visibility from every administrator would blind the platform.',
+    lockReasonKey: 'adminx.capability.logs.view.lock',
   },
   {
     id: 'logs.export',
     label: 'Export system logs',
+    labelKey: 'adminx.capability.logs.export',
     description: 'Download filtered log selections as CSV or JSON.',
+    descriptionKey: 'adminx.capability.logs.export.description',
     group: 'Audit',
   },
 
@@ -233,7 +307,9 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   {
     id: 'ai.use',
     label: 'Use the AI assistant',
+    labelKey: 'adminx.capability.ai.use',
     description: 'Access AI drafting and summarization. Output always needs review.',
+    descriptionKey: 'adminx.capability.ai.use.description',
     group: 'AI assistant',
   },
 ];
@@ -358,18 +434,23 @@ function orderCapabilities(ids: readonly Permission[]): readonly Permission[] {
 
 /* ── Safety rules ─────────────────────────────────────────────── */
 
-export type CellLock = { readonly value: boolean; readonly reason: string };
+export type CellLock = {
+  readonly value: boolean;
+  readonly reason: string;
+  readonly reasonKey: MessageKey;
+};
 
 /** The lock on one cell, or null when the administrator may move it. */
 export function lockOf(capability: Permission, role: PlatformRole): CellLock | null {
   const meta = CAPABILITY_BY_ID.get(capability);
   if (!meta) return null;
-  const fallback = 'This cell is fixed by platform policy.';
+  const reason = meta.lockReason ?? 'This cell is fixed by platform policy.';
+  const reasonKey = meta.lockReasonKey ?? 'adminx.lock.fallback';
   if (meta.lockedOn?.includes(role)) {
-    return { value: true, reason: meta.lockReason ?? fallback };
+    return { value: true, reason, reasonKey };
   }
   if (meta.lockedOff?.includes(role)) {
-    return { value: false, reason: meta.lockReason ?? fallback };
+    return { value: false, reason, reasonKey };
   }
   return null;
 }

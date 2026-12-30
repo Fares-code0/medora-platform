@@ -4,6 +4,7 @@ import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { ConfirmationDialog, Textarea } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -42,12 +43,12 @@ import {
  * has no route (point 1) and is not offered.
  */
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was changed. Please try again.';
+  return writeRefusal(error) ?? t('patients.error.nothingChanged');
 }
 
 /**
@@ -55,14 +56,15 @@ function failureOf(error: unknown): string {
  * anything is sent; the length is the server's ceiling either way.
  */
 function useReason(required: boolean) {
+  const t = useT();
   const [reason, setReason] = useState('');
   const [showIssue, setShowIssue] = useState(false);
   const trimmed = reason.trim();
   const issue =
     required && trimmed === ''
-      ? 'Give a reason'
+      ? t('patients.reason.required')
       : trimmed.length > RETRACTION_REASON_MAX
-        ? `Keep it to ${String(RETRACTION_REASON_MAX)} characters`
+        ? t('patients.reason.tooLong', { max: RETRACTION_REASON_MAX })
         : undefined;
   return {
     reason: trimmed,
@@ -96,6 +98,7 @@ export function ResolveAlertDialog({
   alert: ClinicalAlert | null;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const resolve = useResolveAlertMutation(patientId);
   const why = useReason(false);
@@ -111,9 +114,9 @@ export function ResolveAlertDialog({
       open={alert !== null}
       onClose={close}
       tone="primary"
-      title="Resolve this alert?"
+      title={t('patients.resolve.title')}
       description={alert?.message}
-      confirmLabel="Resolve alert"
+      confirmLabel={t('patients.resolve.confirm')}
       loading={resolve.isPending}
       onConfirm={() => {
         if (alert === null || !why.check()) return;
@@ -124,11 +127,11 @@ export function ResolveAlertDialog({
               close();
               toast({
                 variant: 'success',
-                title: 'Alert resolved',
+                title: t('patients.resolve.done'),
                 description:
                   why.reason === ''
-                    ? 'It no longer shows on the chart. Its record is kept.'
-                    : 'It no longer shows on the chart. Its record is kept, with your reason.',
+                    ? t('patients.resolve.doneBody')
+                    : t('patients.resolve.doneBodyReason'),
               });
             },
           },
@@ -136,20 +139,16 @@ export function ResolveAlertDialog({
       }}
     >
       <div className="flex flex-col gap-3 text-body-sm text-text-secondary">
-        <p>
-          Resolving removes the alert from the banners every clinician sees on this chart. It does
-          not delete it: the alert stays in the patient&rsquo;s record, with who resolved it and
-          when.
-        </p>
+        <p>{t('patients.resolve.body')}</p>
         <Textarea
-          label="Reason (optional)"
-          placeholder="e.g. Anticoagulation stopped by cardiology."
+          label={t('patients.reason.optional')}
+          placeholder={t('patients.resolve.placeholder')}
           disabled={resolve.isPending}
           {...why.field}
         />
         {resolve.isError ? (
-          <Alert variant="error" title={failureTitle(resolve.error, 'The alert was not resolved')}>
-            {failureOf(resolve.error)}
+          <Alert variant="error" title={failureTitle(resolve.error, t('patients.resolve.failed'))}>
+            {failureOf(t, resolve.error)}
           </Alert>
         ) : null}
       </div>
@@ -170,6 +169,7 @@ export function RemoveContactDialog({
   remainingCount: number;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const remove = useRemoveEmergencyContactMutation(patientId);
   const why = useReason(true);
@@ -184,9 +184,20 @@ export function RemoveContactDialog({
     <ConfirmationDialog
       open={contact !== null}
       onClose={close}
-      title={`Remove ${contact?.name ?? 'this contact'}?`}
-      description={contact === null ? undefined : `${contact.relationship} · ${contact.phone}`}
-      confirmLabel="Remove contact"
+      title={
+        contact === null
+          ? t('patients.removeContact.titleUnnamed')
+          : t('patients.removeContact.title', { name: contact.name })
+      }
+      description={
+        contact === null
+          ? undefined
+          : t('patients.contact.line', {
+              relationship: contact.relationship,
+              phone: contact.phone,
+            })
+      }
+      confirmLabel={t('patients.removeContact.confirm')}
       loading={remove.isPending}
       onConfirm={() => {
         if (contact === null || !why.check()) return;
@@ -197,8 +208,8 @@ export function RemoveContactDialog({
               close();
               toast({
                 variant: 'success',
-                title: `${contact.name} removed`,
-                description: 'No longer listed as an emergency contact. Your reason is kept.',
+                title: t('patients.removeContact.done', { name: contact.name }),
+                description: t('patients.removeContact.doneBody'),
               });
             },
           },
@@ -206,26 +217,27 @@ export function RemoveContactDialog({
       }}
     >
       <div className="flex flex-col gap-3 text-body-sm text-text-secondary">
-        <p>
-          The contact is taken off this chart. The record of who removed it, when, and why is kept.
-        </p>
+        <p>{t('patients.removeContact.body')}</p>
         {contact?.isPrimary === true ? (
-          <Alert variant="warning" title="This is the primary contact">
+          <Alert variant="warning" title={t('patients.removeContact.primaryTitle')}>
             {remainingCount > 0
-              ? 'No other contact becomes primary automatically. Mark one as primary afterwards.'
-              : 'It is the only contact on file. The chart will have no emergency contact.'}
+              ? t('patients.removeContact.primaryOthers')
+              : t('patients.removeContact.primaryLast')}
           </Alert>
         ) : null}
         <Textarea
-          label="Reason"
+          label={t('appointments.reason.label')}
           required
-          placeholder="e.g. The patient asked for this contact to be removed."
+          placeholder={t('patients.removeContact.placeholder')}
           disabled={remove.isPending}
           {...why.field}
         />
         {remove.isError ? (
-          <Alert variant="error" title={failureTitle(remove.error, 'The contact was not removed')}>
-            {failureOf(remove.error)}
+          <Alert
+            variant="error"
+            title={failureTitle(remove.error, t('patients.removeContact.failed'))}
+          >
+            {failureOf(t, remove.error)}
           </Alert>
         ) : null}
       </div>
@@ -243,6 +255,7 @@ export function RemoveHistoryEventDialog({
   event: MedicalHistoryEvent | null;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const remove = useRemoveHistoryEventMutation(patientId);
   const why = useReason(true);
@@ -257,13 +270,13 @@ export function RemoveHistoryEventDialog({
     <ConfirmationDialog
       open={event !== null}
       onClose={close}
-      title="Remove this history event?"
+      title={t('patients.removeHistory.title')}
       description={
         event === null
           ? undefined
-          : `${event.title} · ${HISTORY_KIND_META[event.kind].label} · ${formatDate(event.date)}`
+          : `${event.title} · ${t(HISTORY_KIND_META[event.kind].labelKey)} · ${formatDate(event.date)}`
       }
-      confirmLabel="Remove event"
+      confirmLabel={t('patients.removeHistory.confirm')}
       loading={remove.isPending}
       onConfirm={() => {
         if (event === null || !why.check()) return;
@@ -274,8 +287,8 @@ export function RemoveHistoryEventDialog({
               close();
               toast({
                 variant: 'success',
-                title: 'History event removed',
-                description: `“${event.title}” is off the timeline. The entry and your reason are kept.`,
+                title: t('patients.removeHistory.done'),
+                description: t('patients.removeHistory.doneBody', { title: event.title }),
               });
             },
           },
@@ -283,24 +296,21 @@ export function RemoveHistoryEventDialog({
       }}
     >
       <div className="flex flex-col gap-3 text-body-sm text-text-secondary">
-        <p>
-          Remove an event only if it was added in error. It leaves this timeline for every
-          clinician. It is not erased: the entry, who removed it, when, and your reason are kept.
-        </p>
-        <p>
-          Removed events cannot be shown on the chart yet, and correcting an inaccurate event is not
-          available yet.
-        </p>
+        <p>{t('patients.removeHistory.body')}</p>
+        <p>{t('patients.removeHistory.limits')}</p>
         <Textarea
-          label="Reason"
+          label={t('appointments.reason.label')}
           required
-          placeholder="e.g. Entered on the wrong patient's chart."
+          placeholder={t('patients.removeHistory.placeholder')}
           disabled={remove.isPending}
           {...why.field}
         />
         {remove.isError ? (
-          <Alert variant="error" title={failureTitle(remove.error, 'The event was not removed')}>
-            {failureOf(remove.error)}
+          <Alert
+            variant="error"
+            title={failureTitle(remove.error, t('patients.removeHistory.failed'))}
+          >
+            {failureOf(t, remove.error)}
           </Alert>
         ) : null}
       </div>

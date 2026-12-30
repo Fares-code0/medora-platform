@@ -4,6 +4,7 @@ import { Ban } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 
 import type { OversightFailure } from './api/oversight-failure';
@@ -71,15 +72,15 @@ export function CancelDialog({
       onClose={onClose}
       role="alertdialog"
       dismissible={false}
-      title={`Cancel ${appointment.reference} on the clinic's behalf?`}
-      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt, timeZone)} · ${appointment.doctorName}`}
+      title={t('oversight.cancel.title', { reference: appointment.reference })}
+      description={`${visitTypeLabel(t, appointment.visitType)} · ${formatSlot(appointment.startsAt, timeZone)} · ${appointment.doctorName}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Keep the appointment
+            {t('oversight.cancel.keep')}
           </Button>
           <Button variant="destructive" leadingIcon={Ban} loading={submitting} onClick={submit}>
-            Cancel and notify patient
+            {t('oversight.cancel.confirm')}
           </Button>
         </>
       }
@@ -95,7 +96,7 @@ export function CancelDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was cancelled')}
+            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : t('oversight.cancel.nothingCancelled'))}
           >
             {error.message}
           </Alert>
@@ -103,7 +104,7 @@ export function CancelDialog({
 
         <RadioGroup
           name="administrative-cancel-category"
-          label="Reason category"
+          label={t('oversight.cancel.category')}
           value={category}
           onChange={(next) => setCategory(next as CancelCategory)}
         >
@@ -111,15 +112,15 @@ export function CancelDialog({
             <Radio
               key={entry.id}
               value={entry.id}
-              label={entry.label}
-              description={entry.description}
+              label={t(entry.labelKey)}
+              description={t(entry.descriptionKey)}
             />
           ))}
         </RadioGroup>
 
         <Textarea
-          label="What happened?"
-          placeholder="e.g. Cardiology clinic closed Thursday for the power works; patient offered Monday instead."
+          label={t('oversight.cancel.reason')}
+          placeholder={t('oversight.cancel.reasonPlaceholder')}
           rows={3}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
@@ -128,10 +129,10 @@ export function CancelDialog({
 
         <div className="rounded-surface border border-border bg-surface-sunken p-4">
           <p className="text-caption font-semibold uppercase tracking-[0.12em] text-text-tertiary">
-            {t('oversight.cancel.noticeTitle')}
+            {t('oversight.cancel.previewTitle')}
           </p>
           <p className="mt-1.5 text-body-sm text-text-secondary">
-            {t('oversight.cancel.notice')}
+            {t('oversight.cancel.preview')}
           </p>
         </div>
       </form>

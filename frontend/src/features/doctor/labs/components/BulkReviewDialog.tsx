@@ -67,38 +67,38 @@ export function BulkReviewDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Mark ${String(reviewables.length)} normal result${reviewables.length === 1 ? '' : 's'} reviewed`}
-      description="Only results with every value inside its reference range can be reviewed in bulk."
+      title={t('labs.bulk.title', { count: reviewables.length })}
+      description={t('labs.bulk.description')}
       size="md"
       role="alertdialog"
       dismissible={!submitting}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Go back
+            {t('ui.goBack')}
           </Button>
           <Button
             loading={submitting}
             disabled={reviewables.length === 0}
             onClick={() => onConfirm(reviewables)}
           >
-            Mark {reviewables.length} reviewed
+            {t('labs.bulk.confirm', { count: reviewables.length })}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'Nothing was marked reviewed'}>
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : t('labs.bulk.failed')}>
             {errorMessage}
-            {outcomeUnknown ? null : ' Every selected result is still awaiting review.'}
+            {outcomeUnknown ? null : ` ${t('labs.bulk.stillAwaiting')}`}
           </Alert>
         ) : null}
 
         {reviewables.length > 0 ? (
           <div>
             <p className="text-body-sm font-medium text-text-primary">
-              These will be marked reviewed
+              {t('labs.bulk.willReview')}
             </p>
             <ul className="mt-2 flex flex-col divide-y divide-border">
               {eligible.map((test) => (
@@ -107,23 +107,23 @@ export function BulkReviewDialog({
                     {test.patient.name} — {test.testName}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    <span className="font-mono">{test.id}</span> · {test.results.length} value
-                    {test.results.length === 1 ? '' : 's'}, all within range
+                    <span className="font-mono">{test.id}</span> ·{' '}
+                    {t('labs.bulk.valuesInRange', { count: test.results.length })}
                   </p>
                 </li>
               ))}
             </ul>
           </div>
         ) : (
-          <Alert variant="warning" title="Nothing here can be reviewed in bulk">
-            Every selected result needs to be opened and reviewed on its own.
+          <Alert variant="warning" title={t('labs.bulk.none.title')}>
+            {t('labs.bulk.none.body')}
           </Alert>
         )}
 
         {refused.length > 0 ? (
           <div>
             <p className="text-body-sm font-medium text-text-primary">
-              These will not — review them individually
+              {t('labs.bulk.willNot')}
             </p>
             <ul className="mt-2 flex flex-col divide-y divide-border">
               {refused.map(({ test, reason }) => (
@@ -132,13 +132,13 @@ export function BulkReviewDialog({
                     {test.patient.name} — {test.testName}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    <span className="font-mono">{test.id}</span> · {BULK_REFUSAL_META[reason]}
+                    <span className="font-mono">{test.id}</span> · {t(BULK_REFUSAL_META[reason])}
                   </p>
                 </li>
               ))}
             </ul>
             <p className="mt-2 text-caption text-text-tertiary">
-              They stay selected, so nothing disappears from view when the rest go through.
+              {t('labs.bulk.staySelected')}
             </p>
           </div>
         ) : null}

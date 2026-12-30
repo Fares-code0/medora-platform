@@ -7,6 +7,7 @@ import {
   useLabAttachmentsQuery,
   type AttachableReport,
 } from '@/features/shared-domain/record-attachments';
+import { useT } from '@/i18n';
 
 import { useAnnotateLabMutation } from '../api/useLabAnnotationMutation';
 import {
@@ -31,6 +32,7 @@ import type { LabTest } from '../model/types';
  * the thing that did not happen.
  */
 export function useLabReviewActions() {
+  const t = useT();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
   const reviewer = profile.fullName || 'Doctor';
@@ -86,11 +88,11 @@ export function useLabReviewActions() {
           const acknowledged = reviewable.acknowledgment.acknowledgedCriticalIds.length;
           toast({
             variant: 'success',
-            title: `${updated.id} marked reviewed`,
+            title: t('labs.toast.reviewed', { id: updated.id }),
             description:
               acknowledged > 0
-                ? `${String(acknowledged)} critical value${acknowledged === 1 ? '' : 's'} acknowledged and recorded against ${reviewer}.`
-                : `Recorded against ${reviewer} and taken out of the Inbox.`,
+                ? t('labs.toast.acknowledged', { count: acknowledged, reviewer })
+                : t('labs.toast.reviewedBody', { reviewer }),
           });
           setReviewing(null);
           setReviewError(null);
@@ -99,15 +101,15 @@ export function useLabReviewActions() {
           setReviewError(refusalOf(error));
           toast({
             variant: 'error',
-            title: failureTitle(error, 'Could not mark the result reviewed'),
+            title: failureTitle(error, t('labs.toast.reviewFailed')),
             description: writeUnconfirmed(error)
               ? refusalOf(error)
-              : `${test.id} is unchanged and still awaiting review.`,
+              : t('labs.toast.reviewUnchanged', { id: test.id }),
           });
         },
       });
     },
-    [markReviewed, reviewing, reviewer, toast],
+    [markReviewed, reviewing, reviewer, t, toast],
   );
 
   const confirmBulkReview = useCallback(
@@ -116,8 +118,8 @@ export function useLabReviewActions() {
         onSuccess: (updated) => {
           toast({
             variant: 'success',
-            title: `${String(updated.length)} result${updated.length === 1 ? '' : 's'} marked reviewed`,
-            description: `Recorded against ${reviewer}. Anything abnormal was left for you to open.`,
+            title: t('labs.toast.bulkReviewed', { count: updated.length }),
+            description: t('labs.toast.bulkBody', { reviewer }),
           });
           setBulkReviewing(null);
           setBulkError(null);
@@ -126,15 +128,15 @@ export function useLabReviewActions() {
           setBulkError(refusalOf(error));
           toast({
             variant: 'error',
-            title: failureTitle(error, 'Nothing was marked reviewed'),
+            title: failureTitle(error, t('labs.bulk.failed')),
             description: writeUnconfirmed(error)
               ? refusalOf(error)
-              : 'Every selected result is unchanged.',
+              : t('labs.toast.bulkUnchanged'),
           });
         },
       });
     },
-    [bulkMarkReviewed, reviewer, toast],
+    [bulkMarkReviewed, reviewer, t, toast],
   );
 
   const confirmAttach = useCallback(
@@ -143,8 +145,11 @@ export function useLabReviewActions() {
         onSuccess: (attachment) => {
           toast({
             variant: 'success',
-            title: 'Report attached to the record',
-            description: `${attachment.testName} is now on ${attachment.patientName}'s record. It is visible on the record's Attachments section.`,
+            title: t('labs.toast.attached'),
+            description: t('labs.toast.attachedBody', {
+              test: attachment.testName,
+              patient: attachment.patientName,
+            }),
           });
           setAttaching(null);
           setAttachError(null);
@@ -153,13 +158,13 @@ export function useLabReviewActions() {
           setAttachError(refusalOf(error));
           toast({
             variant: 'error',
-            title: failureTitle(error, 'Could not attach the report'),
-            description: writeUnconfirmed(error) ? refusalOf(error) : 'The record is unchanged.',
+            title: failureTitle(error, t('labs.toast.attachFailed')),
+            description: writeUnconfirmed(error) ? refusalOf(error) : t('labs.toast.recordUnchanged'),
           });
         },
       });
     },
-    [attachReport, toast],
+    [attachReport, t, toast],
   );
 
   /**
@@ -184,14 +189,14 @@ export function useLabReviewActions() {
       annotate.mutate(note, {
         onSuccess: () => {
           setAnnotating(null);
-          toast({ variant: 'success', title: 'Note added to this result' });
+          toast({ variant: 'success', title: t('labs.toast.noteAdded') });
         },
         // Kept on screen beside the note the doctor just wrote, so it is not
         // lost to a toast that vanishes while they are still reading it.
         onError: (error) => setAnnotateError(refusalOf(error)),
       });
     },
-    [annotate, toast],
+    [annotate, t, toast],
   );
 
   const canAttach = useCallback((test: LabTest) => test.results.length > 0, []);

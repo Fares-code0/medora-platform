@@ -4,7 +4,7 @@ import { useT } from '@/i18n';
 import type { ShellSearchResult, ShellSearchValue } from '@/layouts';
 import { routes } from '@/routes';
 
-import { SETTINGS_PANELS } from './admin-settings.types';
+import { OFFERED_SETTINGS_PANELS, settingsPanelLabel } from './admin-settings.types';
 import { SECTION_META, STAFF_ROLE_LABEL } from './administration.meta';
 import {
   useAnnouncements,
@@ -20,7 +20,7 @@ import {
  * Cross-section search for the administration area (Phase 17, moved into the
  * shared shell in Phase B). Indexes the entity datasets TanStack Query has
  * already cached — staff, departments, rooms, resources, announcements,
- * policies, templates — plus every settings panel, and matches the term
+ * policies, templates — plus every settings panel this build offers, and matches the term
  * against their primary fields.
  *
  * Returns the domain-free `ShellSearchValue` the navbar consumes, so the
@@ -56,41 +56,41 @@ export function useAdminSearchIndex(): ShellSearchValue {
       push(`staff-${person.id}`, person.name, STAFF_ROLE_LABEL[person.role], 'staff');
     }
     for (const dep of departments.data ?? []) {
-      push(`dep-${dep.id}`, dep.name, 'Department', 'departments');
+      push(`dep-${dep.id}`, dep.name, t('appointments.column.department'), 'departments');
     }
     for (const room of rooms.data ?? []) {
-      push(`room-${room.id}`, room.name, 'Room', 'rooms');
+      push(`room-${room.id}`, room.name, t('admin.queue.assign.room'), 'rooms');
     }
     for (const res of resources.data ?? []) {
       push(`res-${res.id}`, res.name, res.category, 'resources');
     }
     for (const an of announcements.data ?? []) {
-      push(`an-${an.id}`, an.title, 'Announcement', 'announcements');
+      push(`an-${an.id}`, an.title, t('admin.oversight.kind.announcement'), 'announcements');
     }
     for (const pol of policies.data ?? []) {
       push(`pol-${pol.id}`, pol.title, pol.category, 'policies');
     }
     for (const tpl of templates.data ?? []) {
-      push(`tpl-${tpl.id}`, tpl.name, 'Template', 'templates');
+      push(`tpl-${tpl.id}`, tpl.name, t('admin.templates.drawer.view'), 'templates');
     }
-    for (const panel of SETTINGS_PANELS) {
+    for (const panel of OFFERED_SETTINGS_PANELS) {
       results.push({
         id: `set-${panel.id}`,
-        label: panel.label,
-        hint: `Settings · ${t(SECTION_META.settings.labelKey)}`,
+        label: settingsPanelLabel(panel, t),
+        hint: `${t('shell.settings')} · ${t(SECTION_META.settings.labelKey)}`,
         path: routes.admin.settings(panel.id),
       });
     }
     results.push({
       id: 'nav-preferences',
-      label: 'My Settings',
-      hint: `Account · ${t(SECTION_META.preferences.labelKey)}`,
+      label: t('adminx.search.mySettings'),
+      hint: `${t('shell.account')} · ${t(SECTION_META.preferences.labelKey)}`,
       path: routes.admin.section('preferences'),
     });
     results.push({
       id: 'nav-profile',
-      label: 'My Profile',
-      hint: `Account · ${t(SECTION_META.profile.labelKey)}`,
+      label: t('shell.profile'),
+      hint: `${t('shell.account')} · ${t(SECTION_META.profile.labelKey)}`,
       path: routes.admin.section('profile'),
     });
     return results;

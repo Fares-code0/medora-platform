@@ -5,6 +5,7 @@ import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '@/app/providers/ToastProvider';
+import { loadCatalogue, LocaleProvider, setFormatLocale, withoutIsolates } from '@/i18n';
 
 import type { PatientDocument } from '../model/profile-types';
 import { patientDocumentsService } from '../service';
@@ -90,8 +91,73 @@ describe('reading a stored patient document', () => {
     const refusals = await screen.findAllByText(/no document service is connected/i);
     expect(refusals).toHaveLength(2);
     expect(
-      screen.getAllByText('Referral letter — cardiology.pdf could not be opened'),
+      screen.getAllByText(
+        (text) =>
+          withoutIsolates(text) === 'Referral letter — cardiology.pdf could not be opened',
+      ),
     ).toHaveLength(2);
+  });
+});
+
+describe('in Arabic (WEB-05)', () => {
+  beforeEach(async () => {
+    window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
+    await loadCatalogue('ar');
+    setFormatLocale('ar');
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    setFormatLocale('en');
+    window.document.documentElement.removeAttribute('dir');
+    window.document.documentElement.removeAttribute('lang');
+  });
+
+  const arabic = ({ children }: { children: ReactNode }) => (
+    <LocaleProvider>{wrapper({ children })}</LocaleProvider>
+  );
+  const shown = () => withoutIsolates(window.document.body.textContent ?? '');
+
+  it('says why a file could not be opened', async () => {
+    const { result } = renderHook(() => usePatientDocumentAccess('PT-1001'), { wrapper: arabic });
+    act(() => {
+      result.current.view(DOCUMENT);
+    });
+    await waitFor(() => {
+      expect(shown()).toContain('تعذّر فتح Referral letter — cardiology.pdf');
+    });
+    expect(shown()).toContain('لا توجد خدمة مستندات متصلة في هذا الإصدار');
+    expect(shown()).not.toMatch(/could not be opened|No document service/);
+  });
+
+  it('does not call a pending scan a failed one', async () => {
+    const resolve = vi.spyOn(patientDocumentsService, 'resolve');
+    const { result } = renderHook(() => usePatientDocumentAccess('PT-1001'), { wrapper: arabic });
+    resolve.mockResolvedValueOnce({ kind: 'scan-pending' });
+    act(() => {
+      result.current.view(DOCUMENT);
+    });
+    await waitFor(() => {
+      expect(shown()).toContain('لم يكتمل فحص البرمجيات الضارة لهذا الملف بعد');
+    });
+    expect(shown()).not.toContain('لم يجتز');
+  });
+
+  it('announces a stored and a refused upload', async () => {
+    const upload = vi.spyOn(patientDocumentsService, 'upload');
+    const { result } = renderHook(() => usePatientDocumentAccess('PT-1001'), { wrapper: arabic });
+    const input = {
+      patientId: 'PT-1001',
+      file: new File(['x'], 'consent.pdf', { type: 'application/pdf' }),
+      category: 'consent',
+    } as const;
+    upload.mockResolvedValueOnce({ kind: 'stored', document: DOCUMENT });
+    await act(() => result.current.upload(input));
+    expect(shown()).toContain('رُفع consent.pdf');
+    upload.mockRejectedValueOnce(new Error('offline'));
+    await act(() => result.current.upload(input));
+    expect(shown()).toContain('لم يُرفع consent.pdf');
+    expect(shown()).toContain('لم تستجب خدمة المستندات، ولم يُخزَّن أي شيء.');
   });
 });
 
@@ -148,7 +214,7 @@ describe('the live paths, through the service', () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: [...patientKeys.detail('PT-1001'), 'tab', 'documents'],
     });
-    expect(await screen.findByText('consent.pdf uploaded')).toBeInTheDocument();
+    expect(await screen.findByText((text) => withoutIsolates(text) === 'consent.pdf uploaded')).toBeInTheDocument();
   });
 
   it('refetches nothing and announces no success when the upload is refused', async () => {
@@ -180,6 +246,6 @@ describe('the live paths, through the service', () => {
     expect(
       await screen.findByText('application/zip is not accepted for patient_document'),
     ).toBeInTheDocument();
-    expect(screen.queryByText('archive.zip uploaded')).not.toBeInTheDocument();
+    expect(screen.queryByText((text) => withoutIsolates(text) === 'archive.zip uploaded')).not.toBeInTheDocument();
   });
 });

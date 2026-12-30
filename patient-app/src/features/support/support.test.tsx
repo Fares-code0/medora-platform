@@ -65,10 +65,17 @@ describe('the screen', () => {
     expect(getByTestId('support-screen')).toBeTruthy();
   });
 
-  it('names Messages as the clinical channel, not this one', () => {
-    const { getByText } = renderWithProviders(<SupportScreen />);
-    expect(getByText(/through Messages/i)).toBeTruthy();
-  });
+  it.each([
+    ['en', /Contact your hospital directly, by phone or at reception/, /through Messages/],
+    ['ar', /تواصل مع مستشفاك مباشرةً/, /عبر الرسائل/],
+  ] as const)(
+    'sends care questions to the hospital, never to Messages, which has no server (%s)',
+    (locale, hospital, messages) => {
+      const { getByText, queryByText } = renderWithProviders(<SupportScreen />, { locale });
+      expect(getByText(hospital)).toBeTruthy();
+      expect(queryByText(messages)).toBeNull();
+    },
+  );
 
   it('shows the build so a support reply can start from the right version', () => {
     const { getByTestId } = renderWithProviders(<SupportScreen />);

@@ -1,4 +1,5 @@
 import { FlowStepper } from '@/components/patterns';
+import { useT } from '@/i18n';
 
 import { AUTHORING_STEPS, type AuthoringStepId } from '../../model/authoring';
 
@@ -21,5 +22,11 @@ export interface AuthoringStepperProps {
 }
 
 export function AuthoringStepper(props: AuthoringStepperProps) {
-  return <FlowStepper steps={AUTHORING_STEPS} ariaLabel="Prescription steps" {...props} />;
+  const t = useT();
+  const steps = AUTHORING_STEPS.map((step) => ({
+    id: step.id,
+    label: t(step.labelKey),
+    caption: t(step.captionKey),
+  }));
+  return <FlowStepper steps={steps} ariaLabel={t('pharmacy.steps.label')} {...props} />;
 }

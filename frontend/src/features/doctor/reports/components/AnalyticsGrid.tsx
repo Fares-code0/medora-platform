@@ -6,8 +6,10 @@ import { BarChart, DistributionBars, Heatmap, LineAreaChart, PieChart } from '@/
 import { Grid } from '@/components/layout';
 import { DashboardWidget } from '@/components/patterns';
 import type { MenuEntry } from '@/components/ui';
-import { isolateLtr } from '@/i18n';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
+import { isolateLtr, useT, type MessageKey } from '@/i18n';
 
+import { withChartLabels } from '../model/labels';
 import type { RevenueAlternate } from '../model/reports-service';
 import { formatCurrency, formatNumber } from '../model/selectors';
 import {
@@ -48,16 +50,23 @@ function restColumns(count: number): 2 | 3 {
   return count >= 3 ? 3 : 2;
 }
 
-const CATEGORY_SUBTITLE: Record<ReportCategory, string> = {
-  overview: 'A cross-practice executive summary.',
-  revenue: 'Income trends and where it comes from.',
-  patients: 'Volume, mix, and demographics.',
-  appointments: 'Scheduling volume and busy periods.',
-  laboratory: 'Order status, turnaround, and criticals.',
-  records: 'Documentation volume by type.',
-  pharmacy: 'Prescribing patterns by drug class.',
-  messages: 'Communication volume and cadence.',
-  ai: 'AI assistant adoption by feature.',
+const CATEGORY_SUBTITLE_KEY: Record<ReportCategory, MessageKey> = {
+  overview: 'reports.subtitle.overview',
+  revenue: 'reports.subtitle.revenue',
+  patients: 'reports.subtitle.patients',
+  appointments: 'reports.subtitle.appointments',
+  laboratory: 'reports.subtitle.laboratory',
+  records: 'reports.subtitle.records',
+  pharmacy: 'reports.subtitle.pharmacy',
+  messages: 'reports.subtitle.messages',
+  ai: 'reports.subtitle.ai',
+};
+
+/** The trend's title in the categories that focus it on their own metric. */
+const FOCUSED_TREND_TITLE_KEY: Partial<Record<ReportCategory, MessageKey>> = {
+  revenue: 'reports.chart.trend.revenue',
+  patients: 'reports.chart.trend.patients',
+  appointments: 'reports.chart.trend.appointments',
 };
 
 export interface AnalyticsGridProps {
@@ -70,23 +79,27 @@ export interface AnalyticsGridProps {
 }
 
 export function AnalyticsGrid({
-  snapshot,
+  snapshot: sent,
   insights,
   revenueAlternate = null,
   category,
   onExport,
 }: AnalyticsGridProps) {
+  const t = useT();
   const exportMenu: readonly MenuEntry[] = [
-    { id: 'export', label: 'Export this view', icon: Download, onSelect: onExport },
+    { id: 'export', label: t('reports.exportView'), icon: Download, onSelect: onExport },
   ];
 
   const view = CATEGORY_VIEW[category];
   const trendVariant = AREA_CATEGORIES.includes(category) ? 'area' : 'line';
 
-  // Focus the trend on the category's own metric(s) when specified.
-  const trendSeries = view.trendSeries
-    ? snapshot.trend.filter((series) => view.trendSeries?.includes(series.name))
-    : snapshot.trend;
+  // Focus the trend on the category's own metric(s) when specified. Chosen by
+  // the name as sent, before the labels are worded.
+  const snapshot = withChartLabels(t, {
+    ...sent,
+    trend: sent.trend.filter((series) => view.trendSeries?.includes(series.name) ?? true),
+  });
+  const trendSeries = snapshot.trend;
 
   // Focus the insights on the category's own kinds; empty = no panel.
   const shownInsights = view.insightKinds
@@ -96,73 +109,71 @@ export function AnalyticsGrid({
 
   const catalog: Record<string, ChartCard> = {
     trend: {
-      title: view.trendSeries
-        ? `${view.trendSeries[0] ?? 'Performance'} trend`
-        : 'Performance trend',
+      title: t(FOCUSED_TREND_TITLE_KEY[category] ?? 'reports.chart.trend.performance'),
       // Named from the series present, so a source without revenue does not
       // promise one.
       subtitle: view.trendSeries
-        ? 'Over the selected period'
-        : trendSeries.map((series) => series.name.replace(/ \(k\)$/, '')).join(' · '),
+        ? t('reports.chart.trend.subtitle')
+        : trendSeries.map((series) => series.name.replace(/ \([^)]*\)$/, '')).join(' · '),
       node: (
         <LineAreaChart
           series={trendSeries}
           variant={trendVariant}
-          ariaLabel="Trend over the selected period"
+          ariaLabel={t('reports.chart.trend.aria')}
         />
       ),
     },
     departments: {
-      title: 'Patients by department',
-      subtitle: 'Share of active patients',
+      title: t('reports.chart.departments.title'),
+      subtitle: t('reports.chart.departments.subtitle'),
       node: (
         <PieChart
           slices={snapshot.departments}
           variant="donut"
-          centerLabel="Patients"
+          centerLabel={t('nav.patients')}
           formatValue={formatNumber}
-          ariaLabel="Patients by department"
+          ariaLabel={t('reports.chart.departments.title')}
         />
       ),
     },
     labStatus: {
-      title: 'Lab orders by status',
-      subtitle: 'Turnaround & criticals',
+      title: t('reports.chart.labStatus.title'),
+      subtitle: t('reports.chart.labStatus.subtitle'),
       node: (
         <PieChart
           slices={snapshot.labStatus}
           variant="donut"
-          centerLabel="Orders"
+          centerLabel={t('reports.chart.labStatus.center')}
           formatValue={formatNumber}
-          ariaLabel="Lab orders by status"
+          ariaLabel={t('reports.chart.labStatus.title')}
         />
       ),
     },
     weekday: {
-      title: 'Appointments by weekday',
-      subtitle: 'Volume distribution',
+      title: t('reports.chart.weekday.title'),
+      subtitle: t('reports.chart.weekday.subtitle'),
       node: (
         <BarChart
           series={snapshot.weekday}
           formatValue={formatNumber}
-          ariaLabel="Appointments by weekday"
+          ariaLabel={t('reports.chart.weekday.title')}
         />
       ),
     },
     pharmacy: {
-      title: 'Prescriptions by drug class',
-      subtitle: 'Top therapeutic areas',
+      title: t('reports.chart.pharmacy.title'),
+      subtitle: t('reports.chart.pharmacy.subtitle'),
       node: (
         <BarChart
           series={snapshot.pharmacy}
           formatValue={formatNumber}
-          ariaLabel="Prescriptions by drug class"
+          ariaLabel={t('reports.chart.pharmacy.title')}
         />
       ),
     },
     age: {
-      title: 'Patient age distribution',
-      subtitle: 'Across the practice',
+      title: t('reports.chart.age.title'),
+      subtitle: t('reports.chart.age.subtitle'),
       node: (
         <DistributionBars
           // Age bands are Latin-only and "65+" ends in a sign; isolated here,
@@ -175,48 +186,48 @@ export function AnalyticsGrid({
             })),
           }}
           formatValue={formatNumber}
-          ariaLabel="Patient age distribution"
+          ariaLabel={t('reports.chart.age.title')}
         />
       ),
     },
     records: {
-      title: 'Records by type',
-      subtitle: 'Documentation volume',
+      title: t('reports.chart.records.title'),
+      subtitle: t('reports.chart.records.subtitle'),
       node: (
         <BarChart
           series={snapshot.records}
           formatValue={formatNumber}
-          ariaLabel="Records by type"
+          ariaLabel={t('reports.chart.records.title')}
         />
       ),
     },
     messages: {
-      title: 'Messages by weekday',
-      subtitle: 'Communication cadence',
+      title: t('reports.chart.messages.title'),
+      subtitle: t('reports.chart.messages.subtitle'),
       node: (
         <BarChart
           series={snapshot.messages}
           formatValue={formatNumber}
-          ariaLabel="Messages by weekday"
+          ariaLabel={t('reports.chart.messages.title')}
         />
       ),
     },
     ai: {
-      title: 'AI usage by feature',
-      subtitle: 'Assistant adoption',
+      title: t('reports.chart.ai.title'),
+      subtitle: t('reports.chart.ai.subtitle'),
       node: (
         <DistributionBars
           series={snapshot.aiUsage}
           formatValue={formatNumber}
-          ariaLabel="AI usage by feature"
+          ariaLabel={t('reports.chart.ai.title')}
         />
       ),
     },
     heatmap: {
-      title: 'Activity heatmap',
-      subtitle: 'Intensity by weekday and time of day',
+      title: t('reports.chart.heatmap.title'),
+      subtitle: t('reports.chart.heatmap.subtitle'),
       node: (
-        <Heatmap data={snapshot.heatmap} formatValue={formatNumber} ariaLabel="Activity heatmap" />
+        <Heatmap data={snapshot.heatmap} formatValue={formatNumber} ariaLabel={t('reports.chart.heatmap.title')} />
       ),
     },
   };
@@ -250,8 +261,10 @@ export function AnalyticsGrid({
     <div className="flex flex-col gap-4">
       {/* Category heading */}
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-h5 font-semibold text-text-primary">{meta?.label ?? 'Analytics'}</h2>
-        <p className="text-caption text-text-tertiary">{CATEGORY_SUBTITLE[category]}</p>
+        <h2 className="text-h5 font-semibold text-text-primary">
+          {t(meta?.labelKey ?? 'reports.analytics')}
+        </h2>
+        <p className="text-caption text-text-tertiary">{t(CATEGORY_SUBTITLE_KEY[category])}</p>
       </div>
 
       {/* Featured chart + (optional) insights */}
@@ -279,14 +292,13 @@ export function AnalyticsGrid({
 
       {reportsService.capabilities.illustrative ? (
         <p className="text-caption text-text-secondary">
-          Revenue shown in thousands. Figures are illustrative demo analytics ·{' '}
-          {formatCurrency(snapshot.kpis.find((k) => k.id === 'revenue')?.value ?? 0)} total this
-          period.
+          {t('reports.note.illustrative', {
+            amount: formatCurrency(snapshot.kpis.find((k) => k.id === 'revenue')?.value ?? 0),
+          })}
         </p>
       ) : (
         <p className="text-caption text-text-secondary">
-          Computed by the Medora server from your own patients and appointments. Days are the
-          server&apos;s (UTC).
+          {t('reports.note.server')}
         </p>
       )}
     </div>
@@ -307,29 +319,32 @@ function RevenueAlternateView({
   insights: readonly Insight[];
   onExport: () => void;
 }) {
+  const t = useT();
   const revenueInsights = insights.filter((insight) => insight.kind === 'revenue');
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-h5 font-semibold text-text-primary">Revenue</h2>
-        <p className="text-caption text-text-tertiary">Billing is not enabled</p>
+        <h2 className="text-h5 font-semibold text-text-primary">
+          {t('reports.category.revenue')}
+        </h2>
+        <p className="text-caption text-text-tertiary">{t('reports.billing.disabled')}</p>
       </div>
       <Grid columns={{ base: 1, lg: revenueInsights.length > 0 ? 3 : 1 }} gap={4}>
         <DashboardWidget
-          title="Top visit types"
+          title={t('reports.visits.title')}
           subtitle={alternate.notice}
-          menu={[{ id: 'export', label: 'Export this view', icon: Download, onSelect: onExport }]}
+          menu={[{ id: 'export', label: t('reports.exportView'), icon: Download, onSelect: onExport }]}
           className={revenueInsights.length > 0 ? 'lg:col-span-2' : undefined}
           empty={
             alternate.topVisitTypes.length === 0 ? (
-              <p className="text-body-sm text-text-secondary">No visits in this period.</p>
+              <p className="text-body-sm text-text-secondary">{t('reports.visits.empty')}</p>
             ) : undefined
           }
         >
           <BarChart
-            series={{ name: 'Visits', tone: 'chart1', points: alternate.topVisitTypes }}
+            series={{ name: t('reports.visits.series'), tone: 'chart1', points: alternate.topVisitTypes.map((point) => ({ ...point, label: visitTypeLabel(t, point.label) })) }}
             formatValue={formatNumber}
-            ariaLabel="Your most frequent visit types in this period"
+            ariaLabel={t('reports.visits.aria')}
           />
         </DashboardWidget>
         {revenueInsights.length > 0 ? <InsightsPanel insights={revenueInsights} /> : null}
