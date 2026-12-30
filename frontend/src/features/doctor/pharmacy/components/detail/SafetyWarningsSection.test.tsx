@@ -24,12 +24,19 @@ function withWarnings(warnings: readonly SafetyWarning[]): Prescription {
 
 describe('SafetyWarningsSection', () => {
   it('says no warnings were raised only when the list is empty', () => {
-    render(<SafetyWarningsSection prescription={withWarnings([])} />);
+    render(<SafetyWarningsSection prescription={{ ...withWarnings([]), status: 'active' }} />);
 
     expect(
       screen.getByText('No interaction, allergy or duplicate-therapy warnings were raised for this prescription.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('never says a draft raised no warnings: none are stored until it is signed', () => {
+    render(<SafetyWarningsSection prescription={{ ...withWarnings([]), status: 'draft' }} />);
+
+    expect(screen.getByText(/no safety result is stored for it/)).toBeInTheDocument();
+    expect(screen.queryByText(/warnings were raised/)).not.toBeInTheDocument();
   });
 
   it('says the dose was not checked, with and without warnings', () => {

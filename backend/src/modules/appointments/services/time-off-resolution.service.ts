@@ -38,16 +38,19 @@
  *    the machine's table and a migration — see RA-001.1 and RM M11.5's
  *    residual note. Until then the doctor's route for those rows is
  *    `cancel-apology`, or §5.8 per appointment.
- *  - `handover` — notifies without changing status. The appointment
+ *  - `handover` — tells the clinic without changing status. The appointment
  *    stays as it is until an administrator reassigns it through §5.10,
  *    because choosing the receiving doctor is a clinical judgement this
  *    endpoint has no basis to make.
  *
  * ## Who is told (#449)
  *
- * Only `cancel-apology` reaches the patient. No notification rule exists for
- * the other two events, so nobody hears of them, whatever the wording above
- * intends; the response names every appointment whose patient is not told.
+ * Only `cancel-apology` reaches the patient; the response names every
+ * appointment whose patient is not told. `handover` tells the hospital's
+ * reception, or its Hospital Admin when no reception account can act (owner
+ * decision N1), and `clinicNotice` says which, or `nobody`. The doctor's
+ * written reason stays in the appointment's history and never travels with
+ * the event (N4). `reschedule-proposal` has no rule: nobody hears of it.
  *
  * ## Partial failure is reported, not swallowed
  *
@@ -63,6 +66,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { PermissionResolver } from '../../../shared/authz';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { appointmentStatusToWire } from '../dto/appointment-enums';
@@ -88,7 +92,15 @@ export interface TimeOffResolutionResult {
   readonly notified: number;
   /** Of `resolved`, the ones whose patient is told nothing: contact them. */
   readonly withoutNotice: readonly string[];
+  /**
+   * For a `handover`, who at the clinic each resolved appointment's notice was
+   * queued for; `nobody` means the doctor has to contact the clinic. Empty for
+   * the other actions, which tell the clinic nothing.
+   */
+  readonly clinicNotice: readonly { readonly id: string; readonly to: ClinicRecipient }[];
 }
+
+export type ClinicRecipient = 'reception' | 'hospital-admin' | 'nobody';
 
 /**
  * The event each action publishes. Only a topic whose rule in
@@ -115,6 +127,7 @@ export class TimeOffResolutionService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
     @Inject(OUTBOX) private readonly outbox: OutboxPort,
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async resolve(
@@ -183,6 +196,11 @@ export class TimeOffResolutionService {
     const patientOf = new Map(selected.map((row) => [row.publicId, row.patient.id]));
     const withoutNotice = resolved.filter((id) => !reachable.has(patientOf.get(id) ?? ''));
 
+    const clinicNotice =
+      input.action === 'handover'
+        ? await this.clinicNoticeFor(selected.filter((row) => resolved.includes(row.publicId)))
+        : [];
+
     await this.audit.record({
       action: 'appointment.time_off_resolve',
       actor: { userId: user.id, role: user.role },
@@ -194,6 +212,9 @@ export class TimeOffResolutionService {
         resolved: resolved.length,
         skipped: skipped.length,
         withoutNotice: withoutNotice.length,
+        ...(input.action === 'handover'
+          ? { clinicNotTold: clinicNotice.filter((one) => one.to === 'nobody').length }
+          : {}),
       },
     });
 
@@ -210,7 +231,30 @@ export class TimeOffResolutionService {
       skipped,
       notified: resolved.length - withoutNotice.length,
       withoutNotice,
+      clinicNotice,
     };
+  }
+
+  /** Who the queued handover notices are for, by the rule the fan-out applies. */
+  private async clinicNoticeFor(
+    rows: readonly BookRow[],
+  ): Promise<TimeOffResolutionResult['clinicNotice']> {
+    const desks = await this.appointments.handoverDeskOf(rows.map((row) => row.id));
+    const canAct = new Map<string, boolean>();
+    for (const userId of new Set([...desks.values()].flatMap((desk) => desk.receptionUserIds))) {
+      canAct.set(
+        userId,
+        await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.reassign'),
+      );
+    }
+
+    return rows.map((row) => {
+      const desk = desks.get(row.id);
+      if (desk?.receptionUserIds.some((userId) => canAct.get(userId) === true) === true) {
+        return { id: row.publicId, to: 'reception' };
+      }
+      return { id: row.publicId, to: (desk?.admins ?? 0) > 0 ? 'hospital-admin' : 'nobody' };
+    });
   }
 
   /** `null` on success, or the reason this appointment was left alone. */

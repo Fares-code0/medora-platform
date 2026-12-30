@@ -1489,7 +1489,7 @@ export const en = {
   'rx.warning.interaction': 'Drug interaction',
   'rx.warning.allergy': 'Allergy conflict',
   'rx.warning.allergyUnmatched': 'Allergies to check',
-  'rx.allergies.none': 'No allergies recorded at this hospital',
+  'rx.allergies.none': 'No allergies on this hospital’s allergy list',
   'rx.allergies.checking': 'Checking the patient’s record…',
   'rx.allergies.failed': 'Couldn’t load the current allergies.',
   'rx.allergies.failedMayBeOld':
@@ -1519,6 +1519,8 @@ export const en = {
   'rx.screen.clean.title': 'No allergy, interaction or duplicate-therapy warnings',
   'rx.screen.announce.clean': 'Safety screen complete. No allergy, interaction or duplicate-therapy warnings. The dose was not checked.',
   'rx.safety.caption': 'Automated interaction, allergy and duplicate-therapy screening.',
+  'rx.safety.draft':
+    'This draft is not signed, so no safety result is stored for it. This does not mean that it is clear: signing runs the check.',
   'rx.safety.none': 'No interaction, allergy or duplicate-therapy warnings were raised for this prescription.',
   'rx.evidence.demoFormulary': 'Demo formulary',
   'rx.evidence.demoFormulary.detail':
@@ -1634,7 +1636,7 @@ export const en = {
   'timeOff.resolution.reschedule': 'Mark as needing a new time',
   'timeOff.resolution.reschedule.description': 'Medora does not tell the patient, and they cannot pick a time in the app: contact them. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
   'timeOff.resolution.handover': 'Record that a colleague is needed',
-  'timeOff.resolution.handover.description': 'Adds this to each appointment’s history. Medora tells nobody: contact the clinic and the patients. The appointments stay as they are until an administrator reassigns them.',
+  'timeOff.resolution.handover.description': 'Queues a notice for the hospital’s reception, without your reason. The patients are not told, and the appointments stay as they are until reception assigns another doctor. If an appointment is soon, call reception.',
   'timeOff.resolution.cancel': 'Cancel with an apology',
   'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice and can read the reason in the app; you will see who has none.',
   'timeOff.status.scheduled': 'Scheduled',
@@ -1649,6 +1651,21 @@ export const en = {
     other: '{count} appointments left as they are — open each from the appointment book.',
   },
   'timeOff.outcome.summary': '{resolved} handled · patient notice queued for {notified}',
+  'timeOff.outcome.handover': {
+    one: 'Handover requested for {count} appointment',
+    other: 'Handover requested for {count} appointments',
+  },
+  'timeOff.outcome.reception': 'Notice queued for reception: {count}',
+  'timeOff.outcome.hospitalAdmin':
+    'No reception account can act, so the notice is queued for the Hospital Admin: {count}',
+  'timeOff.outcome.handoverPatients':
+    'The patients have not been told. Reception arranges the next step with them.',
+  'timeOff.outcome.clinicNotTold': {
+    one: 'Nobody at the clinic could be told about {count} appointment — contact the clinic',
+    other: 'Nobody at the clinic could be told about {count} appointments — contact the clinic',
+  },
+  'timeOff.outcome.callIfSoon':
+    'If an appointment is soon, call reception now. A queued notice may not be read in time.',
   'timeOff.outcome.skipped': '{count} skipped — still need a decision',
   'timeOff.outcome.view': 'View upcoming time off',
   /* ── New message (messaging: choose a patient or a colleague) ───────── */
@@ -4521,7 +4538,7 @@ export const en = {
     'The signing control appears only once the safety screen has completed and every warning it raised has been acknowledged.',
   'pharmacy.review.sign': 'Sign & issue',
   'pharmacy.review.transmits':
-    'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if anything has changed.',
+    'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if a warning that blocks it, or one you must acknowledge, is new or has changed. A new notice does not stop it, for example about an allergy that could not be matched.',
   'pharmacy.review.local':
     'Signing records the prescription in this session only. No pharmacy system is connected to this build, so nothing is transmitted to a dispenser.',
   'pharmacy.signBlocked.incompleteDraft': 'The prescription is not complete yet.',
