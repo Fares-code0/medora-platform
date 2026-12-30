@@ -434,27 +434,23 @@ export class PatientRepository {
     },
     /**
      * ADR-055: the `updated_at` the client's `If-Match` named. When given,
-     * the write is one `UPDATE … WHERE id AND updated_at` and a stale
-     * version is `null` with nothing written.
+     * the write is one `UPDATE … WHERE id AND updated_at`.
      */
     expectedUpdatedAt?: Date,
   ): Promise<PatientRow | null> {
-    if (expectedUpdatedAt !== undefined) {
-      return this.prisma.$transaction(async (tx) => {
-        const moved = await tx.patient.updateMany({
-          where: { id: patientId, updatedAt: expectedUpdatedAt, deletedAt: null },
-          data: patientData(data, actorId),
-        });
-        if (moved.count === 0) return null;
-        return tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: PATIENT_SELECT });
+    // `null` with nothing written: the version is stale, or the chart was
+    // removed after the caller's reach check (#280).
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.patient.updateMany({
+        where: {
+          id: patientId,
+          deletedAt: null,
+          ...(expectedUpdatedAt === undefined ? {} : { updatedAt: expectedUpdatedAt }),
+        },
+        data: patientData(data, actorId),
       });
-    }
-
-    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
-    return this.prisma.db.patient.update({
-      where: { id: patientId },
-      data: patientData(data, actorId),
-      select: PATIENT_SELECT,
+      if (moved.count === 0) return null;
+      return tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: PATIENT_SELECT });
     });
   }
 
@@ -465,17 +461,19 @@ export class PatientRepository {
    * ordinary read. DB §7 is categorical that PHI is never hard-deleted,
    * and the row is referenced by appointments, records and orders that
    * would be orphaned by a delete.
+   *
+   * `false` when the chart is already removed; its row is left as it was.
    */
-  async deactivate(patientId: string, actorId: string): Promise<void> {
-    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
-    await this.prisma.db.patient.update({
-      where: { id: patientId },
+  async deactivate(patientId: string, actorId: string): Promise<boolean> {
+    const removed = await this.prisma.db.patient.updateMany({
+      where: { id: patientId, deletedAt: null },
       data: {
         deletedAt: new Date(),
         status: 'DISCHARGED',
         ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
       },
     });
+    return removed.count === 1;
   }
 
   /** The chronic-condition rows for a list of names, from the vocabulary. */

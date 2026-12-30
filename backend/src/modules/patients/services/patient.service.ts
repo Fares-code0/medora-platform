@@ -501,9 +501,11 @@ export class PatientService {
       address: input.address,
       medicalNotes: input.medicalNotes,
     }, expected);
-    // ADR-055: the client's version is no longer the row's — nothing written.
+    // Nothing written. ADR-055: with `If-Match`, the client's version is no
+    // longer the row's (412). Without one, the chart was removed since the
+    // reach check, and answers as any removed chart does (#280).
     if (updated === null) {
-      throw await lostRace(precondition, () => AppException.preconditionFailed(), () =>
+      throw await lostRace(precondition, notFound, () =>
         this.requireReachable(user, publicId),
       );
     }
@@ -536,7 +538,8 @@ export class PatientService {
   async deactivate(user: AuthenticatedUser, publicId: string): Promise<void> {
     const row = await this.requireReachable(user, publicId);
 
-    await this.patients.deactivate(row.id, user.id);
+    // Removed by another request since the reach check: nothing to audit.
+    if (!(await this.patients.deactivate(row.id, user.id))) throw notFound();
 
     await this.audit.record({
       action: 'patient.deactivate',
