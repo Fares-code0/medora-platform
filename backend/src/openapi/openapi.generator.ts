@@ -347,6 +347,8 @@ export function loadResponseCatalog(backendRoot: string): ResponseCatalog | unde
  */
 const ERROR_ENVELOPE: Json = {
   type: 'object',
+  description:
+    'A 429, and a 503 `service_unavailable` sent because the database is busy or a doctor\'s schedule is locked, carry a `Retry-After` header (seconds). Nothing was written; send the same request again after it.',
   additionalProperties: false,
   required: ['code', 'message'],
   properties: {
