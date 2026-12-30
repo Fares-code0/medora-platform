@@ -101,7 +101,33 @@ describe('httpTimeOffService.resolve', () => {
       resolved: ['APT-1'],
       skipped: [{ id: 'APT-2', reason: 'scheduled → awaiting-patient is not allowed' }],
       withoutNotice: ['APT-1'],
+      clinicNotice: [],
     });
+  });
+
+  it('reports who at the clinic a handover notice is for, and claims no recipient it does not know', async () => {
+    stubApi({
+      'POST /me/time-off/toff-1/resolve': () =>
+        envelope({
+          action: 'handover',
+          resolved: ['APT-1', 'APT-2', 'APT-3'],
+          skipped: [],
+          notified: 0,
+          withoutNotice: ['APT-1', 'APT-2', 'APT-3'],
+          clinicNotice: [
+            { id: 'APT-1', to: 'reception' },
+            { id: 'APT-2', to: 'hospital-admin' },
+            { id: 'APT-3', to: 'someone-new' },
+          ],
+        }),
+    });
+
+    const outcome = await httpTimeOffService.resolve('toff-1', { action: 'handover', confirmedCount: 3 });
+    expect(outcome.clinicNotice).toEqual([
+      { id: 'APT-1', to: 'reception' },
+      { id: 'APT-2', to: 'hospital-admin' },
+      { id: 'APT-3', to: 'nobody' },
+    ]);
   });
 
   it('assumes nobody was told when an older server does not say', async () => {
@@ -115,6 +141,7 @@ describe('httpTimeOffService.resolve', () => {
       confirmedCount: 1,
     });
     expect(outcome.withoutNotice).toEqual(['APT-1']);
+    expect(outcome.clinicNotice).toEqual([{ id: 'APT-1', to: 'nobody' }]);
   });
 
   it('surfaces a changed blast radius as the server’s refusal — nothing was sent', async () => {

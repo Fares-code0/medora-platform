@@ -113,6 +113,20 @@ export const httpTimeOffService: TimeOffService = {
       }),
       // A server from before #449 does not say: then nobody is assumed told.
       withoutNotice: data['withoutNotice'] === undefined ? resolved : ids('withoutNotice'),
+      // The same for the clinic; a recipient this build does not know is not a claim either.
+      clinicNotice:
+        action !== 'handover'
+          ? []
+          : data['clinicNotice'] === undefined
+            ? resolved.map((id) => ({ id, to: 'nobody' as const }))
+            : readArray(data, 'clinicNotice', 'resolution').map((value) => {
+                const entry = asRecord(value, 'resolution.clinicNotice');
+                const to = readString(entry, 'to', 'resolution.clinicNotice');
+                return {
+                  id: readString(entry, 'id', 'resolution.clinicNotice'),
+                  to: to === 'reception' || to === 'hospital-admin' ? to : ('nobody' as const),
+                };
+              }),
     };
   },
 
