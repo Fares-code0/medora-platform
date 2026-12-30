@@ -492,8 +492,7 @@ not a fleet-wide view.
   failed).
 - **Stalled more than `maxStalledCount` times.** **Tested**: a manual run or replay whose worker
   died twice does not run a third time; the next worker fails it (`job stalled more than allowable
-  limit`) into the broker's failed set. It becomes a dead letter only if the job allows a single
-  attempt; with retries left there is **no** dead letter, log line or counter (known gap). A
+  limit`) into the broker's failed set and writes one dead letter, whatever retries were left. A
   **scheduled** occurrence is never failed for stalling: it is re-delivered every time.
 - **Per-attempt timeout.** At `timeoutMs`, `JobRunner.withTimeout` fails the attempt and aborts its
   `signal`. With `DATABASE_TENANT_CONTEXT=true` (required in production) every further database

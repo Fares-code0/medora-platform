@@ -260,6 +260,9 @@ describe('BullmqJobQueue', () => {
     // Classification only: no message text is persisted (ADR-051).
     expect((await deadLetters.list())[0]?.error).toBe('Error');
     expect((await deadLetters.list())[0]?.trigger).toBe('manual');
+    // One entry, for the third attempt: the two failures with retries left are not dead letters.
+    expect((await deadLetters.list()).map((entry) => entry.attempts)).toEqual([3]);
+    expect(metrics.snapshot('test.bullmq-sweep').deadLettered).toBe(1);
     expect(metrics.snapshot('test.bullmq-sweep').failedAttempts).toBe(3);
 
     await queue.stop();
@@ -483,9 +486,8 @@ describe('BullmqJobQueue', () => {
     });
   }, 30_000);
 
-  it('known gap: with retries left, a job failed for stalling is only in the broker’s failed set (#138)', async () => {
-    // BullMQ fails it with one attempt made, and the driver dead-letters a
-    // failure only once `retry.attempts` are used up.
+  it('dead-letters a job failed for stalling once, even with retries left (#138)', async () => {
+    // BullMQ fails it for good with one attempt made out of three.
     const { runs, last } = await killEveryWorker(
       job({ retry: { attempts: 3, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 } }),
       3,
@@ -494,8 +496,10 @@ describe('BullmqJobQueue', () => {
 
     expect(runs).toBe(2);
     expect(await inspector.getFailedCount()).toBe(1);
-    expect(last.deadLetters.size).toBe(0);
-    expect(last.metrics.snapshot('test.bullmq-sweep').deadLettered).toBe(0);
+    expect((await last.deadLetters.list()).map((entry) => [entry.error, entry.attempts])).toEqual([
+      ['UnrecoverableError', 1],
+    ]);
+    expect(last.metrics.snapshot('test.bullmq-sweep').deadLettered).toBe(1);
   }, 30_000);
 
   it('never fails a scheduled occurrence for stalling: it is re-delivered every time (#138)', async () => {

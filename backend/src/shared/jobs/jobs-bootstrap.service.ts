@@ -70,7 +70,7 @@ export class JobsBootstrap implements OnApplicationBootstrap, OnApplicationShutd
     if (ownership.topology === 'unsafe-unknown') {
       this.logger.warn(
         ownership,
-        'Scheduler ownership: inline timers are firing with no single-instance declaration — every replica with JOBS_ENABLED=true fires every schedule',
+        'Scheduler ownership: inline timers are firing with no single-instance declaration — replicas with JOBS_ENABLED=true share the schedules through slot leases (ADR-052)',
       );
     } else {
       this.logger.log(ownership, 'Scheduler ownership');

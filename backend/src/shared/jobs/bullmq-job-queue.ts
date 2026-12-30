@@ -32,10 +32,8 @@
  *
  * A final failure writes to the kernel's `DeadLetterStore`, so the
  * administration screen reads one list whichever driver is bound, and
- * BullMQ keeps its own failed job beside it as the durable record.
- * RA-M30.1 records the gap that remains: the kernel's list is
- * process-local, so on a multi-replica deployment the screen shows the
- * failures this instance saw, and the broker's set is the complete one.
+ * BullMQ keeps its own failed job beside it. Both are durable and shared
+ * by every replica: the kernel's list is a PostgreSQL table (ADR-051).
  */
 
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
@@ -168,8 +166,10 @@ export class BullmqJobQueue implements JobQueuePort {
       const definition = this.registry.findRunnable(job.name);
 
       // Only the *final* failure is a dead letter; the intermediate ones
-      // are retries the broker is about to make.
-      if (definition === null || job.attemptsMade < definition.retry.attempts) return;
+      // are retries the broker is about to make. BullMQ stamps `finishedOn`
+      // when it moves the job to its failed set, which for a job that stalled
+      // too often happens with attempts left (#138).
+      if (definition === null || job.finishedOn === undefined) return;
 
       void this.runner.deadLetter({
         job: job.name,
