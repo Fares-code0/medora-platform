@@ -1021,6 +1021,76 @@ export class AppointmentRepository {
     return new Set(rows.map((row) => row.id));
   }
 
+  /**
+   * Who may act on a handover of each appointment (#449): the reception
+   * accounts of its hospital, before their permission is checked, and how many
+   * Hospital Admins it has. The same rule as the notice itself
+   * (`NotificationRecipientRepository`, a module this one may not import);
+   * `test/handover-reception-notice.e2e-spec.ts` holds the two together.
+   *
+   * Read as `system`: a doctor may not list a hospital's accounts, and only
+   * the answer "reception", "Hospital Admin" or "nobody" leaves the service.
+   */
+  async handoverDeskOf(
+    appointmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { readonly receptionUserIds: readonly string[]; readonly admins: number }>> {
+    return runAsSystem(async () => {
+      const rows = await this.prisma.db.appointment.findMany({
+        where: { id: { in: [...appointmentIds] }, deletedAt: null, hospitalId: { not: null } },
+        select: { id: true, hospitalId: true, doctorEmploymentId: true },
+      });
+      const hospitalIds = [...new Set(rows.flatMap((row) => row.hospitalId ?? []))];
+      const active = { is: { status: 'ACTIVE', deletedAt: null } } as const;
+      const [employments, staff, admins] = await Promise.all([
+        this.prisma.db.doctorEmployment.findMany({
+          where: { id: { in: rows.flatMap((row) => row.doctorEmploymentId ?? []) }, endedAt: null },
+          select: { id: true, hospitalId: true },
+        }),
+        this.prisma.db.hospitalStaffAffiliation.findMany({
+          where: {
+            hospitalId: { in: hospitalIds },
+            endedAt: null,
+            hospital: active,
+            staff: {
+              is: { deletedAt: null, user: { is: { status: 'ACTIVE', role: { code: 'reception' } } } },
+            },
+          },
+          select: { hospitalId: true, staff: { select: { userId: true } } },
+        }),
+        this.prisma.db.hospitalRoleAssignment.findMany({
+          where: {
+            hospitalId: { in: hospitalIds },
+            revokedAt: null,
+            hospital: active,
+            role: { is: { code: 'admin' } },
+            user: { is: { status: 'ACTIVE', role: { code: 'admin' } } },
+          },
+          select: { hospitalId: true },
+        }),
+      ]);
+      const employedAt = new Map(employments.map((row) => [row.id, row.hospitalId]));
+
+      return new Map(
+        rows.map((row) => {
+          const employed =
+            row.doctorEmploymentId !== null &&
+            employedAt.get(row.doctorEmploymentId) === row.hospitalId;
+          return [
+            row.id,
+            {
+              receptionUserIds: employed
+                ? staff
+                    .filter((one) => one.hospitalId === row.hospitalId)
+                    .flatMap((one) => one.staff.userId ?? [])
+                : [],
+              admins: admins.filter((one) => one.hospitalId === row.hospitalId).length,
+            },
+          ];
+        }),
+      );
+    });
+  }
+
   async displayNameForUser(userId: string): Promise<string | null> {
     if (!UUID.test(userId)) return null;
 

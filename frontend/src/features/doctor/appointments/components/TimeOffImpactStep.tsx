@@ -12,6 +12,7 @@ import { useResolveTimeOffMutation } from '../api/useAppointmentsQuery';
 import { timeOffErrorMessage, timeOffSpan } from '../model/time-off-copy';
 import type {
   ImpactedAppointment,
+  ClinicRecipient,
   ResolutionAction,
   ResolutionOutcome,
   TimeOffBlock,
@@ -180,6 +181,9 @@ export function TimeOffImpactStep({
   };
 
   if (outcome !== null) {
+    // Told apart by the answer, not by the radio: only a handover names the clinic.
+    const isHandover = outcome.clinicNotice.length > 0;
+    const clinicTold = (to: ClinicRecipient) => outcome.clinicNotice.filter((one) => one.to === to);
     return (
       <Card
         title={t('timeOff.toast.blocked')}
@@ -191,14 +195,51 @@ export function TimeOffImpactStep({
         }
       >
         <Stack gap={3}>
-          <Alert
-            variant="success"
-            title={t('timeOff.outcome.summary', {
-              resolved: outcome.resolved.length,
-              notified: outcome.resolved.length - outcome.withoutNotice.length,
-            })}
-          />
-          {outcome.withoutNotice.length === 0 ? null : (
+          {isHandover ? (
+            <>
+              <Alert
+                variant="success"
+                title={t('timeOff.outcome.handover', { count: outcome.resolved.length })}
+              >
+                {clinicTold('reception').length === 0 ? null : (
+                  <p>{t('timeOff.outcome.reception', { count: clinicTold('reception').length })}</p>
+                )}
+                {clinicTold('hospital-admin').length === 0 ? null : (
+                  <p>
+                    {t('timeOff.outcome.hospitalAdmin', {
+                      count: clinicTold('hospital-admin').length,
+                    })}
+                  </p>
+                )}
+                <p>{t('timeOff.outcome.handoverPatients')}</p>
+              </Alert>
+              {clinicTold('nobody').length === 0 ? null : (
+                <Alert
+                  variant="warning"
+                  title={t('timeOff.outcome.clinicNotTold', { count: clinicTold('nobody').length })}
+                >
+                  <ul className="mt-1 list-disc ps-5">
+                    {clinicTold('nobody').map(({ id }) => (
+                      <li key={id}>
+                        <span className="font-mono">{id}</span>
+                        {patientOf(id)}
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              <Alert variant="warning" title={t('timeOff.outcome.callIfSoon')} />
+            </>
+          ) : (
+            <Alert
+              variant="success"
+              title={t('timeOff.outcome.summary', {
+                resolved: outcome.resolved.length,
+                notified: outcome.resolved.length - outcome.withoutNotice.length,
+              })}
+            />
+          )}
+          {isHandover || outcome.withoutNotice.length === 0 ? null : (
             <Alert
               variant="warning"
               title={t('timeOff.outcome.withoutNotice', { count: outcome.withoutNotice.length })}
