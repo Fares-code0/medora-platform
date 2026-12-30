@@ -253,3 +253,20 @@ describe('the rest of §12 arrived with M21.1', () => {
     expect((await request(harness.server).get(`${ANALYTICS}?category=revenue`)).status).toBe(401);
   });
 });
+
+describe('a custom range reaches the revenue alternate', () => {
+  it('reports the picked dates and counts only what lies in them', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+    const past = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-40)}&to=${day(-35)}`).expect(200),
+    );
+    expect(past.range.from).toContain(day(-40));
+    expect(past.topVisitTypes).toEqual([]);
+
+    const around = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-1)}&to=${day(0)}`).expect(200),
+    );
+    expect(around.topVisitTypes.reduce((sum, row) => sum + row.value, 0)).toBe(4);
+  });
+});

@@ -181,17 +181,17 @@ async function rows(window: Window, demographics: Demographics) {
   });
 }
 
-function band(ageBand: Demographics['ageBand']): { gte?: Date; lte?: Date } | null {
+function band(ageBand: Demographics['ageBand']): { gt?: Date; lte?: Date } | null {
   const atAge = (years: number) => new Date(Date.UTC(NOW.getUTCFullYear() - years, NOW.getUTCMonth(), NOW.getUTCDate()));
   switch (ageBand) {
     case 'all':
       return null;
     case '0-17':
-      return { gte: atAge(18) };
+      return { gt: atAge(18) };
     case '18-39':
-      return { gte: atAge(40), lte: atAge(18) };
+      return { gt: atAge(40), lte: atAge(18) };
     case '40-64':
-      return { gte: atAge(65), lte: atAge(40) };
+      return { gt: atAge(65), lte: atAge(40) };
     case '65+':
       return { lte: atAge(65) };
   }
@@ -285,6 +285,34 @@ describe('report snapshot aggregates equal the row-based logic they replaced (#2
     expect(all.ageDistribution.reduce((sum, entry) => sum + entry.value, 0)).toBe(all.patientCount - 1);
     const long = await oracle(LONG, { gender: 'all', ageBand: 'all' });
     expect(long.appointmentTrend.map((point) => point.label)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06']);
+  });
+
+  it('the four age bands count every patient once, on the birthday that moves one between bands too', async () => {
+    const { id } = patients[0]!;
+    const { dateOfBirth } = await harness.prisma.patient.findUniqueOrThrow({ where: { id }, select: { dateOfBirth: true } });
+    const counts = async () => {
+      const inBand = (ageBand: Demographics['ageBand']) => repo.patientCount(me, SHORT, { gender: 'all', ageBand }, NOW);
+      return [await inBand('0-17'), await inBand('18-39'), await inBand('40-64'), await inBand('65+')];
+    };
+    const everyone = await repo.patientCount(me, SHORT, { gender: 'all', ageBand: 'all' }, NOW);
+    try {
+      for (const [birthday, index] of [['2008-06-20', 1], ['1986-06-20', 2], ['1961-06-20', 3]] as const) {
+        await harness.prisma.patient.update({ where: { id }, data: { dateOfBirth: new Date(`${birthday}T00:00:00Z`) } });
+        const onTheDay = await counts();
+        expect(onTheDay.reduce((sum, n) => sum + n, 0), birthday).toBe(everyone);
+
+        // A day younger, the same patient is one band down.
+        await harness.prisma.patient.update({
+          where: { id },
+          data: { dateOfBirth: new Date(new Date(`${birthday}T00:00:00Z`).getTime() + 86_400_000) },
+        });
+        const dayBefore = await counts();
+        expect(dayBefore[index], birthday).toBe(onTheDay[index]! - 1);
+        expect(dayBefore[index - 1], birthday).toBe(onTheDay[index - 1]! + 1);
+      }
+    } finally {
+      await harness.prisma.patient.update({ where: { id }, data: { dateOfBirth } });
+    }
   });
 
   it('messages per weekday: UTC days, the removed message not counted', async () => {

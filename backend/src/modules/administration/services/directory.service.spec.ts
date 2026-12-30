@@ -45,9 +45,8 @@ function setup(scope: AdminScope) {
     updateRoom: vi.fn().mockResolvedValue(ROOM),
     softDeleteRoom: vi.fn().mockResolvedValue(1),
     createResource: vi.fn(),
-    updateResource: vi.fn(),
+    updateResource: vi.fn().mockResolvedValue(null),
     softDeleteResource: vi.fn().mockResolvedValue(1),
-    resourceById: vi.fn().mockResolvedValue(null),
     departmentExists: vi.fn().mockResolvedValue(1),
   };
   // The hospital-existence answer the real helper reads (`hospital.count`).
