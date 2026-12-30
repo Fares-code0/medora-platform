@@ -4681,6 +4681,8 @@ export const ar: Messages = {
   'pharmacy.renew.started': 'تجديد {id}',
   'pharmacy.renew.startedBody':
     'عُبِّئت مسودة مسبقًا من بياناتها. يُجرى فحص السلامة مجددًا قبل أن تتمكن من التوقيع.',
+  'pharmacy.renew.previousTitle': 'ما ورد في الوصفة {id}',
+  'pharmacy.renew.previous': '{name}. التركيز: {strength}. الجرعة: {dosage}. عدد المرات: {frequency}.',
   'pharmacy.renew.failed': 'تعذّر بدء التجديد',
   'pharmacy.renew.notInFormulary': 'لم يعد هذا الدواء مدرجًا في دستور الأدوية.',
   // Detail page.

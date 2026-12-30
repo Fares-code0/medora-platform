@@ -642,9 +642,11 @@ export const httpPrescriptionService: PrescriptionService = {
 
     const now = new Date().toISOString();
     // An older prescription can carry a dose the formulary does not list
-    // ("1 tablet"). Then the strength stays empty and the doctor chooses it:
-    // the first listed one would be a different dose that nobody asked for.
-    const strength = spec.strengths.includes(source.dosage) ? source.dosage : '';
+    // ("1 tablet"), or a dose that is not its strength. Then the strength stays
+    // empty and the doctor chooses it: the first listed one would be a
+    // different dose that nobody asked for.
+    const consistent = source.medication.strength === source.dosage;
+    const strength = consistent && spec.strengths.includes(source.dosage) ? source.dosage : '';
     const frequency = spec.frequencies.includes(source.frequency) ? source.frequency : null;
     const base = emptyDraft(`draft-renew-${prescriptionId}-${Date.now().toString(36)}`, now);
     const draft: PrescriptionDraft = {
@@ -666,13 +668,24 @@ export const httpPrescriptionService: PrescriptionService = {
       },
       origin: 'renewal',
       renewedFrom: prescriptionId,
+      previous: {
+        name: source.medication.name,
+        strength: source.medication.strength,
+        dosage: source.dosage,
+        frequency: source.frequency,
+      },
     };
 
-    renewalSources.set(prescriptionId, {
-      genericName: spec.genericName,
-      strength: source.dosage,
-      frequency: source.frequency,
-    });
+    // `/renew` copies the stored strength and dose, so it is only for a source
+    // whose two agree; any other is signed as a new prescription.
+    renewalSources.delete(prescriptionId);
+    if (consistent) {
+      renewalSources.set(prescriptionId, {
+        genericName: spec.genericName,
+        strength: source.dosage,
+        frequency: source.frequency,
+      });
+    }
     drafts.set(draft.id, draft);
     return draft;
   },

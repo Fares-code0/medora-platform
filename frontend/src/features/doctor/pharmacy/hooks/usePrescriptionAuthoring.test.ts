@@ -294,6 +294,9 @@ describe('usePrescriptionAuthoring — acknowledgment', () => {
       view.result.current.setMedication('Atorvastatin');
     });
     act(() => {
+      view.result.current.setStrength('20 mg');
+    });
+    act(() => {
       view.result.current.setDosage('frequency', 'Once daily at night');
     });
     act(() => {
@@ -473,5 +476,30 @@ describe('usePrescriptionAuthoring — instructions follow the dose', () => {
       result.current.setStrength('850 mg');
     });
     expect(result.current.draft.dosage.instructions).toBe('With breakfast.');
+  });
+});
+
+describe('usePrescriptionAuthoring — the doctor chooses the strength', () => {
+  it('fills in no strength, also after another medication was picked and left', () => {
+    const { result } = render();
+    for (const name of ['Atorvastatin', 'Metformin']) {
+      act(() => {
+        result.current.setMedication(name);
+      });
+      expect(result.current.draft.medication).toEqual({ genericName: name, strength: '' });
+    }
+    act(() => {
+      result.current.advance();
+    });
+    expect(result.current.step).toBe('medication');
+    expect(result.current.validation.medication.valid).toBe(false);
+
+    act(() => {
+      result.current.setStrength('500 mg');
+    });
+    act(() => {
+      result.current.advance();
+    });
+    expect(result.current.step).toBe('dosage');
   });
 });

@@ -217,10 +217,10 @@ export function usePrescriptionAuthoring(options: AuthoringFlowOptions): Authori
     (genericName: string) => {
       invalidateVerdict();
       const spec = findMedicationSpec(genericName, formulary);
-      const strength = spec?.strengths[0] ?? '';
       setDraft((current) => ({
         ...current,
-        medication: { genericName, strength },
+        // The doctor chooses the strength: a first one filled in looks chosen.
+        medication: { genericName, strength: '' },
         // The schedule vocabulary belongs to the medication, so a change of
         // drug cannot keep a frequency the new drug does not offer.
         dosage: {

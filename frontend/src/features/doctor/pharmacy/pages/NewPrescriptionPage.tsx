@@ -450,6 +450,20 @@ function AuthoringFlow({
           </Alert>
         ) : null}
 
+        {flow.draft.previous !== undefined ? (
+          <Alert
+            variant="info"
+            title={t('pharmacy.renew.previousTitle', { id: flow.draft.renewedFrom ?? '' })}
+          >
+            {tx('pharmacy.renew.previous', {
+              name: <bdi>{flow.draft.previous.name}</bdi>,
+              strength: <bdi>{flow.draft.previous.strength}</bdi>,
+              dosage: <bdi>{flow.draft.previous.dosage}</bdi>,
+              frequency: <bdi>{flow.draft.previous.frequency}</bdi>,
+            })}
+          </Alert>
+        ) : null}
+
         {waitingForDraft ? (
           <p className="text-body-sm text-text-secondary">{t('pharmacy.new.loadingDraft')}</p>
         ) : null}

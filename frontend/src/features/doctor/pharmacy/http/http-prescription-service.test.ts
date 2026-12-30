@@ -544,6 +544,76 @@ describe('renew', () => {
     },
   );
 
+  it('signs a strength chosen for an unlisted dose as a new prescription, not a copy', async () => {
+    stubApi({
+      'GET /medications': () => pageOf([LIPITOR]),
+      'GET /prescriptions/RX-200000': () =>
+        envelope(prescriptionView({ status: 'active', dosage: '1 tablet' })),
+    });
+    const draft = await httpPrescriptionService.renew('RX-200000');
+    expect(draft.previous).toEqual({
+      name: 'Lipitor',
+      strength: '20 mg',
+      dosage: '1 tablet',
+      frequency: 'Once daily at night',
+    });
+    const signable = await signableFor(await httpPrescriptionService.listMedications(), {
+      ...draft,
+      medication: { genericName: 'Atorvastatin', strength: '20 mg' },
+    });
+    const { requests } = stubApi({
+      'POST /prescriptions': () => json(envelope(prescriptionView({ id: 'RX-200003' })), 201),
+      'POST /prescriptions/RX-200003/sign': () =>
+        envelope(prescriptionView({ id: 'RX-200003', status: 'active' })),
+    });
+
+    await httpPrescriptionService.sign(signable);
+
+    expect(requests[0]?.path).toBe('/prescriptions');
+    expect(requests[0]?.body).toMatchObject({ strength: '20 mg', dosage: '20 mg' });
+  });
+
+  it('never copies a prescription whose strength and dose disagree', async () => {
+    stubApi({
+      'GET /medications': () => pageOf([LIPITOR]),
+      'GET /prescriptions/RX-200000': () =>
+        envelope(prescriptionView({ status: 'active', dosage: '40 mg' })),
+    });
+    const draft = await httpPrescriptionService.renew('RX-200000');
+    expect(draft.medication?.strength).toBe('');
+    const signable = await signableFor(await httpPrescriptionService.listMedications(), {
+      ...draft,
+      medication: { genericName: 'Atorvastatin', strength: '40 mg' },
+    });
+    const { requests } = stubApi({
+      'POST /prescriptions': () => json(envelope(prescriptionView({ id: 'RX-200004' })), 201),
+      'POST /prescriptions/RX-200004/sign': () =>
+        envelope(prescriptionView({ id: 'RX-200004', status: 'active' })),
+    });
+
+    await httpPrescriptionService.sign(signable);
+
+    // `/renew` would store the old 20 mg beside a dose of 40 mg.
+    expect(requests[0]?.path).toBe('/prescriptions');
+    expect(requests[0]?.body).toMatchObject({ strength: '40 mg', dosage: '40 mg' });
+  });
+
+  it('proposes the instructions again when the stored proposal names another dose', async () => {
+    stubApi({
+      'GET /medications': () => pageOf([LIPITOR]),
+      'GET /prescriptions/RX-200000': () =>
+        envelope(
+          prescriptionView({
+            status: 'active',
+            instructions: 'Take 40 mg, once daily at night by mouth.',
+          }),
+        ),
+    });
+    const draft = await httpPrescriptionService.renew('RX-200000');
+    expect(draft.medication?.strength).toBe('20 mg');
+    expect(draft.dosage.instructions).toBe('Take 20 mg, once daily at night by mouth.');
+  });
+
   it('creates a new prescription when the renewal changed the therapy', async () => {
     stubApi({
       'GET /medications': () => pageOf([LIPITOR]),

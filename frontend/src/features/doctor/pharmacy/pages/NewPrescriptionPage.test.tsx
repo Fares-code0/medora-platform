@@ -8,6 +8,7 @@ import { patientDirectory } from '@/features/shared-domain/patient-identity';
 import { expectSoundHeadingOutline } from '@/test/heading-outline';
 
 import { __resetPharmacyStore } from '../mock/mock-prescription-service';
+import { emptyDraft } from '../model/authoring';
 import type { AuthoringSafetyWarning } from '../model/safety-check';
 import { prescriptionService } from '../service';
 
@@ -672,4 +673,36 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     );
     expect(check).toHaveBeenCalledTimes(1);
   }, 20_000);
+});
+
+describe('NewPrescriptionPage — a renewal whose old dose is not a listed strength', () => {
+  it('shows what the old prescription said, and does not go on without a strength', async () => {
+    const user = userEvent.setup();
+    const [source] = await prescriptionService.listPrescriptions();
+    if (source === undefined) throw new Error('seed dataset is empty');
+    await prescriptionService.saveDraft({
+      ...emptyDraft('draft-renew-test', '2026-12-30T09:00:00.000Z'),
+      patient: source.patient,
+      medication: { genericName: 'Metformin', strength: '' },
+      origin: 'renewal',
+      renewedFrom: 'RX-200009',
+      previous: {
+        name: 'Glucophage',
+        strength: '850 mg',
+        dosage: '1 tablet',
+        frequency: 'Twice daily',
+      },
+    });
+    renderFlow('?draft=draft-renew-test');
+
+    expect(await screen.findByText('What prescription RX-200009 says')).toBeInTheDocument();
+    expect(screen.getByText('1 tablet')).toBeInTheDocument();
+    expect(screen.getByText('850 mg')).toBeInTheDocument();
+    const strength = await screen.findByRole('combobox', { name: /Strength/ });
+    expect(strength).toHaveTextContent('Choose a strength…');
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Choose a strength stocked for Glucophage.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Frequency/ })).not.toBeInTheDocument();
+  });
 });

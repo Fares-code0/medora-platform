@@ -382,7 +382,8 @@ export const mockPrescriptionService: PrescriptionService = {
 
     const now = new Date().toISOString();
     // As the live adapter: what the formulary does not list is left for the doctor.
-    const strength = spec.strengths.includes(source.dosage) ? source.dosage : '';
+    const consistent = source.medication.strength === source.dosage;
+    const strength = consistent && spec.strengths.includes(source.dosage) ? source.dosage : '';
     const frequency = spec.frequencies.includes(source.frequency) ? source.frequency : null;
 
     const draft: PrescriptionDraft = {
@@ -403,6 +404,12 @@ export const mockPrescriptionService: PrescriptionService = {
       },
       origin: 'renewal',
       renewedFrom: prescriptionId,
+      previous: {
+        name: source.medication.name,
+        strength: source.medication.strength,
+        dosage: source.dosage,
+        frequency: source.frequency,
+      },
       createdAt: now,
       updatedAt: now,
     };
