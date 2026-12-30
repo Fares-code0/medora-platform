@@ -131,7 +131,8 @@ export class AiMessageService {
     input: SendMessageInput,
     signal: AbortSignal,
   ): AsyncGenerator<AiStreamEvent> {
-    const header = await this.conversations.header(user.id, conversationId);
+    const reader = await this.context.readerOf(user);
+    const header = await this.conversations.header(reader, conversationId);
     if (header === null) throw AppException.notFound('Conversation not found');
 
     // Fail closed, now rather than only at creation — see the header.
@@ -162,7 +163,7 @@ export class AiMessageService {
     // placeholder `create` wrote; anything else is the doctor's own
     // title and is never overwritten.
     if (header.title === 'New conversation') {
-      await this.conversations.update(user.id, conversationId, {
+      await this.conversations.update(reader, conversationId, {
         title: titleFromMessage(input.content, header.title),
       });
     }
@@ -260,7 +261,7 @@ export class AiMessageService {
 
   /** API §11.7's sibling read — the turn as stored, after a stream. */
   async message(user: AuthenticatedUser, conversationId: string, messageId: string): Promise<AiMessageView> {
-    const row = await this.conversations.detail(user.id, conversationId);
+    const row = await this.conversations.detail(await this.context.readerOf(user), conversationId);
     if (row === null) throw AppException.notFound('Conversation not found');
 
     const message = row.messages.find((entry) => entry.id === messageId);

@@ -85,7 +85,7 @@ describe('AI thread lists count only the listed threads', () => {
 
   it('doctor threads: no whole-table ai_messages aggregate, at most two statements', async () => {
     statements.length = 0;
-    await new AiConversationRepository(prisma).list(owner, {});
+    await new AiConversationRepository(prisma).list({ ownerId: owner, hospitalId: owner }, {});
     expect(statements.some((sql) => WHOLE_TABLE_AGGREGATE.test(sql))).toBe(false);
     expect(statements.length).toBeLessThanOrEqual(2);
   });
