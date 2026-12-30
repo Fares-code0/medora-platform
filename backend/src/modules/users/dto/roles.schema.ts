@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 
+import { roleCodeSchema } from '../../../common/validation/role-code.schema';
 import { isPermission, PERMISSIONS, PLATFORM_ROLES } from '../../../shared/authz';
 
 const capability = z.string().refine(isPermission, 'Unknown capability');
@@ -67,14 +68,10 @@ const RESERVED_ROLE_CODE = 'system';
  * no spaces, and normalised rather than rejected for case.
  */
 export const createRoleSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(2, 'Use at least 2 characters')
-    .max(30, 'Keep it under 30 characters')
-    .regex(/^[a-z][a-z0-9_-]*$/i, 'Letters, digits, underscore and hyphen; start with a letter')
-    .transform((value) => value.toLowerCase())
-    .refine((code) => code !== RESERVED_ROLE_CODE, 'This code is reserved; choose another'),
+  code: roleCodeSchema.refine(
+    (code) => code !== RESERVED_ROLE_CODE,
+    'This code is reserved; choose another',
+  ),
   label: z.string().trim().min(2, 'Name the role').max(60, 'Keep it under 60 characters'),
   /** The `roles.code` of the template whose bundle the new role copies. */
   baseRole: z.string().trim().min(1, 'Choose a base role').max(30),

@@ -11,6 +11,8 @@
 
 import { z } from 'zod';
 
+import { roleCodeSchema } from '../../../common/validation/role-code.schema';
+
 export const AUDIT_CATEGORIES = [
   'authentication',
   'security',
@@ -21,8 +23,11 @@ export const AUDIT_CATEGORIES = [
 
 export const AUDIT_SEVERITIES = ['info', 'warning', 'critical'] as const;
 
-/** §14.1's `actorRole` filter. Snapshotted on the row, not joined. */
-export const AUDIT_ACTOR_ROLES = ['doctor', 'admin', 'system'] as const;
+/**
+ * The `actorRole` value for events with no actor. The ledger stores those with
+ * a NULL role, so the filter matches them by absence (`audit.repository.ts`).
+ */
+export const SYSTEM_ACTOR_ROLE = 'system';
 
 /**
  * §14.1's filters, plus keyset pagination.
@@ -38,7 +43,12 @@ export const AUDIT_ACTOR_ROLES = ['doctor', 'admin', 'system'] as const;
 export const auditQuerySchema = z.object({
   /** Free text over `summary`, trigram-backed (`audit_events_summary_trgm_idx`). */
   q: z.string().trim().min(2, 'Search for at least two characters').max(120).optional(),
-  actorRole: z.enum(AUDIT_ACTOR_ROLES).optional(),
+  /**
+   * Any role code, or {@link SYSTEM_ACTOR_ROLE}. Snapshotted on the row from
+   * `roles.code`, not joined, and custom roles exist, so it is validated as a
+   * role code rather than against a list of known roles.
+   */
+  actorRole: roleCodeSchema.optional(),
   actorId: z.string().uuid().optional(),
   category: z.enum(AUDIT_CATEGORIES).optional(),
   severity: z.enum(AUDIT_SEVERITIES).optional(),

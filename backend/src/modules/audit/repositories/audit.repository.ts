@@ -19,7 +19,7 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
-import type { AuditQuery } from '../dto/audit.schema';
+import { SYSTEM_ACTOR_ROLE, type AuditQuery } from '../dto/audit.schema';
 
 export interface AuditEventRow {
   readonly id: string;
@@ -364,7 +364,7 @@ export class AuditRepository {
       ...(query.q === undefined
         ? {}
         : { summary: { contains: query.q, mode: 'insensitive' } }),
-      ...(query.actorRole === undefined ? {} : { actorRole: query.actorRole }),
+      ...(query.actorRole === undefined ? {} : actorRoleCondition(query.actorRole)),
       ...(query.actorId === undefined ? {} : { actorId: query.actorId }),
       ...(query.category === undefined
         ? {}
@@ -404,6 +404,17 @@ export class AuditRepository {
           }),
     };
   }
+}
+
+/**
+ * An event with no actor is stored with a NULL role, so `system` means "no
+ * actor recorded". A custom role may also carry that code; its events match
+ * too. Under `AND`, because the cursor's bound uses the top-level `OR`.
+ */
+function actorRoleCondition(role: string): Prisma.AuditEventWhereInput {
+  if (role !== SYSTEM_ACTOR_ROLE) return { actorRole: role };
+
+  return { AND: [{ OR: [{ actorRole: role }, { actorId: null, actorRole: null }] }] };
 }
 
 /** `<ISO>|<uuid>`, or `null` when absent or malformed. */

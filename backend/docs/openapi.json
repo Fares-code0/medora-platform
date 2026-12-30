@@ -20619,11 +20619,9 @@
             "name": "actorRole",
             "required": false,
             "schema": {
-              "enum": [
-                "doctor",
-                "admin",
-                "system"
-              ],
+              "maxLength": 30,
+              "minLength": 2,
+              "pattern": "^[a-z][a-z0-9_-]*$",
               "type": "string"
             }
           },
@@ -21196,11 +21194,9 @@
             "name": "actorRole",
             "required": false,
             "schema": {
-              "enum": [
-                "doctor",
-                "admin",
-                "system"
-              ],
+              "maxLength": 30,
+              "minLength": 2,
+              "pattern": "^[a-z][a-z0-9_-]*$",
               "type": "string"
             }
           },
