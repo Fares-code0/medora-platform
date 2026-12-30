@@ -156,6 +156,8 @@ export async function createIsolatedDatabase(
      * database-level time zone, G-9).
      */
     readonly beforeDeploy?: (admin: Client, name: string) => Promise<void>;
+    /** `prisma/seed-production.ts` for a new deployment: reference data, no demo rows, no administrator. */
+    readonly seedScript?: 'prisma/seed.ts' | 'prisma/seed-production.ts';
   } = {},
 ): Promise<IsolatedDatabase> {
   const family = familyOf(prefix);
@@ -198,8 +200,8 @@ export async function createIsolatedDatabase(
     await withMigrationGate(sharedUrl, () =>
       execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env, shell: process.platform === 'win32' }),
     );
-    // The same seed CI runs on medora_test (reference rows the specs read).
-    await execFileAsync('npx', ['tsx', 'prisma/seed.ts'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
+    // By default the same seed CI runs on medora_test (reference rows the specs read).
+    await execFileAsync('npx', ['tsx', options.seedScript ?? 'prisma/seed.ts'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
   } catch (error) {
     await drop();
     throw error;

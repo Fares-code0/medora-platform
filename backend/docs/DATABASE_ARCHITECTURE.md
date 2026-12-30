@@ -269,6 +269,8 @@ npm run db:seed
 APP_ENV=development MEDORA_DISPOSABLE_DB=true npm run db:seed:multihospital
 ```
 
+A staging database has a seed of its own, `npm run db:seed:staging`: [`STAGING_SEED.md`](STAGING_SEED.md).
+
 ## Owner decisions applied (2026-11-23)
 
 - **Decision 1 — audit ledger foreign key (option A).** `20261123120000_drop_audit_events_hospital_fkey`
