@@ -4,6 +4,8 @@
 
 > **Approved by the owner on 2026-12-30: P1 to P4 as recommended** ([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). The basic version may be built
 > without a migration. P5 (Database Lead) is still open.
+>
+> **P1 to P4 are built (2026-12-30).** Sections 3 and 5 describe the code before that.
 
 | | |
 |---|---|

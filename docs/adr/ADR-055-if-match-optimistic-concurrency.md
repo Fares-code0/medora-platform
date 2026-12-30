@@ -142,5 +142,8 @@ rules of this ADR: an old version answers 412 with the current `ETag`, and a req
 These resources have no single-item GET, so the client builds its first tag from `updatedAt` in the list; announcement and
 template lists must therefore return `updatedAt`. No schema change is needed.
 
+**Implemented** in the same change (`administration-if-match.e2e-spec.ts`), on `PATCH /administration/{policies,announcements,document-templates}/:id`.
+Two edits through these routes never share a tag; a write made directly in the database still can.
+
 Still open: decisions 1, 2 and 4, and every other route under "Outside the initial rollout". The web forms are protected only
 once they send the header and handle 412 (Frontend). Record: [DECISIONS.md](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30).

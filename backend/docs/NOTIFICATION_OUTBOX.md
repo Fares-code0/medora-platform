@@ -103,7 +103,7 @@ at its next abort check.
 
 - **Order.** Critical notices first, then the oldest. The order is decided again for every
   row, so a critical notice raised during a run is the next one sent.
-- **An attempt is spent only on an email that is tried.** The claim counts the attempt, and
+- **An attempt is spent only on an email that is tried** (one exception: the job's time limit is reached while a claim is waiting on the database). The claim counts the attempt, and
   only the row about to be sent is claimed. A row the run does not reach keeps its count.
 - **When a run stops.** After 50 rows, when nothing is due, when the job's stop signal fires,
   or 85 s after the start (`DELIVERY_CLAIM_WINDOW_MS`). The last 35 s of the job are for the

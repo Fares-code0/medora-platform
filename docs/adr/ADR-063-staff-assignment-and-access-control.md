@@ -24,7 +24,7 @@ reach, and who decided that? Without one model, each would invent its own.
 | Pharmacy has no fulfilment table, route or permission. `DISPENSED` exists as a status but nothing sets it | `prescription-status.machine.ts`; #132 |
 | Nurses hold no permission, and the matrix has no nurse column | `prisma/seed/permissions.ts`; RA-027.1 |
 | Reception passes the slot-publishing route guard, but the service needs a doctor's employment and answers 404 | `src/modules/appointments/services/published-slot.service.ts` |
-| `published_slots` does not record who published a slot, and the 90-day limit is not enforced | `published_slots`; `published-slot.schema.ts` |
+| `published_slots` does not record who published a slot, and the 90-day limit is not enforced (enforced since 2026-12-30, #72) | `published_slots`; `published-slot.schema.ts` |
 | `queue_entries` has no appointment link and no status. `waiting_room_entries` has both. Nothing in `src` creates a row in either | `prisma/schema`; #272 |
 | Waiting-room moves are compare-and-set. Queue `advance` checks, then acts, and ignores the row count. Neither writes an audit event | `src/modules/administration/services/operations.service.ts` |
 

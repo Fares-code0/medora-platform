@@ -5262,10 +5262,9 @@ items above were true when written and are not any more. This records what `main
   2026-12-23):** no such notice when the request ended because its appointment was cancelled, by the patient or by the clinic. The event is still recorded, as
   `appointment.reschedule_request.closed_by_cancellation`. The push half of the decision is **not built**: there is no push provider (#82).
 - **Slot publishing — built for the doctor (#72).** `GET`/`POST /me/published-slots` and `DELETE /me/published-slots/:slotId`, for the doctor's own slots at the active hospital,
-  with a web page. Working hours are strict (D5): a slot must fall inside the doctor's configured working hours and outside breaks, in the hospital's timezone.
+  with a web page. Working hours are strict (D5): a slot must fall inside the doctor's configured working hours and outside breaks, in the hospital's timezone. The **90-day** horizon is enforced (approved 2026-12-30): a slot
+  more than 90 days after the hospital's current date is refused with 422 `beyond_publishing_horizon`. Slots already published further ahead stay.
 - **Slot publishing — decided, not built (ADR-061 §2 item 3 and #72).**
-  - The **90-day** publishing horizon is **not enforced yet**: the API accepts a later slot. (Later on 2026-12-30 the owner approved
-    enforcing it; see the [record of that date](#owner-decision-record--approval-of-2026-12-30) and #72.)
   - Reception publishing under a doctor's delegation. The design is [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) §14, still Proposed.
   - Slot duration set by the doctor per visit type; today each request states its own `durationMin`.
   - Candidate slots generated from the working hours and published only after the doctor approves them.
@@ -5755,6 +5754,11 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 | Role code `system` | Reserve it: no role may be created with this code | An existing role that already uses it, if any. Found with #414 | none yet |
 | Dependency deferral | Extend it, with a date and an owner. See the [risk register](../backend/docs/DEPENDENCY_RISK_REGISTER.md) | No date was given; the implementer proposed one. No major upgrade is approved | #373 |
 | `database/` folder | Remove it. This replaces "may remain" in ADR-061 item 15. Prisma stays the only source | Nothing else is removed | #108, #109, #117 |
+
+**Built on 2026-12-30**, waiting for human review: #534, one email at a time, the slot limit (#72), `Retry-After` (#281), departments P1 to P4
+(#265), the AI limiter rule (#269), the role code `system`, the dependency date (#373), and removing `database/`. Two-factor for all staff
+(#404) is built and **stays off** until the owner's date is set ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). **Not built:** stored
+sign-up and password emails (#537).
 
 ### Approved as direction
 

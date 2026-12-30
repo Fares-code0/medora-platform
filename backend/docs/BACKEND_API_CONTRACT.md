@@ -65,7 +65,10 @@
 - State-changing POSTs accept `Idempotency-Key`; replays return the original result.
   **[ADR-014, implemented 2026-11-05]** Honoured on `POST /appointments`, `POST /prescriptions`,
   `POST /prescriptions/{id}/sign`, `POST /prescriptions/{id}/renew`, `POST /lab-orders`,
-  `POST /conversations` and `POST /conversations/{id}/messages`; ignored elsewhere. The key is
+  `POST /conversations` and `POST /conversations/{id}/messages`; since then also on `POST /hospitals`,
+  `POST /patients`, `POST /patients/{id}/alerts`, `/history`, `/notes` and `/vitals`,
+  `POST /medical-records`, `POST /medical-records/{id}/notes`, `POST /me/appointments`,
+  `POST /me/appointments/{id}/reschedule-requests` and `POST /me/published-slots`; ignored elsewhere. The key is
   1–128 visible ASCII characters (else 422 `validation_failed` on `Idempotency-Key`), scoped to the
   authenticated user, kept 24 h. A replay — same key, same `METHOD /path`, same body (canonical
   JSON) — returns the stored result with the original status and `Idempotency-Replayed: true`, and
@@ -351,6 +354,13 @@ POST /api/v1/appointments/APT-3007/reject
 ```
 
 ---
+
+### 5.x Published slots and hospital onboarding (2026-12-30)
+
+- `POST /me/published-slots` answers **422** with `code: beyond_publishing_horizon` when a slot starts more than 90 days after
+  the hospital's current date (#72). The error is on `startsAt`, or on `<index>.startsAt` in a batch.
+- `POST /hospitals` also creates the standard departments, **inactive**, in the same transaction (#265, P1 to P3).
+- Starting an employment, a transfer or a staff affiliation in an inactive department answers **422** on `departmentId` (P4).
 
 ## 6. Medical Records [MOCK-SEAM `medical-records/model/types.ts`]
 

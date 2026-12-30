@@ -338,4 +338,7 @@ The owner accepted this ADR for their part, and asked that a provider be chosen 
 | D16 | The rate limiter is required in production once a provider is configured (#269). The other limits, the cost ceiling and the switches are still open |
 | All others | Unchanged and open |
 
+**Section 15, Group 1 is built** (2026-12-30), waiting for human review. Nothing in Group 2 is, except the start-up check that
+requires the rate limiter (D16). The gateway extension (#497) still waits for D1 and D2.
+
 The banner at the top still applies: no provider account, live call or real patient data, and generation stays off.
