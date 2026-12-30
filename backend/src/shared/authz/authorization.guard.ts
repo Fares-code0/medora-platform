@@ -49,6 +49,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { PermissionResolver } from './permission-resolver.service';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../common/auth/public.decorator';
+import { retryableWhenBusy } from '../database';
 import { forgetDoctorStaffing, shareDoctorStaffing } from './doctor-staffing';
 import { AdminScopeService } from './admin-scope.service';
 import { TenantContextResolver } from './tenant-context.resolver';
@@ -73,7 +74,11 @@ export class AuthorizationGuard implements CanActivate {
     private readonly tenants?: TenantContextResolver,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): Promise<boolean> {
+    return retryableWhenBusy(() => this.decide(context));
+  }
+
+  private async decide(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
 
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets) === true) {

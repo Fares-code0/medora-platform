@@ -468,6 +468,30 @@ describe('the hospital scope shadow bounds (C1, #26)', () => {
   });
 });
 
+describe('the shadow cannot hold the whole pool (#57)', () => {
+  const env = (inFlight: string, pool: string, on = 'true') =>
+    setEnv({
+      HOSPITAL_SCOPE_SHADOW_COMPARISON: on,
+      HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT: inFlight,
+      DATABASE_POOL_MAX: pool,
+    });
+
+  it.each([
+    ['4', '4'],
+    ['8', '3'],
+  ])('refuses %s in flight on a pool of %s', (inFlight, pool) => {
+    env(inFlight, pool);
+    expect(captureError().message).toContain('could hold every pooled connection');
+  });
+
+  it('accepts a cap below the pool, and any pool while the comparison is off', () => {
+    env('4', '5');
+    expect(loadEnv().DATABASE_POOL_MAX).toBe(5);
+    env('4', '1', 'false');
+    expect(loadEnv().DATABASE_POOL_MAX).toBe(1);
+  });
+});
+
 describe('the link-code HMAC secret (R-18, #80)', () => {
   it('is optional: unset and empty both read as unset', () => {
     setEnv({});

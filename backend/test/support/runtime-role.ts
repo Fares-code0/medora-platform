@@ -84,6 +84,10 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'connectOwnerPrisma(): the owner fixture/assertion client, separate from the app under test',
   'auth-refresh.e2e-spec.ts':
     "a second pool built from the harness app's own ConfigService, so it is the runtime role when the mode is on",
+  'restore-drill-tls.e2e-spec.ts':
+    'boots PrismaService under APP_ENV=staging on a restored copy where the runtime role is not provisioned: TLS must refuse first, and the owner refusal is the control that TLS passed',
+  'database-connection-limit.e2e-spec.ts':
+    'a login of its own with a CONNECTION LIMIT, not the owner: it proves what the application sees when the server refuses a connection',
   'staging-boot-checks.e2e-spec.ts':
     'boots PrismaService itself under APP_ENV=staging: the owner connection must be REFUSED (the point of the test), an unreachable URL must fail sanitised, and the runtime role (E2E_RUNTIME_DATABASE_URL) is the control that boots',
   'envelope-key-rotation-hardening.e2e-spec.ts':
