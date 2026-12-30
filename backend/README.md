@@ -247,6 +247,7 @@ prisma.patient.findMany()                           // everything — the escape
 | `npm run db:seed` | Idempotent, non-destructive, refuses `APP_ENV=production`. With `APP_ENV=development` it also provisions the local demo accounts. [`docs/LOCAL_DEMO_ACCOUNTS.md`](docs/LOCAL_DEMO_ACCOUNTS.md) |
 | `npm run demo:totp` | The demo administrator's current TOTP code. Development only. [`docs/LOCAL_DEMO_ACCOUNTS.md`](docs/LOCAL_DEMO_ACCOUNTS.md) |
 | `npm run db:seed:production` | Reference data, catalogues and settings for a live database: no demo data, no account, create-only. [`docs/PRODUCTION_SETUP.md`](docs/PRODUCTION_SETUP.md) |
+| `npm run db:seed:staging -- --confirm-database <host>:<port>/<database>` | Fictional hospitals, slots, patients and tester accounts for a staging database only; no password, no administrator. Needs the owner's go-ahead. [`docs/STAGING_SEED.md`](docs/STAGING_SEED.md) |
 | `npm run admin:bootstrap -- --email <address> --confirm` | The first administrator of a deployment, by invitation; refuses once one exists. Runs from the build. [`docs/PRODUCTION_SETUP.md`](docs/PRODUCTION_SETUP.md) |
 | `npm run db:reset` | Drop, re-migrate, re-seed. Destructive, and says so in its name. |
 | `npm run db:status` | `prisma migrate status`: exits 1 and names the migrations when any is pending or failed. |
