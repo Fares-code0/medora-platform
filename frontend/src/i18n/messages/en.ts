@@ -1489,7 +1489,7 @@ export const en = {
   'rx.warning.interaction': 'Drug interaction',
   'rx.warning.allergy': 'Allergy conflict',
   'rx.warning.allergyUnmatched': 'Allergies to check',
-  'rx.allergies.none': 'No allergies recorded at this hospital',
+  'rx.allergies.none': 'No allergies on this hospital’s allergy list',
   'rx.allergies.checking': 'Checking the patient’s record…',
   'rx.allergies.failed': 'Couldn’t load the current allergies.',
   'rx.allergies.failedMayBeOld':
@@ -1519,6 +1519,8 @@ export const en = {
   'rx.screen.clean.title': 'No allergy, interaction or duplicate-therapy warnings',
   'rx.screen.announce.clean': 'Safety screen complete. No allergy, interaction or duplicate-therapy warnings. The dose was not checked.',
   'rx.safety.caption': 'Automated interaction, allergy and duplicate-therapy screening.',
+  'rx.safety.draft':
+    'This draft is not signed, so no safety result is stored for it. This does not mean that it is clear: signing runs the check.',
   'rx.safety.none': 'No interaction, allergy or duplicate-therapy warnings were raised for this prescription.',
   'rx.evidence.demoFormulary': 'Demo formulary',
   'rx.evidence.demoFormulary.detail':
@@ -4536,7 +4538,7 @@ export const en = {
     'The signing control appears only once the safety screen has completed and every warning it raised has been acknowledged.',
   'pharmacy.review.sign': 'Sign & issue',
   'pharmacy.review.transmits':
-    'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if anything has changed.',
+    'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if a warning that blocks it, or one you must acknowledge, is new or has changed. A new notice does not stop it, for example about an allergy that could not be matched.',
   'pharmacy.review.local':
     'Signing records the prescription in this session only. No pharmacy system is connected to this build, so nothing is transmitted to a dispenser.',
   'pharmacy.signBlocked.incompleteDraft': 'The prescription is not complete yet.',
