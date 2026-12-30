@@ -76,34 +76,38 @@ export class DirectoryService {
     await this.requireDepartment(body.departmentId);
 
     return toStaffView(
-      await this.directory.createStaff({
-        name: body.name,
-        role: STAFF_ROLE_FROM_WIRE[body.role]!,
-        title: body.title,
-        departmentId: body.departmentId,
-        status: PRESENCE_FROM_WIRE[body.status]!,
-        phone: body.phone,
-        email: body.email,
-        workingHours: body.workingHours,
-        permissions: body.permissions,
-      }),
+      await staffEmailConflict(() =>
+        this.directory.createStaff({
+          name: body.name,
+          role: STAFF_ROLE_FROM_WIRE[body.role]!,
+          title: body.title,
+          departmentId: body.departmentId,
+          status: PRESENCE_FROM_WIRE[body.status]!,
+          phone: body.phone,
+          email: body.email,
+          workingHours: body.workingHours,
+          permissions: body.permissions,
+        }),
+      ),
     );
   }
 
   async updateStaff(id: string, body: StaffPatchBody) {
     if (body.departmentId !== undefined) await this.requireDepartment(body.departmentId);
 
-    const row = await this.directory.updateStaff(id, {
-      ...(body.name === undefined ? {} : { name: body.name }),
-      ...(body.role === undefined ? {} : { role: STAFF_ROLE_FROM_WIRE[body.role]! }),
-      ...(body.title === undefined ? {} : { title: body.title }),
-      ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
-      ...(body.status === undefined ? {} : { status: PRESENCE_FROM_WIRE[body.status]! }),
-      ...(body.phone === undefined ? {} : { phone: body.phone }),
-      ...(body.email === undefined ? {} : { email: body.email }),
-      ...(body.workingHours === undefined ? {} : { workingHours: body.workingHours }),
-      ...(body.permissions === undefined ? {} : { permissions: body.permissions }),
-    });
+    const row = await staffEmailConflict(() =>
+      this.directory.updateStaff(id, {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.role === undefined ? {} : { role: STAFF_ROLE_FROM_WIRE[body.role]! }),
+        ...(body.title === undefined ? {} : { title: body.title }),
+        ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
+        ...(body.status === undefined ? {} : { status: PRESENCE_FROM_WIRE[body.status]! }),
+        ...(body.phone === undefined ? {} : { phone: body.phone }),
+        ...(body.email === undefined ? {} : { email: body.email }),
+        ...(body.workingHours === undefined ? {} : { workingHours: body.workingHours }),
+        ...(body.permissions === undefined ? {} : { permissions: body.permissions }),
+      }),
+    );
 
     if (row === null) throw AppException.notFound('Staff member not found');
 
@@ -378,6 +382,25 @@ export class DirectoryService {
         'No such department',
       );
     }
+  }
+}
+
+/**
+ * A staff email is unique across the directory (`staff_members_email_key`),
+ * and a removed member keeps theirs: an address is never reused (#271). A
+ * duplicate is a 409, never a 500, and never brings the removed member back.
+ * The message names that case because a removed member is not in the list.
+ */
+async function staffEmailConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error, 'email')) {
+      throw AppException.conflict(
+        'This email address is already used by a staff member, or was used by one who has been removed',
+      );
+    }
+    throw error;
   }
 }
 
