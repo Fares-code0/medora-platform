@@ -5250,6 +5250,28 @@ ADR-033 recorded that no source said who may move a patient appointment between 
 - No notification rule for `appointment.reschedule_request.created` (listed as unsourced); the clinic sees requests in its queue.
 - Rate limiting of the patient write routes: the only existing bucket is `auth`; none was applied.
 
+**Amended 2026-12-30 (owner decisions recorded in #72, #75, #265 and [ADR-061 §2](adr/ADR-061-owner-product-and-operational-decisions.md) items 3 and 4).** The last four
+items above were true when written and are not any more. This records what `main` does now; the accepted text is left as it was.
+
+- **Request expiry — built (D7, #75).** A pending request lapses **48 hours** after it was filed. It is stored as `superseded` with `decision_reason = 'expired'`, so the status
+  list is unchanged. The job `appointments.reschedule-request-sweep` runs every 5 minutes and also retires requests that can no longer move. This replaces "lazily before any
+  read" under *Reschedule requests*: a read now shows a stale request as the sweep will store it and writes nothing (#83).
+- **Notice of a new request — built (D6/D7).** `appointment.reschedule_request.created` notifies the appointment's doctor and the reception staff of that hospital who hold
+  `appointments.manageOwn`. The body is the appointment reference only.
+- **Notice that a request ended — built, in-app.** The patient is told when a request expires or is superseded (ADR-061 §2 item 4). **Exception (#265 Q3-B and Q4-B,
+  2026-12-23):** no such notice when the request ended because its appointment was cancelled, by the patient or by the clinic. The event is still recorded, as
+  `appointment.reschedule_request.closed_by_cancellation`. The push half of the decision is **not built**: there is no push provider (#82).
+- **Slot publishing — built for the doctor (#72).** `GET`/`POST /me/published-slots` and `DELETE /me/published-slots/:slotId`, for the doctor's own slots at the active hospital,
+  with a web page. Working hours are strict (D5): a slot must fall inside the doctor's configured working hours and outside breaks, in the hospital's timezone.
+- **Slot publishing — decided, not built (ADR-061 §2 item 3 and #72).**
+  - The **90-day** publishing horizon is **not enforced yet**: the API accepts a later slot.
+  - Reception publishing under a doctor's delegation. The design is [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) §14, still Proposed.
+  - Slot duration set by the doctor per visit type; today each request states its own `durationMin`.
+  - Candidate slots generated from the working hours and published only after the doctor approves them.
+- **Rate limits — built (#78).** Each patient write route has its own per-account bucket. The defaults per minute are 5 bookings, 10 cancellations, 5 reschedule requests and
+  10 withdrawals.
+- **Still open.** ADR-033 **Q3** (no route lets a patient answer a clinic proposal) and **Q4** (no timing window beyond "before `startsAt`").
+
 ---
 
 ## ADR-050 — Patient-Facing Information Layer and Patient AI
