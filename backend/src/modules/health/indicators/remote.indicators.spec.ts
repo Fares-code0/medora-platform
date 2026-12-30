@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FileStoragePort } from '../../../shared/files';
@@ -61,5 +62,22 @@ describe('MailHealthIndicator', () => {
         mailer(() => Promise.reject(new Error('ECONNREFUSED'))),
       ).check(),
     ).toBe('down');
+  });
+
+  it('logs the TLS reason of a refused relay, never its text (#496)', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const refused = Object.assign(new Error('relay said: nurse@medora.test'), {
+      code: 'ESOCKET',
+      originalCode: 'ERR_TLS_CERT_ALTNAME_INVALID',
+      command: 'CONN',
+    });
+    try {
+      expect(await new MailHealthIndicator(mailer(() => Promise.reject(refused))).check()).toBe('down');
+      expect(warn.mock.calls[0]?.[0]).toEqual({
+        smtp: { type: 'Error', errorCode: 'ESOCKET', reason: 'ERR_TLS_CERT_ALTNAME_INVALID', command: 'CONN' },
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

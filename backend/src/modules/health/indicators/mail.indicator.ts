@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
-import { MAILER, type Mailer } from '../../../shared/mail';
+import { MAILER, type Mailer, smtpDiagnostics } from '../../../shared/mail';
 import type { HealthIndicator, ServiceKey, ServiceStatus } from '../health.types';
 
 import { CachedProbe } from './cached-probe';
@@ -38,12 +38,9 @@ export class MailHealthIndicator implements HealthIndicator {
       await this.mailer.verify?.();
       return 'up';
     } catch (error) {
-      // Class and code only; a relay's refusal text is not logged, for
-      // the reason `SmtpMailer.logFailure` gives.
-      this.logger.warn(
-        { smtp: { type: error instanceof Error ? error.name : typeof error } },
-        'Mail relay health check failed',
-      );
+      // Codes only, the TLS reason among them (#496); a relay's refusal text
+      // is not logged, for the reason `SmtpMailer.logFailure` gives.
+      this.logger.warn({ smtp: smtpDiagnostics(error) }, 'Mail relay health check failed');
       return 'down';
     }
   }
