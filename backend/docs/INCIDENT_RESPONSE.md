@@ -178,7 +178,8 @@ are in `login_events` with address, device and IP.
 - **Export the relevant audit window** before changing anything:
   `POST /api/v1/audit-events/export` (capability `logs.export`, CSV or JSON, at most 10,000
   rows per export; split a longer window by `from`/`to`). The export itself is audited
-  (`admin.audit_export`).
+  (`admin.audit_export`). That row names every filter used, but not what was typed into `q`, `ip` or
+  `incidentRef`: write those down with the evidence.
 - **Copy the logs** for the window out of the platform's log store. No retention policy is
   configured in this repository (M38.1 open), so how long they survive is the platform's
   default.

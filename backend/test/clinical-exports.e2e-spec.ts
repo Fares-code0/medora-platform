@@ -602,3 +602,26 @@ describe('GET /lab-orders/export (§8.11)', () => {
     expect(row?.severity).toBe('WARNING');
   });
 });
+
+describe('the audit row of a clinical export', () => {
+  const SENTINEL = 'Sentinel';
+
+  it.each([
+    [PATIENTS, 'patient.export', ['condition', 'q']],
+    [RECORDS, 'medical_record.export', ['department', 'diagnosisCode', 'patientId', 'q', 'visitType']],
+    [PRESCRIPTIONS, 'prescription.export', ['department', 'medication', 'q']],
+    [LAB_ORDERS, 'lab_order.export', ['patientId', 'q']],
+  ])('%s names each typed filter and keeps none of the text', async (path, action, names) => {
+    const response = await getFile(
+      doctorToken,
+      `${path}/export`,
+      Object.fromEntries(names.map((name) => [name, SENTINEL])),
+    );
+    expect(response.status).toBe(200);
+
+    const [row] = await exportRowsBy(doctorUserId, action);
+    const payload = row?.payload as Record<string, unknown>;
+    expect(payload['filters']).toBe(names.join(','));
+    expect(JSON.stringify(payload)).not.toContain(SENTINEL);
+  });
+});
