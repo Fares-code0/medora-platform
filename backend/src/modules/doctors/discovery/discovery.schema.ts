@@ -40,7 +40,14 @@ export const discoverySearchSchema = z
   .object({
     q: searchTerm.optional(),
     specialtyId: z.string().uuid().optional(),
-    departmentId: z.string().uuid().optional(),
+    /** Not the catalogue id that `departmentId` means on `GET /patient/doctors` (#328). */
+    departmentId: z
+      .string()
+      .uuid()
+      .describe(
+        "A hospital's own department (`departments[].id` of `GET /patient/hospitals/{id}`), not a catalogue department. On `GET /patient/doctors` this filter is named `hospitalDepartmentId`, and `departmentId` there is the catalogue department.",
+      )
+      .optional(),
     hospitalId: z.string().uuid().optional(),
     clinicId: z.string().uuid().optional(),
     locationId: z.string().uuid().optional(),
