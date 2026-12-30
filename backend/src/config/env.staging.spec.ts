@@ -78,6 +78,11 @@ describe('APP_ENV=staging (ADR-056)', () => {
     expect(loadEnv().APP_ENV).toBe('staging');
   });
 
+  it.each(['staging', 'production'])('accepts NODE_ENV=production with APP_ENV=%s (#398)', (appEnv) => {
+    setEnv({ NODE_ENV: 'production', APP_ENV: appEnv });
+    expect(loadEnv().APP_ENV).toBe(appEnv);
+  });
+
   it.each([
     ['JWT_SECRET', { JWT_SECRET: 'replace-me-with-a-generated-secret' }],
     ['DATABASE_TENANT_CONTEXT', { DATABASE_TENANT_CONTEXT: 'false' }],

@@ -17,7 +17,7 @@ can sign in, and which credentials must be rotated and how. RM **M38.4**.
 |---|---|---|---|
 | 1 | Apply migrations | `npm run db:deploy` | A checkout with dev dependencies (the CI job or an operator machine), `DATABASE_URL` → production |
 | 2 | Reference data | `npm run db:seed:production` | Same, with the deployment's `REDIS_URL` too: the seed invalidates the API's reference-data caches on exit and **exits 1 if it cannot** (RM M31.1, `docs/CACHING.md`) |
-| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`). Boot also refuses `JOBS_ENABLED=true` with `JOBS_DRIVER=inline` unless `JOBS_INLINE_SINGLE_INSTANCE=true` is declared: see §3.1 |
+| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. It sets only `NODE_ENV=production`, so the deployment must set `APP_ENV`: with `NODE_ENV=production` the API and the CLI commands refuse to start when `APP_ENV` is missing, and always when it is not a known value (#398). Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`). Boot also refuses `JOBS_ENABLED=true` with `JOBS_DRIVER=inline` unless `JOBS_INLINE_SINGLE_INSTANCE=true` is declared: see §3.1 |
 | 4 | First administrator | `npm run admin:bootstrap -- --email <address> --confirm` | Anywhere with the deployment's full environment and the build — inside the production image is the intended place |
 | 5 | The invitee completes it | Opens the link, sets a password, enrols an authenticator app, signs in | Their browser |
 
@@ -670,7 +670,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
 - **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
-  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them, though not for the application or the Prisma CLI.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The application refuses to start in that case (#398), and the Prisma CLI does not count it.
   - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
   - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
 

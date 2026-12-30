@@ -1,6 +1,6 @@
 import { config as loadDotenv } from 'dotenv';
 
-import { type Env, productionEnvSchema } from './env.schema';
+import { APP_ENVS, type Env, productionEnvSchema } from './env.schema';
 
 /**
  * Parses and validates the environment exactly once (RM M3.1).
@@ -18,20 +18,48 @@ import { type Env, productionEnvSchema } from './env.schema';
  * service.
  */
 export class EnvValidationError extends Error {
-  constructor(readonly issues: ReadonlyArray<{ variable: string; message: string }>) {
-    super(formatIssues(issues));
+  constructor(
+    readonly issues: ReadonlyArray<{ variable: string; message: string }>,
+    hint = 'Copy backend/.env.example to backend/.env and fill in the values above.',
+  ) {
+    super(formatIssues(issues, hint));
     this.name = 'EnvValidationError';
   }
 }
 
-function formatIssues(issues: ReadonlyArray<{ variable: string; message: string }>): string {
+function formatIssues(
+  issues: ReadonlyArray<{ variable: string; message: string }>,
+  hint: string,
+): string {
   const lines = issues.map(({ variable, message }) => `  ${variable} — ${message}`);
   return [
     'Invalid environment configuration:',
     ...lines,
     '',
-    'Copy backend/.env.example to backend/.env and fill in the values above.',
+    hint,
   ].join('\n');
+}
+
+/**
+ * #398: an unset `APP_ENV` defaults to `development`, which turns every
+ * production check off. The Docker image sets only `NODE_ENV=production`, so a
+ * deployment that forgot `APP_ENV` would skip them silently; it is refused.
+ *
+ * Read before the schema, because after it the default is indistinguishable
+ * from an explicit value. `Production` counts too: a slip in one variable must
+ * not hide that the other is missing. An empty or unknown `APP_ENV` is refused by the
+ * schema in every environment. Any valid value is accepted with
+ * `NODE_ENV=production`: CI starts the image with `APP_ENV=test`.
+ */
+function missingAppEnv(source: NodeJS.ProcessEnv): Array<{ variable: string; message: string }> {
+  const production = source['NODE_ENV']?.trim().toLowerCase() === 'production';
+  if (!production || source['APP_ENV'] !== undefined) return [];
+  return [
+    {
+      variable: 'APP_ENV',
+      message: `is required when NODE_ENV=production — set it to one of ${APP_ENVS.join(', ')}; the production checks depend on it`,
+    },
+  ];
 }
 
 let cached: Env | undefined;
@@ -67,15 +95,21 @@ export function loadDotenvFile(): void {
 export function loadEnv(): Env {
   if (cached !== undefined) return cached;
 
+  const issues = missingAppEnv(process.env);
   const result = productionEnvSchema.safeParse(process.env);
 
-  if (!result.success) {
+  if (!result.success || issues.length > 0) {
     throw new EnvValidationError(
-      result.error.issues.map((issue) => ({
-        // Every issue in this schema is keyed by a single env variable.
-        variable: issue.path.join('.') || '(root)',
-        message: issue.message,
-      })),
+      [
+        ...issues,
+        ...(result.error?.issues ?? []).map((issue) => ({
+          // Every issue in this schema is keyed by a single env variable.
+          variable: issue.path.join('.') || '(root)',
+          message: issue.message,
+        })),
+      ],
+      // Not the example file here: it sets APP_ENV=development, which turns the checks off again.
+      ...(issues.length > 0 ? ['Set the values above in the deployment environment.'] : []),
     );
   }
 
