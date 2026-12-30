@@ -11,7 +11,7 @@ import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
 import { JobRunner } from './job-runner.service';
-import { dailyAtUtc, everyMinutes } from './job-schedule';
+import { dailyAtUtc, everyHours, everyMinutes } from './job-schedule';
 import type { JobContext, RunnableJob } from './job.types';
 
 /**
@@ -413,6 +413,91 @@ describe('BullmqJobQueue', () => {
     expect(runs[1]!.id).toBe(runs[0]!.id);
     expect(await inspector.getFailedCount()).toBe(0);
   }, 30_000);
+
+  /**
+   * Every worker that takes the job dies mid-run. Starts replicas one after
+   * another until one does not get to run it, or `replicas` have.
+   */
+  async function killEveryWorker(definition: RunnableJob, replicas: number, trigger: 'manual' | 'schedule') {
+    let runs = 0;
+    const hanging: RunnableJob = {
+      ...definition,
+      handler: () => {
+        runs += 1;
+
+        return new Promise<never>(() => undefined);
+      },
+    };
+    const seen = [];
+
+    for (let index = 0; index < replicas; index += 1) {
+      const deadLetters = new InMemoryDeadLetterStore();
+      const metrics = new JobMetricsService();
+      const replica = new BullmqJobQueue(registryOf(hanging), new JobRunner(metrics, deadLetters), REDIS_URL, {
+        // BullMQ's default `maxStalledCount` (1) is what production runs with.
+        worker: { lockDuration: 500, stalledInterval: 250 },
+      });
+
+      await replica.start();
+      if (index === 0 && trigger === 'manual') await replica.enqueue(definition.name, 'manual');
+      // The scheduler's own pending occurrence, brought forward, so no second
+      // one falls due while the test runs.
+      if (index === 0 && trigger === 'schedule') await (await inspector.getDelayed())[0]!.promote();
+      await until(
+        async () => runs === index + 1 || (await inspector.getFailedCount()) === 1,
+        'the job to run again or to fail',
+      );
+      // Lets the `failed` event reach the driver.
+      await pause(100);
+      seen.push({ deadLetters, metrics });
+      await (replica as unknown as { worker: Worker }).worker.close(true);
+      await replica.stop();
+    }
+
+    return { runs, last: seen.at(-1)! };
+  }
+
+  it('fails a manual job on its second stall, without a third run, and dead-letters it (#138)', async () => {
+    const { runs, last } = await killEveryWorker(job(), 3, 'manual');
+
+    expect(runs).toBe(2);
+    const [failed] = await inspector.getFailed();
+    expect(failed?.failedReason).toBe('job stalled more than allowable limit');
+    expect((await last.deadLetters.list()).map((entry) => [entry.error, entry.attempts, entry.trigger])).toEqual([
+      ['UnrecoverableError', 1, 'manual'],
+    ]);
+    // Counted as dead-lettered only: the stalled runs never reported a failure.
+    expect(last.metrics.snapshot('test.bullmq-sweep')).toMatchObject({
+      started: 0,
+      failedAttempts: 0,
+      deadLettered: 1,
+    });
+  }, 30_000);
+
+  it('known gap: with retries left, a job failed for stalling is only in the broker’s failed set (#138)', async () => {
+    // BullMQ fails it with one attempt made, and the driver dead-letters a
+    // failure only once `retry.attempts` are used up.
+    const { runs, last } = await killEveryWorker(
+      job({ retry: { attempts: 3, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 } }),
+      3,
+      'manual',
+    );
+
+    expect(runs).toBe(2);
+    expect(await inspector.getFailedCount()).toBe(1);
+    expect(last.deadLetters.size).toBe(0);
+    expect(last.metrics.snapshot('test.bullmq-sweep').deadLettered).toBe(0);
+  }, 30_000);
+
+  it('never fails a scheduled occurrence for stalling: it is re-delivered every time (#138)', async () => {
+    const { runs, last } = await killEveryWorker(job({ schedule: everyHours(24) }), 4, 'schedule');
+
+    expect(runs).toBe(4);
+    expect(await inspector.getFailedCount()).toBe(0);
+    expect(last.deadLetters.size).toBe(0);
+    const [occurrence] = await inspector.getJobs(['active']);
+    expect(occurrence?.stalledCounter).toBe(3);
+  }, 30_000);
 });
 
 /**
@@ -509,6 +594,86 @@ describe.runIf(REDIS_SERVER)('BullmqJobQueue when the broker is unreachable (#13
       await stopServer();
     }
   }, 40_000);
+
+  it('stop() returns when Redis never came up', async () => {
+    const queue = replicaOf(job(), url, { startWaitMs: 300, stopWaitMs: 300 });
+    await queue.start();
+
+    const stopping = Date.now();
+    await queue.stop();
+    expect(Date.now() - stopping).toBeLessThan(5_000);
+  }, 15_000);
+
+  it('stop() returns when Redis died under a running job, and the close completes once Redis is back', async () => {
+    await startServer();
+    let runs = 0;
+    let release = (): void => {};
+    const queue = replicaOf(
+      job({
+        handler: async () => {
+          runs += 1;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+
+          return { ok: true };
+        },
+      }),
+      url,
+      { stopWaitMs: 300 },
+    );
+    await queue.start();
+    await queue.enqueue('test.bullmq-sweep', 'manual');
+    await until(() => runs === 1, 'the job to start');
+    const { worker } = queue as unknown as { worker: Worker };
+    await stopServer();
+
+    const stopping = Date.now();
+    await queue.stop();
+    expect(Date.now() - stopping).toBeLessThan(5_000);
+
+    // This process lives on, so the job can still end and be recorded. One
+    // that exits instead has its job re-delivered (the lock-expiry test above).
+    release();
+    await startServer();
+    const check = new Queue(QUEUE_NAME, { connection: { url } });
+    try {
+      await until(async () => (await check.getCompletedCount()) === 1, 'the job to be recorded');
+      await until(() => !worker.isRunning(), 'the abandoned close to finish');
+      expect(runs).toBe(1);
+    } finally {
+      await check.close();
+      await stopServer();
+    }
+  }, 60_000);
+
+  it('stop() still waits for a running job, past its bound, while Redis answers', async () => {
+    await startServer();
+    let started = false;
+    let finished = false;
+    const queue = replicaOf(
+      job({
+        handler: async () => {
+          started = true;
+          await pause(1_000);
+          finished = true;
+
+          return { ok: true };
+        },
+      }),
+      url,
+      { stopWaitMs: 100 },
+    );
+    try {
+      await queue.start();
+      await queue.enqueue('test.bullmq-sweep', 'manual');
+      await until(() => started, 'the job to start');
+      await queue.stop();
+      expect(finished).toBe(true);
+    } finally {
+      await stopServer();
+    }
+  }, 30_000);
 
   it('a broker outage mid-run: nothing runs during it, one overdue occurrence runs on reconnect, then the grid resumes', async () => {
     const EVERY = 250;

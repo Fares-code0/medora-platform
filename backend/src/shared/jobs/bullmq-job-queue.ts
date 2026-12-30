@@ -77,6 +77,15 @@ interface JobData {
 export const BROKER_START_WAIT_MS = 10_000;
 
 /**
+ * How long `stop()` waits for BullMQ to close before it checks whether the
+ * broker still answers (#138). With Redis down `Worker.close()` never settles
+ * (its `QUIT` waits in ioredis's offline queue), which held the shutdown until
+ * the platform killed the process. Short enough to leave room for the other
+ * shutdown hooks inside Docker's default 10 s grace.
+ */
+export const BROKER_STOP_WAIT_MS = 5_000;
+
+/**
  * The most time kept between computing an `every` scheduler's `startDate`
  * and the slot it names. Covers the few awaits between this computation and
  * the moment BullMQ reads its own clock (and an event-loop stall under load):
@@ -103,10 +112,11 @@ export function scheduleStartDate(schedule: JobSchedule, now: number): Date {
   return nextRunAfter(schedule, new Date(now + scheduleStartLeadMs(schedule)));
 }
 
-/** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */
+/** Test seams only; production uses BullMQ's defaults and the `BROKER_*_WAIT_MS` bounds. */
 export interface BullmqTuning {
   readonly worker?: Pick<WorkerOptions, 'lockDuration' | 'stalledInterval' | 'maxStalledCount'>;
   readonly startWaitMs?: number;
+  readonly stopWaitMs?: number;
 }
 
 @Injectable()
@@ -227,9 +237,32 @@ export class BullmqJobQueue implements JobQueuePort {
     }
   }
 
+  /**
+   * Waits for the running job for as long as the broker answers. When it does
+   * not, the close is left pending (it completes if Redis returns) and the
+   * shutdown goes on: the outcome of a job still running could not be recorded
+   * anyway, and the broker re-delivers it once its lock expires.
+   */
   async stop(): Promise<void> {
-    await this.worker?.close();
-    await this.queue?.close();
+    const { worker, queue } = this;
+    const waitMs = this.tuning.stopWaitMs ?? BROKER_STOP_WAIT_MS;
+    const closed = (async () => {
+      await worker?.close();
+      await queue?.close();
+
+      return true;
+    })();
+
+    while (!(await withDeadline(closed, waitMs, false))) {
+      if ((await this.health()).brokerReachable === true) continue;
+
+      this.logger.error(
+        { waitMs },
+        'The job broker did not answer at shutdown; stopping without closing its connections',
+      );
+      break;
+    }
+
     this.worker = null;
     this.queue = null;
   }
