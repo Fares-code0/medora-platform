@@ -342,25 +342,24 @@ describe('uploading a document', () => {
     return { outcome, discarded: requests.some((request) => request.method === 'DELETE') };
   }
 
-  it.each([
-    [422, 'validation_failed'],
-    [403, 'forbidden'],
-    [404, 'not_found'],
-  ])('discards the upload the chart refused (%i %s)', async (status, code) => {
-    const { outcome, discarded } = await fileWith(() => json({ message: 'refused', code }, status));
+  it('discards the upload the chart refused', async () => {
+    const { outcome, discarded } = await fileWith(() =>
+      json({ message: 'refused', code: 'validation_failed' }, 422),
+    );
     expect(discarded).toBe(true);
     expect(outcome).toMatchObject({ kind: 'rejected' });
   });
 
   it('still says why the filing failed when the discard fails too', async () => {
     const { outcome } = await fileWith(
-      () => json({ message: 'refused', code: 'not_found' }, 404),
+      () => json({ message: 'refused', code: 'validation_failed' }, 422),
       () => json({ message: 'boom', ref: 'ERR-1' }, 500),
     );
     expect(outcome).toMatchObject({ kind: 'rejected' });
   });
 
   it.each([
+    ['access ended', () => json({ message: 'x', code: 'not_found' }, 404)],
     ['it is already filed', () => json({ message: 'x', code: 'document_already_linked' }, 409)],
     ['the API failed', () => json({ message: 'boom', ref: 'ERR-1' }, 500)],
     ['a gateway answered', () => new Response('Bad gateway', { status: 502 })],

@@ -606,7 +606,14 @@ describe('the review status on the order itself', () => {
     const before = dataOf<SummaryView>(await get(harness, doctorToken, '/summary').expect(200));
 
     // The reviewer saw 4.2; nobody has seen 7.2.
+    const audited = vi.spyOn(harness.app.get<AuditDispatcher>(AUDIT_DISPATCHER), 'record');
     expect(dataOf<LabOrderView>(await enter('7.2')).review).toBeNull();
+    expect(
+      audited.mock.calls
+        .map(([event]) => event)
+        .filter((event) => event.action === 'lab_result.enter')
+        .map((event) => event.metadata),
+    ).toEqual([expect.objectContaining({ reviewReopened: true })]);
     const completed = dataOf<LabOrderView>(
       await post(harness, doctorToken, `/${order.id}/transition`, { to: 'completed' }).expect(200),
     );

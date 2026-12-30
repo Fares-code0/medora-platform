@@ -159,14 +159,15 @@ describe('attaching a file to a record', () => {
 
   it.each([
     [422, 'validation_failed'],
-    [403, 'forbidden'],
-    [404, 'not_found'],
     [409, 'record_not_editable'],
   ])('discards the upload the record refused (%i %s)', async (status, code) => {
     expect(await fileWith(() => refused(status, code))).toBe(true);
   });
 
   it.each([
+    // The record is read back after filing, so these can follow a filed upload.
+    ['access ended', () => refused(404, 'not_found')],
+    ['the grant ended', () => refused(403, 'forbidden')],
     ['it is already filed', () => refused(409, 'attachment_already_linked')],
     ['the API failed', () => json({ message: 'boom', ref: 'ERR-1' }, 500)],
     ['a gateway answered', () => new Response('Bad gateway', { status: 502 })],
