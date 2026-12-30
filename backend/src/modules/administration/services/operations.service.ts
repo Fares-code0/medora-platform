@@ -600,6 +600,10 @@ export class OperationsService {
    * stored one rather than taken from the request — a client that could
    * set it could also freeze it, and a policy whose version never moved
    * would be indistinguishable from one nobody had edited.
+   *
+   * The write is conditional on the version read here, so two concurrent
+   * revisions never both apply: the one that loses answers 409 `stale_write`
+   * and writes nothing.
    */
   async updatePolicy(actor: AuthenticatedUser, id: string, body: PolicyPatchBody) {
     const hospitalId = await this.access.writeHospital(actor);
@@ -611,7 +615,7 @@ export class OperationsService {
     let row;
 
     try {
-      row = await this.operations.updatePolicy(id, hospitalId, {
+      row = await this.operations.updatePolicy(id, hospitalId, existing.version, {
         ...(body.title === undefined ? {} : { title: body.title }),
         ...(body.category === undefined ? {} : { category: body.category }),
         ...(body.summary === undefined ? {} : { summary: body.summary }),
@@ -624,7 +628,13 @@ export class OperationsService {
       throw duplicatePolicyOr(error, body.title ?? existing.title);
     }
 
-    if (row === null) throw AppException.notFound('Policy not found');
+    if (row === null) {
+      // Nothing was written: retired meanwhile (404) or revised meanwhile (409).
+      if ((await this.operations.policyById(id, hospitalId)) === null) {
+        throw AppException.notFound('Policy not found');
+      }
+      throw stalePolicy();
+    }
 
     return toPolicyView(row);
   }
@@ -776,6 +786,13 @@ function toPolicyView(row: {
     version: row.version,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function stalePolicy(): AppException {
+  return AppException.conflict(
+    'The policy changed while this request was in flight; reload and try again',
+    'stale_write',
+  );
 }
 
 /** A unique violation on a policy write becomes 409; anything else is rethrown unchanged. */

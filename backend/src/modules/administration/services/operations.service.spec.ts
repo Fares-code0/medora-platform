@@ -256,9 +256,20 @@ describe('OperationsService policies are hospital-owned (#261)', () => {
     const { service, repo } = setupPolicies({});
     await service.updatePolicy(actor, 'po-1', { summary: 'x' });
     expect(repo.policyById).toHaveBeenCalledWith('po-1', HOSPITAL);
-    expect(repo.updatePolicy).toHaveBeenCalledWith('po-1', HOSPITAL, { summary: 'x', version: '5' });
+    expect(repo.updatePolicy).toHaveBeenCalledWith('po-1', HOSPITAL, '4', { summary: 'x', version: '5' });
 
     repo.policyById.mockResolvedValue(null);
+    expect((await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }))).getStatus()).toBe(404);
+  });
+
+  it('answers a revision that wrote nothing 409 stale_write, or 404 when the policy is gone', async () => {
+    const { service, repo } = setupPolicies({});
+    repo.updatePolicy.mockResolvedValue(null);
+    const stale = await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }));
+    expect(stale.getStatus()).toBe(409);
+    expect(stale.code).toBe('stale_write');
+
+    repo.policyById.mockResolvedValueOnce(ROW).mockResolvedValueOnce(null);
     expect((await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }))).getStatus()).toBe(404);
   });
 

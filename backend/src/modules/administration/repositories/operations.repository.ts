@@ -366,13 +366,27 @@ export class OperationsRepository {
     return this.prisma.db.policy.create({ data });
   }
 
-  /** Revises one of the hospital's own rows; another hospital's or a legacy row is not found (null). */
-  async updatePolicy(id: string, hospitalId: string, data: Prisma.PolicyUncheckedUpdateInput) {
+  /**
+   * Revises one of the hospital's own rows, only while it is still at
+   * `expectedVersion`: the comparison is part of the `UPDATE`, so of two
+   * revisions of one version the second matches nothing. Null when nothing was
+   * written: the version moved on, or the row is another hospital's, a legacy
+   * one or retired. The row returned is the one this statement wrote.
+   */
+  async updatePolicy(
+    id: string,
+    hospitalId: string,
+    expectedVersion: string,
+    data: Prisma.PolicyUncheckedUpdateManyInput,
+  ) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.policy.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
+    const [row] = await this.prisma.db.policy.updateManyAndReturn({
+      where: { id, hospitalId, version: expectedVersion, deletedAt: null },
+      data,
+    });
 
-    return moved.count === 0 ? null : this.prisma.db.policy.findUnique({ where: { id } });
+    return row ?? null;
   }
 
   /** Retires (soft-deletes) one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
