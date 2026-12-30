@@ -212,15 +212,18 @@ export class SignInEnrolmentService {
   /**
    * Only an account sign-in would refuse for want of a factor. The password was
    * right, so a refusal is recorded in the sign-in history, as sign-in's own
-   * refusals are.
+   * refusals are. Without `attemptedEmail` no password was given (`enable`
+   * repeated by a double click), and nothing is recorded.
    */
   private async assertEligible(
     user: UserWithCredentials,
     context: RequestContext,
-    attemptedEmail: string = user.email,
+    attemptedEmail?: string,
   ): Promise<void> {
     if (user.role.code === 'admin') {
-      await this.login.fail(attemptedEmail, user.id, 'two_factor_required', context);
+      if (attemptedEmail !== undefined) {
+        await this.login.fail(attemptedEmail, user.id, 'two_factor_required', context);
+      }
       throw new AppException(HttpStatus.FORBIDDEN, {
         message: 'This account requires two-factor authentication. Contact your administrator.',
         code: 'two_factor_required',
@@ -231,7 +234,7 @@ export class SignInEnrolmentService {
     if (
       !user.twoFactorEnabled &&
       this.policy.appliesTo(user.role.code) &&
-      (await this.login.secondFactorDemanded(user, context, attemptedEmail))
+      (await this.login.secondFactorDemanded(user, context, attemptedEmail ?? user.email))
     ) {
       return;
     }
@@ -241,12 +244,12 @@ export class SignInEnrolmentService {
   private async notApplicable(
     user: UserWithCredentials,
     context: RequestContext,
-    attemptedEmail: string,
+    attemptedEmail?: string,
   ): Promise<AppException> {
-    await this.login.fail(attemptedEmail, user.id, 'enrolment_not_applicable', context);
-    return AppException.conflict(
-      'This account does not need to enrol before signing in. Sign in instead.',
-    );
+    if (attemptedEmail !== undefined) {
+      await this.login.fail(attemptedEmail, user.id, 'enrolment_not_applicable', context);
+    }
+    return AppException.conflict('This account cannot enrol here. Sign in instead.');
   }
 
   private async claimsOf(token: string): Promise<SignInEnrolmentClaims | null> {

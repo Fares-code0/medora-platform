@@ -328,6 +328,8 @@ describe('enrolling after the deadline', () => {
     expect((await refresh(cookieOf(old))).status).toBe(401);
     // Once only.
     expect(answer(await post('/auth/2fa/enable', enable))).toEqual([409, 'conflict']);
+    // A double click is not a failed sign-in: no password was given.
+    expect(await refusals(email, 'enrolment_not_applicable')).toBe(0);
     expect(answer(await setup(email))).toEqual([409, 'conflict']);
 
     const challenge = async () => dataOf<{ otpToken: string }>(await signIn(email).expect(200)).otpToken;
