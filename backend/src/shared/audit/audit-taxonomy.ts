@@ -169,6 +169,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'auth.recovery_code_used': 'warning',
   'auth.two_factor_reenrolled': 'warning',
   'auth.password_reset': 'warning',
+  // The staff two-factor start date this process runs with (OD-004): it
+  // decides who may sign in, and no request ever changes it.
+  'auth.staff_two_factor_configured': 'warning',
   // A failed lock-screen unlock is a guess against a live session.
   'auth.reauthenticate_failed': 'warning',
   // An operator re-encrypting every stored envelope (M37 key rotation):
@@ -233,6 +236,7 @@ const PARTICIPLES: Readonly<Record<string, string>> = {
   propose_slots: 'slots proposed',
   report_issue: 'issue reported',
   two_factor_setup: 'two-factor set up',
+  refresh_refused_two_factor: 'refresh refused: two-factor not set up',
 
   investigate: 'taken for investigation',
   link: 'linked',

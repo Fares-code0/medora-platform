@@ -16,6 +16,7 @@ import { OTP_CHALLENGE_TTL_SECONDS } from './otp-challenge.service';
 import { ReauthenticationService } from './reauthentication.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SessionService } from './session.service';
+import { StaffTwoFactorPolicy, type TwoFactorEnrolmentWindow } from './staff-two-factor.policy';
 import { TotpService, type TotpEnrolment } from './totp.service';
 
 /**
@@ -49,6 +50,11 @@ export interface TwoFactorStatus {
   readonly enabled: boolean;
   /** Unused recovery codes. 0 when 2FA is off or no codes are stored. */
   readonly recoveryCodesRemaining: number;
+  /**
+   * When this account must have enrolled by (OD-004). Absent when it has no
+   * deadline: already enrolled, a patient, or no start date configured.
+   */
+  readonly enrolment?: TwoFactorEnrolmentWindow;
 }
 
 /** `POST /me/2fa/reenroll` — the new factor, not yet in effect. */
@@ -86,6 +92,7 @@ export class TwoFactorService {
     private readonly reauthentication: ReauthenticationService,
     private readonly lockout: CredentialLockoutService,
     private readonly jwt: JwtService,
+    private readonly staffTwoFactor: StaffTwoFactorPolicy,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -98,7 +105,14 @@ export class TwoFactorService {
   async status(user: AuthenticatedUser): Promise<TwoFactorStatus> {
     const account = await this.identity.findById(user.id);
     if (account === null) throw AppException.notFound('Account not found');
-    if (!account.twoFactorEnabled) return { enabled: false, recoveryCodesRemaining: 0 };
+    if (!account.twoFactorEnabled) {
+      const enrolment = this.staffTwoFactor.enrolmentWindow(account);
+      return {
+        enabled: false,
+        recoveryCodesRemaining: 0,
+        ...(enrolment === null ? {} : { enrolment }),
+      };
+    }
 
     const stored = this.recoveryCodes.open(account.credentials?.recoveryCodesEnc ?? null);
     return { enabled: true, recoveryCodesRemaining: stored?.digests.length ?? 0 };
@@ -216,6 +230,12 @@ export class TwoFactorService {
       throw AppException.forbidden(
         'Two-factor authentication is required for administrator accounts',
       );
+    }
+
+    // OD-004: once the staff requirement has begun it has no way around it,
+    // and turning the factor off would be one. Same answer, same placement.
+    if (this.staffTwoFactor.isInForceFor(account.role.code)) {
+      throw AppException.forbidden('Two-factor authentication is required for staff accounts');
     }
 
     // Owner decision D1 (2026-11-14): the password is checked against the

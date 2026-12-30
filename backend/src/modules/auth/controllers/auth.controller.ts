@@ -21,11 +21,13 @@ import {
   resetPasswordSchema,
   verifyEmailSchema,
 } from '../dto';
+import { signInEnrolmentEnableSchema, signInEnrolmentSetupSchema } from '../dto/two-factor.schema';
 import { isMobileClient } from '../http/client-type';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from '../http/refresh-cookie';
 import { RefreshService } from '../services/refresh.service';
 import { EmailVerificationService } from '../services/email-verification.service';
 import { PasswordRecoveryService } from '../services/password-recovery.service';
+import { type SignInEnrolment, SignInEnrolmentService } from '../services/sign-in-enrolment.service';
 import { StepUpService } from '../services/step-up.service';
 import {
   type AuthenticatedPayload,
@@ -57,6 +59,7 @@ export class AuthController {
     private readonly login: LoginService,
     private readonly refreshFlow: RefreshService,
     private readonly stepUp: StepUpService,
+    private readonly signInEnrolment: SignInEnrolmentService,
     private readonly recovery: PasswordRecoveryService,
     private readonly emailVerification: EmailVerificationService,
     private readonly sessionUser: SessionUserService,
@@ -217,6 +220,38 @@ export class AuthController {
     @Body(zodBody(otpResendSchema)) body: ReturnType<typeof otpResendSchema.parse>,
   ): Promise<void> {
     await this.stepUp.resend(body.otpToken);
+  }
+
+  /**
+   * OD-004, #404 — `{ email, password }` → `{ otpauthUrl, secret,
+   * recoveryCodes, enrolmentToken }`, for a staff account refused with
+   * `two_factor_required` because its grace period ended. No session and no
+   * cookie. **409** for an account that can simply sign in; **404** while no
+   * start date is configured. See `SignInEnrolmentService`.
+   */
+  @Public()
+  @RateLimited('auth')
+  @Post('2fa/setup')
+  @HttpCode(HttpStatus.OK)
+  setUpTwoFactor(
+    @Body(zodBody(signInEnrolmentSetupSchema))
+    body: ReturnType<typeof signInEnrolmentSetupSchema.parse>,
+    @Req() request: Request,
+  ): Promise<SignInEnrolment> {
+    return this.signInEnrolment.setup(body, requestContext(request));
+  }
+
+  /** The second step: 204 once a code from the new secret checks out. Then sign in. */
+  @Public()
+  @RateLimited('auth')
+  @Post('2fa/enable')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  enableTwoFactor(
+    @Body(zodBody(signInEnrolmentEnableSchema))
+    body: ReturnType<typeof signInEnrolmentEnableSchema.parse>,
+    @Req() request: Request,
+  ): Promise<void> {
+    return this.signInEnrolment.enable(body.enrolmentToken, body.code, requestContext(request));
   }
 
   /**

@@ -37,6 +37,8 @@ import { RegistrationService } from './services/registration.service';
 import { SecretService } from './services/secret.service';
 import { SessionService } from './services/session.service';
 import { SessionUserService } from './services/session-user.service';
+import { SignInEnrolmentService } from './services/sign-in-enrolment.service';
+import { StaffTwoFactorPolicy } from './services/staff-two-factor.policy';
 import { StepUpService } from './services/step-up.service';
 import { TotpService } from './services/totp.service';
 import { TwoFactorService } from './services/two-factor.service';
@@ -96,6 +98,8 @@ import { jwtOptions } from './jwt-options';
     TotpService,
     RecoveryCodeService,
     TwoFactorService,
+    StaffTwoFactorPolicy,
+    SignInEnrolmentService,
     StepUpService,
     PasswordRecoveryService,
     EmailVerificationService,

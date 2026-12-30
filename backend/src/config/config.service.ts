@@ -60,6 +60,11 @@ export class ConfigService {
     return { host, port: this.env.CLAMAV_PORT, timeoutMs: this.env.CLAMAV_TIMEOUT_MS };
   }
 
+  /** When two-factor became mandatory for staff (OD-004), or `null`: not yet. */
+  get staffTwoFactorStart(): Date | null {
+    return this.env.SECURITY_STAFF_TWO_FACTOR_START ?? null;
+  }
+
   /** The broker's address. Read only by the job kernel's driver. */
   get redisUrl(): string {
     return this.env.REDIS_URL;
