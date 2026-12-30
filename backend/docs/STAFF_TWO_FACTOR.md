@@ -112,3 +112,5 @@ To postpone or withdraw it, change or empty the value and restart.
 - Until an account has enrolled, its password alone is enough to enrol it, with or without a
   session. That is how enrolment already worked. Is the password enough, or should enrolling also
   need proof of the email address?
+- Enrolling from the settings page does not end the account's other sessions; enrolling without a
+  session does. Should both end them?
