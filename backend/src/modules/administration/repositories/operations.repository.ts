@@ -13,9 +13,11 @@
  * hole in it.
  */
 
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { Injectable } from '@nestjs/common';
 
-import type { Announcement, DocumentTemplate, Prisma } from '../../../generated/prisma/client';
+import type { Announcement, DocumentTemplate, Policy, Prisma } from '../../../generated/prisma/client';
 import { Weekday, type WaitingStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 
@@ -25,6 +27,12 @@ const SHIFT_SELECT = { id: true, staffId: true, kind: true, days: true } as cons
 
 /** Writes a change's audit row on the change's transaction; called only when a row changed. */
 export type AuditWithin = (tx: Prisma.TransactionClient) => Promise<void>;
+
+/** How often {@link OperationsRepository} retries an edit stamped with the millisecond it was read at. */
+const VERSION_ATTEMPTS = 10;
+
+/** Rolls back an edit whose `updated_at` would not differ from the row it replaces. */
+class SameVersionError extends Error {}
 
 /** One weekday row of a week being saved. */
 export interface WorkingDayWrite {
@@ -297,6 +305,40 @@ export class OperationsRepository {
   /* ── Announcements, policies, templates ────────────────────── */
 
   /**
+   * Runs one conditional edit so that it always moves `updated_at`, which is
+   * what the `ETag` is made of (ADR-055). The database stamps milliseconds, so
+   * an edit made in the same one as the write before it would leave both
+   * versions with one tag, and a client holding the older could overwrite the
+   * newer. Such an edit is rolled back and made again a moment later, still
+   * only if the row is as it was read. An edit that names no column writes
+   * nothing and keeps the version.
+   *
+   * Null when the row was no longer as it was read.
+   */
+  private async editToNewVersion<T extends { readonly updatedAt: Date }>(
+    seen: T,
+    data: object,
+    write: (tx: Prisma.TransactionClient) => Promise<T[]>,
+  ): Promise<T | null> {
+    const changes = Object.keys(data).length > 0;
+
+    for (let attempt = 0; attempt < VERSION_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const [row] = await write(tx);
+          if (changes && row?.updatedAt.getTime() === seen.updatedAt.getTime()) throw new SameVersionError();
+          return row ?? null;
+        });
+      } catch (error) {
+        if (!(error instanceof SameVersionError)) throw error;
+        await sleep(2);
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * One hospital's announcements (`hospitalId`), or every row including the
    * hospital-less legacy ones (`null`, a Platform Admin's read of all) —
    * #261, D-261-01.
@@ -333,35 +375,36 @@ export class OperationsRepository {
    * Edits one of the hospital's own rows, only while it is still as `seen`:
    * the comparison is part of the `UPDATE`, so of two edits of one state the
    * second matches nothing. `updated_at` is the version. A database trigger
-   * stamps it to the millisecond, so two writes can share one; the editable
-   * columns are compared too, and such an edit is still noticed.
+   * stamps it to the millisecond; two edits never share one
+   * ({@link editToNewVersion}), but a write made outside this class can, so the
+   * editable columns are compared too, and it is still noticed.
    *
    * Null when nothing was written: the row moved on, or is another
    * hospital's, a legacy one or deleted. The row returned is the one this
    * statement wrote.
    */
-  async updateAnnouncement(
+  updateAnnouncement(
     seen: Announcement,
     hospitalId: string,
     data: Prisma.AnnouncementUncheckedUpdateManyInput,
   ) {
-    const [row] = await this.prisma.db.announcement.updateManyAndReturn({
-      where: {
-        id: seen.id,
-        hospitalId,
-        deletedAt: null,
-        updatedAt: seen.updatedAt,
-        title: seen.title,
-        body: seen.body,
-        priority: seen.priority,
-        pinned: seen.pinned,
-        archived: seen.archived,
-        expiresAt: seen.expiresAt,
-      },
-      data,
-    });
-
-    return row ?? null;
+    return this.editToNewVersion(seen, data, (tx) =>
+      tx.announcement.updateManyAndReturn({
+        where: {
+          id: seen.id,
+          hospitalId,
+          deletedAt: null,
+          updatedAt: seen.updatedAt,
+          title: seen.title,
+          body: seen.body,
+          priority: seen.priority,
+          pinned: seen.pinned,
+          archived: seen.archived,
+          expiresAt: seen.expiresAt,
+        },
+        data,
+      }),
+    );
   }
 
   /** Soft-deletes one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
@@ -400,26 +443,25 @@ export class OperationsRepository {
   }
 
   /**
-   * Revises one of the hospital's own rows, only while it is still at
-   * `expectedVersion`: the comparison is part of the `UPDATE`, so of two
+   * Revises one of the hospital's own rows, only while it is still at the
+   * version of `seen`: the comparison is part of the `UPDATE`, so of two
    * revisions of one version the second matches nothing. Null when nothing was
    * written: the version moved on, or the row is another hospital's, a legacy
    * one or retired. The row returned is the one this statement wrote.
    */
-  async updatePolicy(
-    id: string,
-    hospitalId: string,
-    expectedVersion: string,
-    data: Prisma.PolicyUncheckedUpdateManyInput,
-  ) {
-    if (!UUID.test(id)) return null;
-
-    const [row] = await this.prisma.db.policy.updateManyAndReturn({
-      where: { id, hospitalId, version: expectedVersion, deletedAt: null },
-      data,
-    });
-
-    return row ?? null;
+  updatePolicy(seen: Policy, hospitalId: string, data: Prisma.PolicyUncheckedUpdateManyInput) {
+    return this.editToNewVersion(seen, data, (tx) =>
+      tx.policy.updateManyAndReturn({
+        where: {
+          id: seen.id,
+          hospitalId,
+          deletedAt: null,
+          updatedAt: seen.updatedAt,
+          version: seen.version,
+        },
+        data,
+      }),
+    );
   }
 
   /** Retires (soft-deletes) one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
@@ -449,21 +491,21 @@ export class OperationsRepository {
   }
 
   /** Edits a template only while it is still as `seen`, as {@link updateAnnouncement} does. */
-  async updateTemplate(seen: DocumentTemplate, data: Prisma.DocumentTemplateUncheckedUpdateManyInput) {
-    const [row] = await this.prisma.db.documentTemplate.updateManyAndReturn({
-      where: {
-        id: seen.id,
-        deletedAt: null,
-        updatedAt: seen.updatedAt,
-        name: seen.name,
-        kind: seen.kind,
-        description: seen.description,
-        archived: seen.archived,
-      },
-      data,
-    });
-
-    return row ?? null;
+  updateTemplate(seen: DocumentTemplate, data: Prisma.DocumentTemplateUncheckedUpdateManyInput) {
+    return this.editToNewVersion(seen, data, (tx) =>
+      tx.documentTemplate.updateManyAndReturn({
+        where: {
+          id: seen.id,
+          deletedAt: null,
+          updatedAt: seen.updatedAt,
+          name: seen.name,
+          kind: seen.kind,
+          description: seen.description,
+          archived: seen.archived,
+        },
+        data,
+      }),
+    );
   }
 
   async deleteTemplate(id: string): Promise<number> {

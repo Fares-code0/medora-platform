@@ -555,20 +555,39 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 | 18.8 | Shifts | CRUD — staffId, kind morning/evening/on-call/vacation/leave, days boolean[7] |
 | 18.9 | Queue | `GET /administration/queue` · `POST …/{id}/advance|assign-room|remove` — ticket, priority routine/priority/urgent, waiting/estimated minutes, delayed flag. Each change commits with its audit row: if that cannot be written, **503 `audit_unavailable`** and nothing changed |
 | 18.10 | Waiting room | `GET /administration/waiting-room` · `POST …/{id}/call|seat` (waiting→called→in-room), audited as 18.9 |
-| 18.11 | Announcements | CRUD + pin/archive — priority low/normal/high, expiresAt |
-| 18.12 | Policies | CRUD — category, summary, version bump on edit. Of two edits that overlap, the one overtaken is **409** `stale_write` and writes nothing. The check covers the request itself: an edit prepared from an older version and sent later still applies |
-| 18.13 | Templates | CRUD — kind prescription/certificate/referral/lab-request/radiology-request/discharge; usageCount derived |
+| 18.11 | Announcements | CRUD + pin/archive — priority low/normal/high, expiresAt; `updatedAt` is server-stamped |
+| 18.12 | Policies | CRUD — category, summary, version bump on edit. |
+| 18.13 | Templates | CRUD — kind prescription/certificate/referral/lab-request/radiology-request/discharge; usageCount derived, `updatedAt` server-stamped |
 | 18.14 | Audit feed | `GET /administration/audit-events` (thin recent feed; full surface = module 14) |
 | 18.15 | Platform status | `GET /administration/platform-status` → `PlatformStatus` (revenueMonth+delta, activeUsers, doctors, patients, departments, appointmentsMonth, growth, `system` health {status, uptimePercent, cpu/ram %, storage GB, apiResponseMs}, `license` {plan, seatsUsed/Total, renewsOn}, registrations[]) — sourced from monitoring + DB |
 | 18.16 | Search | module 16.1 with admin scope |
 | 18.17 | Background jobs **[BACKEND-ORIGINATED — M30.1]** | `GET /administration/jobs` → `{ driver inline\|bullmq, enabled, processLocal (counters only), deadLettersDurable, scheduler { driver, firingEnabled, topology broker\|single-instance-declared\|disabled\|unsafe-unknown } (#138, additive), queue { driver, status ok\|degraded\|unavailable\|not_applicable, reasons[] broker_unreachable\|counts_unavailable\|no_workers\|backlog, broker { reachable, latencyMs } \| null, counts { waiting, active, delayed, failed, completed } \| null, workers, oldestWaitingAgeMs, checkedAt } (#137, additive; a broker outage is `unavailable` inside the 200), jobs[] }` — per schedule: name, summary, cadence, `state` runnable\|blocked (+`blocked.reason`/`unblockedBy`), `nextRunAt` (null when blocked), retry policy, metrics · `GET …/jobs/dead-letters?job=&includeReplayed=` (durable, PostgreSQL — ADR-051; entries add `replayedAt`/`replayedBy`/`replayCorrelationId`, `null` until replayed) · `POST …/jobs/{name}/run` → **202** (409 `job_blocked` for a blocked schedule) · `POST …/jobs/dead-letters/{id}/replay` → **202** (404 for an unknown or already-replayed entry; exactly one of N concurrent replays wins). Both mutations audited `job.trigger`/`job.replay` |
 | 18.18 | Link-code purge **[BACKEND-ORIGINATED — #87]** | Registered job `patients.link-code-purge`, hourly, `system` scope, 500-row batches (max 20 per kind per run), idempotent. Deletes unused `patient_account_link_codes` rows more than 1 h past `expires_at` (always; a live or just-expired code is never touched) and, **only when `LINK_CODE_SPENT_RETENTION_DAYS` (1–3650) is set**, spent rows (`used_at` set) older than that many days. The spent-row period is an **owner/DPO decision, still open**: unset keeps spent rows. No index added: each batch's `EXPLAIN` is a sequential scan of this table, which stays small while unused rows are bounded to one per account by `one_live_per_user` and spent rows are purged; if spent-row retention stays unset the table grows by one row per link, and a partial index on `(expires_at) WHERE used_at IS NULL` (a new migration) is the follow-up |
 
-**Overlapping edits (18.11, 18.13).** Of two `PATCH`es of one announcement or
-template that overlap, whichever fields they name, the one overtaken is **409**
-`stale_write` and writes nothing; one that loses to a delete is **404**. The
-check covers the request itself: an edit prepared from an older copy and sent
-later still applies, to the fields it names.
+**Overlapping edits (18.11–18.13).** Of two `PATCH`es of one announcement,
+policy or template that overlap, whichever fields they name, the one overtaken
+is **409** `stale_write` and writes nothing; one that loses to a delete is
+**404**. Without `If-Match` the check covers the request itself: an edit
+prepared from an older copy and sent later still applies, to the fields it names.
+
+**`If-Match` on these edits (18.11–18.13, ADR-055, optional).** The three
+`PATCH`es answer with an `ETag`. There is no single-item GET, so a client makes
+its first tag from the list item, `W/"<epoch ms of updatedAt>"`, and keeps the
+`ETag` of each edit for the next one.
+
+| `If-Match` | Answer |
+|---|---|
+| absent | as above |
+| current, or `*` | 200 with the new `ETag` |
+| stale, or overtaken while in flight | **412** `precondition_failed` with the current `ETag`; nothing is written |
+| malformed | **400** `invalid_if_match`; nothing is written |
+| any tag, on a row that is unknown, deleted, legacy or another hospital's | **404**, as an unknown id; no version tag is given |
+
+Every edit gives the row a new tag, even two in one millisecond: the second is
+stamped a moment later. (A body that names no editable field of an announcement
+or template writes nothing and keeps the tag.) That covers these routes only. A write made directly in
+the database can share a millisecond with the one before it, and a tag cannot
+tell those two apart.
 
 **18.17 has no mock seam, and that is stated rather than hidden.** Every other row
 in this module is transcribed from `features/admin/`. This one is
