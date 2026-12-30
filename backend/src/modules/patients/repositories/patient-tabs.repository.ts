@@ -546,7 +546,7 @@ export class PatientTabsRepository {
           // different module's document.
           prescription: { select: { publicId: true } },
         },
-        orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
+        orderBy: [{ status: 'asc' }, { startDate: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
