@@ -15,7 +15,7 @@ so. None of the integrations below has been exercised against a production provi
 | Integration probe (`test-connection`) | `INTEGRATION_PROBE` | `HttpIntegrationProbe` | A local HTTP server with a substituted resolver (`integration-probe.spec.ts`) | A real provider endpoint over the deployment's egress |
 | Redis (permission cache, cache kernel, job queue, rate limit) | — | ioredis 6 | **Real Redis** in CI (`redis:7-alpine`) and locally; `redis-cache.backend.spec.ts` asserts the cache kernel's commands against it | — |
 | PostgreSQL | — | Prisma 7 + `pg` | **Real PostgreSQL 19** in CI and locally (16+ compatible) | — |
-| Monitoring | — | **None.** Logs only (pino); no metrics, no alerting (M38.1) | — | A metrics backend and dashboards |
+| Monitoring | — | **No backend.** Logs (pino) and `GET /api/v1/metrics` (Prometheus text; 404 unless `METRICS_TOKEN` is set). Nothing scrapes it; no alerting (M38.1) | — | A metrics backend and dashboards |
 
 ---
 

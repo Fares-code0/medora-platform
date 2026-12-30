@@ -6,7 +6,8 @@
 > is for the operating team to fill in; no name, channel, host or production value is chosen here.
 
 **Scope.** The database part of #150: seven runbooks for a PostgreSQL problem that the application can
-observe. Service-outage, queue, AI-provider and backup-failure runbooks are separate work.
+observe. Service-outage, queue, AI-provider and backup-failure runbooks are in
+[`SERVICE_INCIDENTS.md`](SERVICE_INCIDENTS.md).
 
 **Verified on PostgreSQL 19.0, 2026-12-09** (disposable database `r5_150`, runtime role `r5_150_rt`, built from
 this tree's migrations). Every `sql` block below was executed there and ran without error; each block says
