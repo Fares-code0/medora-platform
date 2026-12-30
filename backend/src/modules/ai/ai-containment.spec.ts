@@ -218,11 +218,17 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
    * forward-looking on purpose: it is what makes the boundary hold on
    * the commit that first adds a provider, rather than something written
    * afterwards once the import is already in the wrong place.
+   *
+   * The Google packages are listed because ADR-064 names Gemini as the
+   * candidate to evaluate, through either of its two products. Listing a
+   * package approves nothing: it only fixes where it could be imported.
    */
   const PROVIDER_PACKAGES = [
     '@anthropic-ai/sdk',
     'openai',
+    '@google/genai',
     '@google/generative-ai',
+    '@google-cloud/vertexai',
     '@azure/openai',
     'cohere-ai',
     '@mistralai/mistralai',
@@ -235,10 +241,30 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
     sourceFilesUnder(join(SRC, 'config')),
   );
 
+  /** Any way of loading `pkg` or one of its subpaths: static, bare, dynamic or `require`. */
+  function loads(text: string, pkg: string): boolean {
+    return new RegExp(`(?:\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*['"\`]${pkg}(?:/[^'"\`]*)?['"\`]`).test(text);
+  }
+
+  it('sees every way a package can be loaded, and nothing that only resembles one', () => {
+    for (const text of [
+      "import { GoogleGenAI } from '@google/genai';",
+      'import { GoogleGenAI } from "@google/genai";',
+      "import type { Content } from '@google/genai/node';",
+      "import '@google/genai';",
+      "const sdk = await import('@google/genai');",
+      "const sdk = require('@google/genai');",
+      "export * from '@google/genai';",
+    ]) {
+      expect(loads(text, '@google/genai'), text).toBe(true);
+    }
+    for (const text of ["import x from '@google/genai-helpers';", "const name = '@google/genai';"]) {
+      expect(loads(text, '@google/genai'), text).toBe(false);
+    }
+  });
+
   it.each(PROVIDER_PACKAGES)('only shared/ai may import %s', (pkg) => {
-    const importers = everything.filter((file) =>
-      new RegExp(`from '${pkg.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}'`).test(file.text),
-    );
+    const importers = everything.filter((file) => loads(file.text, pkg));
 
     for (const file of importers) {
       expect(file.path.startsWith('shared/ai/')).toBe(true);
