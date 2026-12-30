@@ -13,7 +13,6 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 
 import { Logger } from '@nestjs/common';
 import { Client } from 'pg';
@@ -29,6 +28,7 @@ import {
   type PostgresTlsFront,
   type TestCertificates,
 } from './support/postgres-tls-front';
+import { canCopy, clientMajor, serverClientTools } from './support/server-client-tools';
 
 const DRILL = resolve(__dirname, '../prisma/ops/restore-drill.sh');
 const SHARED_URL = process.env['DATABASE_URL'] ?? '';
@@ -44,11 +44,7 @@ let cleartext: PostgresTlsFront;
 let source: IsolatedDatabase;
 let admin: Client;
 let copy: string;
-/**
- * Why these client tools cannot restore into this server; the copy is then made with TEMPLATE.
- * pg_dump refuses a server newer than itself, and pg_restore 17+ sets `transaction_timeout`,
- * which a server before 17 does not know. PostgreSQL's own limits, not the drill's.
- */
+/** Set when no client tools here can copy this server; the copy is then made with TEMPLATE. */
 let toolsMismatch: string | undefined;
 let fullDrill: Run | undefined;
 
@@ -108,16 +104,18 @@ beforeAll(async () => {
   admin = new Client({ connectionString: SHARED_URL });
   await admin.connect();
 
-  const { stdout } = await promisify(execFile)('pg_dump', ['--version']);
-  const client = Number(/(\d+)(\.\d+)?/.exec(stdout)?.[1]);
   const { rows } = await admin.query<{ major: number }>(
     "SELECT current_setting('server_version_num')::int / 10000 AS major",
   );
   const server = rows[0]?.major ?? 0;
-  if (client >= server && (server >= 17 || client < 17)) {
-    fullDrill = await drill({});
+  const client = await clientMajor();
+  // The installed tools when they fit, else those of the server's own image.
+  const local = canCopy(client, server);
+  const pgbin = local ? undefined : await serverClientTools(dir, new URL(SHARED_URL).port || '5432', server);
+  if (local || pgbin !== undefined) {
+    fullDrill = await drill(pgbin === undefined ? {} : { PGBIN: pgbin });
   } else {
-    toolsMismatch = `client tools ${String(client)} cannot copy PostgreSQL ${String(server)} to itself`;
+    toolsMismatch = `client tools ${String(client)} cannot copy PostgreSQL ${String(server)} to itself, and no local container has its tools`;
     await admin.query(`CREATE DATABASE "${copy}" TEMPLATE "${source.name}"`);
   }
 }, 420_000);
@@ -146,7 +144,11 @@ afterEach(() => void vi.restoreAllMocks());
 
 describe('restore-drill.sh against a TLS server', () => {
   it('restores and verifies the copy over verified TLS', (ctx) => {
-    if (fullDrill === undefined) return ctx.skip(toolsMismatch);
+    if (fullDrill === undefined) {
+      // CI always runs the server in a container, so there the restore has to happen.
+      if (process.env['CI'] !== undefined) throw new Error(toolsMismatch);
+      return ctx.skip(toolsMismatch);
+    }
     expect(fullDrill.code, fullDrill.output).toBe(0);
     expect(fullDrill.output).toContain('DRILL PASSED');
   });
