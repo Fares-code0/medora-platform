@@ -15,7 +15,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
+import type { Announcement, DocumentTemplate, Prisma } from '../../../generated/prisma/client';
 import { Weekday, type WaitingStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 
@@ -322,13 +322,46 @@ export class OperationsRepository {
     return this.prisma.db.announcement.create({ data });
   }
 
-  /** Edits one of the hospital's own rows; another hospital's or a legacy row is not found (null). */
-  async updateAnnouncement(id: string, hospitalId: string, data: Prisma.AnnouncementUncheckedUpdateInput) {
-    if (!UUID.test(id)) return null;
+  /** One of the hospital's own announcements; another hospital's or a legacy row is not found (null). */
+  announcementById(id: string, hospitalId: string) {
+    if (!UUID.test(id)) return Promise.resolve(null);
 
-    const moved = await this.prisma.db.announcement.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
+    return this.prisma.db.announcement.findFirst({ where: { id, hospitalId } });
+  }
 
-    return moved.count === 0 ? null : this.prisma.db.announcement.findUnique({ where: { id } });
+  /**
+   * Edits one of the hospital's own rows, only while it is still as `seen`:
+   * the comparison is part of the `UPDATE`, so of two edits of one state the
+   * second matches nothing. `updated_at` is the version. A database trigger
+   * stamps it to the millisecond, so two writes can share one; the editable
+   * columns are compared too, and such an edit is still noticed.
+   *
+   * Null when nothing was written: the row moved on, or is another
+   * hospital's, a legacy one or deleted. The row returned is the one this
+   * statement wrote.
+   */
+  async updateAnnouncement(
+    seen: Announcement,
+    hospitalId: string,
+    data: Prisma.AnnouncementUncheckedUpdateManyInput,
+  ) {
+    const [row] = await this.prisma.db.announcement.updateManyAndReturn({
+      where: {
+        id: seen.id,
+        hospitalId,
+        deletedAt: null,
+        updatedAt: seen.updatedAt,
+        title: seen.title,
+        body: seen.body,
+        priority: seen.priority,
+        pinned: seen.pinned,
+        archived: seen.archived,
+        expiresAt: seen.expiresAt,
+      },
+      data,
+    });
+
+    return row ?? null;
   }
 
   /** Soft-deletes one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
@@ -395,14 +428,28 @@ export class OperationsRepository {
     return this.prisma.db.documentTemplate.create({ data });
   }
 
-  async updateTemplate(id: string, data: Prisma.DocumentTemplateUncheckedUpdateInput) {
-    if (!UUID.test(id)) return null;
+  templateById(id: string) {
+    if (!UUID.test(id)) return Promise.resolve(null);
 
-    const moved = await this.prisma.db.documentTemplate.updateMany({ where: { id, deletedAt: null }, data });
+    return this.prisma.db.documentTemplate.findFirst({ where: { id } });
+  }
 
-    return moved.count === 0
-      ? null
-      : this.prisma.db.documentTemplate.findUnique({ where: { id } });
+  /** Edits a template only while it is still as `seen`, as {@link updateAnnouncement} does. */
+  async updateTemplate(seen: DocumentTemplate, data: Prisma.DocumentTemplateUncheckedUpdateManyInput) {
+    const [row] = await this.prisma.db.documentTemplate.updateManyAndReturn({
+      where: {
+        id: seen.id,
+        deletedAt: null,
+        updatedAt: seen.updatedAt,
+        name: seen.name,
+        kind: seen.kind,
+        description: seen.description,
+        archived: seen.archived,
+      },
+      data,
+    });
+
+    return row ?? null;
   }
 
   async deleteTemplate(id: string): Promise<number> {

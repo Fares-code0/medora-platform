@@ -519,9 +519,18 @@ export class OperationsService {
     );
   }
 
+  /**
+   * The write is conditional on the row read here, so of two concurrent edits
+   * the one overtaken answers 409 `stale_write` and writes nothing. It cannot
+   * see an edit prepared from an older copy and sent later.
+   */
   async updateAnnouncement(actor: AuthenticatedUser, id: string, body: AnnouncementPatchBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    const row = await this.operations.updateAnnouncement(id, hospitalId, {
+    const seen = await this.operations.announcementById(id, hospitalId);
+
+    if (seen === null) throw AppException.notFound('Announcement not found');
+
+    const row = await this.operations.updateAnnouncement(seen, hospitalId, {
       ...(body.title === undefined ? {} : { title: body.title }),
       ...(body.body === undefined ? {} : { body: body.body }),
       ...(body.priority === undefined ? {} : { priority: body.priority.toUpperCase() as never }),
@@ -532,7 +541,13 @@ export class OperationsService {
         : { expiresAt: body.expiresAt === null ? null : new Date(body.expiresAt) }),
     });
 
-    if (row === null) throw AppException.notFound('Announcement not found');
+    if (row === null) {
+      // Nothing was written: deleted meanwhile (404) or edited meanwhile (409).
+      if ((await this.operations.announcementById(id, hospitalId)) === null) {
+        throw AppException.notFound('Announcement not found');
+      }
+      throw overtakenEdit('announcement');
+    }
 
     return toAnnouncementView(row);
   }
@@ -651,8 +666,13 @@ export class OperationsService {
     );
   }
 
+  /** Conditional on the row read here, as {@link updateAnnouncement} is. */
   async updateTemplate(id: string, body: TemplatePatchBody) {
-    const row = await this.operations.updateTemplate(id, {
+    const seen = await this.operations.templateById(id);
+
+    if (seen === null) throw AppException.notFound('Template not found');
+
+    const row = await this.operations.updateTemplate(seen, {
       ...(body.name === undefined ? {} : { name: body.name }),
       ...(body.kind === undefined ? {} : { kind: TEMPLATE_KIND_FROM_WIRE[body.kind]! }),
       ...(body.description === undefined ? {} : { description: body.description }),
@@ -661,7 +681,12 @@ export class OperationsService {
       // reach it — the server counts uses, a client cannot claim them.
     });
 
-    if (row === null) throw AppException.notFound('Template not found');
+    if (row === null) {
+      if ((await this.operations.templateById(id)) === null) {
+        throw AppException.notFound('Template not found');
+      }
+      throw overtakenEdit('template');
+    }
 
     return toTemplateView(row);
   }
@@ -736,6 +761,13 @@ function toWaitingView(row: WaitingRow, now: Date, role: string) {
     area: row.area,
     status: WAITING_STATUS_TO_WIRE[row.status],
   };
+}
+
+function overtakenEdit(what: 'announcement' | 'template'): AppException {
+  return AppException.conflict(
+    `The ${what} changed while this request was in flight; reload and try again`,
+    'stale_write',
+  );
 }
 
 function toAnnouncementView(row: {

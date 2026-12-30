@@ -131,6 +131,7 @@ describe('OperationsService announcements are hospital-owned (#261)', () => {
   function setupAnnouncements(access: { readFilter?: ReturnType<typeof vi.fn>; writeHospital?: ReturnType<typeof vi.fn> }) {
     const repo = {
       announcements: vi.fn().mockResolvedValue([ROW]),
+      announcementById: vi.fn().mockResolvedValue(ROW),
       createAnnouncement: vi.fn().mockResolvedValue(ROW),
       updateAnnouncement: vi.fn().mockResolvedValue(ROW),
       deleteAnnouncement: vi.fn().mockResolvedValue(1),
@@ -172,14 +173,26 @@ describe('OperationsService announcements are hospital-owned (#261)', () => {
   it('confines edit and delete to the caller’s hospital; another hospital’s row is 404', async () => {
     const { service, repo } = setupAnnouncements({});
     await service.updateAnnouncement(actor, 'an-1', { pinned: true });
-    expect(repo.updateAnnouncement).toHaveBeenCalledWith('an-1', HOSPITAL, { pinned: true });
+    expect(repo.announcementById).toHaveBeenCalledWith('an-1', HOSPITAL);
+    expect(repo.updateAnnouncement).toHaveBeenCalledWith(ROW, HOSPITAL, { pinned: true });
     await service.deleteAnnouncement(actor, 'an-1');
     expect(repo.deleteAnnouncement).toHaveBeenCalledWith('an-1', HOSPITAL);
 
-    repo.updateAnnouncement.mockResolvedValue(null);
+    repo.announcementById.mockResolvedValue(null);
     repo.deleteAnnouncement.mockResolvedValue(0);
     expect((await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }))).getStatus()).toBe(404);
     expect((await failureOf(service.deleteAnnouncement(actor, 'an-1'))).getStatus()).toBe(404);
+  });
+
+  it('answers an edit that wrote nothing 409 stale_write, or 404 when the announcement is gone', async () => {
+    const { service, repo } = setupAnnouncements({});
+    repo.updateAnnouncement.mockResolvedValue(null);
+    const stale = await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }));
+    expect(stale.getStatus()).toBe(409);
+    expect(stale.code).toBe('stale_write');
+
+    repo.announcementById.mockResolvedValueOnce(ROW).mockResolvedValueOnce(null);
+    expect((await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }))).getStatus()).toBe(404);
   });
 
   it('refuses a writer without a hospital (Platform Admin) before any write', async () => {
