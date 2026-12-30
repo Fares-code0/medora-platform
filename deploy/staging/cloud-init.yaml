@@ -1,0 +1,18 @@
+#cloud-config
+# Paste into "User data" when creating the server (Ubuntu 24.04, 8 GB memory or
+# more, your SSH key selected). It holds no secret. It installs Docker, closes
+# every port except 22, 80 and 443, and downloads the repository.
+package_update: true
+package_upgrade: true
+packages: [docker.io, docker-buildx, docker-compose-v2, git, openssl, ufw, unattended-upgrades]
+ssh_pwauth: false
+swap: { filename: /swapfile, size: 4G, maxsize: 4G }
+runcmd:
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443
+  - ufw --force enable
+  - systemctl enable --now docker
+  - git clone https://github.com/Fares-code0/medora-platform.git /opt/medora
+  - install -d -m 700 /etc/medora-staging
+  - install -m 600 /opt/medora/deploy/staging/site.env.example /etc/medora-staging/site.env
