@@ -6487,6 +6487,68 @@
         ],
         "type": "object"
       },
+      "PaginatedTab_PatientAlertView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientAlertView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "PaginatedTab_PatientAllergyView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientAllergyView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
       "PaginatedTab_PatientAppointmentView": {
         "additionalProperties": false,
         "properties": {
@@ -41608,6 +41670,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -41618,10 +41700,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PatientAlertView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/PatientAlertView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_PatientAlertView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -41863,6 +41952,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -41873,10 +41982,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PatientAllergyView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/PatientAllergyView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_PatientAllergyView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -49339,11 +49455,11 @@
   ],
   "x-medora-coverage": {
     "operations": 389,
-    "withAnyRequestSchema": 238,
-    "withoutRequestSchema": 151,
-    "withQuery": 77,
-    "withQuerySchema": 74,
-    "withQueryWithoutSchema": 3,
+    "withAnyRequestSchema": 240,
+    "withoutRequestSchema": 149,
+    "withQuery": 78,
+    "withQuerySchema": 76,
+    "withQueryWithoutSchema": 2,
     "withRequestBody": 164,
     "withRequestBodySchema": 164,
     "withRequestBodyWithoutSchema": 0

@@ -21,6 +21,7 @@ import {
   type IfMatch,
   IfMatchHeader,
 } from '../../../common/http/optimistic-concurrency';
+import { optionalPageQuerySchema, type OptionalPageQuery } from '../../../common/http/optional-paging';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, HospitalScope, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -53,6 +54,7 @@ import {
   type UpdateAllergyInput,
   type UpdatePatientInput,
 } from '../dto/patient.schema';
+import type { PaginatedTab } from '../services/patient-tabs.service';
 import { PatientService, type PaginatedPatients } from '../services/patient.service';
 
 /**
@@ -211,14 +213,18 @@ export class PatientController {
     return this.patients.deactivate(user, patientId);
   }
 
-  /** API §4.5/§4.6 — the allergy list behind the fixed safety strip. */
+  /**
+   * API §4.5/§4.6 — the allergy list behind the fixed safety strip. An array
+   * with no limit, or a page when `page`/`pageSize` is sent (#282).
+   */
   @PhiRead('patient_allergies')
   @Get(':patientId/allergies')
   allergies(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,
-  ): Promise<readonly PatientAllergyView[]> {
-    return this.patients.allergies(user, patientId);
+    @Query(zodQuery(optionalPageQuerySchema)) query: OptionalPageQuery,
+  ): Promise<readonly PatientAllergyView[] | PaginatedTab<PatientAllergyView>> {
+    return this.patients.allergies(user, patientId, query);
   }
 
   @Post(':patientId/allergies')
@@ -256,16 +262,18 @@ export class PatientController {
    * API §4.5 — clinical alerts (M10.5).
    *
    * Active only by default: a resolved alert is history, and a banner a
-   * clinician cannot dismiss (DB §B12) must not be drawn from one.
+   * clinician cannot dismiss (DB §B12) must not be drawn from one. An array,
+   * or a page when `page`/`pageSize` is sent (#282, `optional-paging.ts`).
    */
   @PhiRead('clinical_alerts')
   @Get(':patientId/alerts')
   alerts(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,
+    @Query(zodQuery(optionalPageQuerySchema)) query: OptionalPageQuery,
     @Query('includeResolved') includeResolved?: string,
-  ): Promise<readonly PatientAlertView[]> {
-    return this.patients.alerts(user, patientId, includeResolved !== 'true');
+  ): Promise<readonly PatientAlertView[] | PaginatedTab<PatientAlertView>> {
+    return this.patients.alerts(user, patientId, includeResolved !== 'true', query);
   }
 
   @Idempotent()
