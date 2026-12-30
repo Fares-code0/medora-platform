@@ -203,6 +203,9 @@ Patient App (React Native)
 Option A with a hybrid is also viable: the eval suite and corpus could live in a separate tree under
 AI ownership while the runtime stays in the backend. Nothing is implemented until KD-1 is decided.
 
+**Note, 2026-12-30:** the owner accepted option A for their part ([ADR-064](../adr/ADR-064-ai-architecture.md) section 17). The backend lead and the
+AI engineer must still agree, so KD-1 stays open.
+
 ---
 
 ## 4. Model-provider architecture

@@ -77,15 +77,15 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-052](#adr-052--inline-schedules-claim-each-slot-in-postgresql) | Inline Schedules Claim Each Slot in PostgreSQL | **Proposed** (Backend, 2026-12-04) — accepted when its pull request is approved; the boot-guard question in it is an owner decision |
 | [ADR-053](adr/ADR-053-global-hospital-policy.md) | Global Hospital Policy and Remaining RLS | **Accepted** — owner decision, 2026-12-05/06 · implementation in #196 (not yet on `main`; the file link resolves once it merges) · production rollout pending |
 | [ADR-054](adr/ADR-054-clinical-exposure-boundaries.md) | Clinical Exposure Boundaries | **Accepted in principle** — owner decision, 2026-12-05/06 · implemented (#194, merged; round-3 follow-up `claude/clinical-exposure-r3`) · field-publication questions open (see the ADR); ADR-031 stays proposed |
-| [ADR-055](adr/ADR-055-if-match-optimistic-concurrency.md) | If-Match / ETag Optimistic Concurrency | **Accepted** — owner decision, 2026-12-05 · implemented (#195, merged; round-3 follow-up `claude/if-match-r3`) |
+| [ADR-055](adr/ADR-055-if-match-optimistic-concurrency.md) | If-Match / ETag Optimistic Concurrency | **Accepted** — owner decision, 2026-12-05 · implemented (#195, merged; round-3 follow-up `claude/if-match-r3`) · coverage of hospital policies, announcements and document templates approved 2026-12-30 (#534) |
 | [ADR-056](adr/ADR-056-utc-standard-and-staging-boot-checks.md) | UTC Storage Standard and Staging Boot Checks | **Accepted** — owner decision, 2026-12-05 · implemented (#191, merged) · no historical backfill; production unchanged |
 | [ADR-057](adr/ADR-057-connection-management-and-pgbouncer.md) | Connection Management and PgBouncer | **Accepted for design and testing** — owner decision, 2026-12-05 · implemented (#190, merged) · production pool values pending |
 | [ADR-058](adr/ADR-058-retention-framework.md) | Retention Framework, Legal Holds and Audit-Log Protection | **Accepted** — owner decision, 2026-12-05/06 (dry run only; no periods; audit partition dropping paused) · implementation in #193 (not yet on `main`) |
 | [ADR-059](adr/ADR-059-break-glass-infrastructure.md) | Break-Glass Infrastructure | **Accepted in principle** — owner decision, 2026-12-05/06 (30-minute cap, post-event review within 24 h) · implementation in #197 (not yet on `main`) · not activated in production |
 | [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) | Owner Product and Operational Decisions | **Owner-selected policy direction** — 2026-12-10 · clinical/legal/security approvals and implementation contracts remain explicitly gated |
 | [ADR-062](adr/ADR-062-issue-261-ownership-decisions.md) | Platform and Hospital Ownership of Administration Data (Issue #261) | **Accepted** — owner decisions D-261-01 to D-261-07, 2026-12-19 · announcements and policies implemented on `claude/issue-261-owner-decisions` (not pushed); policy uniqueness per hospital approved by the owner (ADR-062 §8 Q-1) |
-| [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) | Staff Assignment and Access Control | 🟠 **Proposed** (Backend, 2026-12-23) — no implementation before Clinical, Pharmacy and Database Lead review |
-| [ADR-064](adr/ADR-064-ai-architecture.md) | AI Architecture: Assistant Inside the Backend, External Model Provider | 🟠 **Proposed** (Backend, 2026-12-23) — owner preference recorded (#249); named approvals pending; no implementation, provider call or real patient data authorized |
+| [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) | Staff Assignment and Access Control | 🟠 **Proposed** (Backend, 2026-12-23) — no implementation before Clinical, Pharmacy and Database Lead review · **not** accepted by the owner approval of 2026-12-30 |
+| [ADR-064](adr/ADR-064-ai-architecture.md) | AI Architecture: Assistant Inside the Backend, External Model Provider | 🟠 **Proposed** (Backend, 2026-12-23) — owner preference recorded (#249); named approvals pending; no implementation, provider call or real patient data authorized · **owner part accepted 2026-12-30**; every other approval still pending |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
@@ -5264,7 +5264,8 @@ items above were true when written and are not any more. This records what `main
 - **Slot publishing — built for the doctor (#72).** `GET`/`POST /me/published-slots` and `DELETE /me/published-slots/:slotId`, for the doctor's own slots at the active hospital,
   with a web page. Working hours are strict (D5): a slot must fall inside the doctor's configured working hours and outside breaks, in the hospital's timezone.
 - **Slot publishing — decided, not built (ADR-061 §2 item 3 and #72).**
-  - The **90-day** publishing horizon is **not enforced yet**: the API accepts a later slot.
+  - The **90-day** publishing horizon is **not enforced yet**: the API accepts a later slot. (Later on 2026-12-30 the owner approved
+    enforcing it; see the [record of that date](#owner-decision-record--approval-of-2026-12-30) and #72.)
   - Reception publishing under a doctor's delegation. The design is [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) §14, still Proposed.
   - Slot duration set by the doctor per visit type; today each request states its own `durationMin`.
   - Candidate slots generated from the working hours and published only after the doctor approves them.
@@ -5723,3 +5724,68 @@ This section refines decision 2 above and records the explicit owner answers in 
 **Tracking:** #56 (policy question answered; technical isolation work remains), with related admin/API work in #120, #121 and #129 as applicable.
 
 **Boundary:** Product Owner policy decision only. No code, schema, migration, RLS, grants, backfill, API, route, UI, merge or deployment is authorized.
+
+---
+
+## Owner decision record — approval of 2026-12-30
+
+**Source.** On 2026-12-30 the owner (Fares) wrote: "I have reviewed all 22 requested decisions. All 22 items are APPROVED."
+
+**How it was mapped.** The original list of 22 is **not in this repository** and was not available when this was written.
+The approval was mapped onto section E, "Decisions for Fares", of the backend issue report the owner had been given (a working
+file, not in Git). This record is by topic and is **not** a numbered copy of the 22. If the owner's own list says something else
+on a topic, correct the row here with a new dated note.
+
+**What the approval means.** The documented recommendation is approved, and nothing wider. It does not replace the approval of
+Database (Shamail), Security, Clinical, Pharmacy, Privacy, DevOps, Frontend or Mobile. It authorizes no merge and no deployment.
+Where no value was given, no value is invented here. "Issue" is where the work is tracked; this record does not say that the work is done.
+
+### Approved, with work to do
+
+| Topic | Approved | Not covered, and who still decides | Issue |
+|---|---|---|---|
+| `If-Match` on administration edits (ADR-055, decision 3) | For hospital policies, announcements **and** document templates. The header is optional. An old version answers 412 with the current version, and nothing is saved. Without the header nothing changes | Making the header mandatory (ADR-055, decision 1). Every other route in ADR-055 "Outside the initial rollout". The web forms need Frontend work | #534 |
+| Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: Shamail (#335) | #491, follow-up to #523 |
+| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off | #537 |
+| Slot publishing horizon | Enforce the 90-day limit (ADR-061 §2 item 3), together with a small web change | Publishing by reception, generated slots and withdrawal by a Hospital Admin: ADR-063 (D5, D9, D13), still Proposed | #72 |
+| Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
+| Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
+| New-hospital departments, P1 to P4 | [The written proposal](multi-hospital/DEPARTMENT_PROVISIONING_AT_ONBOARDING.md) | P5, the unique index: Shamail | #265 |
+| AI send limits | The rate limiter is required in production | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
+| Role code `system` | Reserve it: no role may be created with this code | An existing role that already uses it, if any. Found with #414 | none yet |
+| Dependency deferral | Extend it, with a date and an owner. See the [risk register](../backend/docs/DEPENDENCY_RISK_REGISTER.md) | No date was given; the implementer proposed one. No major upgrade is approved | #373 |
+| `database/` folder | Remove it. This replaces "may remain" in ADR-061 item 15. Prisma stays the only source | Nothing else is removed | #108, #109, #117 |
+
+### Approved as direction
+
+| Topic | Approved | Not covered, and who still decides | Issue |
+|---|---|---|---|
+| Production PostgreSQL version | **19** | **Shamail** must agree. Window, method and provider. CI still runs two jobs on 16. See the [runbook, section 14](multi-hospital/BACKUP_RESTORE_RUNBOOK.md#14-postgresql-19-approved-as-the-production-version-2026-12-30) | #267 |
+| Staging | Start with fictional data, once #522 to #525 are merged | Provider, region, domain and budget were not given. Every deployment and shared migration still needs its own go-ahead. See [staging preparation](../backend/docs/STAGING_PREPARATION.md) | #235, #149 |
+| AI architecture | The owner's part of ADR-064 is accepted. Choose a provider only after the evaluation | Every other decision and gate in ADR-064. No provider, call or patient data is authorized | #249, #497, #141 |
+| Removed email addresses and licence numbers | Never reuse them. The unique rules on these two stay as they are | Other names, such as rooms and departments. Shamail confirms no index change is needed. Erasure requests: Privacy | #271 |
+| Performance check | Keep #554 unmerged until #175 is fixed. The 50 ms budget stays | The fix itself: Shamail and Security | #175 |
+| Repository settings | Make the repository private, then set branch rules and secret scanning | Done by the owner in GitHub; not checked here | #315 |
+| Clinical lead and independent reviewers | They are needed | **No names were given.** #476, #477, #483 and #512 wait for the clinical lead | those issues |
+
+### Decide after staging
+
+The owner approved **deciding these after staging**. That is a postponement: none of them is approved or refused, and nothing is to be built.
+
+| Topic | Issue |
+|---|---|
+| Push notifications | #82 |
+| Live message events | #133 |
+| Personal data export | #139 |
+| Booking, cancelling and rescheduling by reception | #406 |
+| Showing the full insurance number | #410 |
+| API keys for one hospital | #411 |
+
+Earlier decisions on these topics (for example OD-001 for #410 and OD-003 for #411) stand.
+
+### Status of the ADRs
+
+- **ADR-055:** outstanding decision 3 is answered for the three administration resources only.
+- **ADR-063: not accepted.** Clinical, Pharmacy, Security and Database must still approve it.
+- **ADR-064:** owner's part accepted; still Proposed as a whole.
+- No new ADR was needed, so the next number does not change.

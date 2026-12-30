@@ -4,6 +4,7 @@
 > This document authorizes no code, schema, migration, policy, permission, route or screen.
 
 **Status:** Proposed (Backend, 2026-12-23) · owner decisions on enforcement and slot delegation added the same day (sections 2.1 and 14); still Proposed
+**Note, 2026-12-30:** the owner's approval of that date does **not** accept this ADR ([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). It allows the 90-day limit for the doctor's own slots (section 14.2), which needs nothing from this ADR
 **Decision register:** [docs/DECISIONS.md](../DECISIONS.md)
 **Builds on:** [ADR-046 and ADR-047](../DECISIONS.md) (both Proposed), [ADR-053](ADR-053-global-hospital-policy.md) ("Blocked" item 1), [ADR-054](ADR-054-clinical-exposure-boundaries.md) (O6 to O8), [ADR-061](ADR-061-owner-product-and-operational-decisions.md)
 **Issues:** #72 (slots), #132 (pharmacy), #134 (nurse and custom roles), #201 and #272 (check-in and waiting room), #202 (laboratory)
