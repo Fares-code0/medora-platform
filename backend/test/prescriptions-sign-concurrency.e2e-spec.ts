@@ -125,7 +125,7 @@ async function draft(doctor: Doctor, medicationId: string, patientId = doctor.pa
     patientId,
     medicationId,
     strength: medicationId === amoxilId ? '500 mg' : '5 mg',
-    dosage: '1 tablet',
+    dosage: medicationId === amoxilId ? '500 mg' : '5 mg',
     frequency: medicationId === amoxilId ? 'Twice daily' : 'Once daily',
     durationDays: 7,
     quantity: 7,

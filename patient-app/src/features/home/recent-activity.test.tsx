@@ -6,7 +6,7 @@ import { Text as RNText } from 'react-native';
 import { EndpointNotImplementedError } from '@/api/seam';
 import { renderWithProviders } from '@/test/render';
 
-import { RecentActivity } from './components/RecentActivity';
+import { activityKeys, RecentActivity } from './components/RecentActivity';
 import { ACTIVITY_KINDS, type ActivityEvent } from './model/types';
 import { activityService } from './service';
 
@@ -141,7 +141,24 @@ describe('the feed', () => {
   });
 });
 
+/** Loading renders nothing too, so wait for the refusal itself. */
+async function refused(view: ReturnType<typeof renderActivity>) {
+  await waitFor(() => {
+    expect(view.queryClient.getQueryState(activityKeys.lists())?.status).toBe('error');
+  });
+}
+
 describe('the two ways it can have no rows', () => {
+  it('renders nothing while it is still loading', async () => {
+    const spy = jest.spyOn(activityService, 'listRecentActivity');
+    spy.mockImplementation(() => new Promise<ActivityEvent[]>(() => {}));
+    installed.push(spy);
+    const view = renderActivity();
+
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(view.queryByText('Recent activity')).toBeNull();
+  });
+
   it('says nothing has happened yet when the feed is empty', async () => {
     stub([]);
     const view = renderActivity();
@@ -156,9 +173,8 @@ describe('the two ways it can have no rows', () => {
     // What a production build does today. Nothing — not an error card,
     // not an empty state that would read as "nothing has happened", not
     // even the section heading.
-    await waitFor(() => {
-      expect(view.queryByText('Recent activity')).toBeNull();
-    });
+    await refused(view);
+    expect(view.queryByText('Recent activity')).toBeNull();
     expect(view.queryByTestId('home-activity-empty')).toBeNull();
     expect(view.queryByTestId('home-activity')).toBeNull();
   });
@@ -167,8 +183,7 @@ describe('the two ways it can have no rows', () => {
     stub(Object.assign(new Error('offline'), { kind: 'network' }));
     const view = renderActivity();
 
-    await waitFor(() => {
-      expect(view.queryByText('Recent activity')).toBeNull();
-    });
+    await refused(view);
+    expect(view.queryByText('Recent activity')).toBeNull();
   });
 });

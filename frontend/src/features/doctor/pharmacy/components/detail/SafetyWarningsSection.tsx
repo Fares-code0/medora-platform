@@ -17,6 +17,9 @@ import { EmptySectionNote, PharmacySectionCard } from './PharmacySectionCard';
  * and are non-dismissible per the Design System healthcare-alert rules
  * (DS §8.22 — critical clinical alerts can never be dismissed). No AI
  * logic is implemented; the checks are canned placeholders.
+ *
+ * The server stores warnings with the signature, so a draft has none stored,
+ * whatever a check found: it never reads as a clear result (#477).
  */
 
 function WarningAlert({ warning }: { warning: SafetyWarning }) {
@@ -38,11 +41,13 @@ export function SafetyWarningsSection({ prescription }: { prescription: Prescrip
 
   return (
     <PharmacySectionCard
-      title="Safety checks"
+      title={t('pharmacy.detail.safetyTitle')}
       caption={t('rx.safety.caption')}
     >
       {warnings.length === 0 ? (
-        <EmptySectionNote>{t('rx.safety.none')}</EmptySectionNote>
+        <EmptySectionNote>
+          {t(prescription.status === 'draft' ? 'rx.safety.draft' : 'rx.safety.none')}
+        </EmptySectionNote>
       ) : (
         <div className="flex flex-col gap-3">
           {warnings.map((warning) => (

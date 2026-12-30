@@ -1,11 +1,15 @@
+import { useMemo } from 'react';
+
 import { FlaskConical } from 'lucide-react';
 
 import { Alert, EmptyState } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { DataTable, type DataTableColumn } from '@/components/ui';
 import type { TestSpec } from '@/features/shared-domain/lab-studies';
+import { useT, type TranslateFn } from '@/i18n';
 
 import { useLabCatalogueQuery } from '../api/useLabTestsQuery';
+import { LAB_CATEGORY_KEYS, LAB_SPECIMEN_TYPE_KEYS } from '../model/types';
 
 /**
  * The laboratory's test catalogue, read-only (DEC-006a) — `GET
@@ -18,59 +22,62 @@ import { useLabCatalogueQuery } from '../api/useLabTestsQuery';
  * a worklist that would answer 404.
  */
 
-function referenceOf(test: TestSpec): string {
+function referenceOf(test: TestSpec, t: TranslateFn): string {
   const numeric = test.analytes.filter((analyte) => analyte.low !== null || analyte.high !== null);
-  return `${String(test.analytes.length)} analyte${test.analytes.length === 1 ? '' : 's'}${
-    numeric.length > 0 && numeric.length < test.analytes.length ? ` (${String(numeric.length)} numeric)` : ''
-  }`;
+  const count = test.analytes.length;
+  return numeric.length > 0 && numeric.length < count
+    ? t('labs.catalogue.analytesNumeric', { count, numeric: numeric.length })
+    : t('labs.catalogue.analytes', { count });
 }
 
-const COLUMNS: ReadonlyArray<DataTableColumn<TestSpec>> = [
-  { id: 'name', header: 'Test', cell: (test) => <span className="font-medium">{test.name}</span> },
+const catalogueColumns = (t: TranslateFn): ReadonlyArray<DataTableColumn<TestSpec>> => [
+  { id: 'name', header: t('labs.field.test'), cell: (test) => <span className="font-medium">{test.name}</span> },
   {
     id: 'code',
-    header: 'Code',
+    header: t('labs.field.code'),
     cell: (test) => (
       <span className="whitespace-nowrap font-mono" dir="ltr">
         {test.code}
       </span>
     ),
   },
-  { id: 'category', header: 'Category', cell: (test) => test.category },
-  { id: 'specimen', header: 'Specimen', cell: (test) => test.specimen },
-  { id: 'container', header: 'Container', cell: (test) => test.container },
-  { id: 'analytes', header: 'Analytes', cell: referenceOf },
+  { id: 'category', header: t('labs.field.category'), cell: (test) => t(LAB_CATEGORY_KEYS[test.category]) },
+  { id: 'specimen', header: t('labs.field.specimen'), cell: (test) => t(LAB_SPECIMEN_TYPE_KEYS[test.specimen]) },
+  { id: 'container', header: t('labs.field.container'), cell: (test) => test.container },
+  { id: 'analytes', header: t('labs.field.analytes'), cell: (test) => referenceOf(test, t) },
 ];
 
 export function LabCataloguePage() {
+  const t = useT();
   const query = useLabCatalogueQuery();
+  const columns = useMemo(() => catalogueColumns(t), [t]);
 
   return (
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Test catalogue"
-          caption="The tests the laboratory offers."
+          title={t('labs.catalogue.title')}
+          caption={t('labs.catalogue.caption')}
           icon={FlaskConical}
         />
-        <Alert variant="info" title="Read-only">
-          Lab orders, result entry and order progress are not available to laboratory accounts yet.
+        <Alert variant="info" title={t('labs.catalogue.readOnly.title')}>
+          {t('labs.catalogue.readOnly.body')}
         </Alert>
         <DataTable
-          caption="Laboratory tests with code, category, specimen, container and analytes"
-          columns={COLUMNS}
+          caption={t('labs.catalogue.tableCaption')}
+          columns={columns}
           rows={query.data ?? []}
           getRowId={(test) => test.code}
           loading={query.isPending}
           error={
             query.isError
-              ? { title: "Couldn't load the test catalogue", onRetry: () => void query.refetch(), error: query.error }
+              ? { title: t('labs.catalogue.loadError'), onRetry: () => void query.refetch(), error: query.error }
               : undefined
           }
           emptyState={
             <EmptyState
-              title="No tests in the catalogue"
-              description="Active laboratory tests will appear here."
+              title={t('labs.catalogue.empty.title')}
+              description={t('labs.catalogue.empty.body')}
             />
           }
         />

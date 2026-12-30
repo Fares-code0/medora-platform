@@ -24,6 +24,7 @@ import { RecordStepper } from '../components/authoring/RecordStepper';
 import { RecordVisitStep } from '../components/authoring/RecordVisitStep';
 import { useRecordAuthoring } from '../hooks/useRecordAuthoring';
 import { RECORD_STEPS, isDraftComplete, nextRecordStep, previousRecordStep } from '../model/authoring';
+import { inline } from '../model/localize';
 import { RECORD_NOTE_NOT_SAVED } from '../model/record-service';
 import { recordService } from '../service';
 
@@ -106,16 +107,15 @@ export function NewMedicalRecordPage() {
         flow.markClean();
         toast({
           variant: 'success',
-          title: 'Draft saved',
-          description:
-            'It stays for this browser session — drafts are not persisted, and nothing was transmitted.',
+          title: t('records.new.draftSaved.title'),
+          description: t('records.new.draftSaved.body'),
         });
       },
       onError: () =>
         toast({
           variant: 'error',
-          title: 'Could not save the draft',
-          description: 'Nothing was stored. Your work is still on screen.',
+          title: t('records.new.draftFailed.title'),
+          description: t('records.new.draftFailed.body'),
         }),
     });
   };
@@ -129,8 +129,8 @@ export function NewMedicalRecordPage() {
           flow.markClean();
           toast({
             variant: 'success',
-            title: `${created.id} created`,
-            description: `A draft encounter for ${created.patient.name}. The note is unsigned — sign it on the record.`,
+            title: t('records.new.created.title', { id: created.id }),
+            description: t('records.new.created.body', { name: inline(created.patient.name) }),
           });
           navigate(routes.doctor.medicalRecord(created.id));
         },
@@ -145,10 +145,10 @@ export function NewMedicalRecordPage() {
               variant: 'error',
               title: noteUnconfirmed
                 ? t('records.create.noteUnconfirmed.title', { reference: partial })
-                : `${partial} was created without its note`,
+                : t('records.new.noteMissing.title', { reference: partial }),
               description: noteUnconfirmed
                 ? t('records.create.noteUnconfirmed.body')
-                : 'The note did not save. Add it from the record.',
+                : t('records.new.noteMissing.body'),
             });
             setLeaveTo(routes.doctor.medicalRecord(partial));
             return;
@@ -162,7 +162,7 @@ export function NewMedicalRecordPage() {
               writeRefusal(error) ??
               (unconfirmed
                 ? t('ui.refusal.unknownWrite')
-                : 'Nothing was created. Your draft is unchanged.'),
+                : t('records.new.failed.toast')),
           });
         },
       },
@@ -176,16 +176,16 @@ export function NewMedicalRecordPage() {
     <PageContainer width="xl">
       <PageSections>
         <ContentHeader
-          title="New medical record"
-          caption="Document an encounter, then sign the note on the record it creates."
+          title={t('records.new.title')}
+          caption={t('records.new.caption')}
           icon={FilePlus2}
           tone="secondary"
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: 'Overview', href: routes.doctor.overview },
-                { label: 'Medical records', href: routes.doctor.medicalRecords },
-                { label: 'New record' },
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('route.medicalRecords'), href: routes.doctor.medicalRecords },
+                { label: t('records.list.new') },
               ]}
             />
           }
@@ -199,7 +199,11 @@ export function NewMedicalRecordPage() {
           onSelect={flow.goTo}
         />
 
-        <Card title={stepMeta?.label ?? 'Record'} subtitle={stepMeta?.caption} headingAs="h2">
+        <Card
+          title={t(stepMeta?.labelKey ?? 'records.field.record')}
+          subtitle={stepMeta === undefined ? undefined : t(stepMeta.captionKey)}
+          headingAs="h2"
+        >
           <Stack gap={5}>
             {createRecord.isError && partialRecordId(createRecord.error) === null ? (
               <Alert
@@ -209,7 +213,7 @@ export function NewMedicalRecordPage() {
               >
                 {mayExist
                   ? t('records.create.unconfirmed')
-                  : 'Nothing was stored. Your draft is exactly as you left it — try again, or save it as a draft and come back.'}
+                  : t('records.new.failed.body')}
               </Alert>
             ) : null}
 
@@ -260,7 +264,7 @@ export function NewMedicalRecordPage() {
               <div className="flex flex-wrap gap-2">
                 {back !== null ? (
                   <Button variant="secondary" onClick={flow.goBack}>
-                    Back
+                    {t('records.new.back')}
                   </Button>
                 ) : null}
                 <Button
@@ -269,7 +273,7 @@ export function NewMedicalRecordPage() {
                   loading={saveDraft.isPending}
                   disabled={createRecord.isPending}
                 >
-                  Save as draft
+                  {t('records.new.saveDraft')}
                 </Button>
                 {/*
                   The flow's explicit exit. It goes through the router so the
@@ -282,7 +286,7 @@ export function NewMedicalRecordPage() {
                   onClick={() => navigate(routes.doctor.medicalRecords)}
                   disabled={createRecord.isPending}
                 >
-                  Cancel
+                  {t('ui.cancel')}
                 </Button>
               </div>
 
@@ -292,11 +296,11 @@ export function NewMedicalRecordPage() {
                   loading={createRecord.isPending}
                   disabled={!flow.complete}
                 >
-                  Create record
+                  {t('records.new.create')}
                 </Button>
               ) : (
                 <Button onClick={flow.goNext} disabled={forward === null}>
-                  Continue
+                  {t('records.new.continue')}
                 </Button>
               )}
             </div>
@@ -306,10 +310,10 @@ export function NewMedicalRecordPage() {
 
       <ConfirmationDialog
         open={blocker.state === 'blocked'}
-        title="Leave without saving this record?"
-        description="The encounter you have started is not saved. Leaving discards it."
-        confirmLabel="Discard and leave"
-        cancelLabel="Stay here"
+        title={t('records.new.leave.title')}
+        description={t('records.new.leave.body')}
+        confirmLabel={t('records.new.leave.confirm')}
+        cancelLabel={t('records.new.leave.stay')}
         onClose={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       />

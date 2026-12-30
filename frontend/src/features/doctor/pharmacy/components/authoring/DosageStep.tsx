@@ -1,12 +1,15 @@
 import { Stack } from '@/components/layout';
 import { Input, Select, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   findMedicationSpec,
+  issueMessage,
   type DraftDosage,
   type StepValidation,
 } from '../../model/authoring';
 import type { Formulary } from '../../model/catalogue';
+import { MEDICATION_ROUTE_KEY } from '../../model/vocabulary';
 
 /**
  * Step 3 — Dosage & instructions. The strength, schedule and duration
@@ -41,33 +44,41 @@ export function DosageStep({
   validation,
   showIssues,
 }: DosageStepProps) {
+  const t = useT();
   const spec = genericName === null ? null : findMedicationSpec(genericName, formulary);
 
   const issueFor = (field: string) =>
-    showIssues ? validation.issues.find((entry) => entry.field === field)?.message : undefined;
+    showIssues ? issueMessage(t, validation, field) : undefined;
 
   return (
     <Stack gap={4}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Input label="Dose" value={strength ?? ''} readOnly helperText="Set on the medication step." />
         <Input
-          label="Route"
-          value={spec?.route ?? ''}
+          label={t('pharmacy.field.dose')}
+          value={strength ?? ''}
           readOnly
-          helperText="Determined by the medication's form."
+          helperText={t('pharmacy.dosageStep.doseHint')}
+        />
+        <Input
+          label={t('pharmacy.field.route')}
+          value={spec === null ? '' : t(MEDICATION_ROUTE_KEY[spec.route])}
+          readOnly
+          helperText={t('pharmacy.dosageStep.routeHint')}
         />
       </div>
 
       <Select
-        label="Frequency"
+        label={t('pharmacy.field.frequency')}
         required
         value={dosage.frequency}
-        placeholder="How often…"
+        placeholder={t('pharmacy.dosageStep.frequencyPlaceholder')}
         onChange={(value) => onChange('frequency', value)}
         error={issueFor('frequency')}
         options={(spec?.frequencies ?? []).map((value) => ({ value, label: value }))}
         helperText={
-          spec === null ? 'Choose a medication first.' : `Schedules listed for ${spec.name}.`
+          spec === null
+            ? t('pharmacy.dosageStep.chooseMedicationFirst')
+            : t('pharmacy.dosageStep.schedulesFor', { name: spec.name })
         }
       />
 
@@ -77,7 +88,7 @@ export function DosageStep({
           inputMode="numeric"
           min={1}
           max={365}
-          label="Duration (days)"
+          label={t('pharmacy.dosageStep.durationDays')}
           required
           value={dosage.durationDays === null ? '' : String(dosage.durationDays)}
           onChange={(event) => onChange('durationDays', toNumberOrNull(event.target.value))}
@@ -88,38 +99,40 @@ export function DosageStep({
           inputMode="numeric"
           min={1}
           max={1000}
-          label="Quantity"
+          label={t('pharmacy.field.quantity')}
           required
           value={dosage.quantity === null ? '' : String(dosage.quantity)}
           onChange={(event) => onChange('quantity', toNumberOrNull(event.target.value))}
           error={issueFor('quantity')}
-          helperText="Proposed from the schedule; override as needed."
+          helperText={t('pharmacy.dosageStep.quantityHint')}
         />
         <Input
           type="number"
           inputMode="numeric"
           min={0}
           max={11}
-          label="Refills"
+          label={t('pharmacy.field.refills')}
           value={String(dosage.refillsAllowed)}
           onChange={(event) => onChange('refillsAllowed', toNumberOrNull(event.target.value) ?? 0)}
           error={issueFor('refillsAllowed')}
           disabled={spec?.isControlled === true}
           helperText={
-            spec?.isControlled === true ? 'Controlled — no refills permitted.' : '0–11 refills.'
+            spec?.isControlled === true
+              ? t('pharmacy.dosageStep.noRefills')
+              : t('pharmacy.dosageStep.refillsRange')
           }
         />
       </div>
 
       <Textarea
-        label="Instructions for the patient"
+        label={t('pharmacy.dosageStep.instructions')}
         required
         rows={3}
         value={dosage.instructions}
         onChange={(event) => onChange('instructions', event.target.value)}
         error={issueFor('instructions')}
-        placeholder="Plain language — what to take, when, and anything to avoid."
-        helperText="Written in plain language; printed on the prescription."
+        placeholder={t('pharmacy.dosageStep.instructionsPlaceholder')}
+        helperText={t('pharmacy.dosageStep.instructionsHint')}
       />
     </Stack>
   );

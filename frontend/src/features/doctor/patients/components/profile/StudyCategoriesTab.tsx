@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Grid, Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { STUDY_STATUS_META, type StudyCategory } from '../../model/profile-types';
@@ -36,6 +37,7 @@ export function StudyCategoriesTab({
   onView,
   notice,
 }: StudyCategoriesTabProps) {
+  const t = useT();
   return (
     <Stack gap={4}>
       {notice}
@@ -45,10 +47,10 @@ export function StudyCategoriesTab({
           key={category.id}
           padding="compact"
           title={category.label}
-          subtitle={`${String(category.studies.length)} stud${category.studies.length === 1 ? 'y' : 'ies'}`}
+          subtitle={t('patients.studies.count', { count: category.studies.length })}
         >
           {category.studies.length === 0 ? (
-            <p className="text-body-sm text-text-tertiary">No studies yet.</p>
+            <p className="text-body-sm text-text-tertiary">{t('patients.studies.none')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
               {category.studies.map((study) => {
@@ -67,7 +69,7 @@ export function StudyCategoriesTab({
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <StatusBadge status={meta.kind} label={meta.label} />
+                      <StatusBadge status={meta.kind} label={t(meta.labelKey)} />
                       {onView !== undefined && actionLabel !== undefined ? (
                         <Button variant="ghost" size="sm" onClick={() => onView(study.name)}>
                           {actionLabel}

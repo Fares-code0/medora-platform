@@ -1,6 +1,6 @@
 import type { AnalyticsTone } from '@/components/charts';
 
-import { LAB_RESULT_FLAG_META, type LabResultFlag, type LabTest } from './types';
+import type { LabResultFlag, LabTest } from './types';
 
 /**
  * Analyte trends (D-13, UX §2.6) — "from any analyte, View trend opens a line
@@ -240,7 +240,7 @@ export interface TrendTableRow {
   readonly cells: ReadonlyArray<{
     readonly analyte: string;
     readonly value: number | null;
-    readonly flagLabel: string | null;
+    readonly flag: LabResultFlag | null;
   }>;
 }
 
@@ -260,7 +260,7 @@ export function trendTableRows(trends: readonly AnalyteTrend[]): readonly TrendT
         return {
           analyte: trend.analyte,
           value: point?.value ?? null,
-          flagLabel: point ? LAB_RESULT_FLAG_META[point.flag].label : null,
+          flag: point?.flag ?? null,
         };
       }),
     }));

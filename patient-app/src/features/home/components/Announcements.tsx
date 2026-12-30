@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { createKeyFactory } from '@/api/query-keys';
 import { Card, Icon, Section, Text } from '@/components';
-import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { clinicService } from '@/features/clinic/service';
 import { useDateFormat, useT } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -61,15 +60,9 @@ export function Announcements() {
     queryFn: () => clinicService.listAnnouncements(),
   });
 
-  if (announcements.isError) return null;
-
-  if (announcements.isPending) {
-    return (
-      <Section title={t('home.announcements.title')}>
-        <SkeletonCard testID="home-announcements-loading" />
-      </Section>
-    );
-  }
+  // Nothing while it loads: with no route behind it yet, a loading area
+  // would appear and then vanish every time Home opens.
+  if (announcements.isError || announcements.isPending) return null;
 
   if (announcements.data.length === 0) return null;
 

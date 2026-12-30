@@ -65,8 +65,8 @@ export interface RecordService {
    * nothing on the record — correcting it is the author's addendum — and it
    * needs only read access, because the clinician most likely to notice an
    * error in a chart is often not the one who wrote it. The server keeps the
-   * report and logs it in the reporter's activity; nothing in this client
-   * reads reports back, so the caller must not promise who will see it.
+   * report, logs it in the reporter's activity and lists it to the hospital's
+   * administrators (`features/hospital-admin`, record issues).
    */
   reportIssue(input: ReportRecordIssueInput): Promise<void>;
 
@@ -83,11 +83,30 @@ export interface RecordService {
    */
   updateRecord(input: UpdateRecordInput): Promise<MedicalRecord>;
 
+  /**
+   * Asks for one attachment's file (API §6.7). A refusal the page has to
+   * explain is an outcome; a rejection means the request itself failed.
+   */
+  resolveAttachment(recordId: string, attachmentId: string): Promise<ResolvedAttachment>;
+
   /** The record's version history (API §6.8), newest first. */
   listVersions(recordId: string): Promise<readonly RecordVersion[]>;
 
   readonly capabilities: RecordServiceCapabilities;
 }
+
+export type ResolvedAttachment =
+  /** A short-lived signed URL, followed at once and never kept. */
+  | { readonly kind: 'ready'; readonly url: string }
+  /**
+   * Nothing to open, and why: the malware scan has not cleared the file (the
+   * server answers an infected one the same way), no object store is
+   * connected, the attachment is gone or out of care scope, access was
+   * refused, or the link's scheme is not one this app follows.
+   */
+  | {
+      readonly kind: 'scan-pending' | 'no-storage' | 'not-found' | 'forbidden' | 'unsafe-link';
+    };
 
 export interface RecordListFilter {
   readonly patientId?: string;

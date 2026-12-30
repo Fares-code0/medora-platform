@@ -17,12 +17,13 @@ import {
   Switch,
 } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { copyText } from '@/utils/clipboard';
 
 import type { AccessUser, InvitableRole } from '../../access/access-service';
 import { InviteStaffDialog } from '../../access/InviteStaffDialog';
+import { roleName } from '../../access/role-name';
 import {
   useAccessRoles,
   useAccessUsers,
@@ -31,10 +32,8 @@ import {
 } from '../../access/useAccessQueries';
 import {
   PLATFORM_ROLES,
-  PLATFORM_ROLE_LABEL,
   SETTINGS_PANELS,
   type AdminSettingsDocument,
-  type PlatformRole,
 } from '../../admin-settings.types';
 import { formatDate } from '../../administration.meta';
 import type { AuditEvent } from '../../administration.types';
@@ -47,6 +46,7 @@ import {
 } from '../../api/useAdminSettingsQueries';
 import { AsyncSection, GridEmpty, Panel } from '../../components/primitives';
 import { SettingsPanelForm } from '../../components/SettingsPanelForm';
+import { PLATFORM_ROLE_LABEL_KEY } from '../../permissions';
 import { adminRefusal } from '../../refusal';
 
 /**
@@ -152,21 +152,8 @@ export function SecurityPanel({ document }: { document: AdminSettingsDocument })
 
 /* ── Users & permissions ──────────────────────────────────────── */
 
-/** Role codes outside the matrix's five, as the live user list carries them. */
-const OTHER_ROLE_LABEL: Readonly<Record<string, string>> = { patient: 'Patient' };
-
-function roleLabel(code: string): string {
-  if ((PLATFORM_ROLES as readonly string[]).includes(code)) {
-    return PLATFORM_ROLE_LABEL[code as PlatformRole];
-  }
-  return OTHER_ROLE_LABEL[code] ?? code.charAt(0).toUpperCase() + code.slice(1);
-}
-
-const ROLE_FILTER_OPTIONS = [
-  { value: 'all', label: 'All roles' },
-  ...PLATFORM_ROLES.map((role) => ({ value: role, label: PLATFORM_ROLE_LABEL[role] })),
-  { value: 'patient', label: OTHER_ROLE_LABEL['patient'] ?? 'Patient' },
-];
+/** The roles the filter offers: the matrix's five, and patients, whom the live list carries too. */
+const FILTER_ROLES: readonly string[] = [...PLATFORM_ROLES, 'patient'];
 
 /**
  * The role filter lives in `?role=`, like every other list filter, because
@@ -176,7 +163,7 @@ const ROLE_FILTER_OPTIONS = [
  */
 function roleFilterFrom(params: URLSearchParams): string {
   const value = params.get('role');
-  return ROLE_FILTER_OPTIONS.some((option) => option.value === value) ? (value ?? 'all') : 'all';
+  return value !== null && FILTER_ROLES.includes(value) ? value : 'all';
 }
 
 /**
@@ -185,12 +172,12 @@ function roleFilterFrom(params: URLSearchParams): string {
  * (an administrator needs an enrolled second factor, which only the
  * invitation flow provisions), so the useful answer is where to go instead.
  */
-function userChangeRefusal(error: unknown): string {
+function userChangeRefusal(t: TranslateFn, error: unknown): string {
   if (isApiError(error) && error.code === 'two_factor_required') {
-    return 'Administrators must enrol an authenticator, so the role is given by invitation only. Use “Invite staff member”.';
+    return t('adminx.users.refusal.twoFactor');
   }
   if (isApiError(error) && error.kind === 'forbidden') {
-    return 'The platform refused this change. You cannot change your own role or status, and the action needs the roles permission.';
+    return t('adminx.users.refusal.forbidden');
   }
   return adminRefusal(error);
 }
@@ -206,9 +193,10 @@ function userChangeRefusal(error: unknown): string {
  * optimistic copy would show a role the platform never granted.
  */
 export function UsersPanel() {
+  const t = useT();
   const { user } = useAuth();
   const { toast } = useToast();
-  const info = meta('users');
+  const { icon } = meta('users');
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const role = roleFilterFrom(searchParams);
@@ -228,7 +216,12 @@ export function UsersPanel() {
   // them. Falls back to the code if the list has not answered.
   const roles = useAccessRoles();
   const labelFor = (code: string) =>
-    roles.data?.find((entry) => entry.code === code)?.label ?? roleLabel(code);
+    roleName(t, code, roles.data?.find((entry) => entry.code === code)?.label) ??
+    code.charAt(0).toUpperCase() + code.slice(1);
+  const platformOptions = PLATFORM_ROLES.map((code) => ({
+    value: code,
+    label: t(PLATFORM_ROLE_LABEL_KEY[code]),
+  }));
   const update = useUpdateAccessUserMutation();
   const invite = useInviteStaffMutation();
   const [inviting, setInviting] = useState(false);
@@ -241,14 +234,17 @@ export function UsersPanel() {
         onSuccess: (next) =>
           toast({
             variant: 'success',
-            title: `${next.name} updated`,
-            description: `${labelFor(next.role)} · ${next.active ? 'active' : 'deactivated'}`,
+            title: t('adminx.users.updated', { name: next.name }),
+            description: t(
+              next.active ? 'adminx.users.updatedActive' : 'adminx.users.updatedDeactivated',
+              { role: labelFor(next.role) },
+            ),
           }),
         onError: (error) =>
           toast({
             variant: 'error',
-            title: `Could not update ${account.name}`,
-            description: userChangeRefusal(error),
+            title: t('adminx.users.updateFailed', { name: account.name }),
+            description: userChangeRefusal(t, error),
           }),
       },
     );
@@ -263,8 +259,11 @@ export function UsersPanel() {
           setInviting(false);
           toast({
             variant: 'success',
-            title: 'Invitation sent',
-            description: `${sent.email} can accept until ${formatDateTime(sent.expiresAt)}.`,
+            title: t('adminx.users.invited'),
+            description: t('adminx.users.invitedBody', {
+              email: sent.email,
+              date: formatDateTime(sent.expiresAt),
+            }),
           });
         },
         onError: (error) => setInviteError(adminRefusal(error)),
@@ -276,9 +275,9 @@ export function UsersPanel() {
 
   return (
     <Panel
-      title={info.label}
-      description={info.description}
-      icon={info.icon}
+      title={t('adminx.users.title')}
+      description={t('adminx.users.body')}
+      icon={icon}
       action={
         <Button
           size="sm"
@@ -288,7 +287,7 @@ export function UsersPanel() {
             setInviting(true);
           }}
         >
-          Invite staff member
+          {t('adminx.users.invite')}
         </Button>
       }
     >
@@ -298,15 +297,19 @@ export function UsersPanel() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onClear={() => setSearch('')}
-            placeholder="Search name or email"
-            aria-label="Search accounts"
+            placeholder={t('adminx.users.search')}
+            aria-label={t('adminx.users.searchLabel')}
           />
         </div>
         <Select
-          aria-label="Filter by role"
+          aria-label={t('adminx.users.roleFilter')}
           value={role}
           onChange={setRole}
-          options={ROLE_FILTER_OPTIONS}
+          options={[
+            { value: 'all', label: t('admin.staff.filter.roleAll') },
+            ...platformOptions,
+            { value: 'patient', label: t('adminx.role.patient') },
+          ]}
           containerClassName="sm:w-48"
         />
       </div>
@@ -319,9 +322,11 @@ export function UsersPanel() {
       >
         {rows.length === 0 ? (
           <GridEmpty>
-            {debouncedSearch.trim().length > 0 || role !== 'all'
-              ? 'No accounts match these filters.'
-              : 'No accounts yet.'}
+            {t(
+              debouncedSearch.trim().length > 0 || role !== 'all'
+                ? 'adminx.users.noMatch'
+                : 'adminx.users.none',
+            )}
           </GridEmpty>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
@@ -329,14 +334,8 @@ export function UsersPanel() {
               const isSelf = account.email === user?.email;
               const busy = update.isPending && update.variables.id === account.id;
               const options = (PLATFORM_ROLES as readonly string[]).includes(account.role)
-                ? PLATFORM_ROLES.map((code) => ({ value: code, label: PLATFORM_ROLE_LABEL[code] }))
-                : [
-                    { value: account.role, label: labelFor(account.role) },
-                    ...PLATFORM_ROLES.map((code) => ({
-                      value: code,
-                      label: PLATFORM_ROLE_LABEL[code],
-                    })),
-                  ];
+                ? platformOptions
+                : [{ value: account.role, label: labelFor(account.role) }, ...platformOptions];
               return (
                 <li
                   key={account.id}
@@ -347,20 +346,24 @@ export function UsersPanel() {
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 truncate text-body-sm font-medium text-text-primary">
                         {account.name}
-                        {isSelf ? <Badge variant="info">You</Badge> : null}
-                        {account.active ? null : <Badge variant="neutral">Deactivated</Badge>}
+                        {isSelf ? <Badge variant="info">{t('adminx.users.you')}</Badge> : null}
+                        {account.active ? null : (
+                          <Badge variant="neutral">{t('adminx.users.deactivated')}</Badge>
+                        )}
                       </p>
                       <p className="truncate text-caption text-text-tertiary">
-                        {account.email} ·{' '}
                         {account.lastActiveAt === null
-                          ? 'never signed in'
-                          : `last active ${formatDate(account.lastActiveAt)}`}
+                          ? t('adminx.users.neverSignedIn', { email: account.email })
+                          : t('adminx.users.lastActive', {
+                              email: account.email,
+                              date: formatDate(account.lastActiveAt),
+                            })}
                       </p>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     <Select
-                      aria-label={`Role for ${account.name}`}
+                      aria-label={t('adminx.users.roleFor', { name: account.name })}
                       value={account.role}
                       disabled={isSelf || busy}
                       onChange={(value) => {
@@ -370,7 +373,7 @@ export function UsersPanel() {
                       containerClassName="w-40"
                     />
                     <Switch
-                      aria-label={`${account.name} active`}
+                      aria-label={t('adminx.users.activeFor', { name: account.name })}
                       checked={account.active}
                       disabled={isSelf || busy}
                       onCheckedChange={(checked) => mutate(account, { active: checked })}
@@ -383,8 +386,7 @@ export function UsersPanel() {
         )}
       </AsyncSection>
       <p className="mt-3 text-caption text-text-secondary">
-        Your own account can’t be demoted or deactivated from here. Deactivating an account signs it
-        out everywhere.
+        {t('adminx.users.note')}
       </p>
 
       <InviteStaffDialog

@@ -1,4 +1,11 @@
-import { isUsableTimeZone, wallClockIn } from '@/i18n';
+import {
+  formatLocale,
+  isUsableTimeZone,
+  translate,
+  wallClockIn,
+  type MessageKey,
+  type MessageParams,
+} from '@/i18n';
 
 import type { Appointment, AppointmentStatus } from './types';
 
@@ -10,7 +17,7 @@ import type { Appointment, AppointmentStatus } from './types';
  *
  * `validateWeek` mirrors `availabilityUpdateSchema` and `assertConsistent`
  * in `backend/src/modules/doctors` rule for rule, with the server's own
- * wording, so the editor points at a row before the request is sent. It is
+ * wording (in the app's language), so the editor points at a row before the request is sent. It is
  * a convenience: the server checks the same rules on every `PUT` and its 422
  * is mapped back onto the same rows (`errorsFromFieldErrors`).
  *
@@ -36,15 +43,15 @@ export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as con
 
 export type Weekday = (typeof WEEKDAYS)[number];
 
-export const WEEKDAY_LABELS: Readonly<Record<Weekday, string>> = {
-  Mon: 'Monday',
-  Tue: 'Tuesday',
-  Wed: 'Wednesday',
-  Thu: 'Thursday',
-  Fri: 'Friday',
-  Sat: 'Saturday',
-  Sun: 'Sunday',
-};
+export const WEEKDAY_LABEL_KEYS = {
+  Mon: 'admin.schedule.day.Mon',
+  Tue: 'admin.schedule.day.Tue',
+  Wed: 'admin.schedule.day.Wed',
+  Thu: 'admin.schedule.day.Thu',
+  Fri: 'admin.schedule.day.Fri',
+  Sat: 'admin.schedule.day.Sat',
+  Sun: 'admin.schedule.day.Sun',
+} as const satisfies Readonly<Record<Weekday, MessageKey>>;
 
 /** The fixed set API §3.8 accepts for the default appointment length. */
 export const SLOT_DURATIONS = [15, 20, 30, 45, 60] as const;
@@ -122,6 +129,9 @@ export interface WeekErrors {
   readonly bufferMin?: string;
 }
 
+/** These rules run outside React; every sentence is in the active language. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+
 const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function hasErrors(errors: WeekErrors): boolean {
@@ -138,14 +148,14 @@ function overlaps(ranges: readonly TimeRange[]): boolean {
   return sorted.some((range, index) => index > 0 && range.start < (sorted[index - 1]?.end ?? ''));
 }
 
-function rangeProblems(ranges: readonly TimeRange[], noun: string): string[] {
+function rangeProblems(ranges: readonly TimeRange[], noun: 'window' | 'break'): string[] {
   const problems: string[] = [];
   for (const [index, range] of ranges.entries()) {
-    const label = `${noun} ${String(index + 1)}`;
+    const number = index + 1;
     if (!TIME_OF_DAY.test(range.start) || !TIME_OF_DAY.test(range.end)) {
-      problems.push(`${label}: use HH:MM, 24-hour`);
+      problems.push(say(`appt.${noun}.format`, { number }));
     } else if (range.start >= range.end) {
-      problems.push(`${label}: the end time must be after the start time`);
+      problems.push(say(`appt.${noun}.order`, { number }));
     }
   }
   return problems;
@@ -156,29 +166,28 @@ function dayProblems(day: AvailabilityDay): string[] {
     // The server refuses a closed day carrying hours; the editor clears them
     // when a day is closed, so this is reached only by a malformed grid.
     return day.windows.length > 0 || day.breaks.length > 0
-      ? ['A closed day cannot carry working hours']
+      ? [say('appt.issue.closedWithHours')]
       : [];
   }
 
   const problems: string[] = [];
-  if (day.windows.length === 0) problems.push('An open day needs at least one working window');
-  if (day.windows.length > MAX_RANGES_PER_DAY) problems.push('At most six windows a day');
-  if (day.breaks.length > MAX_RANGES_PER_DAY) problems.push('At most six breaks a day');
+  if (day.windows.length === 0) problems.push(say('appt.issue.noWindow'));
+  if (day.windows.length > MAX_RANGES_PER_DAY) problems.push(say('appt.issue.tooManyWindows'));
+  if (day.breaks.length > MAX_RANGES_PER_DAY) problems.push(say('appt.issue.tooManyBreaks'));
 
-  const shape = [...rangeProblems(day.windows, 'Window'), ...rangeProblems(day.breaks, 'Break')];
+  const shape = [...rangeProblems(day.windows, 'window'), ...rangeProblems(day.breaks, 'break')];
   problems.push(...shape);
   // The relational rules compare valid ranges only, as the server's do
   // (its schema refuses a malformed range before they run).
   if (shape.length > 0) return problems;
 
-  if (overlaps(day.windows)) problems.push('Working windows on one day cannot overlap');
-  if (overlaps(day.breaks)) problems.push('Breaks cannot overlap');
+  if (overlaps(day.windows)) problems.push(say('appt.issue.windowsOverlap'));
+  if (overlaps(day.breaks)) problems.push(say('appt.issue.breaksOverlap'));
   for (const [index, pause] of day.breaks.entries()) {
     const inside = day.windows.some(
       (window) => pause.start >= window.start && pause.end <= window.end,
     );
-    if (!inside)
-      problems.push(`Break ${String(index + 1)}: a break must fall inside a working window`);
+    if (!inside) problems.push(say('appt.break.outside', { number: index + 1 }));
   }
   return problems;
 }
@@ -193,13 +202,17 @@ export function validateWeek(availability: WeeklyAvailability): WeekErrors {
     days,
     ...((SLOT_DURATIONS as readonly number[]).includes(availability.defaultDurationMin)
       ? {}
-      : { defaultDurationMin: `Choose one of ${SLOT_DURATIONS.join(', ')} minutes` }),
+      : {
+          defaultDurationMin: say('appt.issue.defaultLength', {
+            options: SLOT_DURATIONS.join(say('appointments.calendar.labelSeparator')),
+          }),
+        }),
     ...(Number.isInteger(availability.bufferMin) &&
     availability.bufferMin >= BUFFER_MIN &&
     availability.bufferMin <= BUFFER_MAX
       ? {}
       : {
-          bufferMin: `Use a whole number from ${String(BUFFER_MIN)} to ${String(BUFFER_MAX)} minutes`,
+          bufferMin: say('appt.issue.buffer', { min: BUFFER_MIN, max: BUFFER_MAX }),
         }),
   };
 }
@@ -262,10 +275,10 @@ export interface StrandedAppointment {
   readonly alreadyOutside: boolean;
 }
 
-export const STRAND_REASON_LABELS: Readonly<Record<StrandReason, string>> = {
-  'closed-day': 'The day is closed',
-  'outside-hours': 'Outside the working hours',
-  'inside-break': 'Overlaps a break',
+export const STRAND_REASON_LABEL_KEYS: Readonly<Record<StrandReason, MessageKey>> = {
+  'closed-day': 'appt.stranded.closedDay',
+  'outside-hours': 'appt.stranded.outsideHours',
+  'inside-break': 'appt.stranded.insideBreak',
 };
 
 /** `zone` when this runtime can read times in it, else `null` (the device's zone). */
@@ -386,7 +399,8 @@ export function rowsFromReport(
     .map((entry) => ({
       id: entry.id,
       dateTime: entry.dateTime,
-      patientLabel: byId.get(entry.id)?.patient.name ?? `Patient ${entry.patientId}`,
+      patientLabel:
+        byId.get(entry.id)?.patient.name ?? say('appt.stranded.patientId', { id: entry.patientId }),
       reason: uncoveredReason(entry, saved, timeZone),
       alreadyOutside: uncoveredReason(entry, previous, timeZone) !== null,
     }));

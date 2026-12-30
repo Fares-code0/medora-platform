@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Card, LinkButton } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
 
@@ -60,6 +61,7 @@ function DetailSkeleton() {
 }
 
 export function PrescriptionDetailPage() {
+  const t = useT();
   const { prescriptionId = '' } = useParams();
   const query = usePrescriptionQuery(prescriptionId);
   const navigate = useNavigate();
@@ -74,9 +76,9 @@ export function PrescriptionDetailPage() {
   const breadcrumb = (
     <Breadcrumb
       items={[
-        { label: 'Overview', href: routes.doctor.overview },
-        { label: 'Pharmacy', href: routes.doctor.pharmacy },
-        { label: query.data?.id ?? 'Prescription' },
+        { label: t('nav.overview'), href: routes.doctor.overview },
+        { label: t('nav.pharmacy'), href: routes.doctor.pharmacy },
+        { label: query.data?.id ?? t('route.prescription') },
       ]}
     />
   );
@@ -99,12 +101,12 @@ export function PrescriptionDetailPage() {
           {breadcrumb}
           <EmptyState
             icon={Pill}
-            title="Prescription not found"
+            title={t('pharmacy.detail.notFoundTitle')}
             headingLevel="h1"
-            description={`No prescription with id "${prescriptionId}" exists.`}
+            description={t('pharmacy.detail.notFoundBody', { id: prescriptionId })}
             action={
               <LinkButton href={routes.doctor.pharmacy} variant="secondary">
-                Back to pharmacy
+                {t('pharmacy.detail.back')}
               </LinkButton>
             }
           />
@@ -119,7 +121,7 @@ export function PrescriptionDetailPage() {
         <PageSections>
           {breadcrumb}
           <ErrorState
-            title="Couldn't load this prescription"
+            title={t('pharmacy.detail.loadError')}
             headingLevel="h1"
             onRetry={() => void query.refetch()}
           />

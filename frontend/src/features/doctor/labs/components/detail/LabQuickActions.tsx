@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton } from '@/components/ui';
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -42,6 +43,7 @@ export function LabQuickActions({
   onMarkReviewed?: (() => void) | undefined;
   onViewTrend?: (() => void) | undefined;
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const canReview = test.results.length > 0 && test.review === null;
   const canTrend = test.results.some((result) => result.numericValue !== null);
@@ -50,7 +52,7 @@ export function LabQuickActions({
     <>
       {canReview && onMarkReviewed !== undefined ? (
         <Button leadingIcon={CheckCheck} onClick={onMarkReviewed}>
-          Mark reviewed
+          {t('labs.action.markReviewed')}
         </Button>
       ) : null}
       <Button
@@ -58,11 +60,11 @@ export function LabQuickActions({
         leadingIcon={UserRound}
         onClick={() => navigate(routes.doctor.patient(test.patient.id))}
       >
-        View patient
+        {t('labs.action.viewPatient')}
       </Button>
       {canTrend && onViewTrend !== undefined ? (
         <Button variant="secondary" leadingIcon={LineChart} onClick={onViewTrend}>
-          View trend
+          {t('labs.action.viewTrend')}
         </Button>
       ) : null}
       {isAiAssistantAvailable() ? (
@@ -75,40 +77,40 @@ export function LabQuickActions({
           )
         }
       >
-        Ask AI
+        {t('labs.action.askAi')}
       </Button>
 ) : null}
       <Dropdown
         align="end"
-        menuLabel={`More actions for ${test.id}`}
+        menuLabel={t('labs.action.moreFor', { id: test.id })}
         entries={[
           {
             id: 'medical-record',
-            label: 'Medical record',
+            label: t('labs.action.medicalRecord'),
             icon: FolderHeart,
             onSelect: () =>
               navigate(`${routes.doctor.medicalRecords}?patient=${test.patient.id}`),
           },
           {
             id: 'prescriptions',
-            label: 'Prescriptions',
+            label: t('labs.action.prescriptions'),
             icon: Pill,
             onSelect: () => navigate(`${routes.doctor.pharmacy}?patient=${test.patient.id}`),
           },
           {
             id: 'print',
-            label: 'Print report',
+            label: t('labs.action.print'),
             icon: Printer,
             onSelect: () => printDataset(labReportDataset(test)),
           },
           {
             id: 'export-pdf',
-            label: 'Export PDF',
+            label: t('labs.action.exportPdf'),
             icon: FileDown,
             onSelect: () => exportPdf(labReportDataset(test)),
           },
         ]}
-        trigger={<IconButton icon={EllipsisVertical} aria-label="More lab actions" />}
+        trigger={<IconButton icon={EllipsisVertical} aria-label={t('labs.action.more')} />}
       />
     </>
   );

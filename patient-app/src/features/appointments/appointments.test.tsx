@@ -11,7 +11,7 @@ import {
   fixtureAppointmentService,
   resetAppointmentFixtures,
 } from './fixtures/appointment-fixtures';
-import type { AppointmentDetail } from './model/types';
+import { CANCEL_REASONS, type AppointmentDetail } from './model/types';
 
 /**
  * Appointment tests.
@@ -162,6 +162,29 @@ describe('the fixture service', () => {
     const second = await fixtureAppointmentService.list('upcoming', 2);
     const overlap = second.items.filter((item) => first.items.some((seen) => seen.id === item.id));
     expect(overlap).toEqual([]);
+  });
+
+  it('moves a visit the patient cancels from upcoming to past', async () => {
+    const ids = async (scope: 'upcoming' | 'past') =>
+      [
+        ...(await fixtureAppointmentService.list(scope)).items,
+        ...(await fixtureAppointmentService.list(scope, 2)).items,
+      ].map((item) => item.id);
+    const created = await fixtureAppointmentService.book(
+      {
+        doctorId: 'DR-1001',
+        slotId: 'SL-cancel',
+        startsAt: new Date(Date.now() + 3_600_000).toISOString(),
+        reason: 'Follow-up visit',
+      },
+      'idem-cancel',
+    );
+    expect(await ids('upcoming')).toContain(created.id);
+
+    await fixtureAppointmentService.cancel(created.id, { reasonCode: CANCEL_REASONS[0] });
+
+    expect(await ids('upcoming')).not.toContain(created.id);
+    expect(await ids('past')).toContain(created.id);
   });
 
   it('stores availableActions rather than deriving them', async () => {

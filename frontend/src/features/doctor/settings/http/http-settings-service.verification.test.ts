@@ -5,7 +5,7 @@ import { envelope, json, stubApi } from '@/test/api-stub';
 
 import { VerificationSubmitError } from '../model/settings-service';
 
-import { VERIFICATION_STORAGE_UNAVAILABLE, httpSettingsService } from './http-settings-service';
+import { httpSettingsService } from './http-settings-service';
 
 /**
  * The doctor's verification documents over HTTP (NEW-46, API §3.6a).
@@ -193,7 +193,9 @@ describe('submitting a verification document', () => {
       expiresOn: null,
     });
     await expect(submitting).rejects.toBeInstanceOf(VerificationSubmitError);
-    await expect(submitting).rejects.toThrow(VERIFICATION_STORAGE_UNAVAILABLE);
+    await expect(submitting).rejects.toThrow(
+      'No file storage is connected to this deployment, so documents cannot be uploaded yet.',
+    );
     expect(requests).toHaveLength(1);
   });
 

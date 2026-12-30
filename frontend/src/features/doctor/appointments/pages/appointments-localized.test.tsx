@@ -101,8 +101,10 @@ describe('the appointments page in Arabic', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.getByRole('button', { name: 'موعد جديد' })).toBeInTheDocument();
+    expect(screen.getAllByText('مراجعة الأدوية').length).toBeGreaterThan(0);
 
     for (const english of [
+      'Medication review',
       'Appointments',
       'List',
       'Day',

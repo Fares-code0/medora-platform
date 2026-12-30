@@ -4,10 +4,12 @@ import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Fact, FactGrid, StatusBadge } from '@/components/patterns';
 import { Card } from '@/components/ui';
+import { useT, useTx } from '@/i18n';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/dates';
 
 import { bmiFor, type CompleteRecordDraft } from '../../model/authoring';
+import { inline, visitTypeLabel } from '../../model/localize';
 import { RECORD_ALLERGY_SEVERITY_META } from '../../model/types';
 
 /**
@@ -52,6 +54,8 @@ export function RecordReviewStep({
   attachesVitals,
   persistsRecords,
 }: RecordReviewStepProps) {
+  const t = useT();
+  const tx = useTx();
   const bmi = bmiFor(draft.vitals);
   const primary = draft.diagnoses.find((diagnosis) => diagnosis.isPrimary) ?? draft.diagnoses[0];
   const hasVitals =
@@ -61,9 +65,8 @@ export function RecordReviewStep({
   return (
     <Stack gap={5}>
       {allergiesUnknown && allergies.length === 0 ? (
-        <Alert variant="warning" title="Allergies could not be checked">
-          The patient&apos;s recorded allergies could not be loaded. Check the patient&apos;s
-          chart before relying on this record.
+        <Alert variant="warning" title={t('records.review.allergiesUnknown.title')}>
+          {t('records.review.allergiesUnknown.body')}
         </Alert>
       ) : null}
 
@@ -71,7 +74,7 @@ export function RecordReviewStep({
         <Alert
           variant={allergies.some((entry) => entry.severe) ? 'error' : 'warning'}
           critical={allergies.some((entry) => entry.severe)}
-          title="Recorded allergies"
+          title={t('records.review.allergies.title')}
         >
           <div className="flex flex-wrap items-center gap-2">
             {allergies.map((entry) => (
@@ -84,42 +87,44 @@ export function RecordReviewStep({
               />
             ))}
           </div>
-          <p className="mt-2">
-            Carried from the patient&apos;s record, not from this form — this flow does not edit
-            an allergy list.
-          </p>
+          <p className="mt-2">{t('records.review.allergies.source')}</p>
         </Alert>
       ) : null}
 
-      <Card title="Encounter" headingAs="h3">
+      <Card title={t('records.new.step.visit')} headingAs="h3">
         <FactGrid>
-          <Fact label="Patient">
-            {draft.patient.name} · MRN {draft.patient.mrn}
+          <Fact label={t('appointments.column.patient')}>
+            {t('records.review.patient', {
+              name: inline(draft.patient.name),
+              mrn: inline(draft.patient.mrn),
+            })}
           </Fact>
-          <Fact label="Date">{formatDate(draft.visit.visitDate)}</Fact>
-          <Fact label="Type">{draft.visit.visitType}</Fact>
-          <Fact label="Department">{draft.visit.department}</Fact>
+          <Fact label={t('records.review.date')}>{formatDate(draft.visit.visitDate)}</Fact>
+          <Fact label={t('records.review.type')}>{visitTypeLabel(t, draft.visit.visitType)}</Fact>
+          <Fact label={t('appointments.column.department')}>{draft.visit.department}</Fact>
         </FactGrid>
-        <ReviewLabel className="mt-3">Chief complaint</ReviewLabel>
+        <ReviewLabel className="mt-3">{t('records.field.chiefComplaint')}</ReviewLabel>
         <p className="mt-1 text-body-sm text-text-primary">{draft.chiefComplaint}</p>
-        <ReviewLabel className="mt-3">History of present illness</ReviewLabel>
+        <ReviewLabel className="mt-3">{t('records.field.history')}</ReviewLabel>
         <p className="mt-1 whitespace-pre-wrap text-body-sm text-text-primary">
           {draft.historyOfPresentIllness}
         </p>
-        <ReviewLabel className="mt-3">Physical examination</ReviewLabel>
+        <ReviewLabel className="mt-3">{t('records.field.examination')}</ReviewLabel>
         <p className="mt-1 whitespace-pre-wrap text-body-sm text-text-primary">
           {draft.physicalExamination}
         </p>
       </Card>
 
-      <Card title="Clinical" headingAs="h3">
-        <ReviewLabel>Diagnoses</ReviewLabel>
+      <Card title={t('records.new.step.clinical')} headingAs="h3">
+        <ReviewLabel>{t('records.field.diagnoses')}</ReviewLabel>
         <ul className="mt-1 flex flex-col gap-1">
           {draft.diagnoses.map((diagnosis) => (
             <li key={diagnosis.code} className="text-body-sm text-text-primary">
               <span className="font-mono">{diagnosis.code}</span> — {diagnosis.label}
               {diagnosis.code === primary?.code ? (
-                <span className="ms-2 text-caption text-text-tertiary">primary</span>
+                <span className="ms-2 text-caption text-text-tertiary">
+                  {t('records.review.primary')}
+                </span>
               ) : null}
             </li>
           ))}
@@ -127,55 +132,80 @@ export function RecordReviewStep({
 
         {attachesVitals ? (
           <>
-            <ReviewLabel className="mt-4">Vitals</ReviewLabel>
+            <ReviewLabel className="mt-4">{t('records.field.vitals')}</ReviewLabel>
             {hasVitals ? (
               <FactGrid className="mt-1">
                 {draft.vitals.bloodPressure.trim() !== '' ? (
-                  <Fact label="Blood pressure">{draft.vitals.bloodPressure}</Fact>
+                  <Fact label={t('records.vitals.bloodPressure')}>
+                    <span dir="ltr">{draft.vitals.bloodPressure}</span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.heartRateBpm !== null ? (
-                  <Fact label="Heart rate">{draft.vitals.heartRateBpm} bpm</Fact>
+                  <Fact label={t('records.vitals.heartRate')}>
+                    <span dir="ltr">
+                      {draft.vitals.heartRateBpm} bpm
+                    </span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.temperatureC !== null ? (
-                  <Fact label="Temperature">{draft.vitals.temperatureC} °C</Fact>
+                  <Fact label={t('records.vitals.temperature')}>
+                    <span dir="ltr">
+                      {draft.vitals.temperatureC} °C
+                    </span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.respiratoryRate !== null ? (
-                  <Fact label="Respiratory rate">{draft.vitals.respiratoryRate} /min</Fact>
+                  <Fact label={t('records.vitals.respiratoryRate')}>
+                    <span dir="ltr">
+                      {draft.vitals.respiratoryRate} /min
+                    </span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.oxygenSaturation !== null ? (
-                  <Fact label="Oxygen saturation">{draft.vitals.oxygenSaturation} %</Fact>
+                  <Fact label={t('records.vitals.oxygenSaturation')}>
+                    <span dir="ltr">
+                      {draft.vitals.oxygenSaturation} %
+                    </span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.weightKg !== null ? (
-                  <Fact label="Weight">{draft.vitals.weightKg} kg</Fact>
+                  <Fact label={t('records.vitals.weight')}>
+                    <span dir="ltr">
+                      {draft.vitals.weightKg} kg
+                    </span>
+                  </Fact>
                 ) : null}
                 {draft.vitals.heightCm !== null ? (
-                  <Fact label="Height">{draft.vitals.heightCm} cm</Fact>
+                  <Fact label={t('records.vitals.height')}>
+                    <span dir="ltr">
+                      {draft.vitals.heightCm} cm
+                    </span>
+                  </Fact>
                 ) : null}
-                {bmi !== null ? <Fact label="BMI (calculated)">{bmi}</Fact> : null}
+                {bmi !== null ? <Fact label={t('records.vitals.bmiCalculated')}>{bmi}</Fact> : null}
               </FactGrid>
             ) : (
               <p className="mt-1 text-body-sm text-text-secondary">
-                None recorded for this encounter.
+                {t('records.review.noVitals')}
               </p>
             )}
           </>
         ) : null}
       </Card>
 
-      <Card title="Clinical note" headingAs="h3" subtitle={draft.note.title}>
+      <Card title={t('records.new.note.heading')} headingAs="h3" subtitle={draft.note.title}>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status="awaiting" label="Will be created unsigned" />
+          <StatusBadge status="awaiting" label={t('records.review.unsigned')} />
         </div>
         <p className="mt-3 whitespace-pre-wrap text-body-sm text-text-primary">{draft.note.body}</p>
       </Card>
 
-      <Alert variant="info" title="What happens when you create this record">
-        The encounter is created as a <strong>draft</strong> with this note{' '}
-        <strong>unsigned</strong>. Signing is a separate act on the record itself, and only you can
-        sign your own note.{' '}
-        {persistsRecords
-          ? 'It is saved to the patient’s chart when you create it.'
-          : 'Nothing is transmitted: no records system is connected, so the record lives in this browser session.'}
+      <Alert variant="info" title={t('records.review.next.title')}>
+        {tx('records.review.next.body', {
+          draft: <strong>{t('records.review.next.draft')}</strong>,
+          unsigned: <strong>{t('records.review.next.unsigned')}</strong>,
+        })}{' '}
+        {t(persistsRecords ? 'records.review.next.persisted' : 'records.review.next.session')}
       </Alert>
     </Stack>
   );

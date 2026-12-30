@@ -14,7 +14,7 @@ import { useT } from '@/i18n';
 export interface ReasonDialogProps {
   open: boolean;
   title: string;
-  /** Consequence line, e.g. "The patient will be notified immediately." */
+  /** Consequence line, e.g. what the patient is told. */
   consequence: string;
   confirmLabel: string;
   reasonOptions: readonly string[];

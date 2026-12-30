@@ -1,4 +1,5 @@
 import type { ActiveFilter } from '@/components/patterns';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { isolate, type TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
@@ -71,7 +72,7 @@ export function toActiveFilterChips(
   if (filters.visitType) {
     chips.push({
       id: 'visitType',
-      label: t('appointments.filterChip.visitType', { value: isolate(filters.visitType) }),
+      label: t('appointments.filterChip.visitType', { value: isolate(visitTypeLabel(t, filters.visitType)) }),
     });
   }
   if (filters.priority) {

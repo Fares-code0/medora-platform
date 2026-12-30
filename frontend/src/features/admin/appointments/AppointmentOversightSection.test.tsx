@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LocaleProvider, LocaleSwitcher, setFormatLocale } from '@/i18n';
+import { LocaleProvider, LocaleSwitcher, loadCatalogue, setFormatLocale } from '@/i18n';
+import { setPreference } from '@/services/preferences';
 import type { Permission } from '@/types/auth';
 
 import { PhiAccessProvider } from '../phi';
@@ -292,7 +293,9 @@ describe('the status filter', () => {
     );
     await screen.findByText('APT-2401');
 
-    const filter = () => screen.getByRole('combobox', { name: 'Filter by status' });
+    // The control's own name is translated too, so it is found by either.
+    const filter = () =>
+      screen.getByRole('combobox', { name: /^(Filter by status|تصفية حسب الحالة)$/ });
     expect(filter()).toHaveTextContent('All statuses');
 
     await user.click(screen.getByRole('combobox', { name: 'Language' }));
@@ -308,5 +311,47 @@ describe('the status filter', () => {
     expect(labels).toContain('بانتظار المريض');
     expect(labels).not.toContain('Pending');
     expect(labels).not.toContain('All statuses');
+
+    // The table, its flags and ages, and the heatmap: none of it stays English.
+    await user.keyboard('{Escape}');
+    for (const header of ['المدة في الحالة', 'العلامات']) {
+      expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Age in state')).not.toBeInTheDocument();
+    expect(screen.getAllByText('طال انتظاره').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Stuck pending')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+ [dh]( \d+ (h|min))?$/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'الخريطة الحرارية' }));
+    expect(screen.queryByText('Utilization')).not.toBeInTheDocument();
+  });
+
+  it('shows the cancellation dialog in Arabic, warning and message included', async () => {
+    granted.push('appointments.cancelAdministratively');
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <LocaleProvider>
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <PhiAccessProvider>
+              <AppointmentOversightSection />
+            </PhiAccessProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </LocaleProvider>,
+    );
+    await screen.findByText('APT-2401');
+
+    await user.click(screen.getByRole('button', { name: 'إجراءات APT-2401' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إلغاء إداري' }));
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'إلغاء APT-2401 نيابةً عن العيادة؟',
+    });
+    expect(within(dialog).getByRole('radio', { name: /الطبيب غير متاح/ })).toBeChecked();
+    expect(within(dialog).queryByText('Doctor unavailable')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'إلغاء الموعد وإخطار المريض' }));
+    expect(within(dialog).getByText('يجب كتابة السبب.')).toBeInTheDocument();
   });
 });

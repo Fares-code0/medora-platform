@@ -1,4 +1,5 @@
 import { FlowStepper } from '@/components/patterns';
+import { useT } from '@/i18n';
 
 import { RECORD_STEPS, type RecordStepId } from '../../model/authoring';
 
@@ -17,5 +18,11 @@ export interface RecordStepperProps {
 }
 
 export function RecordStepper(props: RecordStepperProps) {
-  return <FlowStepper steps={RECORD_STEPS} ariaLabel="Record steps" {...props} />;
+  const t = useT();
+  const steps = RECORD_STEPS.map((step) => ({
+    id: step.id,
+    label: t(step.labelKey),
+    caption: t(step.captionKey),
+  }));
+  return <FlowStepper steps={steps} ariaLabel={t('records.new.steps')} {...props} />;
 }

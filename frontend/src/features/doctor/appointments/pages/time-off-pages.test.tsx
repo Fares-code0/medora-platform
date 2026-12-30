@@ -348,6 +348,7 @@ describe('BlockTimeOffPage', () => {
       resolved: ['APT-1'],
       skipped: [{ id: 'APT-2', reason: 'scheduled → awaiting-patient is not allowed' }],
       withoutNotice: ['APT-1'],
+      clinicNotice: [],
     });
     vi.spyOn(timeOffService, 'listBlocks').mockResolvedValue([CREATED.block]);
     const router = await openForm();
@@ -359,7 +360,7 @@ describe('BlockTimeOffPage', () => {
     ).toBeInTheDocument();
     expect(resolve).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('radio', { name: /Cancel with an apology/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /Cancel the appointments/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Apply to 2 appointments' }));
 
     await waitFor(() => {
@@ -378,12 +379,16 @@ describe('BlockTimeOffPage', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(routes.doctor.upcomingTimeOff));
   });
 
-  it('claims no notice where none is sent, and keeps the patients to contact on screen (#449)', async () => {
+  it('a handover: says who at the clinic the notice is for, who was not told, and to call if it is soon (#449)', async () => {
     vi.spyOn(timeOffService, 'createBlock').mockResolvedValue(CREATED);
     vi.spyOn(timeOffService, 'resolve').mockResolvedValue({
       resolved: ['APT-1', 'APT-2'],
       skipped: [],
       withoutNotice: ['APT-1', 'APT-2'],
+      clinicNotice: [
+        { id: 'APT-1', to: 'reception' },
+        { id: 'APT-2', to: 'nobody' },
+      ],
     });
     const router = await openForm();
     await userEvent.click(screen.getByRole('button', { name: 'Block time' }));
@@ -393,21 +398,49 @@ describe('BlockTimeOffPage', () => {
       { name: /Record that a colleague is needed/ },
       LOAD,
     );
-    expect(screen.getByText(/Medora tells nobody/)).toBeInTheDocument();
-    expect(screen.queryByText(/are notified|is told/)).not.toBeInTheDocument();
+    expect(screen.getByText(/without your reason/)).toBeInTheDocument();
     await userEvent.click(handover);
     await userEvent.click(screen.getByRole('button', { name: 'Apply to 2 appointments' }));
 
     expect(
-      await screen.findByText(
-        'Patients of 2 appointments have not been told — contact them',
-        undefined,
-        LOAD,
-      ),
+      await screen.findByText('Handover requested for 2 appointments', undefined, LOAD),
     ).toBeInTheDocument();
-    expect(screen.getByText('APT-1')).toBeInTheDocument();
-    expect(screen.queryByText(/skipped/)).not.toBeInTheDocument();
+    expect(screen.getByText('Notice queued for reception: 1')).toBeInTheDocument();
+    expect(screen.queryByText(/Hospital Admin/)).not.toBeInTheDocument();
+    expect(screen.getByText(/The patients have not been told/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Nobody at the clinic could be told about 1 appointment — contact the clinic'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('APT-2')).toBeInTheDocument();
+    expect(screen.queryByText('APT-1')).not.toBeInTheDocument();
+    expect(screen.getByText(/call reception now/)).toBeInTheDocument();
+    expect(screen.queryByText(/patient notice queued/)).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe(routes.doctor.blockTimeOff);
+  });
+
+  it('a handover without a reception account says that the Hospital Admin gets the notice (N1)', async () => {
+    vi.spyOn(timeOffService, 'createBlock').mockResolvedValue(CREATED);
+    vi.spyOn(timeOffService, 'resolve').mockResolvedValue({
+      resolved: ['APT-1', 'APT-2'],
+      skipped: [],
+      withoutNotice: ['APT-1', 'APT-2'],
+      clinicNotice: [
+        { id: 'APT-1', to: 'hospital-admin' },
+        { id: 'APT-2', to: 'hospital-admin' },
+      ],
+    });
+    await openForm();
+    await userEvent.click(screen.getByRole('button', { name: 'Block time' }));
+    await userEvent.click(
+      await screen.findByRole('radio', { name: /Record that a colleague is needed/ }, LOAD),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Apply to 2 appointments' }));
+
+    expect(
+      await screen.findByText(/notice is queued for the Hospital Admin: 2/, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/queued for reception/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could be told/)).not.toBeInTheDocument();
   });
 
   it('sends nothing when the doctor leaves the appointments for now', async () => {
@@ -627,7 +660,7 @@ describe('Upcoming Time Off — recovering an interrupted follow-up', () => {
     const preview = vi.spyOn(timeOffService, 'previewImpact').mockResolvedValue(CREATED.impacted);
     const resolve = vi
       .spyOn(timeOffService, 'resolve')
-      .mockResolvedValue({ resolved: ['APT-1', 'APT-2'], skipped: [], withoutNotice: [] });
+      .mockResolvedValue({ resolved: ['APT-1', 'APT-2'], skipped: [], withoutNotice: [], clinicNotice: [] });
     renderAt(routes.doctor.upcomingTimeOff);
 
     await userEvent.click(
@@ -638,7 +671,7 @@ describe('Upcoming Time Off — recovering an interrupted follow-up', () => {
     ).toBeInTheDocument();
     expect(preview).toHaveBeenCalledWith(CREATED.block);
 
-    await userEvent.click(screen.getByRole('radio', { name: /Cancel with an apology/ }));
+    await userEvent.click(screen.getByRole('radio', { name: /Cancel the appointments/ }));
     const notify = screen.getByRole('button', { name: 'Apply to 2 appointments' });
     await userEvent.click(notify);
     fireEvent.click(notify);

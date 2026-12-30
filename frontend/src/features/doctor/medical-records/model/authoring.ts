@@ -1,4 +1,5 @@
 import type { Patient } from '@/features/shared-domain/patient-identity';
+import type { MessageKey } from '@/i18n';
 
 import { DIAGNOSES, type RecordDiagnosis, type RecordPatientSnapshot } from './types';
 
@@ -18,15 +19,31 @@ export type RecordStepId = 'patient' | 'visit' | 'clinical' | 'review';
 
 export interface RecordStepMeta {
   readonly id: RecordStepId;
-  readonly label: string;
-  readonly caption: string;
+  readonly labelKey: MessageKey;
+  readonly captionKey: MessageKey;
 }
 
 export const RECORD_STEPS: readonly RecordStepMeta[] = [
-  { id: 'patient', label: 'Patient', caption: 'Who was seen?' },
-  { id: 'visit', label: 'Encounter', caption: 'Date, type, department, and findings.' },
-  { id: 'clinical', label: 'Clinical', caption: 'Vitals, diagnoses, and the note.' },
-  { id: 'review', label: 'Review & sign', caption: 'Check it, then sign the note.' },
+  {
+    id: 'patient',
+    labelKey: 'records.new.step.patient',
+    captionKey: 'records.new.step.patient.caption',
+  },
+  {
+    id: 'visit',
+    labelKey: 'records.new.step.visit',
+    captionKey: 'records.new.step.visit.caption',
+  },
+  {
+    id: 'clinical',
+    labelKey: 'records.new.step.clinical',
+    captionKey: 'records.new.step.clinical.caption',
+  },
+  {
+    id: 'review',
+    labelKey: 'records.new.step.review',
+    captionKey: 'records.new.step.review.caption',
+  },
 ];
 
 export const RECORD_STEP_IDS: readonly RecordStepId[] = RECORD_STEPS.map((step) => step.id);
@@ -82,15 +99,20 @@ export const EMPTY_VITALS: DraftVitals = {
  * comment; the clinical reading is the doctor's, not the form's.
  */
 export const VITALS_BOUNDS = {
-  heartRateBpm: { min: 20, max: 300, label: 'Heart rate', unit: 'bpm' },
-  temperatureC: { min: 25, max: 45, label: 'Temperature', unit: '°C' },
-  respiratoryRate: { min: 4, max: 80, label: 'Respiratory rate', unit: '/min' },
-  oxygenSaturation: { min: 40, max: 100, label: 'Oxygen saturation', unit: '%' },
-  weightKg: { min: 1, max: 400, label: 'Weight', unit: 'kg' },
-  heightCm: { min: 30, max: 250, label: 'Height', unit: 'cm' },
+  heartRateBpm: { min: 20, max: 300, labelKey: 'records.vitals.heartRate', unit: 'bpm' },
+  temperatureC: { min: 25, max: 45, labelKey: 'records.vitals.temperature', unit: '°C' },
+  respiratoryRate: { min: 4, max: 80, labelKey: 'records.vitals.respiratoryRate', unit: '/min' },
+  oxygenSaturation: { min: 40, max: 100, labelKey: 'records.vitals.oxygenSaturation', unit: '%' },
+  weightKg: { min: 1, max: 400, labelKey: 'records.vitals.weight', unit: 'kg' },
+  heightCm: { min: 30, max: 250, labelKey: 'records.vitals.height', unit: 'cm' },
 } as const satisfies Record<
   keyof Omit<DraftVitals, 'bloodPressure'>,
-  { readonly min: number; readonly max: number; readonly label: string; readonly unit: string }
+  {
+    readonly min: number;
+    readonly max: number;
+    readonly labelKey: MessageKey;
+    readonly unit: string;
+  }
 >;
 
 export type VitalsField = keyof typeof VITALS_BOUNDS;

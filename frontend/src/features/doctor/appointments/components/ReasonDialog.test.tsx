@@ -30,7 +30,7 @@ function renderDialog(overrides: Partial<ReasonDialogProps> = {}) {
   const props: ReasonDialogProps = {
     open: true,
     title: 'Cancel APT-1042?',
-    consequence: 'Layla Haddad will be notified immediately with the reason.',
+    consequence: 'Layla Haddad gets a notice without the reason.',
     confirmLabel: 'Cancel appointment',
     reasonOptions: REASONS,
     loading: false,
@@ -53,7 +53,7 @@ describe('ReasonDialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Cancel APT-1042?' });
     expect(dialog).toHaveAccessibleDescription(
-      'Layla Haddad will be notified immediately with the reason.',
+      'Layla Haddad gets a notice without the reason.',
     );
     expect(within(dialog).getByRole('combobox', { name: /Reason/ })).toHaveAttribute(
       'aria-required',

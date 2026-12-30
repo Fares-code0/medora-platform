@@ -1,6 +1,7 @@
 import { EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Drawer } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import { useMonographQuery } from '../../api/usePrescriptionsQuery';
 import type { MedicationMonograph, MedicationSpec } from '../../model/catalogue';
@@ -22,31 +23,36 @@ export interface MonographDrawerProps {
 
 type SectionKey = keyof Omit<MedicationMonograph, 'medicationId' | 'name' | 'genericName'>;
 
-const SECTIONS: readonly { readonly key: SectionKey; readonly label: string }[] = [
-  { key: 'indications', label: 'Indications' },
-  { key: 'contraindications', label: 'Contraindications' },
-  { key: 'standardDosing', label: 'Standard dosing' },
-  { key: 'warnings', label: 'Warnings' },
-  { key: 'sideEffects', label: 'Side effects' },
-  { key: 'pregnancyCategory', label: 'Pregnancy category' },
+const SECTIONS: readonly { readonly key: SectionKey; readonly labelKey: MessageKey }[] = [
+  { key: 'indications', labelKey: 'pharmacy.monograph.indications' },
+  { key: 'contraindications', labelKey: 'pharmacy.monograph.contraindications' },
+  { key: 'standardDosing', labelKey: 'pharmacy.monograph.standardDosing' },
+  { key: 'warnings', labelKey: 'pharmacy.monograph.warnings' },
+  { key: 'sideEffects', labelKey: 'pharmacy.monograph.sideEffects' },
+  { key: 'pregnancyCategory', labelKey: 'pharmacy.monograph.pregnancyCategory' },
 ];
 
 export function MonographDrawer({ medication, onClose }: MonographDrawerProps) {
+  const t = useT();
   const query = useMonographQuery(medication?.id ?? null);
 
   return (
     <Drawer
       open={medication !== null}
       onClose={onClose}
-      title={medication === null ? 'Monograph' : `${medication.name} — monograph`}
+      title={
+        medication === null
+          ? t('pharmacy.monograph.title')
+          : t('pharmacy.monograph.titleFor', { name: medication.name })
+      }
       footer={
         <Button variant="ghost" onClick={onClose}>
-          Close
+          {t('ui.close')}
         </Button>
       }
     >
       {medication === null ? null : query.isPending ? (
-        <Stack gap={3} aria-busy="true" aria-label="Loading monograph">
+        <Stack gap={3} aria-busy="true" aria-label={t('pharmacy.monograph.loading')}>
           <Skeleton className="h-5 w-1/3" />
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-5 w-1/3" />
@@ -54,15 +60,18 @@ export function MonographDrawer({ medication, onClose }: MonographDrawerProps) {
         </Stack>
       ) : query.isError ? (
         <ErrorState
-          title="Couldn't load the monograph"
+          title={t('pharmacy.monograph.loadError')}
           error={query.error}
           onRetry={() => void query.refetch()}
           headingLevel="h3"
         />
       ) : query.data === null ? (
         <EmptyState
-          title="No monograph on file"
-          description={`The formulary holds no prescribing reference for ${medication.name} (${medication.genericName}).`}
+          title={t('pharmacy.monograph.emptyTitle')}
+          description={t('pharmacy.monograph.emptyBody', {
+            name: medication.name,
+            genericName: medication.genericName,
+          })}
           headingLevel="h3"
         />
       ) : (
@@ -73,18 +82,21 @@ export function MonographDrawer({ medication, onClose }: MonographDrawerProps) {
 }
 
 function MonographSections({ monograph }: { monograph: MedicationMonograph }) {
+  const t = useT();
   return (
     <Stack gap={4}>
       <p className="text-body-sm text-text-secondary">
-        {monograph.name} ({monograph.genericName}) · prescribing reference from the clinic
-        formulary.
+        {t('pharmacy.monograph.source', {
+          name: monograph.name,
+          genericName: monograph.genericName,
+        })}
       </p>
       <dl className="space-y-4">
-        {SECTIONS.map(({ key, label }) => {
+        {SECTIONS.map(({ key, labelKey }) => {
           const value = monograph[key];
           return (
             <div key={key}>
-              <dt className="text-body-sm font-semibold text-text-primary">{label}</dt>
+              <dt className="text-body-sm font-semibold text-text-primary">{t(labelKey)}</dt>
               <dd
                 className={
                   value === null
@@ -92,7 +104,7 @@ function MonographSections({ monograph }: { monograph: MedicationMonograph }) {
                     : 'mt-1 whitespace-pre-line text-body-sm text-text-primary'
                 }
               >
-                {value ?? 'Not recorded in the formulary.'}
+                {value ?? t('pharmacy.monograph.notRecorded')}
               </dd>
             </div>
           );

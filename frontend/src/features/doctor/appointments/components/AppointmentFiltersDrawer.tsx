@@ -1,5 +1,6 @@
 import { Stack } from '@/components/layout';
 import { Button, Checkbox, Drawer, Input, Select, type SelectOption } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 
 import { isValidDateKey } from '../model/calendar';
@@ -111,7 +112,7 @@ export function AppointmentFiltersDrawer({
           label={t('appointments.column.visitType')}
           options={withAll(
             t('appointments.filters.allTypes'),
-            VISIT_TYPES.map((type) => ({ value: type, label: type })),
+            VISIT_TYPES.map((type) => ({ value: type, label: visitTypeLabel(t, type) })),
           )}
           {...bindSelect('visitType')}
         />

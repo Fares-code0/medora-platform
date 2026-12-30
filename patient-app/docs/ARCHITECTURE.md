@@ -154,8 +154,9 @@ Two of those rows carry a caveat the single word "live" would hide:
   requested slot is not held, until then (ADR-049, ADR-033 Q2 = R-B).
 - **`hospitals`** is hospital discovery (`GET /patient/hospitals` and
   `/{id}`) and is what the Discover tab's "where" entry opens; the older
-  single-clinic `clinic` feature remains behind `unavailableService` and is no
-  longer linked from Discover.
+  single-clinic `clinic` feature remains behind `unavailableService` with no way
+  in (`medora://clinic` opens the hospital list), kept for the hours, closures and
+  website the hospital page cannot show yet.
 - **`health`** is the patient-facing information layer only (ADR-050): test
   **status** (`GET /me/lab-orders`) and the insurance on file
   (`GET /me/insurance`). It is live in those two methods and refuses by name in

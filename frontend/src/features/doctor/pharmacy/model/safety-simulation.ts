@@ -1,3 +1,5 @@
+import { formatLocale, translate, type MessageKey } from '@/i18n';
+
 import type { SafetyCheckRunner } from './safety-check';
 
 /**
@@ -17,11 +19,11 @@ import type { SafetyCheckRunner } from './safety-check';
 
 export type SafetySimulation = 'error' | 'timeout' | 'slow' | 'unreadable';
 
-export const SAFETY_SIMULATION_LABEL: Record<SafetySimulation, string> = {
-  error: 'Simulated failure: the interaction check rejects.',
-  timeout: 'Simulated failure: the interaction check never answers.',
-  slow: 'Simulated latency: the interaction check answers slowly.',
-  unreadable: 'Simulated failure: the interaction check answers with a result that cannot be read.',
+export const SAFETY_SIMULATION_KEY: Record<SafetySimulation, MessageKey> = {
+  error: 'pharmacy.simulation.error',
+  timeout: 'pharmacy.simulation.timeout',
+  slow: 'pharmacy.simulation.slow',
+  unreadable: 'pharmacy.simulation.unreadable',
 };
 
 const SIMULATIONS: readonly SafetySimulation[] = ['error', 'timeout', 'slow', 'unreadable'];
@@ -39,7 +41,7 @@ export function simulateSafetyRunner(
   return async (subject, signal) => {
     switch (simulation) {
       case 'error':
-        throw new Error('Interaction service unavailable (simulated).');
+        throw new Error(translate(formatLocale(), 'pharmacy.simulation.unavailable'));
       case 'timeout':
         // Resolves only on abort, which `runSafetyCheck`'s timer triggers.
         return new Promise<never>((_resolve, reject) => {

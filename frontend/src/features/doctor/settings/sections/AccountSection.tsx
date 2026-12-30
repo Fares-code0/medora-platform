@@ -9,6 +9,8 @@ import { useAuth, useToast } from '@/app/providers';
 import { Grid } from '@/components/layout';
 import { PasswordStrengthMeter } from '@/components/patterns';
 import { Button, Input, PasswordInput } from '@/components/ui';
+import { translateIfKey, useT } from '@/i18n';
+import { PASSWORD_MIN_LENGTH } from '@/utils/password';
 
 import { useChangePasswordMutation, useSaveAccountMutation } from '../api/useSettingsQueries';
 import { SettingsCard } from '../components/SettingsCard';
@@ -17,6 +19,7 @@ import { isPasswordLockout } from '../model/password-lockout';
 import { CurrentPasswordError } from '../model/settings-service';
 import type { SettingsDocument } from '../model/types';
 import {
+  FIELD_MAX_LENGTH,
   accountSchema,
   passwordSchema,
   type AccountFormValues,
@@ -41,6 +44,7 @@ export function AccountSection({ document }: { document: SettingsDocument }) {
 }
 
 function AccountDetails({ document }: { document: SettingsDocument }) {
+  const t = useT();
   const { toast } = useToast();
   const saveAccount = useSaveAccountMutation();
   const {
@@ -78,12 +82,12 @@ function AccountDetails({ document }: { document: SettingsDocument }) {
 
   const onSubmit = handleSubmit((values) => {
     saveAccount.mutate(values, {
-      onSuccess: () => toast({ variant: 'success', title: 'Account updated' }),
+      onSuccess: () => toast({ variant: 'success', title: t('settings.account.updated') }),
       onError: () =>
         toast({
           variant: 'error',
-          title: 'Could not update account',
-          description: 'Please try again.',
+          title: t('settings.account.updateFailed'),
+          description: t('settings.tryAgain'),
         }),
     });
   });
@@ -91,13 +95,13 @@ function AccountDetails({ document }: { document: SettingsDocument }) {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate>
       <SettingsCard
-        title="Account details"
-        description="Your sign-in email, username, and contact number."
+        title={t('settings.account.details')}
+        description={t('settings.account.detailsBody')}
         icon={UserRoundCog}
       >
         <Grid columns={{ base: 1, md: 2 }} gap={4}>
           <Input
-            label="Email address"
+            label={t('common.email')}
             type="email"
             leadingIcon={Mail}
             required
@@ -105,23 +109,25 @@ function AccountDetails({ document }: { document: SettingsDocument }) {
             helperText={
               settingsService.capabilities.emailEditable
                 ? undefined
-                : 'Your sign-in email is changed by an administrator.'
+                : t('settings.account.emailLocked')
             }
-            error={errors.email?.message}
+            error={translateIfKey(t, errors.email?.message)}
             {...register('email')}
           />
           <Input
-            label="Username"
+            label={t('settings.account.username')}
             leadingIcon={AtSign}
             required
-            error={errors.username?.message}
+            error={translateIfKey(t, errors.username?.message, {
+              count: FIELD_MAX_LENGTH.username,
+            })}
             {...register('username')}
           />
           <Input
-            label="Phone number"
+            label={t('signup.phone')}
             leadingIcon={Phone}
             required
-            error={errors.phone?.message}
+            error={translateIfKey(t, errors.phone?.message, { count: FIELD_MAX_LENGTH.phone })}
             {...register('phone')}
           />
         </Grid>
@@ -136,14 +142,8 @@ function AccountDetails({ document }: { document: SettingsDocument }) {
   );
 }
 
-/** What the server's 429 on `/me/password` means for the person at the screen. */
-const SESSION_ENDED_BY_LOCKOUT = {
-  title: 'Too many incorrect passwords',
-  description:
-    'Your account is temporarily locked and you have been signed out. Sign in again once the lock has passed.',
-} as const;
-
 function PasswordChange() {
+  const t = useT();
   const { toast } = useToast();
   const { logout } = useAuth();
   const changePassword = useChangePasswordMutation();
@@ -174,10 +174,10 @@ function PasswordChange() {
       await changePassword.mutateAsync({ current: values.current, next: values.next });
       reset({ current: '', next: '', confirm: '' });
       setSucceeded(true);
-      toast({ variant: 'success', title: 'Password changed' });
+      toast({ variant: 'success', title: t('settings.account.passwordChanged') });
     } catch (error) {
       if (error instanceof CurrentPasswordError) {
-        setError('current', { message: 'Current password is incorrect' });
+        setError('current', { message: 'settings.account.currentIncorrect' });
       } else if (isPasswordLockout(error)) {
         // The guess that reached the sign-in lockout, or any attempt while
         // the account is locked: the server has locked the account and ended
@@ -189,12 +189,16 @@ function PasswordChange() {
         await logout();
         // After, not before: ending the session clears the toasts on screen,
         // and this one has to reach the sign-in page.
-        toast({ variant: 'error', ...SESSION_ENDED_BY_LOCKOUT });
+        toast({
+          variant: 'error',
+          title: t('settings.account.lockedOut'),
+          description: t('settings.account.lockedOutBody'),
+        });
       } else {
         toast({
           variant: 'error',
-          title: 'Could not change password',
-          description: writeRefusal(error) ?? 'Please try again.',
+          title: t('settings.account.passwordFailed'),
+          description: writeRefusal(error) ?? t('settings.tryAgain'),
         });
       }
     }
@@ -203,36 +207,36 @@ function PasswordChange() {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate>
       <SettingsCard
-        title="Password"
-        description="Choose a strong password you don't use elsewhere."
+        title={t('common.password')}
+        description={t('settings.account.passwordBody')}
         icon={KeyRound}
       >
         {succeeded ? (
           <div className="mb-4 flex items-center gap-2 rounded-surface border border-success-subtle bg-success-subtle px-3 py-2 text-body-sm text-success">
             <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-            Your password was updated.
+            {t('settings.account.passwordUpdated')}
           </div>
         ) : null}
         <div className="grid max-w-md grid-cols-1 gap-4">
           <PasswordInput
-            label="Current password"
+            label={t('settings.account.currentPassword')}
             autoComplete="current-password"
-            error={errors.current?.message}
+            error={translateIfKey(t, errors.current?.message)}
             {...register('current')}
           />
           <div>
             <PasswordInput
-              label="New password"
+              label={t('reset.newPassword')}
               autoComplete="new-password"
-              error={errors.next?.message}
+              error={translateIfKey(t, errors.next?.message, { count: PASSWORD_MIN_LENGTH })}
               {...register('next')}
             />
             <PasswordStrengthMeter password={nextPassword} />
           </div>
           <PasswordInput
-            label="Confirm new password"
+            label={t('settings.account.confirmPassword')}
             autoComplete="new-password"
-            error={errors.confirm?.message}
+            error={translateIfKey(t, errors.confirm?.message)}
             {...register('confirm')}
           />
           <div>
@@ -241,7 +245,7 @@ function PasswordChange() {
               loading={isSubmitting}
               className="h-auto min-h-8 max-w-full whitespace-normal"
             >
-              Update password
+              {t('settings.account.updatePassword')}
             </Button>
           </div>
         </div>

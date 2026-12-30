@@ -1,6 +1,7 @@
 import { CalendarRange } from 'lucide-react';
 
 import { Tooltip } from '@/components/ui';
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { Overline, Panel } from '../components/primitives';
@@ -50,6 +51,11 @@ const INTENSITY_STEPS: readonly { readonly upTo: number; readonly className: str
   { upTo: Infinity, className: 'bg-primary text-text-inverse' },
 ];
 
+/** `Mon` … `Sun` in the active language; 1 January 2024 was a Monday. */
+function weekdayLabel(index: number): string {
+  return formatDateWith(new Date(2024, 0, 1 + index), { weekday: 'short' });
+}
+
 function intensityClasses(intensity: number): string {
   return (
     INTENSITY_STEPS.find((step) => intensity <= step.upTo)?.className ??
@@ -64,13 +70,14 @@ export function UtilizationHeatmap({
   /** The hospital's zone, or `null` for this device's. */
   timeZone: string | null;
 }) {
+  const t = useT();
   const { cells, peak, total } = buildHeatmap(appointments, timeZone);
 
   if (total < HEATMAP_MIN_APPOINTMENTS) {
     return (
-      <Panel title="Utilization" icon={CalendarRange} tone="info">
+      <Panel title={t('oversight.heatmap.title')} icon={CalendarRange} tone="info">
         <p className="py-6 text-center text-body-sm text-text-secondary">
-          Not enough data for this range.
+          {t('oversight.heatmap.empty')}
         </p>
       </Panel>
     );
@@ -78,17 +85,20 @@ export function UtilizationHeatmap({
 
   return (
     <Panel
-      title="Utilization"
-      description={`Appointments per hour · busiest slot holds ${String(peak)}`}
+      title={t('oversight.heatmap.title')}
+      description={t('oversight.heatmap.description', { peak })}
       icon={CalendarRange}
       tone="info"
     >
       <div className="overflow-x-auto">
-        <table className="w-full border-separate border-spacing-1" aria-label="Hourly utilization by weekday">
+        <table
+          className="w-full border-separate border-spacing-1"
+          aria-label={t('oversight.heatmap.table')}
+        >
           <thead>
             <tr>
               <th scope="col" className="w-12 text-start">
-                <span className="sr-only">Weekday</span>
+                <span className="sr-only">{t('oversight.heatmap.weekday')}</span>
               </th>
               {HEATMAP_HOURS.map((hour) => (
                 <th key={hour} scope="col" className="text-center">
@@ -101,13 +111,17 @@ export function UtilizationHeatmap({
             {HEATMAP_WEEKDAYS.map((weekday, index) => (
               <tr key={weekday}>
                 <th scope="row" className="pe-2 text-start">
-                  <Overline>{weekday}</Overline>
+                  <Overline>{weekdayLabel(index)}</Overline>
                 </th>
                 {HEATMAP_HOURS.map((hour) => {
                   const cell = cells.find((c) => c.weekday === index && c.hour === hour);
                   const count = cell?.count ?? 0;
                   const intensity = cell?.intensity ?? 0;
-                  const label = `${weekday} ${String(hour).padStart(2, '0')}:00 — ${String(count)} ${count === 1 ? 'appointment' : 'appointments'}`;
+                  const label = t('oversight.heatmap.cell', {
+                    weekday: weekdayLabel(index),
+                    time: `${String(hour).padStart(2, '0')}:00`,
+                    count,
+                  });
                   return (
                     <td key={hour} className="p-0">
                       <Tooltip content={label}>

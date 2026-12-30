@@ -6,7 +6,7 @@ import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { Button, ConfirmationDialog, Input, Select } from '@/components/ui';
-import { isolateLtr } from '@/i18n';
+import { useT } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -18,7 +18,7 @@ import {
   BUFFER_MAX,
   BUFFER_MIN,
   SLOT_DURATIONS,
-  WEEKDAY_LABELS,
+  WEEKDAY_LABEL_KEYS,
   errorsFromFieldErrors,
   hasErrors,
   rowsFromPreview,
@@ -77,22 +77,16 @@ type Aftermath =
   | { readonly kind: 'unchecked' }
   | null;
 
-const DURATION_OPTIONS = SLOT_DURATIONS.map((minutes) => ({
-  value: String(minutes),
-  label: isolateLtr(`${String(minutes)} minutes`),
-}));
-
-function deviceTimeZone(): string {
+function deviceTimeZone(): string | null {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   } catch {
-    return 'this device’s time zone';
+    return null;
   }
 }
 
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-
 export function AvailabilitySection() {
+  const t = useT();
   const query = useAvailabilityQuery();
 
   if (query.isPending) {
@@ -107,7 +101,7 @@ export function AvailabilitySection() {
     return (
       <ErrorState
         error={query.error}
-        title="Couldn't load your working hours"
+        title={t('appt.hours.loadError')}
         headingLevel="h2"
         onRetry={() => void query.refetch()}
       />
@@ -117,6 +111,7 @@ export function AvailabilitySection() {
 }
 
 function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
+  const t = useT();
   const { toast } = useToast();
   const fetchAppointments = useFreshAppointmentsFetcher();
   const mutation = useReplaceAvailabilityMutation();
@@ -183,7 +178,7 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
       setDraft(null);
       setAftermath(aftermathOf(review, result.stranded, saved, result.saved, clinicZone));
       setReview(null);
-      toast({ variant: 'success', title: 'Working hours saved' });
+      toast({ variant: 'success', title: t('appt.hours.saved') });
     } catch (error) {
       setReview(null);
       if (isApiError(error) && error.kind === 'validation') {
@@ -192,25 +187,23 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
         setGeneral(mapped.general);
         toast({
           variant: 'error',
-          title: 'The server refused these hours',
-          description: 'Nothing was saved. The days it named are marked below.',
+          title: t('appt.hours.refusedTitle'),
+          description: t('appt.hours.refusedBody'),
         });
         return;
       }
       toast({
         variant: 'error',
-        title: "Couldn't save your working hours",
-        description: writeRefusal(error) ?? 'Nothing was saved. Please try again.',
+        title: t('appt.hours.saveFailedTitle'),
+        description: writeRefusal(error) ?? t('appt.hours.saveFailedBody'),
       });
     }
   }
 
   return (
     <div className="flex flex-col gap-5">
-      <Alert variant="info" title="How these hours are used">
-        Patients and staff can book you only inside these hours, outside your breaks. Changing them
-        never moves, cancels or notifies an existing appointment. Clinic opening hours are not
-        checked here: no clinic-hours policy or data is available to this app yet.
+      <Alert variant="info" title={t('appt.hours.usageTitle')}>
+        {t('appt.hours.usageBody')}
       </Alert>
 
       {aftermath !== null ? (
@@ -218,27 +211,21 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
           variant="warning"
           title={
             aftermath.kind === 'checked'
-              ? `${String(aftermath.rows.length)} upcoming ${plural(
-                  aftermath.rows.length,
-                  'appointment is',
-                  'appointments are',
-                )} still booked outside your hours`
-              : 'Your upcoming appointments were not checked against these hours'
+              ? t('appt.hours.aftermathTitle', { count: aftermath.rows.length })
+              : t('appt.hours.uncheckedTitle')
           }
           onDismiss={() => setAftermath(null)}
         >
           {aftermath.kind === 'checked' ? (
             <div className="mt-2 flex flex-col gap-2">
               <p>
-                {aftermath.reported
-                  ? 'The server checked the saved hours against your book in the clinic’s time zone and found these. '
-                  : ''}
-                Saving did not change them. Reschedule or cancel each one that needs it.
+                {aftermath.reported ? `${t('appt.hours.reported')} ` : ''}
+                {t('appt.hours.aftermathBody')}
               </p>
               <StrandedAppointmentsList rows={aftermath.rows} clinicZone={clinicZone} />
             </div>
           ) : (
-            'Your appointment list could not be read when you saved. Check your upcoming appointments for any that now fall outside your hours.'
+            t('appt.hours.uncheckedBody')
           )}
         </Alert>
       ) : null}
@@ -246,12 +233,15 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
       <section className="rounded-surface border border-border bg-surface px-5 py-4">
         <h3 className="mb-3 flex items-center gap-2 text-h5 font-semibold text-text-primary">
           <Timer aria-hidden="true" className="h-4 w-4 text-text-secondary" />
-          Appointment length
+          {t('appt.hours.lengthHeading')}
         </h3>
         <div className="flex flex-wrap gap-4">
           <Select
-            label="Default appointment length"
-            options={DURATION_OPTIONS}
+            label={t('appt.hours.defaultLength')}
+            options={SLOT_DURATIONS.map((minutes) => ({
+              value: String(minutes),
+              label: t('appt.minutes', { count: minutes }),
+            }))}
             value={String(week.defaultDurationMin)}
             error={errors.defaultDurationMin}
             disabled={busy}
@@ -260,7 +250,7 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
           />
           <Input
             type="number"
-            label="Buffer between appointments (minutes)"
+            label={t('appt.hours.buffer')}
             min={BUFFER_MIN}
             max={BUFFER_MAX}
             step={1}
@@ -282,22 +272,20 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
       <section className="rounded-surface border border-border bg-surface px-5 py-4">
         <h3 className="mb-1 flex items-center gap-2 text-h5 font-semibold text-text-primary">
           <CalendarClock aria-hidden="true" className="h-4 w-4 text-text-secondary" />
-          Weekly hours
+          {t('appt.hours.weeklyHeading')}
         </h3>
-        <p className="mb-4 text-body-sm text-text-secondary">
-          Times are the clinic’s local time. Up to six working windows and six breaks a day; every
-          break must sit inside a working window.
-        </p>
+        <p className="mb-4 text-body-sm text-text-secondary">{t('appt.hours.weeklyBody')}</p>
 
         {invalidDays > 0 || general.length > 0 ? (
           <div role="alert" className="mb-4">
-            <Alert variant="error" title="These hours can't be saved yet">
+            <Alert variant="error" title={t('appt.hours.invalidTitle')}>
               {invalidDays > 0
-                ? `Fix the ${invalidDays === 1 ? 'day' : `${String(invalidDays)} days`} marked below: ${Object.keys(
-                    errors.days,
-                  )
-                    .map((day) => WEEKDAY_LABELS[day as keyof typeof WEEKDAY_LABELS])
-                    .join(', ')}.`
+                ? t('appt.hours.invalidDays', {
+                    count: invalidDays,
+                    days: Object.keys(errors.days)
+                      .map((day) => t(WEEKDAY_LABEL_KEYS[day as keyof typeof WEEKDAY_LABEL_KEYS]))
+                      .join(t('appointments.calendar.labelSeparator')),
+                  })
                 : null}
               {general.length > 0 ? ` ${general.join(' ')}` : null}
             </Alert>
@@ -321,15 +309,13 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
 
       {dirty ? (
         <div className="sticky bottom-0 z-sticky flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-surface-overlay px-4 py-3 shadow-modal">
-          <p className="text-body-sm font-medium text-text-secondary">
-            Unsaved changes to your working hours
-          </p>
+          <p className="text-body-sm font-medium text-text-secondary">{t('appt.hours.unsaved')}</p>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={discard} disabled={busy}>
-              Discard
+              {t('appt.hours.discard')}
             </Button>
             <Button size="sm" onClick={() => void startReview()} loading={checking} disabled={busy}>
-              Review and save
+              {t('appt.hours.review')}
             </Button>
           </div>
         </div>
@@ -342,13 +328,13 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
         }}
         onConfirm={() => void save()}
         loading={mutation.isPending}
-        title="Save your working hours?"
+        title={t('appt.hours.confirmTitle')}
         confirmLabel={
           review?.kind === 'checked' && review.rows.length === 0
-            ? 'Save hours'
+            ? t('appt.hours.confirmSave')
             : review?.kind === 'checked'
-              ? 'Save hours anyway'
-              : 'Save without checking'
+              ? t('appt.hours.confirmAnyway')
+              : t('appt.hours.confirmUnchecked')
         }
         tone="primary"
       >
@@ -391,26 +377,25 @@ function ReviewBody({
   readonly review: Review;
   readonly clinicZone: string | null;
 }) {
+  const t = useT();
   const caveat =
     clinicZone === null ? (
       <p className="text-caption text-text-secondary">
-        Appointment times were compared in {deviceTimeZone()}. The server applies working hours in
-        the clinic’s time zone, which it has not shared with this app; if the two differ, this check
-        can be wrong.
+        {t('appt.hours.comparedDevice', {
+          zone: deviceTimeZone() ?? t('appt.hours.thisDeviceZone'),
+        })}
       </p>
     ) : (
       <p className="text-caption text-text-secondary">
-        Appointment times were compared in the clinic’s time zone, {clinicZone}. The server checks
-        your book again when you save and lists any appointment the saved hours leave uncovered.
+        {t('appt.hours.comparedClinic', { zone: clinicZone })}
       </p>
     );
 
   if (review.kind === 'unchecked') {
     return (
       <div className="flex flex-col gap-3">
-        <Alert variant="warning" title="Your upcoming appointments couldn't be checked">
-          Your appointment list could not be read, so this can’t tell you whether any booked
-          appointment falls outside the new hours. Saving will not move or cancel any of them.
+        <Alert variant="warning" title={t('appt.hours.previewFailedTitle')}>
+          {t('appt.hours.previewFailedBody')}
         </Alert>
       </div>
     );
@@ -419,9 +404,7 @@ function ReviewBody({
   if (review.rows.length === 0) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-body-sm text-text-primary">
-          No upcoming appointment falls outside these hours.
-        </p>
+        <p className="text-body-sm text-text-primary">{t('appt.hours.previewNone')}</p>
         {caveat}
       </div>
     );
@@ -430,13 +413,8 @@ function ReviewBody({
   const count = review.rows.length;
   return (
     <div className="flex flex-col gap-3">
-      <Alert
-        variant="warning"
-        title={`${String(count)} upcoming ${count === 1 ? 'appointment falls' : 'appointments fall'} outside these hours`}
-      >
-        Saving does not move, cancel or notify anyone about {count === 1 ? 'it' : 'them'}.{' '}
-        {count === 1 ? 'It stays' : 'They stay'} booked until you reschedule or cancel{' '}
-        {count === 1 ? 'it' : 'each one'}.
+      <Alert variant="warning" title={t('appt.hours.previewTitle', { count })}>
+        {t('appt.hours.previewBody', { count })}
       </Alert>
       <StrandedAppointmentsList rows={review.rows} clinicZone={clinicZone} />
       {caveat}

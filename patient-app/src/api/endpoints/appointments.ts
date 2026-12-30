@@ -224,6 +224,8 @@ export interface AppointmentListQuery {
   readonly status?: readonly AppointmentStatus[] | undefined;
   readonly sort?: 'startsAt:asc' | 'startsAt:desc' | undefined;
   readonly page?: number | undefined;
+  /** At most 100; the server's default is 20. */
+  readonly pageSize?: number | undefined;
 }
 
 export const appointmentEndpoints = {
@@ -235,6 +237,7 @@ export const appointmentEndpoints = {
         status: query.status,
         sort: query.sort,
         page: query.page,
+        pageSize: query.pageSize,
       },
     });
     return parseResponse('GET /me/appointments', listResponseSchema, raw);

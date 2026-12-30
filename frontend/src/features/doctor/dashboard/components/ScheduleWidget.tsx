@@ -3,6 +3,7 @@ import { CalendarPlus } from 'lucide-react';
 import { EmptyState } from '@/components/feedback';
 import { DashboardWidget, StatusBadge } from '@/components/patterns';
 import { Avatar, LinkButton, type MenuEntry } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
@@ -41,7 +42,7 @@ function ScheduleRow({ entry }: { entry: ScheduleEntry }) {
       </div>
       {/* The visit type is plain metadata, not a status: no pill. */}
       <span className="hidden whitespace-nowrap text-caption text-text-tertiary sm:inline">
-        {entry.visitType}
+        {visitTypeLabel(t, entry.visitType)}
       </span>
       <StatusBadge status={entry.status} label={entry.statusLabel} />
     </li>

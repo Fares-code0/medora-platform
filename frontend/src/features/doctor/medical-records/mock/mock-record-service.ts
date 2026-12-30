@@ -483,6 +483,10 @@ export const mockRecordService: RecordService = {
     return next;
   },
 
+  // The demo holds attachment names and no files. Inventing one would forge a
+  // clinical document, so it answers as a deployment with no object store does.
+  resolveAttachment: () => Promise.resolve({ kind: 'no-storage' }),
+
   async listVersions(recordId) {
     await delay(MOCK_LATENCY_MS / 2);
     if (!records.has(recordId)) throw new Error(RECORD_NOT_FOUND);
@@ -498,9 +502,9 @@ export const mockRecordService: RecordService = {
     if (trimmed.length === 0 || trimmed.length > RECORD_ISSUE_MAX) {
       throw new Error(RECORD_ISSUE_INVALID);
     }
-    // Kept, like the server's `recordIssueReport` row, and — like it — read by
-    // nothing in this client. The record itself is untouched: a report is
-    // not a correction.
+    // Kept, like the server's `recordIssueReport` row. The demo has no
+    // Hospital Admin workspace to read it. The record itself is untouched: a
+    // report is not a correction.
     issueReports.push({ recordId, description: trimmed, reportedAt: new Date().toISOString() });
   },
 };

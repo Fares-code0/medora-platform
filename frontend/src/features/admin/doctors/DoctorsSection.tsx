@@ -16,6 +16,7 @@ import { failureTitle, writeUnconfirmed } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { ExportButton, StatusBadge } from '@/components/patterns';
 import { Avatar, Button, ConfirmationDialog, DataTable, type DataTableColumn, Dropdown, type MenuEntry, SearchInput, Select, Tabs } from '@/components/ui';
+import { translate, useT } from '@/i18n';
 import { routes } from '@/routes';
 import type { ExportDataset } from '@/utils/export';
 
@@ -30,6 +31,7 @@ import {
 } from './api/useDoctorsQueries';
 import {
   ACCOUNT_LABEL,
+  ACCOUNT_LABEL_KEY,
   ACCOUNT_KIND,
   canReactivate,
   canSuspend,
@@ -43,6 +45,7 @@ import {
   TAB_LABEL,
   tabCounts,
   VERIFICATION_LABEL,
+  VERIFICATION_LABEL_KEY,
   VERIFICATION_KIND,
 } from './doctors';
 import type {
@@ -70,38 +73,8 @@ import { SuspensionImpact } from './SuspensionImpact';
  * there is no bulk verify and no bulk suspend, deliberately.
  */
 
-const ACCOUNT_OPTIONS = [
-  { value: 'all', label: 'Any status' },
-  ...(['active', 'suspended', 'vacation'] as const).map((status) => ({
-    value: status,
-    label: ACCOUNT_LABEL[status],
-  })),
-];
-
-const VERIFICATION_OPTIONS = [
-  { value: 'all', label: 'Any verification' },
-  ...(['verified', 'pending', 'docs-requested', 'rejected'] as const).map((status) => ({
-    value: status,
-    label: VERIFICATION_LABEL[status],
-  })),
-];
-
-const JOINED_OPTIONS = (['any', '30d', '90d', '365d'] as const).map((range) => ({
-  value: range,
-  label: JOINED_RANGE_LABEL[range],
-}));
-
-/**
- * The horizon is the shared constant rather than a literal 30, so the option
- * an administrator reads here and the queue row that sent them cannot come to
- * describe different windows.
- */
-const EXPIRING_OPTIONS = [
-  { value: 'all', label: 'Any licence' },
-  { value: 'expiring', label: `Licence expiring < ${String(LICENCE_EXPIRY_DAYS)} days` },
-];
-
 export function DoctorsSection() {
+  const t = useT();
   const document = useDoctorsDocument();
   const { suspend, reactivate, resetAccess, invite } = useDoctorsMutations();
   const { user } = useAuth();
@@ -170,8 +143,8 @@ export function DoctorsSection() {
           setSuspending(null);
           toast({
             variant: 'success',
-            title: `${doctor.name} suspended`,
-            description: 'Any upcoming appointments still need reassigning.',
+            title: t('adminx.doctors.toast.suspended', { name: doctor.name }),
+            description: t('adminx.doctors.toast.suspendedBody'),
           });
         },
         onError: failAction,
@@ -187,13 +160,13 @@ export function DoctorsSection() {
       {
         onSuccess: () => {
           setReactivating(null);
-          toast({ variant: 'success', title: `${doctor.name} reactivated` });
+          toast({ variant: 'success', title: t('adminx.doctors.toast.reactivated', { name: doctor.name }) });
         },
         onError: (error) => {
           setReactivating(null);
           toast({
             variant: 'error',
-            title: 'Reactivation failed',
+            title: t('adminx.doctors.toast.reactivateFailed'),
             description: failureMessage(error),
           });
         },
@@ -211,13 +184,17 @@ export function DoctorsSection() {
           setResetting(null);
           toast({
             variant: 'success',
-            title: 'Reset link sent',
-            description: `${doctor.email} can set a new password themselves.`,
+            title: t('adminx.doctors.toast.resetSent'),
+            description: t('adminx.doctors.toast.resetSentBody', { email: doctor.email }),
           });
         },
         onError: (error) => {
           setResetting(null);
-          toast({ variant: 'error', title: failureTitle(error, 'Nothing was sent'), description: failureMessage(error) });
+          toast({
+            variant: 'error',
+            title: failureTitle(error, t('adminx.doctors.toast.nothingSent')),
+            description: failureMessage(error),
+          });
         },
       },
     );
@@ -232,8 +209,8 @@ export function DoctorsSection() {
           setInviting(false);
           toast({
             variant: 'success',
-            title: 'Invitation sent',
-            description: `${email} can now complete onboarding.`,
+            title: t('adminx.doctors.toast.invited'),
+            description: t('adminx.doctors.toast.invitedBody', { email }),
           });
         },
         onError: failAction,
@@ -243,6 +220,7 @@ export function DoctorsSection() {
 
   /* ── Export ─────────────────────────────────────────────────── */
 
+  // The exported file stays English, like its headers.
   const getDataset = (): ExportDataset => ({
     filename: 'medora-doctors',
     title: 'Doctors',
@@ -261,8 +239,8 @@ export function DoctorsSection() {
       doctor.name,
       doctor.specialty,
       doctor.licenseNumber,
-      VERIFICATION_LABEL[doctor.verification],
-      ACCOUNT_LABEL[doctor.account],
+      translate('en', VERIFICATION_LABEL_KEY[doctor.verification]),
+      translate('en', ACCOUNT_LABEL_KEY[doctor.account]),
       doctor.patientsCount,
       doctor.appointments30d,
       doctor.rating ?? '',
@@ -275,7 +253,7 @@ export function DoctorsSection() {
   const columns: readonly DataTableColumn<DoctorRecord>[] = [
     {
       id: 'name',
-      header: 'Doctor',
+      header: t('adminx.doctors.column.doctor'),
       cell: (doctor) => (
         <div className="flex items-center gap-3">
           <Avatar name={doctor.name} size="sm" roleRing="doctor" decorative />
@@ -296,7 +274,7 @@ export function DoctorsSection() {
     },
     {
       id: 'specialty',
-      header: 'Specialty',
+      header: t('adminx.doctors.column.specialty'),
       hideBelowMd: true,
       cell: (doctor) => (
         <div>
@@ -307,7 +285,7 @@ export function DoctorsSection() {
     },
     {
       id: 'verification',
-      header: 'Verification',
+      header: t('adminx.doctors.column.verification'),
       cell: (doctor) => (
         <StatusBadge
           status={VERIFICATION_KIND[doctor.verification]}
@@ -317,34 +295,34 @@ export function DoctorsSection() {
     },
     {
       id: 'account',
-      header: 'Status',
+      header: t('adminx.doctors.column.status'),
       cell: (doctor) => (
         <StatusBadge status={ACCOUNT_KIND[doctor.account]} label={ACCOUNT_LABEL[doctor.account]} />
       ),
     },
     {
       id: 'patients',
-      header: 'Patients',
+      header: t('adminx.doctors.column.patients'),
       align: 'right',
       hideBelowMd: true,
       cell: (doctor) => <span className="tabular-nums">{doctor.patientsCount}</span>,
     },
     {
       id: 'appointments',
-      header: 'Appts (30d)',
+      header: t('adminx.doctors.column.appointments'),
       align: 'right',
       hideBelowMd: true,
       cell: (doctor) => <span className="tabular-nums">{doctor.appointments30d}</span>,
     },
     {
       id: 'rating',
-      header: 'Rating',
+      header: t('adminx.doctors.column.rating'),
       align: 'right',
       hideBelowMd: true,
       cell: (doctor) =>
         doctor.rating === null ? (
           <span className="text-text-tertiary">
-            —<span className="sr-only">Not yet rated</span>
+            —<span className="sr-only">{t('adminx.doctors.notRated')}</span>
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 tabular-nums">
@@ -355,7 +333,7 @@ export function DoctorsSection() {
     },
     {
       id: 'lastActive',
-      header: 'Last active',
+      header: t('adminx.doctors.column.lastActive'),
       hideBelowMd: true,
       cell: (doctor) => (
         <span className="whitespace-nowrap text-text-tertiary">
@@ -376,7 +354,7 @@ export function DoctorsSection() {
     const entries: MenuEntry[] = [
       {
         id: 'view',
-        label: 'View profile',
+        label: t('adminx.doctors.menu.view'),
         icon: UserRoundCheck,
         onSelect: () => void navigate(routes.admin.doctor(doctor.id)),
       },
@@ -385,7 +363,7 @@ export function DoctorsSection() {
     if (doctor.verification !== 'verified') {
       entries.push({
         id: 'verify',
-        label: 'Review verification',
+        label: t('adminx.doctors.menu.verify'),
         icon: BadgeCheck,
         // The decision itself lives on the Documents tab, where the evidence
         // is: a verify button in a list row would be a judgement made blind.
@@ -396,7 +374,7 @@ export function DoctorsSection() {
     if (doctorsCapabilities.resetAccess) {
       entries.push({
         id: 'reset',
-        label: 'Send access reset',
+        label: t('adminx.doctors.menu.reset'),
         icon: KeyRound,
         onSelect: () => setResetting(doctor),
       });
@@ -405,7 +383,7 @@ export function DoctorsSection() {
     if (canReactivate(doctor)) {
       entries.push({
         id: 'reactivate',
-        label: 'Reactivate account',
+        label: t('adminx.doctors.menu.reactivate'),
         icon: UserRoundCheck,
         onSelect: () => setReactivating(doctor),
       });
@@ -416,7 +394,7 @@ export function DoctorsSection() {
         { type: 'separator', id: 'sep' },
         {
           id: 'suspend',
-          label: 'Suspend account',
+          label: t('adminx.action.suspendAccount'),
           icon: Ban,
           destructive: true,
           onSelect: () => {
@@ -430,14 +408,14 @@ export function DoctorsSection() {
     return (
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${doctor.name}`}
+        menuLabel={t('adminx.doctors.menu.label', { name: doctor.name })}
         entries={entries}
         trigger={
           <Button
             variant="ghost"
             size="sm"
             leadingIcon={MoreHorizontal}
-            aria-label={`Actions for ${doctor.name}`}
+            aria-label={t('adminx.doctors.menu.label', { name: doctor.name })}
           />
         }
       />
@@ -445,7 +423,7 @@ export function DoctorsSection() {
   }
 
   const emptyLabel =
-    tab === 'pending' ? 'No pending verifications ✓' : 'No doctors match these filters.';
+    t(tab === 'pending' ? 'adminx.doctors.empty.pending' : 'adminx.doctors.empty.filtered');
 
   return (
     <SectionShell
@@ -455,7 +433,7 @@ export function DoctorsSection() {
           <ExportButton
             getDataset={getDataset}
             disabled={rows.length === 0}
-            onExported={() => toast({ variant: 'success', title: 'Export ready' })}
+            onExported={() => toast({ variant: 'success', title: t('adminx.doctors.exportReady') })}
           />
           {/* Live doctors self-register and are then verified; there is no
               doctor invitation to send (FE-10.10). */}
@@ -467,7 +445,7 @@ export function DoctorsSection() {
                 setInviting(true);
               }}
             >
-              Invite doctor
+              {t('adminx.doctors.invite')}
             </Button>
           ) : null}
         </>
@@ -479,48 +457,74 @@ export function DoctorsSection() {
               value={filters.query}
               onChange={(event) => setFilters({ ...filters, query: event.target.value })}
               onClear={() => setFilters({ ...filters, query: '' })}
-              placeholder="Search name, email or licence number"
-              aria-label="Search doctors"
+              placeholder={t('adminx.doctors.search.placeholder')}
+              aria-label={t('adminx.doctors.search.label')}
             />
           </ToolbarGrow>
           <Select
             options={[
-              { value: 'all', label: 'All specialties' },
+              { value: 'all', label: t('adminx.doctors.filter.allSpecialties') },
               ...specialties.map((name) => ({ value: name, label: name })),
             ]}
             value={filters.specialty}
             onChange={(value) => setFilters({ ...filters, specialty: value })}
-            aria-label="Filter by specialty"
+            aria-label={t('adminx.doctors.filter.specialtyLabel')}
             containerClassName="sm:w-48"
           />
           <Select
-            options={VERIFICATION_OPTIONS}
+            options={[
+              { value: 'all', label: t('adminx.doctors.filter.anyVerification') },
+              ...(['verified', 'pending', 'docs-requested', 'rejected'] as const).map((status) => ({
+                value: status,
+                label: VERIFICATION_LABEL[status],
+              })),
+            ]}
             value={filters.verification}
             onChange={(value) =>
               setFilters({ ...filters, verification: value as VerificationStatus | 'all' })
             }
-            aria-label="Filter by verification"
+            aria-label={t('adminx.doctors.filter.verificationLabel')}
             containerClassName="sm:w-48"
           />
           <Select
-            options={ACCOUNT_OPTIONS}
+            options={[
+              { value: 'all', label: t('adminx.doctors.filter.anyStatus') },
+              ...(['active', 'suspended', 'vacation'] as const).map((status) => ({
+                value: status,
+                label: ACCOUNT_LABEL[status],
+              })),
+            ]}
             value={filters.account}
             onChange={(value) => setFilters({ ...filters, account: value as AccountStatus | 'all' })}
-            aria-label="Filter by account status"
+            aria-label={t('adminx.doctors.filter.accountLabel')}
             containerClassName="sm:w-44"
           />
           <Select
-            options={JOINED_OPTIONS}
+            options={(['any', '30d', '90d', '365d'] as const).map((range) => ({
+              value: range,
+              label: JOINED_RANGE_LABEL[range],
+            }))}
             value={filters.joined}
             onChange={(value) => setFilters({ ...filters, joined: value as JoinedRangeKey })}
-            aria-label="Filter by joined date"
+            aria-label={t('adminx.doctors.filter.joinedLabel')}
             containerClassName="sm:w-52"
           />
           <Select
-            options={EXPIRING_OPTIONS}
+            /*
+             * The horizon is the shared constant rather than a literal 30, so the
+             * option an administrator reads here and the queue row that sent them
+             * cannot come to describe different windows.
+             */
+            options={[
+              { value: 'all', label: t('adminx.doctors.filter.anyLicence') },
+              {
+                value: 'expiring',
+                label: t('adminx.doctors.filter.licenceExpiring', { days: LICENCE_EXPIRY_DAYS }),
+              },
+            ]}
             value={filters.expiring ? 'expiring' : 'all'}
             onChange={(value) => setFilters({ ...filters, expiring: value === 'expiring' })}
-            aria-label="Filter by licence expiry"
+            aria-label={t('adminx.doctors.filter.licenceLabel')}
             containerClassName="sm:w-56"
           />
         </>
@@ -534,7 +538,7 @@ export function DoctorsSection() {
       >
         <div className="flex flex-col gap-4">
           <Tabs
-            aria-label="Doctor lifecycle"
+            aria-label={t('adminx.doctors.lifecycle')}
             value={tab}
             onValueChange={(value) => setTab(value as DoctorTab)}
             items={(['all', 'pending', 'active', 'suspended'] as const).map((value) => ({
@@ -546,7 +550,10 @@ export function DoctorsSection() {
 
           <Panel
             title={TAB_LABEL[tab]}
-            description={`${String(rows.length)} of ${String(doctors.length)} doctors`}
+            description={t('adminx.doctors.shownOf', {
+              shown: rows.length,
+              count: doctors.length,
+            })}
             icon={UserRoundCheck}
             tone="primary"
             bodyClassName="p-0"
@@ -561,7 +568,7 @@ export function DoctorsSection() {
                 columns={columns}
                 rows={rows}
                 getRowId={(doctor) => doctor.id}
-                caption="Doctors on the platform"
+                caption={t('adminx.doctors.caption')}
                 emptyState={<GridEmpty>{emptyLabel}</GridEmpty>}
               />
             </div>
@@ -589,12 +596,12 @@ export function DoctorsSection() {
 
       <ReasonDialog
         open={suspending !== null}
-        title={`Suspend ${suspending?.name ?? 'this doctor'}?`}
-        description="They lose access immediately. Their patients and records are untouched."
-        confirmLabel="Suspend account"
+        title={t('adminx.suspend.title', { name: suspending?.name ?? t('adminx.thisDoctor') })}
+        description={t('adminx.suspend.body')}
+        confirmLabel={t('adminx.action.suspendAccount')}
         confirmIcon={Ban}
         tone="destructive"
-        placeholder="e.g. Prescribing audit opened following a pharmacy report."
+        placeholder={t('adminx.suspend.placeholder')}
         consequence={
           suspending === null ? undefined : (
             <SuspensionImpact doctorId={suspending.id} doctorName={suspending.name} />
@@ -614,9 +621,9 @@ export function DoctorsSection() {
         open={reactivating !== null}
         onClose={() => setReactivating(null)}
         onConfirm={runReactivate}
-        title={`Reactivate ${reactivating?.name ?? 'this doctor'}?`}
-        description="They regain access straight away. The suspension stays on their record."
-        confirmLabel="Reactivate"
+        title={t('adminx.reactivate.title', { name: reactivating?.name ?? t('adminx.thisDoctor') })}
+        description={t('adminx.reactivate.body')}
+        confirmLabel={t('adminx.action.reactivate')}
         tone="primary"
         loading={reactivate.isPending}
       />
@@ -625,9 +632,11 @@ export function DoctorsSection() {
         open={resetting !== null}
         onClose={() => setResetting(null)}
         onConfirm={runResetAccess}
-        title={`Send an access reset to ${resetting?.name ?? 'this doctor'}?`}
-        description={`A reset link goes to ${resetting?.email ?? 'their address'}. You are not setting a password — only they can do that.`}
-        confirmLabel="Send reset link"
+        title={t('adminx.reset.title', { name: resetting?.name ?? t('adminx.thisDoctor') })}
+        description={t('adminx.reset.body', {
+          email: resetting?.email ?? t('adminx.reset.theirAddress'),
+        })}
+        confirmLabel={t('adminx.reset.confirm')}
         tone="primary"
         loading={resetAccess.isPending}
       />

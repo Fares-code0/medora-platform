@@ -125,8 +125,9 @@ export function AnalyteTrendChart({ trends, band, ariaLabel }: AnalyteTrendChart
             textAnchor="end"
             className="fill-success text-micro"
           >
-            Reference {band.text}
-            {band.unit ? ` ${band.unit}` : ''}
+            {t('labs.trend.reference', {
+              range: `${band.text}${band.unit ? ` ${band.unit}` : ''}`,
+            })}
           </text>
         </g>
       ) : null}
@@ -213,9 +214,14 @@ export function AnalyteTrendChart({ trends, band, ariaLabel }: AnalyteTrendChart
                   // the app uses, and one that needs no hover state to reach.
                 >
                   <title>
-                    {`${trend.analyte} ${formatValue(point.value, span)}${
-                      trend.unit ? ` ${trend.unit}` : ''
-                    } — ${t(LAB_RESULT_FLAG_META[point.flag].labelKey)}, ${formatDate(point.at)} (${point.labId})`}
+                    {t('labs.trend.point', {
+                      result: `${trend.analyte} ${formatValue(point.value, span)}${
+                        trend.unit ? ` ${trend.unit}` : ''
+                      }`,
+                      flag: t(LAB_RESULT_FLAG_META[point.flag].labelKey),
+                      date: formatDate(point.at),
+                      id: point.labId,
+                    })}
                   </title>
                 </circle>
               );

@@ -5,6 +5,7 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Input, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import { useAddAllergyMutation } from '../../api/usePatientProfileQuery';
@@ -50,11 +51,11 @@ interface Draft {
 
 const EMPTY: Draft = { allergen: '', severity: null, reaction: '', notes: '' };
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (isApiError(error) && error.kind === 'conflict') {
-    return error.detail ?? 'That allergen is already recorded for this patient.';
+    return error.detail ?? t('patients.allergyDialog.conflict');
   }
-  return writeFailure(error, 'Nothing was saved. Please try again.');
+  return writeFailure(error, t('patients.error.nothingSaved'));
 }
 
 export function RecordAllergyDialog({
@@ -64,6 +65,7 @@ export function RecordAllergyDialog({
   existing,
   onClose,
 }: RecordAllergyDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const add = useAddAllergyMutation(patientId);
   const [draft, setDraft] = useState<Draft>(EMPTY);
@@ -76,12 +78,12 @@ export function RecordAllergyDialog({
   const issues = {
     allergen:
       allergen === ''
-        ? 'Name the allergen'
+        ? t('patients.allergyDialog.issue.allergen')
         : duplicate
-          ? `${allergen} is already on this chart`
+          ? t('patients.allergyDialog.issue.duplicate', { allergen })
           : undefined,
-    severity: draft.severity === null ? 'Choose a severity' : undefined,
-    reaction: draft.reaction.trim() === '' ? 'Describe the reaction' : undefined,
+    severity: draft.severity === null ? t('patients.allergyDialog.issue.severity') : undefined,
+    reaction: draft.reaction.trim() === '' ? t('patients.allergyDialog.issue.reaction') : undefined,
   };
   const valid = Object.values(issues).every((issue) => issue === undefined);
 
@@ -107,8 +109,8 @@ export function RecordAllergyDialog({
           close();
           toast({
             variant: 'success',
-            title: `${record.allergen} recorded`,
-            description: 'It is now part of the prescription safety screen.',
+            title: t('patients.allergyDialog.recorded', { allergen: record.allergen }),
+            description: t('patients.allergyDialog.recordedBody'),
           });
         },
       },
@@ -122,16 +124,16 @@ export function RecordAllergyDialog({
       open={open}
       onClose={close}
       size="md"
-      title="Record an allergy"
-      description={`For ${patientName}. Recorded allergies are screened against every new prescription.`}
+      title={t('patients.allergyDialog.title')}
+      description={t('patients.allergyDialog.description', { name: patientName })}
       dismissible={!add.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={add.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={add.isPending}>
-            Record allergy
+            {t('patients.allergies.record')}
           </Button>
         </>
       }
@@ -145,16 +147,16 @@ export function RecordAllergyDialog({
       >
         <Stack gap={4}>
           <Input
-            label="Allergen"
+            label={t('patients.allergyDialog.allergen')}
             required
             maxLength={ALLERGEN_MAX}
             value={draft.allergen}
             onChange={(event) => setDraft({ ...draft, allergen: event.target.value })}
             error={issue('allergen')}
-            placeholder="e.g. Penicillin"
+            placeholder={t('patients.allergyDialog.allergenPlaceholder')}
           />
           <RadioGroup
-            label="Severity"
+            label={t('patients.allergies.severity')}
             name="allergy-severity"
             required
             orientation="horizontal"
@@ -166,29 +168,32 @@ export function RecordAllergyDialog({
               <Radio
                 key={severity}
                 value={severity}
-                label={ALLERGY_SEVERITY_META[severity].label}
+                label={t(ALLERGY_SEVERITY_META[severity].labelKey)}
               />
             ))}
           </RadioGroup>
           <Input
-            label="Reaction"
+            label={t('patients.allergies.reaction')}
             required
             maxLength={ALLERGY_REACTION_MAX}
             value={draft.reaction}
             onChange={(event) => setDraft({ ...draft, reaction: event.target.value })}
             error={issue('reaction')}
-            placeholder="e.g. Hives, angioedema"
+            placeholder={t('patients.allergyDialog.reactionPlaceholder')}
           />
           <Textarea
-            label="Notes (optional)"
+            label={t('patients.allergyDialog.notes')}
             rows={2}
             maxLength={ALLERGY_NOTES_MAX}
             value={draft.notes}
             onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
           />
           {add.isError ? (
-            <Alert variant="error" title={failureTitle(add.error, 'The allergy was not recorded')}>
-              {failureOf(add.error)}
+            <Alert
+              variant="error"
+              title={failureTitle(add.error, t('patients.allergyDialog.failed'))}
+            >
+              {failureOf(t, add.error)}
             </Alert>
           ) : null}
         </Stack>

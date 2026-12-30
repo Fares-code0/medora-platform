@@ -54,9 +54,9 @@ written yet:
 - iOS: a distribution certificate, a provisioning profile, an App Store Connect
   app record;
 - Android: an upload key, a Play Console app record;
-- `eas.json` has `development`, `preview` and `production` profiles, and
-  `app.json` carries `extra.eas.projectId` as **an all-zero placeholder** — it
-  is not a real project.
+- `eas.json` has its profiles, but `app.json` has **no `extra.eas.projectId`**:
+  the app is not linked to an Expo project yet. The account owner links it once
+  (§3.1).
 
 **These are credentials, not code.** They belong to whoever owns the developer
 accounts, and this runbook cannot invent them.
@@ -93,14 +93,29 @@ the one mechanism that can stop it remotely.
 A test build uses the `preview` profile. It calls itself `staging`, never shows
 sample data, and produces an Android APK that a tester can install directly.
 
-**No test build can work yet.** It needs:
+#### Link the Expo project, once
+
+In `patient-app/`, signed in to the Expo account that will own the app, run
+`npx eas-cli@latest init` and commit the `extra.eas.projectId` it writes. The
+ID is not a secret. Every build below needs it.
+
+#### The device-check build: sample data, no backend
+
+`eas build --profile device-check --platform android` gives an APK that opens on
+its own with invented data. It exists for the screen reader, text size and Arabic
+checks in `docs/A11Y_AUDIT.md` §6, and needs only the project link. Sign in with
+the sample patient in `src/features/auth/fixtures/`. Never give it to a patient.
+
+#### The preview build: a real backend
+
+**No preview build can work yet.** It needs:
 
 | Needed | Tracked in |
 |---|---|
 | A public staging API | #492 |
 | A staging web app, because the email verification and password reset links open there | #493 |
 | Test hospitals, doctors, slots and linked patient accounts | #494 |
-| A real EAS project ID in `app.json`, in place of the all-zero placeholder | W-03 |
+| The Expo project link above | W-03 |
 | For iOS, an Apple Developer account. Ad hoc builds also need each tester's device registered | W-03 |
 
 Once those exist:

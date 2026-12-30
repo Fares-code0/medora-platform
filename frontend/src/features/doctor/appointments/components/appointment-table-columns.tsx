@@ -1,4 +1,5 @@
 import { type DataTableColumn } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { formatLocale, translate, type TranslateFn } from '@/i18n';
 
 import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
@@ -146,7 +147,7 @@ export function buildAppointmentColumns(callbacks: {
       // check-up") wrap, and a single wrapped cell sets the height of
       // every row in the worklist.
       header: t('appointments.column.visitType'),
-      cell: (a) => <span className="whitespace-nowrap">{a.visitType}</span>,
+      cell: (a) => <span className="whitespace-nowrap">{visitTypeLabel(t, a.visitType)}</span>,
     },
     {
       id: 'department',

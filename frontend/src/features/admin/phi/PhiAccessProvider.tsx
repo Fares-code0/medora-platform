@@ -5,6 +5,7 @@ import { useAuth, useCan, useToast } from '@/app/providers';
 
 import type { PhiJustificationCategory } from '../administration.types';
 import { useRecordPhiAccessMutation } from '../api/useAdministrationQueries';
+import { say } from '../localized';
 
 import { JustificationDialog } from './JustificationDialog';
 import {
@@ -124,12 +125,12 @@ export function PhiAccessProvider({ children }: { children: ReactNode }) {
           setPending(null);
           toast({
             variant: 'success',
-            title: 'Identifiers revealed',
-            description: `Logged against your account · re-masks at ${formatExpiry(grant)}.`,
+            title: say('adminx.phi.toast.revealed'),
+            description: say('adminx.phi.toast.revealedBody', { time: formatExpiry(grant) }),
           });
         },
         () => {
-          setError('The access could not be logged, so nothing was revealed. Try again.');
+          setError(say('adminx.phi.logFailed'));
         },
       );
   };

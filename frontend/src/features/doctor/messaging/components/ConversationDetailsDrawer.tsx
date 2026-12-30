@@ -12,12 +12,12 @@ import { Avatar, Badge, Button, Divider, Drawer, Switch } from '@/components/ui'
 import type { Conversation } from '@/features/shared-domain/conversations';
 import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
-import { relativeDayLabel } from '@/utils/dates';
+import { localizedRelativeDayLabel } from '@/utils/dates';
 
 import { threadMessages, useThreadQuery } from '../api/useMessagingQueries';
 import {
   PRESENCE_META,
-  ROLE_LABELS,
+  ROLE_LABEL_KEYS,
   conversationContacts,
   conversationTitle,
   type ContactIndex,
@@ -84,7 +84,7 @@ export function ConversationDetailsDrawer({
       size="sm"
     >
       <div className="flex flex-col">
-        <SectionLabel>Participants</SectionLabel>
+        <SectionLabel>{t('admin.oversight.conversations.col.participants')}</SectionLabel>
         <div className="flex flex-col gap-2">
           {contacts.map((contact) => (
             <div key={contact.id} className="flex items-center gap-2.5">
@@ -99,7 +99,7 @@ export function ConversationDetailsDrawer({
                   {contact.name}
                 </p>
                 <p className="truncate text-caption text-text-tertiary">
-                  {ROLE_LABELS[contact.role]} · {contact.department}
+                  {t(ROLE_LABEL_KEYS[contact.role])} · {contact.department}
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -111,19 +111,21 @@ export function ConversationDetailsDrawer({
                       PRESENCE_META[contact.presence].dotClass,
                     )}
                   />
-                  {PRESENCE_META[contact.presence].label}
+                  {t(PRESENCE_META[contact.presence].labelKey)}
                 </span>
                 <span className="text-caption text-text-tertiary">
-                  Active {relativeDayLabel(contact.lastActiveAt)}
+                  {t('messaging.details.lastActive', {
+                    when: localizedRelativeDayLabel(contact.lastActiveAt),
+                  })}
                 </span>
               </div>
             </div>
           ))}
         </div>
 
-        <SectionLabel>Shared files</SectionLabel>
+        <SectionLabel>{t('messaging.details.files')}</SectionLabel>
         {files.length === 0 ? (
-          <p className="text-caption text-text-secondary">No files shared yet.</p>
+          <p className="text-caption text-text-secondary">{t('messaging.details.noFiles')}</p>
         ) : (
           files.map((file) => (
             <div key={file.id} className="flex items-center gap-2.5 py-1.5">
@@ -138,9 +140,9 @@ export function ConversationDetailsDrawer({
           ))
         )}
 
-        <SectionLabel>Media</SectionLabel>
+        <SectionLabel>{t('messaging.details.media')}</SectionLabel>
         {media.length === 0 ? (
-          <p className="text-caption text-text-secondary">No media shared yet.</p>
+          <p className="text-caption text-text-secondary">{t('messaging.details.noMedia')}</p>
         ) : (
           <div className="grid grid-cols-3 gap-2">
             {media.map((item) => (
@@ -156,9 +158,9 @@ export function ConversationDetailsDrawer({
           </div>
         )}
 
-        <SectionLabel>Shared links</SectionLabel>
+        <SectionLabel>{t('messaging.details.links')}</SectionLabel>
         {links.length === 0 ? (
-          <p className="text-caption text-text-secondary">No links shared yet.</p>
+          <p className="text-caption text-text-secondary">{t('messaging.details.noLinks')}</p>
         ) : (
           links.map((link) => (
             <a
@@ -179,17 +181,17 @@ export function ConversationDetailsDrawer({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-body-sm text-text-primary">
             <BellOff aria-hidden="true" className="h-4 w-4 text-text-tertiary" strokeWidth={1.75} />
-            Mute conversation
+            {t('messaging.details.mute')}
           </div>
           <Switch
             checked={conversation.muted}
             onCheckedChange={onToggleMute}
-            aria-label="Mute conversation"
+            aria-label={t('messaging.details.mute')}
           />
         </div>
         {conversation.muted ? (
           <Badge variant="neutral" className="mt-2 self-start">
-            Muted — unread messages are excluded from the badge
+            {t('messaging.details.muted')}
           </Badge>
         ) : null}
 
@@ -200,7 +202,7 @@ export function ConversationDetailsDrawer({
             leadingIcon={conversation.archived ? ArchiveRestore : Archive}
             onClick={onToggleArchive}
           >
-            {conversation.archived ? 'Restore from archive' : 'Archive conversation'}
+            {conversation.archived ? t('messaging.thread.restore') : t('messaging.details.archive')}
           </Button>
           <Button
             variant="destructive-secondary"
@@ -210,7 +212,7 @@ export function ConversationDetailsDrawer({
             disabled={!canDelete}
             aria-describedby={canDelete ? undefined : 'conversation-delete-unavailable'}
           >
-            Delete conversation
+            {t('messaging.thread.delete')}
           </Button>
           {canDelete ? null : (
             <p id="conversation-delete-unavailable" className="text-caption text-text-secondary">

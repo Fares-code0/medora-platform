@@ -91,13 +91,13 @@ export function AnnotateResultDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Add a note"
+      title={t('labs.note.title')}
       description={`${test.testName} · ${test.patient.name}`}
       size="sm"
       footer={
         <>
           <Button variant="secondary" size="sm" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             size="sm"
@@ -106,25 +106,25 @@ export function AnnotateResultDialog({
               if (annotatable !== null) onConfirm(annotatable);
             }}
           >
-            {submitting ? 'Saving…' : 'Save note'}
+            {t(submitting ? 'ui.saving' : 'labs.note.save')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
         {errorMessage !== null && errorMessage !== undefined ? (
-          <Alert variant="error" title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The note was not saved'}>
+          <Alert variant="error" title={outcomeUnknown ? t('ui.refusal.unknownTitle') : t('labs.note.failed')}>
             {errorMessage}
           </Alert>
         ) : null}
 
         {test.results.length > 1 ? (
           <Select
-            label="About"
+            label={t('labs.note.about')}
             value={resultId}
             onChange={setResultId}
             options={[
-              { value: '', label: 'This result as a whole' },
+              { value: '', label: t('labs.note.whole') },
               ...test.results.map((result) => ({
                 value: result.id,
                 label: `${result.analyte} — ${result.value} ${result.unit}`.trim(),
@@ -134,13 +134,13 @@ export function AnnotateResultDialog({
         ) : null}
 
         <Textarea
-          label="Note"
+          label={t('labs.note.label')}
           value={text}
           onChange={(event) => setText(event.target.value)}
           rows={4}
-          placeholder="What should the next clinician reading this know?"
-          helperText="Attributed to you and timestamped. Notes cannot be edited or removed once saved."
-          {...(showBlocked ? { error: ANNOTATION_BLOCKED_META[blocked] } : {})}
+          placeholder={t('labs.note.placeholder')}
+          helperText={t('labs.note.help')}
+          {...(showBlocked ? { error: t(ANNOTATION_BLOCKED_META[blocked]) } : {})}
         />
       </div>
     </Modal>

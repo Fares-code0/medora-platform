@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { useToast } from '@/app/providers';
+import { useT } from '@/i18n';
 import { copyText } from '@/utils/clipboard';
 
 /**
@@ -17,6 +18,7 @@ import { copyText } from '@/utils/clipboard';
  */
 export function useShareLink() {
   const { toast } = useToast();
+  const t = useT();
 
   return useCallback(
     async (path: string): Promise<void> => {
@@ -25,17 +27,17 @@ export function useShareLink() {
         await copyText(url);
         toast({
           variant: 'success',
-          title: 'Link copied',
-          description: 'Colleagues need their own access to this patient to open it.',
+          title: t('shell.shareLink.copied'),
+          description: t('shell.shareLink.copiedBody'),
         });
       } catch {
         toast({
           variant: 'error',
-          title: 'Could not copy the link',
-          description: `Copy it from here: ${url}`,
+          title: t('shell.shareLink.failed'),
+          description: t('shell.shareLink.failedBody', { url }),
         });
       }
     },
-    [toast],
+    [toast, t],
   );
 }

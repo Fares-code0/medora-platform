@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Fact, FactGrid } from '@/components/patterns';
 import { Avatar, Badge, Button, Divider, Drawer, LinkButton } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { isolateLtr, useT, useTx } from '@/i18n';
 import { routes } from '@/routes';
 
@@ -156,7 +157,7 @@ export function AppointmentDetailsDrawer({
               )}
             </Fact>
           )}
-          <Fact label={t('appointmentDetail.visitType')}>{appointment.visitType}</Fact>
+          <Fact label={t('appointmentDetail.visitType')}>{visitTypeLabel(t, appointment.visitType)}</Fact>
           <Fact label={t('appointmentDetail.department')}>{appointment.department}</Fact>
           <Fact label={t('appointmentDetail.doctor')}>{appointment.doctor}</Fact>
           <Fact label={t('appointmentDetail.reference')}>

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 import { Badge } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { SettingsCard } from '../components/SettingsCard';
 import { formatDateTime } from '../model/selectors';
@@ -43,10 +44,11 @@ const KIND_VARIANT: Record<ActivityKind, 'neutral' | 'info' | 'success' | 'warni
 };
 
 export function ActivitySection({ document }: { document: SettingsDocument }) {
+  const t = useT();
   return (
     <SettingsCard
-      title="Recent activity"
-      description="Account actions from the last few weeks, newest first."
+      title={t('settings.activity.title')}
+      description={t('settings.activity.description')}
       icon={Activity}
       flush
     >
@@ -70,7 +72,7 @@ export function ActivitySection({ document }: { document: SettingsDocument }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-body-sm font-medium text-text-primary">{entry.summary}</p>
                   <Badge variant={KIND_VARIANT[entry.kind]}>
-                    {ACTIVITY_KIND_LABELS[entry.kind]}
+                    {t(ACTIVITY_KIND_LABELS[entry.kind])}
                   </Badge>
                 </div>
                 {entry.detail ? (
