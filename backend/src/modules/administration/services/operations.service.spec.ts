@@ -269,7 +269,7 @@ describe('OperationsService policies are hospital-owned (#261)', () => {
     const { service, repo } = setupPolicies({});
     await service.updatePolicy(actor, 'po-1', { summary: 'x' });
     expect(repo.policyById).toHaveBeenCalledWith('po-1', HOSPITAL);
-    expect(repo.updatePolicy).toHaveBeenCalledWith('po-1', HOSPITAL, '4', { summary: 'x', version: '5' });
+    expect(repo.updatePolicy).toHaveBeenCalledWith(ROW, HOSPITAL, { summary: 'x', version: '5' });
 
     repo.policyById.mockResolvedValue(null);
     expect((await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }))).getStatus()).toBe(404);

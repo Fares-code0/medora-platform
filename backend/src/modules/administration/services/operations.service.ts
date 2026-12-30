@@ -29,6 +29,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
+import { type IfMatch, resolveIfMatch, staleOrPrecondition } from '../../../common/http/optimistic-concurrency';
 import { WaitingStatus } from '../../../generated/prisma/enums';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { type AuditMetadata, MandatoryAuditWriter } from '../../../shared/audit';
@@ -521,14 +522,22 @@ export class OperationsService {
 
   /**
    * The write is conditional on the row read here, so of two concurrent edits
-   * the one overtaken answers 409 `stale_write` and writes nothing. It cannot
-   * see an edit prepared from an older copy and sent later.
+   * the one overtaken answers 409 `stale_write` and writes nothing. An edit
+   * prepared from an older copy and sent later is noticed only when the client
+   * says which copy: with an `If-Match` (ADR-055, optional), either is 412.
    */
-  async updateAnnouncement(actor: AuthenticatedUser, id: string, body: AnnouncementPatchBody) {
+  async updateAnnouncement(
+    actor: AuthenticatedUser,
+    id: string,
+    body: AnnouncementPatchBody,
+    precondition?: IfMatch,
+  ) {
     const hospitalId = await this.access.writeHospital(actor);
     const seen = await this.operations.announcementById(id, hospitalId);
 
     if (seen === null) throw AppException.notFound('Announcement not found');
+    // The write compares the row read here, so what passes is what is edited.
+    resolveIfMatch(precondition, seen.updatedAt, 'announcement.update');
 
     const row = await this.operations.updateAnnouncement(seen, hospitalId, {
       ...(body.title === undefined ? {} : { title: body.title }),
@@ -542,11 +551,10 @@ export class OperationsService {
     });
 
     if (row === null) {
-      // Nothing was written: deleted meanwhile (404) or edited meanwhile (409).
-      if ((await this.operations.announcementById(id, hospitalId)) === null) {
-        throw AppException.notFound('Announcement not found');
-      }
-      throw overtakenEdit('announcement');
+      // Nothing was written: deleted meanwhile (404) or edited meanwhile (409, 412 with `If-Match`).
+      const current = await this.operations.announcementById(id, hospitalId);
+      if (current === null) throw AppException.notFound('Announcement not found');
+      throw staleOrPrecondition(precondition, () => overtakenEdit('announcement'), current.updatedAt);
     }
 
     return toAnnouncementView(row);
@@ -618,19 +626,20 @@ export class OperationsService {
    *
    * The write is conditional on the version read here, so two concurrent
    * revisions never both apply: the one that loses answers 409 `stale_write`
-   * and writes nothing.
+   * and writes nothing. `If-Match` works as for {@link updateAnnouncement}.
    */
-  async updatePolicy(actor: AuthenticatedUser, id: string, body: PolicyPatchBody) {
+  async updatePolicy(actor: AuthenticatedUser, id: string, body: PolicyPatchBody, precondition?: IfMatch) {
     const hospitalId = await this.access.writeHospital(actor);
     const existing = await this.operations.policyById(id, hospitalId);
 
     if (existing === null) throw AppException.notFound('Policy not found');
+    resolveIfMatch(precondition, existing.updatedAt, 'policy.update');
 
     const next = Number.parseInt(existing.version, 10);
     let row;
 
     try {
-      row = await this.operations.updatePolicy(id, hospitalId, existing.version, {
+      row = await this.operations.updatePolicy(existing, hospitalId, {
         ...(body.title === undefined ? {} : { title: body.title }),
         ...(body.category === undefined ? {} : { category: body.category }),
         ...(body.summary === undefined ? {} : { summary: body.summary }),
@@ -644,11 +653,10 @@ export class OperationsService {
     }
 
     if (row === null) {
-      // Nothing was written: retired meanwhile (404) or revised meanwhile (409).
-      if ((await this.operations.policyById(id, hospitalId)) === null) {
-        throw AppException.notFound('Policy not found');
-      }
-      throw stalePolicy();
+      // Nothing was written: retired meanwhile (404) or revised meanwhile (409, 412 with `If-Match`).
+      const current = await this.operations.policyById(id, hospitalId);
+      if (current === null) throw AppException.notFound('Policy not found');
+      throw staleOrPrecondition(precondition, stalePolicy, current.updatedAt);
     }
 
     return toPolicyView(row);
@@ -676,11 +684,12 @@ export class OperationsService {
     );
   }
 
-  /** Conditional on the row read here, as {@link updateAnnouncement} is. */
-  async updateTemplate(id: string, body: TemplatePatchBody) {
+  /** Conditional on the row read here, and on `If-Match`, as {@link updateAnnouncement} is. */
+  async updateTemplate(id: string, body: TemplatePatchBody, precondition?: IfMatch) {
     const seen = await this.operations.templateById(id);
 
     if (seen === null) throw AppException.notFound('Template not found');
+    resolveIfMatch(precondition, seen.updatedAt, 'template.update');
 
     const row = await this.operations.updateTemplate(seen, {
       ...(body.name === undefined ? {} : { name: body.name }),
@@ -692,10 +701,9 @@ export class OperationsService {
     });
 
     if (row === null) {
-      if ((await this.operations.templateById(id)) === null) {
-        throw AppException.notFound('Template not found');
-      }
-      throw overtakenEdit('template');
+      const current = await this.operations.templateById(id);
+      if (current === null) throw AppException.notFound('Template not found');
+      throw staleOrPrecondition(precondition, () => overtakenEdit('template'), current.updatedAt);
     }
 
     return toTemplateView(row);
@@ -788,6 +796,7 @@ function toAnnouncementView(row: {
   pinned: boolean;
   archived: boolean;
   createdAt: Date;
+  updatedAt: Date;
   expiresAt: Date | null;
 }) {
   return {
@@ -798,6 +807,8 @@ function toAnnouncementView(row: {
     pinned: row.pinned,
     archived: row.archived,
     createdAt: row.createdAt.toISOString(),
+    // The version an `If-Match` names (ADR-055).
+    updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt?.toISOString() ?? null,
   };
 }
@@ -841,6 +852,7 @@ function toTemplateView(row: {
   description: string | null;
   usageCount: number;
   archived: boolean;
+  updatedAt: Date;
 }) {
   return {
     id: row.id,
@@ -849,5 +861,7 @@ function toTemplateView(row: {
     description: row.description,
     usageCount: row.usageCount,
     archived: row.archived,
+    // The version an `If-Match` names (ADR-055).
+    updatedAt: row.updatedAt.toISOString(),
   };
 }

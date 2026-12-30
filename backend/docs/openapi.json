@@ -13530,6 +13530,9 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -13540,7 +13543,8 @@
                           "id",
                           "pinned",
                           "priority",
-                          "title"
+                          "title",
+                          "updatedAt"
                         ],
                         "type": "object"
                       },
@@ -13674,6 +13678,9 @@
                         },
                         "title": {
                           "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -13684,7 +13691,8 @@
                         "id",
                         "pinned",
                         "priority",
-                        "title"
+                        "title",
+                        "updatedAt"
                       ],
                       "type": "object"
                     }
@@ -13782,6 +13790,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13868,6 +13885,9 @@
                         },
                         "title": {
                           "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -13878,7 +13898,8 @@
                         "id",
                         "pinned",
                         "priority",
-                        "title"
+                        "title",
+                        "updatedAt"
                       ],
                       "type": "object"
                     }
@@ -13890,7 +13911,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {
@@ -14450,6 +14482,9 @@
                           "name": {
                             "type": "string"
                           },
+                          "updatedAt": {
+                            "type": "string"
+                          },
                           "usageCount": {
                             "type": "number"
                           }
@@ -14460,6 +14495,7 @@
                           "id",
                           "kind",
                           "name",
+                          "updatedAt",
                           "usageCount"
                         ],
                         "type": "object"
@@ -14570,6 +14606,9 @@
                         "name": {
                           "type": "string"
                         },
+                        "updatedAt": {
+                          "type": "string"
+                        },
                         "usageCount": {
                           "type": "number"
                         }
@@ -14580,6 +14619,7 @@
                         "id",
                         "kind",
                         "name",
+                        "updatedAt",
                         "usageCount"
                       ],
                       "type": "object"
@@ -14678,6 +14718,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -14743,6 +14792,9 @@
                         "name": {
                           "type": "string"
                         },
+                        "updatedAt": {
+                          "type": "string"
+                        },
                         "usageCount": {
                           "type": "number"
                         }
@@ -14753,6 +14805,7 @@
                         "id",
                         "kind",
                         "name",
+                        "updatedAt",
                         "usageCount"
                       ],
                       "type": "object"
@@ -14765,7 +14818,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {
@@ -15708,6 +15772,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -15784,7 +15857,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {

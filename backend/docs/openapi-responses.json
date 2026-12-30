@@ -11606,6 +11606,9 @@
             },
             "title": {
               "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
           },
           "required": [
@@ -11616,7 +11619,8 @@
             "id",
             "pinned",
             "priority",
-            "title"
+            "title",
+            "updatedAt"
           ],
           "type": "object"
         },
@@ -11901,6 +11905,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
           }
         },
         "required": [
@@ -11911,7 +11918,8 @@
           "id",
           "pinned",
           "priority",
-          "title"
+          "title",
+          "updatedAt"
         ],
         "type": "object"
       }
@@ -12219,6 +12227,9 @@
           "name": {
             "type": "string"
           },
+          "updatedAt": {
+            "type": "string"
+          },
           "usageCount": {
             "type": "number"
           }
@@ -12229,6 +12240,7 @@
           "id",
           "kind",
           "name",
+          "updatedAt",
           "usageCount"
         ],
         "type": "object"
@@ -12777,6 +12789,9 @@
             "name": {
               "type": "string"
             },
+            "updatedAt": {
+              "type": "string"
+            },
             "usageCount": {
               "type": "number"
             }
@@ -12787,6 +12802,7 @@
             "id",
             "kind",
             "name",
+            "updatedAt",
             "usageCount"
           ],
           "type": "object"
@@ -12825,6 +12841,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
           }
         },
         "required": [
@@ -12835,7 +12854,8 @@
           "id",
           "pinned",
           "priority",
-          "title"
+          "title",
+          "updatedAt"
         ],
         "type": "object"
       }
@@ -13082,6 +13102,9 @@
           "name": {
             "type": "string"
           },
+          "updatedAt": {
+            "type": "string"
+          },
           "usageCount": {
             "type": "number"
           }
@@ -13092,6 +13115,7 @@
           "id",
           "kind",
           "name",
+          "updatedAt",
           "usageCount"
         ],
         "type": "object"

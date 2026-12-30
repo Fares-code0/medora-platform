@@ -24,8 +24,8 @@ import {
   errorBody,
   fixtureHospital,
 } from './support/auth-app';
-import { waitUntil } from './support/barrier';
 import { as, cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
+import { raceOnRow } from './support/row-race';
 
 const ADMIN = '/api/v1/administration';
 const TAG = `RACE ${randomUUID().slice(0, 8)} `;
@@ -119,50 +119,11 @@ describe.each(RESOURCES)('concurrent edits of one row — /$path', ({ path, tabl
     return row;
   }
 
-  /** Sessions queued for the lock on the row version at `ctid`. */
-  async function queued(ctid: string): Promise<number> {
-    const [row] = await harness.prisma.$queryRawUnsafe<{ n: number }[]>(
-      `SELECT count(DISTINCT l.pid)::int AS n
-         FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE l.locktype = 'tuple' AND l.relation = '${table}'::regclass
-          AND l.page = ($1::text::point)[0]::int AND l.tuple = ($1::text::point)[1]::int
-          AND a.wait_event_type = 'Lock'`,
-      ctid,
-    );
-    return row?.n ?? 0;
-  }
-
-  /**
-   * Sends each request once the one before it is queued on the row, runs
-   * `meanwhile` in the transaction holding the lock, commits it, and returns
-   * the answers.
-   */
-  async function race(
+  const race = (
     id: string,
     sends: (() => Promise<request.Response>)[],
     meanwhile?: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  ): Promise<request.Response[]> {
-    const answers: Promise<request.Response>[] = [];
-    await harness.prisma.$transaction(
-      async (tx) => {
-        const [row] = await tx.$queryRawUnsafe<{ ctid: string }[]>(
-          `SELECT ctid::text AS ctid FROM ${table} WHERE id = $1::uuid FOR UPDATE`,
-          id,
-        );
-        const ctid = row?.ctid ?? '';
-        for (const [index, send] of sends.entries()) {
-          answers.push(send());
-          await waitUntil(
-            async () => ((await queued(ctid)) > index ? true : undefined),
-            `${String(index + 1)} queued writes`,
-          );
-        }
-        await meanwhile?.(tx);
-      },
-      { timeout: 30_000 },
-    );
-    return Promise.all(answers);
-  }
+  ) => raceOnRow(harness.prisma, table, id, sends, meanwhile);
 
   it('applies one and answers the other 409 stale_write, writing nothing for it', async () => {
     const id = await create('two editors');
