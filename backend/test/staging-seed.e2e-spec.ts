@@ -637,6 +637,11 @@ describe('removing one tester', () => {
       .rows[0]!.id;
   const remove = (account: string) =>
     removeStagingTester(harness.prisma, { database: database.name, account });
+  /** A client whose transaction is `tx`, so that a test can roll back what the command did. */
+  const joinedTo = (tx: object) =>
+    ({
+      $transaction: (work: (inner: object) => Promise<unknown>) => work(tx),
+    }) as unknown as typeof harness.prisma;
 
   it('refuses any account that is not a seeded tester', async () => {
     const before = await snapshot();
@@ -699,6 +704,252 @@ describe('removing one tester', () => {
     await db.query(`DELETE FROM files WHERE storage_key = 'k'`);
   });
 
+  // Tables a delete of the account reaches that can lead to a patient. A new one needs a check in `removeStagingTester`.
+  it('knows every table through which the account reaches a patient', async () => {
+    const { rows } = await db.query<{ name: string }>(`
+      WITH RECURSIVE reached AS (
+        SELECT unnest(ARRAY['users', 'messages']::regclass[]) AS name
+        UNION SELECT c.conrelid::regclass FROM pg_constraint c JOIN reached r ON c.confrelid = r.name
+               WHERE c.contype = 'f' AND c.confdeltype = 'c')
+      SELECT name::text FROM reached r WHERE EXISTS (
+        SELECT 1 FROM pg_attribute a WHERE a.attname = 'patient_id' AND (a.attrelid = r.name OR a.attrelid IN
+          (SELECT confrelid FROM pg_constraint WHERE conrelid = r.name AND contype = 'f'))) ORDER BY 1`);
+    expect(rows.map((row) => row.name)).toEqual([
+      'ai_conversations',
+      'ai_messages', // of an AI conversation
+      'conversation_participants',
+      'messages',
+      'notification_deliveries', // of a notification
+      'notifications',
+      'patient_access_grants',
+      'patient_doctor_assignments', // of a doctor profile
+    ]);
+  });
+
+  const THREAD = '00000000-0000-4000-8000-000000000494';
+  // `$1` is the tester; `o` is another patient.
+  const ABOUT_ANOTHER = `FROM users u, patients o WHERE u.public_id = $1 AND o.mrn = 'STG-P-0001'`;
+  it.each([
+    [
+      'message',
+      `INSERT INTO messages (conversation_id, author_id, body, updated_at) SELECT '${THREAD}', u.id, 'Fictional', now()`,
+      `DELETE FROM messages WHERE conversation_id = '${THREAD}'`,
+    ],
+    [
+      'conversation membership',
+      `INSERT INTO conversation_participants (conversation_id, user_id) SELECT '${THREAD}', u.id`,
+      `DELETE FROM conversation_participants WHERE conversation_id = '${THREAD}'`,
+    ],
+    [
+      'notification',
+      `INSERT INTO notifications (recipient_id, patient_id, title, body, category, kind, sender)
+       SELECT u.id, o.id, 'About another', 'Fictional', 'patients', 'update', 'Fictional'`,
+      `DELETE FROM notifications WHERE title = 'About another'`,
+    ],
+    [
+      'AI conversation',
+      `INSERT INTO ai_conversations (owner_id, patient_id, title, updated_at) SELECT u.id, o.id, 'About another', now()`,
+      `DELETE FROM ai_conversations WHERE title = 'About another'`,
+    ],
+    [
+      'access grant',
+      `INSERT INTO patient_access_grants (grantee_user_id, patient_id, scope, reason, granted_by, updated_at)
+       SELECT u.id, o.id, 'view', 'About another', (SELECT id FROM users WHERE email = 'first-admin@medora.test'), now()`,
+      `DELETE FROM patient_access_grants WHERE reason = 'About another'`,
+    ],
+    [
+      'doctor profile',
+      `INSERT INTO doctors (user_id, full_name, license_number, specialty, contact_email, contact_phone, updated_at)
+       SELECT u.id, 'Fictional', 'STG-494', 'Cardiology', 'd@staging.medora.test', '+1-555-0140', now()`,
+      `DELETE FROM doctors WHERE license_number = 'STG-494'`,
+    ],
+    [
+      'invitation it sent',
+      `INSERT INTO admin_invitations (invited_by, email, token_hash, role_id, expires_at)
+       SELECT u.id, 'invited@staging.medora.test', 'stg-494', u.role_id, now()`,
+      `DELETE FROM admin_invitations WHERE token_hash = 'stg-494'`,
+    ],
+  ])('refuses while the account has data that is not its own: %s', async (_what, insert, undo) => {
+    const account = await accountOf(TESTERS[0]!);
+    await db.query(
+      `INSERT INTO conversations (id, patient_id, updated_at) SELECT $1, id, now() FROM patients WHERE mrn = 'STG-P-0001'`,
+      [THREAD],
+    );
+    try {
+      await db.query(`${insert} ${ABOUT_ANOTHER}`, [account]);
+      const before = await snapshot();
+      await expect(remove(account)).rejects.toThrow('data about another patient');
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await db.query(undo);
+      await db.query('DELETE FROM conversations WHERE id = $1', [THREAD]);
+    }
+  });
+
+  it.each([
+    [
+      'laboratory order',
+      `INSERT INTO lab_attachments (lab_order_id, file_id, name, kind, size_kb, updated_at)
+       SELECT o.id, f.id, 'n', 'report', 1, now() FROM f, lab_orders o JOIN p ON p.id = o.patient_id`,
+    ],
+    [
+      'medical record',
+      `INSERT INTO record_attachments (record_id, file_id, name, kind, size_kb, updated_at)
+       SELECT r.id, f.id, 'n', 'referral', 1, now() FROM f, medical_records r JOIN p ON p.id = r.patient_id`,
+    ],
+    [
+      'message',
+      `INSERT INTO message_attachments (message_id, file_id, name, kind, size_bytes)
+       SELECT m.id, f.id, 'n', 'file', 1 FROM f, messages m WHERE m.conversation_id = '${THREAD}'`,
+    ],
+  ])('refuses while staff are attaching a file to a %s of the tester', async (_what, attach) => {
+    const account = await accountOf(TESTERS[0]!);
+    const owner = `FROM users u JOIN patients p ON p.user_id = u.id
+      JOIN hospital_medical_records h ON h.patient_id = p.id WHERE u.public_id = $1`;
+    await db.query(
+      `INSERT INTO medical_records (public_id, patient_id, hospital_id, hospital_medical_record_id, doctor_id, doctor_employment_id,
+                                    visit_date, visit_type, chief_complaint, history_of_present_illness, physical_examination, updated_at)
+       SELECT 'MR-494494', p.id, h.hospital_id, h.id, a.doctor_id, a.doctor_employment_id, now(), 'Consultation', 'f', 'f', 'f', now()
+         FROM (SELECT p.* FROM patients p JOIN users u ON u.id = p.user_id WHERE u.public_id = $1) p
+         JOIN hospital_medical_records h ON h.patient_id = p.id
+         JOIN patient_doctor_assignments a ON a.patient_id = p.id LIMIT 1`,
+      [account],
+    );
+    await db.query(
+      `INSERT INTO conversations (id, patient_id, hospital_id, hospital_medical_record_id, updated_at)
+       SELECT '${THREAD}', p.id, h.hospital_id, h.id, now() ${owner}`,
+      [account],
+    );
+    await db.query(
+      `INSERT INTO messages (conversation_id, body, updated_at) VALUES ('${THREAD}', 'Fictional', now())`,
+    );
+    try {
+      await db.query(
+        `INSERT INTO files (storage_key, original_name, mime_type, size_bytes, checksum_sha256, kind, hospital_id)
+         SELECT 'k', 'n', 'text/plain', 1, repeat('0', 64), 'lab_attachment', h.hospital_id ${owner}`,
+        [account],
+      );
+      await db.query('BEGIN');
+      const attached = await db.query(
+        `WITH p AS (SELECT p.id ${owner}), f AS (SELECT id FROM files WHERE storage_key = 'k') ${attach}`,
+        [account],
+      );
+      expect(attached.rowCount).toBeGreaterThan(0);
+      const removal = expect(remove(account)).rejects.toThrow('being changed right now');
+      await new Promise((done) => setTimeout(done, 500));
+      const during = await snapshot();
+      await db.query('COMMIT');
+      await removal;
+      expect(await snapshot()).toEqual(during);
+      await expect(remove(account)).rejects.toThrow('uploaded files');
+    } finally {
+      await db.query('ROLLBACK');
+      for (const table of ['lab_attachments', 'record_attachments', 'message_attachments']) {
+        await db.query(
+          `DELETE FROM ${table} WHERE file_id IN (SELECT id FROM files WHERE storage_key = 'k')`,
+        );
+      }
+      await db.query(`DELETE FROM files WHERE storage_key = 'k'`);
+      await db.query('DELETE FROM messages WHERE conversation_id = $1', [THREAD]);
+      await db.query('DELETE FROM conversations WHERE id = $1', [THREAD]);
+      await db.query(`DELETE FROM medical_records WHERE public_id = 'MR-494494'`);
+    }
+  });
+
+  it.each([
+    [
+      'queue_entries',
+      `(patient_id, hospital_id, ticket, patient_name, reason, estimated_minutes, updated_at)
+       SELECT p.id, h.id, 'Q-494', 'Fictional', 'Fictional', 5, now()`,
+    ],
+    [
+      'waiting_room_entries',
+      `(patient_id, hospital_id, area, patient_name, updated_at) SELECT p.id, h.id, 'Fictional', 'Fictional', now()`,
+    ],
+  ])(
+    'refuses under a legal hold on a hospital that has only %s of the tester',
+    async (table, row) => {
+      const account = await accountOf(TESTERS[0]!);
+      const before = await snapshot();
+      await expect(
+        harness.prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `INSERT INTO ${table} ${row} FROM hospitals h, patients p JOIN users u ON u.id = p.user_id
+            WHERE u.public_id = $1 AND h.public_id = 'hosp_staging_south'`,
+            account,
+          );
+          await tx.$executeRaw`
+          INSERT INTO legal_holds (category, subject_type, subject_id, hospital_id, reason, placed_by)
+          SELECT (SELECT category FROM retention_policies ORDER BY 1 LIMIT 1), 'hospital', h.id, h.id, 'Fictional hold', u.id
+            FROM hospitals h, users u WHERE h.public_id = 'hosp_staging_south' AND u.public_id = ${account}`;
+          await removeStagingTester(joinedTo(tx), { database: database.name, account });
+          throw new Error('removed');
+        }),
+      ).rejects.toThrow('legal hold');
+      expect(await snapshot()).toEqual(before);
+    },
+  );
+
+  it('refuses while a message the tester wrote in a thread about no patient has a file', async () => {
+    const account = await accountOf(TESTERS[0]!);
+    await db.query('INSERT INTO conversations (id, updated_at) VALUES ($1, now())', [THREAD]);
+    try {
+      await db.query(
+        `INSERT INTO messages (conversation_id, author_id, body, updated_at)
+         SELECT '${THREAD}', id, 'Fictional', now() FROM users WHERE public_id = $1`,
+        [account],
+      );
+      await db.query(
+        `INSERT INTO files (storage_key, original_name, mime_type, size_bytes, checksum_sha256, kind)
+         VALUES ('k', 'n', 'text/plain', 1, repeat('0', 64), 'message_attachment')`,
+      );
+      const attach = () =>
+        db.query(
+          `INSERT INTO message_attachments (message_id, file_id, name, kind, size_bytes)
+           SELECT m.id, f.id, 'n', 'file', 1 FROM messages m, files f
+            WHERE m.conversation_id = '${THREAD}' AND f.storage_key = 'k'`,
+        );
+      await attach();
+      const before = await snapshot();
+      await expect(remove(account)).rejects.toThrow('uploaded files');
+      expect(await snapshot()).toEqual(before);
+
+      // The same attachment, still uncommitted when the removal starts.
+      await db.query('DELETE FROM message_attachments');
+      await db.query('BEGIN');
+      await attach();
+      const removal = expect(remove(account)).rejects.toThrow('being changed right now');
+      await new Promise((done) => setTimeout(done, 500));
+      await db.query('COMMIT');
+      await removal;
+    } finally {
+      await db.query('ROLLBACK');
+      await db.query('DELETE FROM messages WHERE conversation_id = $1', [THREAD]);
+      await db.query('DELETE FROM conversations WHERE id = $1', [THREAD]);
+      await db.query(`DELETE FROM files WHERE storage_key = 'k'`);
+    }
+  });
+
+  it('waits for a hold being set on a retention category, then refuses', async () => {
+    const account = await accountOf(TESTERS[0]!);
+    const hold = (on: boolean) =>
+      db.query(`UPDATE retention_policies SET legal_hold = $1 WHERE category = 'messages'`, [on]);
+    try {
+      await db.query('BEGIN');
+      await hold(true);
+      const removal = expect(remove(account)).rejects.toThrow('legal hold');
+      await new Promise((done) => setTimeout(done, 500));
+      await db.query('COMMIT');
+      await removal;
+      const before = await snapshot();
+      await expect(remove(account)).rejects.toThrow('legal hold');
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await db.query('ROLLBACK');
+      await hold(false);
+    }
+  });
+
   it.each(['patient', 'user', 'hospital'])('refuses under a legal hold on the %s', async (type) => {
     const account = await accountOf(TESTERS[0]!);
     const before = await snapshot();
@@ -712,12 +963,7 @@ describe('removing one tester', () => {
                  r.hospital_id, 'Fictional hold', u.id
             FROM users u JOIN patients p ON p.user_id = u.id
             JOIN hospital_medical_records r ON r.patient_id = p.id WHERE u.public_id = ${account}`;
-        // The command's own transaction, joined to this one.
-        const joined = { $transaction: (work: (inner: typeof tx) => Promise<void>) => work(tx) };
-        await removeStagingTester(joined as unknown as typeof harness.prisma, {
-          database: database.name,
-          account,
-        });
+        await removeStagingTester(joinedTo(tx), { database: database.name, account });
       }),
     ).rejects.toThrow('legal hold');
     expect(await snapshot()).toEqual(before);
@@ -764,6 +1010,36 @@ describe('removing one tester', () => {
     expect((await seedStaging(harness.prisma, { database: database.name })).created.testers).toBe(
       0,
     );
+  });
+
+  it('leaves every table as it was before the tester was added', async () => {
+    const before = await snapshot();
+    const added = await seedStaging(harness.prisma, {
+      database: database.name,
+      testers: [{ line: 1, email: 'cleo@testers.medora.test' }],
+    });
+    expect(added.created).toMatchObject({ testers: 1, slots: 0 });
+    expect(await snapshot()).not.toEqual(before);
+    await remove(added.testers[0]!.account);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('invents no placeholder testers in a later run, even when every tester was removed', async () => {
+    const undone = new Error('undone');
+    await expect(
+      harness.prisma.$transaction(async (tx) => {
+        const target = { database: database.name };
+        const testers = await db.query<{ account: string }>(
+          `SELECT public_id AS account FROM users WHERE public_id LIKE 'usr\\_staging\\_t\\_%'`,
+        );
+        expect(testers.rows.length).toBeGreaterThan(0);
+        for (const { account } of testers.rows) {
+          await removeStagingTester(joinedTo(tx), { ...target, account });
+        }
+        expect((await seedStaging(joinedTo(tx), target)).created.testers).toBe(0);
+        throw undone;
+      }),
+    ).rejects.toBe(undone);
   });
 
   // Last: a hold is append-only, so this one stays until the database is dropped.

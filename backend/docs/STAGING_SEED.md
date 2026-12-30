@@ -66,7 +66,7 @@ testers' own. The command is create-only: it never updates a row, so testers' ch
   takes the link sent to that address.
 - **`--testers-file`** holds one address per line; `#` starts a comment. Keep it outside the
   repository, and delete it afterwards. The output names the line and the account id, never the address.
-- Without the file, the first run makes two placeholder testers at `staging.medora.test`.
+- Without the file, the first run, and only that one, makes two placeholder testers at `staging.medora.test`.
 - Tell testers to enter fictional data only.
 
 ## When the slots run out
@@ -82,15 +82,23 @@ npm run db:seed:staging -- --confirm-database <host>:5432/<db> --remove-tester u
 ```
 
 It has the same guards, and deletes the account, its patient record with everything recorded on it,
-and its sign-in history, in one transaction. Only an account and a record that both carry the seed's
-markers qualify.
+and its sign-in history (found by the account and by its current address), in one transaction. Only an
+account and a record that both carry the seed's markers qualify.
 
 - **It stays:** the audit ledger, which is append-only and is not bypassed, and the event outbox.
   Mail already sent, logs and backups are outside the database.
+- **It stays, without the tester's name on it:** rows on others that the tester created, changed or
+  decided. The column naming the account becomes empty, for example `created_by` or `cancelled_by` on
+  someone else's appointment, `recorded_by` on an allergy, or `user_id` on a staff member.
+  A column without a foreign key, such as `created_by` on a queue entry, keeps the account's internal id.
 - **It refuses, changing nothing,** when the account is linked to another record than its own, when its
   record was relinked to another account, when the tester or a hospital holding their
-  record is under a legal hold, or the tester uploaded a file (the content is
-  in object storage) or has a row PostgreSQL will not release, such as an access grant. Use a full reset then.
+  record, a queue entry or a waiting-room entry is under a legal hold, when any retention category has
+  `legal_hold` set (whatever the category), when a file was uploaded by the tester
+  or attached to their record or messages (the content is in object storage), when the account is also a
+  doctor, sent an administrator invitation or has messages, notifications, AI conversations or access about another patient, or when PostgreSQL will not
+  release a row, such as an access grant the tester gave. Use a full reset then.
+- **"Being changed right now"** means the application was writing to the tester's data. Run it again.
 
 ## Resetting all staging data
 

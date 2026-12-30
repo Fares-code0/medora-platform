@@ -11,6 +11,7 @@ import {
   formatValue,
   referenceTextFor,
 } from '../../src/modules/labs/services/result-grading';
+import { isLockNotGranted } from '../../src/shared/database/prisma-errors';
 
 import {
   assertSyntheticDatabase,
@@ -201,7 +202,11 @@ export function seedStaging(
       }
     }
 
-    const testers = await ensureTesters(tx, contexts, reference, now, options.testers);
+    const firstRun = created.hospitals === HOSPITALS.length;
+    const wanted =
+      options.testers ??
+      (firstRun ? PLACEHOLDER_TESTERS.map((email) => ({ line: null, email })) : []);
+    const testers = await ensureTesters(tx, contexts, reference, now, wanted);
     created.testers = testers.created;
     return { created, testers: testers.accounts };
   });
@@ -751,8 +756,8 @@ function normalResult(
 
 /**
  * One patient account per address, linked to a patient record of its own.
- * Without a list, two placeholder accounts are made, and only while there is no
- * tester at all: a later run that just adds slots must not invent testers.
+ * Without a list, only the first run makes two placeholder accounts: a later
+ * run that just adds slots must not invent testers, even if all were removed.
  *
  * The address is stored as verified. Nobody can sign in until a password is
  * set, and that takes a link sent to this address, which is the same proof.
@@ -762,14 +767,11 @@ async function ensureTesters(
   contexts: readonly HospitalContext[],
   reference: Reference,
   now: Date,
-  requested: StagingSeedOptions['testers'],
+  wanted: readonly { readonly line: number | null; readonly email: string }[],
 ): Promise<{ readonly created: number; readonly accounts: StagingSeedResult['testers'] }> {
   const existing = await tx.user.count({
     where: { publicId: { startsWith: STAGING_TESTER_PREFIX } },
   });
-  const wanted: readonly { readonly line: number | null; readonly email: string }[] =
-    requested ??
-    (existing === 0 ? PLACEHOLDER_TESTERS.map((email) => ({ line: null, email })) : []);
 
   const accounts: { line: number | null; account: string }[] = [];
   let created = 0;
@@ -824,10 +826,11 @@ async function ensureTesters(
  * seed's markers qualify, and only the record made for that account: staff can
  * unlink and relink records, and another tester's must never be deleted.
  *
- * It bypasses no protection: a legal hold or an uploaded file refuses, and a
- * row PostgreSQL will not release (an access grant, an information request)
- * fails the transaction, which then changes nothing. The audit ledger and the
- * event outbox are left alone. Then only a full reset removes everything
+ * It bypasses no protection: a legal hold, an uploaded file or a row about
+ * another patient that would go with the account refuses, and a row PostgreSQL
+ * will not release (an access grant, an information request) fails the
+ * transaction, which then changes nothing. The audit ledger and the event
+ * outbox are left alone. Then only a full reset removes everything
  * (`docs/STAGING_SEED.md`).
  */
 export function removeStagingTester(
@@ -842,7 +845,7 @@ export function removeStagingTester(
     const mrn = `${STAGING_MRN_PREFIX}T-${options.account.slice(STAGING_TESTER_PREFIX.length)}`;
     // Taken before anything is read, so no hold can be placed and no record relinked between
     // the checks and the deletes. One already under way is waited for.
-    await tx.$executeRaw`LOCK TABLE legal_holds IN SHARE MODE`;
+    await tx.$executeRaw`LOCK TABLE retention_policies, legal_holds IN SHARE MODE`;
     await tx.$queryRaw`SELECT id FROM users WHERE public_id = ${options.account} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM patients WHERE mrn = ${mrn} FOR UPDATE`;
 
@@ -867,18 +870,48 @@ export function removeStagingTester(
     }
     const patientId = own?.id;
     const subjects = patientId === undefined ? [user.id] : [user.id, patientId];
-    const [blockers] = await tx.$queryRaw<{ holds: number; files: number }[]>`
-      SELECT (SELECT count(*) FROM legal_holds WHERE released_at IS NULL AND (subject_id = ANY(${subjects}::uuid[])
-               OR subject_id IN (SELECT hospital_id FROM hospital_medical_records WHERE patient_id = ANY(${subjects}::uuid[]))))::int AS holds,
+    // Attaching a file share-locks only its parent, so the parents are locked before files are counted.
+    // NOWAIT: the application may hold one while it waits for the patient locked above.
+    await tx.$queryRaw`SELECT id FROM lab_orders WHERE patient_id = ANY(${subjects}::uuid[]) FOR UPDATE NOWAIT`;
+    await tx.$queryRaw`SELECT id FROM medical_records WHERE patient_id = ANY(${subjects}::uuid[]) FOR UPDATE NOWAIT`;
+    await tx.$queryRaw`SELECT id FROM conversations WHERE patient_id = ANY(${subjects}::uuid[]) FOR UPDATE NOWAIT`;
+    await tx.$queryRaw`SELECT id FROM messages WHERE author_id = ${user.id}::uuid OR conversation_id IN
+      (SELECT id FROM conversations WHERE patient_id = ANY(${subjects}::uuid[])) FOR UPDATE NOWAIT`;
+    // `others`: every table a delete of the account reaches that can be about a patient. A doctor
+    // profile counts as a whole: patient assignments and hospital schedules go with it. Invitations
+    // the account sent are someone else's too.
+    // `holds`: a hold on any retention category counts, because removal touches most of them. Any other
+    // row with a hospital has a medical record there; queue and waiting-room entries need none.
+    const [blockers] = await tx.$queryRaw<{ others: number; holds: number; files: number }[]>`
+      SELECT ((SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                WHERE m.author_id = ${user.id}::uuid AND NOT c.patient_id = ANY(${subjects}::uuid[]))
+              + (SELECT count(*) FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id
+                  WHERE p.user_id = ${user.id}::uuid AND NOT c.patient_id = ANY(${subjects}::uuid[]))
+              + (SELECT count(*) FROM notifications WHERE recipient_id = ${user.id}::uuid AND NOT patient_id = ANY(${subjects}::uuid[]))
+              + (SELECT count(*) FROM ai_conversations WHERE owner_id = ${user.id}::uuid AND NOT patient_id = ANY(${subjects}::uuid[]))
+              + (SELECT count(*) FROM patient_access_grants WHERE grantee_user_id = ${user.id}::uuid AND NOT patient_id = ANY(${subjects}::uuid[]))
+              + (SELECT count(*) FROM admin_invitations WHERE invited_by = ${user.id}::uuid)
+              + (SELECT count(*) FROM doctors WHERE user_id = ${user.id}::uuid))::int AS others,
+             ((SELECT count(*) FROM retention_policies WHERE legal_hold)
+              + (SELECT count(*) FROM legal_holds WHERE released_at IS NULL AND (subject_id = ANY(${subjects}::uuid[])
+               OR subject_id IN (SELECT hospital_id FROM hospital_medical_records WHERE patient_id = ANY(${subjects}::uuid[])
+                                 UNION SELECT hospital_id FROM queue_entries WHERE patient_id = ANY(${subjects}::uuid[])
+                                 UNION SELECT hospital_id FROM waiting_room_entries WHERE patient_id = ANY(${subjects}::uuid[])))))::int AS holds,
              ((SELECT count(*) FROM files WHERE uploaded_by = ${user.id}::uuid)
               + (SELECT count(*) FROM patient_documents WHERE patient_id = ANY(${subjects}::uuid[]))
               + (SELECT count(*) FROM record_attachments a JOIN medical_records r ON r.id = a.record_id WHERE r.patient_id = ANY(${subjects}::uuid[]))
               + (SELECT count(*) FROM lab_attachments a JOIN lab_orders o ON o.id = a.lab_order_id WHERE o.patient_id = ANY(${subjects}::uuid[]))
               + (SELECT count(*) FROM message_attachments a JOIN messages m ON m.id = a.message_id
-                   JOIN conversations c ON c.id = m.conversation_id WHERE c.patient_id = ANY(${subjects}::uuid[])))::int AS files`;
+                   JOIN conversations c ON c.id = m.conversation_id
+                  WHERE m.author_id = ${user.id}::uuid OR c.patient_id = ANY(${subjects}::uuid[])))::int AS files`;
     if (blockers === undefined || blockers.holds > 0) {
       throw new StagingSeedRefused(
-        'The tester, or a hospital holding their record, is under a legal hold; nothing was deleted.',
+        'The tester, a hospital holding their record, or a retention category is under a legal hold; nothing was deleted.',
+      );
+    }
+    if (blockers.others > 0) {
+      throw new StagingSeedRefused(
+        'Removing the tester would also delete data about another patient, a doctor profile or invitations they sent; nothing was deleted. Reset staging instead.',
       );
     }
     if (blockers.files > 0) {
@@ -917,5 +950,10 @@ export function removeStagingTester(
       where: { OR: [{ userId: user.id }, { attemptedEmail: user.email }] },
     });
     await tx.user.delete({ where: { id: user.id } });
+  }).catch((error: unknown) => {
+    if (!isLockNotGranted(error)) throw error;
+    throw new StagingSeedRefused(
+      "The tester's data is being changed right now; nothing was deleted. Try again.",
+    );
   });
 }
