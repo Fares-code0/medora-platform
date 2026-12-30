@@ -3,7 +3,10 @@
  *
  * Each pair runs the baseline and the current version back to back, so their
  * p95 ratio (current / baseline) cancels most of the machine's speed. The
- * result per metric is the geometric mean of the ratios over all pairs.
+ * result per metric is the median of the ratios over all pairs.
+ *
+ * A pair that cannot be used is never dropped: a slower version may be what
+ * spoiled it. It is judged both ways, see `judge`.
  */
 
 export type Side = 'baseline' | 'current';
@@ -22,6 +25,9 @@ const MAX_ERROR_RATE = 0.01;
 export const SLOWDOWN = 1.2;
 export const WARNING = 1.1;
 
+/** A usable pair this many times away from the median is listed, and still counted. */
+export const DISTURBED = 1.5;
+
 export interface Run {
   readonly pair: number;
   readonly side: Side;
@@ -29,23 +35,42 @@ export interface Run {
   readonly requests: number;
   readonly failedRate: number;
   readonly dropped: number;
-}
-
-export interface MetricResult {
-  readonly metric: Metric;
-  readonly ratios: readonly number[];
-  readonly ratio: number;
-  /** 95% confidence interval of the ratio (Student t on the log ratios). */
-  readonly low: number;
-  readonly high: number;
-  readonly level: Level;
+  /** Set when k6 gave no result at all. */
+  readonly error?: string;
 }
 
 export type Level = 'no slowdown' | 'warning' | 'slowdown';
 
-export type Verdict =
-  | { readonly valid: false; readonly problems: readonly string[] }
-  | { readonly valid: true; readonly level: Level; readonly metrics: readonly MetricResult[] };
+export interface MetricResult {
+  readonly metric: Metric;
+  /**
+   * The median if the current version was infinitely fast, or infinitely slow,
+   * in every unusable pair. Equal when all pairs are usable.
+   */
+  readonly fast: number;
+  readonly slow: number;
+  /**
+   * Second smallest and second largest ratio, with the unusable pairs at the
+   * far end. With 8 pairs that is a 93% confidence interval of the median,
+   * whatever the distribution of the noise.
+   */
+  readonly low: number;
+  readonly high: number;
+}
+
+export interface PairNote {
+  readonly pair: number;
+  readonly reasons: readonly string[];
+}
+
+export interface Verdict {
+  /** `null`: no conclusion, for the reason in `inconclusive`. */
+  readonly level: Level | null;
+  readonly inconclusive: string | null;
+  readonly metrics: readonly MetricResult[];
+  readonly unusable: readonly PairNote[];
+  readonly disturbed: readonly PairNote[];
+}
 
 /** Which version goes first alternates, so neither always meets the machine first. */
 export function order(pair: number): readonly [Side, Side] {
@@ -57,62 +82,124 @@ export function levelOf(ratio: number): Level {
   return ratio >= WARNING ? 'warning' : 'no slowdown';
 }
 
-/** Two-sided 95% Student t quantiles by degrees of freedom (1–11). */
-const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201];
+const ascending = (values: readonly number[]) => [...values].sort((a, b) => a - b);
 
-export function summarise(metric: Metric, ratios: readonly number[]): MetricResult {
-  const logs = ratios.map(Math.log);
-  const n = logs.length;
-  const mean = logs.reduce((sum, x) => sum + x, 0) / n;
-  const variance = logs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (n - 1);
-  const half = (T95[n - 2] ?? Number.NaN) * Math.sqrt(variance / n);
-  const ratio = Math.exp(mean);
+/**
+ * The median, so that a pair in which the runner stalled during one run
+ * cannot decide the result. The mean did not have that property: one such pair
+ * moved a commit compared with itself by 22% (#463).
+ */
+export function median(values: readonly number[]): number {
+  const sorted = ascending(values);
+  const middle = (sorted.length - 1) / 2;
+  const a = sorted[Math.floor(middle)] ?? Number.NaN;
+  const b = sorted[Math.ceil(middle)] ?? Number.NaN;
+  // Of an even number, the geometric midpoint of the middle two: swapping the
+  // versions then gives exactly the inverse. Equal ends first: 0 and infinity.
+  return a === b ? a : Math.sqrt(a * b);
+}
+
+/**
+ * Whether the pairs agree on `level`: a warning or slowdown needs a metric that
+ * reaches it with its whole interval above 1. Otherwise some of the evidence
+ * says "faster", as on a busy runner that made identical code look 25% slower.
+ */
+const supported = (level: Level, metrics: readonly MetricResult[]): boolean => {
+  if (level === 'no slowdown') return true;
+  const threshold = level === 'slowdown' ? SLOWDOWN : WARNING;
+  return metrics.some((metric) => metric.fast >= threshold && metric.low > 1);
+};
+
+/** `ratios` of the usable pairs, and how many pairs are missing from them. */
+export function summarise(
+  metric: Metric,
+  ratios: readonly number[],
+  unusable: number,
+): MetricResult {
+  const fast = [...ratios, ...Array<number>(unusable).fill(0)];
+  const slow = [...ratios, ...Array<number>(unusable).fill(Infinity)];
   return {
     metric,
-    ratios,
-    ratio,
-    low: Math.exp(mean - half),
-    high: Math.exp(mean + half),
-    level: levelOf(ratio),
+    fast: median(fast),
+    slow: median(slow),
+    low: ascending(fast)[1] ?? Number.NaN,
+    high: ascending(slow)[slow.length - 2] ?? Number.NaN,
   };
 }
 
 /** Why one run may not be used; empty when it may. */
 export function problemsOf(run: Run): string[] {
-  const where = `pair ${String(run.pair)}, ${run.side}`;
+  if (run.error !== undefined) return [`${run.side}: ${run.error}`];
   const problems: string[] = [];
-  if (run.dropped > 0) problems.push(`${where}: ${String(run.dropped)} requests were never sent`);
-  // `!(x < y)` also refuses NaN.
-  if (!(run.failedRate < MAX_ERROR_RATE))
-    problems.push(`${where}: ${(run.failedRate * 100).toFixed(2)}% of requests failed`);
-  if (!(Math.abs(run.requests - EXPECTED_REQUESTS) <= EXPECTED_REQUESTS * REQUEST_TOLERANCE))
+  // The runs come back from a JSON file, where NaN has become null, and
+  // `null < 0.01` is true: every number is checked for being one.
+  if (!Number.isFinite(run.dropped)) problems.push('the number of unsent requests is unknown');
+  else if (run.dropped > 0) problems.push(`${String(run.dropped)} requests were never sent`);
+  if (!Number.isFinite(run.failedRate)) problems.push('the failure rate is unknown');
+  else if (run.failedRate >= MAX_ERROR_RATE)
+    problems.push(`${(run.failedRate * 100).toFixed(2)}% of requests failed`);
+  if (!Number.isFinite(run.requests)) problems.push('the number of requests is unknown');
+  else if (Math.abs(run.requests - EXPECTED_REQUESTS) > EXPECTED_REQUESTS * REQUEST_TOLERANCE)
     problems.push(
-      `${where}: ${String(run.requests)} measured requests, expected ${String(EXPECTED_REQUESTS)}`,
+      `${String(run.requests)} measured requests, expected ${String(EXPECTED_REQUESTS)}`,
     );
   for (const metric of METRICS)
-    if (!(run.p95[metric] > 0)) problems.push(`${where}: no ${metric} p95`);
-  return problems;
+    if (!Number.isFinite(run.p95[metric]) || run.p95[metric] <= 0)
+      problems.push(`no ${metric} p95`);
+  return problems.map((problem) => `${run.side}: ${problem}`);
 }
 
-export function judge(runs: readonly Run[], pairs: number = PAIRS): Verdict {
-  const problems = runs.flatMap(problemsOf);
-  if (runs.length !== pairs * 2)
-    problems.push(`the comparison has ${String(runs.length)} runs, expected ${String(pairs * 2)}`);
-  const ratios: Record<Metric, number[]> = { read: [], badge: [] };
-  for (let pair = 1; pair <= pairs; pair += 1) {
-    const baseline = runs.filter((run) => run.pair === pair && run.side === 'baseline');
-    const current = runs.filter((run) => run.pair === pair && run.side === 'current');
-    const [before] = baseline;
-    const [after] = current;
-    if (!before || !after || baseline.length !== 1 || current.length !== 1) {
-      problems.push(`pair ${String(pair)} is not exactly one run of each version`);
+/**
+ * Every pair counts. An unusable one is taken once as if the current version
+ * had been infinitely fast in it and once as if infinitely slow; there is a
+ * conclusion only if both give the same one. With half of the pairs unusable
+ * they never do.
+ */
+export function judge(runs: readonly Run[]): Verdict {
+  const unusable: PairNote[] = [];
+  const usable: { readonly pair: number; readonly ratio: Record<Metric, number> }[] = [];
+  for (let pair = 1; pair <= PAIRS; pair += 1) {
+    const both = runs.filter((run) => run.pair === pair);
+    const reasons = both.flatMap(problemsOf);
+    const before = both.find((run) => run.side === 'baseline');
+    const after = both.find((run) => run.side === 'current');
+    if (!before || !after || both.length !== 2) reasons.push('not exactly one run of each version');
+    if (!before || !after || reasons.length > 0) {
+      unusable.push({ pair, reasons });
       continue;
     }
-    for (const metric of METRICS) ratios[metric].push(after.p95[metric] / before.p95[metric]);
+    usable.push({
+      pair,
+      ratio: {
+        read: after.p95.read / before.p95.read,
+        badge: after.p95.badge / before.p95.badge,
+      },
+    });
   }
-  if (problems.length > 0) return { valid: false, problems };
 
-  const metrics = METRICS.map((metric) => summarise(metric, ratios[metric]));
-  const worst = Math.max(...metrics.map((metric) => metric.ratio));
-  return { valid: true, level: levelOf(worst), metrics };
+  const ratios = (metric: Metric) => usable.map(({ ratio }) => ratio[metric]);
+  const metrics = METRICS.map((metric) => summarise(metric, ratios(metric), unusable.length));
+  const ifFast = levelOf(Math.max(...metrics.map((metric) => metric.fast)));
+  const ifSlow = levelOf(Math.max(...metrics.map((metric) => metric.slow)));
+
+  const disturbed = usable.flatMap(({ pair, ratio }) => {
+    const reasons = METRICS.filter((metric) => {
+      const off = ratio[metric] / median(ratios(metric));
+      return off >= DISTURBED || off <= 1 / DISTURBED;
+    }).map(
+      (metric) =>
+        `${metric} ×${ratio[metric].toFixed(2)}, median ×${median(ratios(metric)).toFixed(2)}`,
+    );
+    return reasons.length > 0 ? [{ pair, reasons }] : [];
+  });
+  const inconclusive =
+    ifFast !== ifSlow
+      ? 'the unusable pairs could change the result'
+      : supported(ifFast, metrics)
+        ? null
+        : `it looks like a ${ifFast}, but the interval is not entirely above ×1`;
+  return {
+    level: inconclusive === null ? ifFast : null,
+    ...{ inconclusive, metrics, unusable, disturbed },
+  };
 }
