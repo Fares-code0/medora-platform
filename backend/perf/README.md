@@ -5,7 +5,7 @@ Two tools and nothing else:
 | Path                  | What it is                                                             |
 | --------------------- | ---------------------------------------------------------------------- |
 | `dataset/generate.ts` | Fills a **disposable** database with a synthetic clinic (no real data) |
-| `k6/medora.js`        | The k6 suite: smoke, load, stress and badge-herd profiles              |
+| `k6/medora.js`        | The k6 suite: smoke, load, stress, badge-herd and soak profiles        |
 
 What was measured with them, and on what, is in [`docs/PERFORMANCE.md`](../docs/PERFORMANCE.md).
 The nightly run is [`.github/workflows/perf-nightly.yml`](../../.github/workflows/perf-nightly.yml).
@@ -109,12 +109,24 @@ script, so no credential is a constant in the repository.
 | `load`       | 20 readers, 100 badge pollers @ 10–15 s, one dashboard poller per doctor @ 10–15 s, 5 writes/s, 0.5 sign-ins/s, 3 min | Errors and the roadmap's latency budgets                                                                |
 | `stress`     | Readers ramp 20 → 40 → 80 over 3 min, then hold for 1 min; the badge herd starts in lockstep; 10 writes/s             | The same: a breach marks the breaking point                                                             |
 | `badge-herd` | The herd alone                                                                                                        | Badge budget                                                                                            |
+| `soak`       | 1 reader iteration/s, 100 badge pollers, one dashboard poller per doctor, 1 write/s, 0.5 sign-ins/s, 30 min           | Correctness, like `smoke`: latency is reported, and enforced only with `STRICT=1`                       |
 | `compare`    | A fixed 65 requests/s, 15 s of warm-up and 60 s measured; the baseline comparison runs it                             | Errors only: it is judged against the baseline                                                          |
 
 Readers walk the doctor's day: patients (list, search, profile), appointments (list and week),
 records, lab orders, prescriptions, notifications, conversations, the formulary and the lab
 catalogue. On 20% of iterations the auditor pages three keyset pages of `/audit-events`.
 Writes are 50% message sends, 40% notification reads and 10% patient creations.
+
+**`soak`** holds a modest, steady load for longer than the other profiles, to show what only time
+does: latency that creeps up, memory or connections that are not given back. `DURATION` and
+`SOAK_RATE` (reader iterations per second, about 12 requests each) set its length and rate. The
+summary also gives the latency of the first and the last quarter of the run. Watch the API's memory
+and the database's connections beside it; k6 sees neither. One auditor of its own pages the audit log, and
+the virtual users sign in again before their access token expires.
+
+Its duration, its rate and any limit on it are **not approved targets**: the workload and the capacity
+targets are still to be agreed (#151). A run that passes shows that nothing broke at that load for that
+time, on that machine. It proves no capacity and says nothing about production. No workflow runs it.
 
 Configuration, all as `-e NAME=value`:
 
@@ -125,13 +137,14 @@ Configuration, all as `-e NAME=value`:
 | `PROFILE`                            | `smoke`                        |                                                                    |
 | `DOCTORS`                            | `40`                           | How many synthetic doctors to sign in (`10` for the small dataset) |
 | `VUS`, `DURATION`                    | per profile                    |                                                                    |
+| `SOAK_RATE`                          | `1`                            | `soak`: reader iterations started per second, a whole number       |
 | `BADGE_CLIENTS`                      | `100`                          |                                                                    |
 | `READ_P95`, `BADGE_P95`, `WRITE_P95` | `200`, `50`, `500`             | ms                                                                 |
 | `MAX_ERROR_RATE`                     | `0.01`                         |                                                                    |
 | `REQUEST_TIMEOUT`                    | `10s`                          | A timed-out request also counts in `medora_timeouts`               |
 | `ACCEPT_ENCODING`                    | `gzip, deflate, br`            | What a browser sends; `identity` measures the uncompressed path    |
 | `STAGGER`                            | on (off for `stress`)          | Spread each poller's first poll over its interval                  |
-| `STRICT`                             | off                            | Enforce the latency budgets on `smoke` too                         |
+| `STRICT`                             | off                            | Enforce the latency budgets on `smoke` and `soak` too              |
 | `RESULTS_DIR`                        | `perf/results`                 |                                                                    |
 
 A breached threshold makes k6 exit non-zero (99), which is what fails the nightly workflow.
