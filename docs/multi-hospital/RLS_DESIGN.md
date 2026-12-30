@@ -28,10 +28,12 @@ RLS is defence in depth behind the application's hospital-scoped authorization (
 | Consequence | A superuser bypasses RLS always, even with `FORCE ROW LEVEL SECURITY`; a non-superuser owner bypasses it unless `FORCE` is set. **No policy can protect anything until the application uses a separate non-owner, non-superuser role.** Proven by test 10 |
 | Migrations and seeds run as the same role | `npm run db:deploy`, `db:seed` use `DATABASE_URL` |
 
-## 2. Tenant-context requirements (contract to be agreed with Backend)
+## 2. Tenant-context requirements
 
-The Backend↔PostgreSQL contract is **not decided**; the GUC name `app.hospital_id` in the proposal is a
-placeholder. Whatever is chosen must satisfy, and the tests prove why:
+The Backend↔PostgreSQL contract is **implemented** (#20, PR #61): `app.scope`, `app.hospital_id`,
+`app.user_id` and `app.patient_id`, signed by `app.ctx_sig` (`backend/src/shared/database/tenant-context.ts`,
+[`RLS_BACKEND_CONTRACT.md`](RLS_BACKEND_CONTRACT.md)). At the time of this design the names were still open.
+The requirements it had to satisfy, and the tests prove why:
 
 1. **Transaction-local only** (`set_config(name, value, true)` / `SET LOCAL`). A session-level setting
    survives on a pooled connection into the next request (test 8).

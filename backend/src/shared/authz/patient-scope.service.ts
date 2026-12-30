@@ -62,7 +62,7 @@ export class PatientScopeService {
     private readonly assignments: PatientAssignmentRepository,
     /**
      * Phase 22 shadow comparison (hospital-aware rule). Optional and
-     * observation-only: it runs after the legacy decision is made, its
+     * observation-only: it runs after the DR-05 decision is made, its
      * result is discarded, and its failures are swallowed. Removing it
      * changes nothing a caller can see.
      */
@@ -85,7 +85,7 @@ export class PatientScopeService {
    * answer for them is no.
    */
   async canReach(principal: Principal, patientId: string): Promise<boolean> {
-    // The legacy rule, unchanged: it alone decides. A repository failure
+    // The DR-05 reach rule: it alone decides. A repository failure
     // still propagates from here, before any shadow work starts.
     const allowed =
       principal.roleCode === 'doctor'
