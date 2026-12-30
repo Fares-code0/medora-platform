@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Test } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -79,6 +81,20 @@ describe('people and clinic master data (RM M5.3)', () => {
         ...overrides,
       },
     });
+  }
+
+  /** A hospital-less (platform-wide default) Monday; add `hospitalId` for a hospital's own. */
+  const MONDAY = {
+    day: 'MON' as const,
+    open: true,
+    startTime: new Date('1970-01-01T08:00:00Z'),
+    endTime: new Date('1970-01-01T17:00:00Z'),
+  };
+
+  async function createHospital(): Promise<string> {
+    const id = randomUUID();
+    await prisma.hospital.create({ data: { id, publicId: `hsp_${id}`, name: `People spec ${id}` } });
+    return id;
   }
 
   function staff(overrides: Record<string, unknown> = {}) {
@@ -269,38 +285,39 @@ describe('people and clinic master data (RM M5.3)', () => {
       ).rejects.toThrow(/clinic_working_days_end_after_start/);
     });
 
-    it('keys clinic hours by weekday, so a duplicate day is impossible', async () => {
-      // The platform-wide default Monday may already exist (seeded, or saved
-      // by another spec in this database). Remove it afterwards only if this
-      // test created it, so later specs still see the full default week.
-      const existing = await prisma.clinicWorkingDay.findUnique({ where: { day: 'MON' } });
-      const monday = await prisma.clinicWorkingDay.upsert({
-        where: { day: 'MON' },
-        create: {
-          day: 'MON',
-          open: true,
-          startTime: new Date('1970-01-01T08:00:00Z'),
-          endTime: new Date('1970-01-01T17:00:00Z'),
-        },
-        update: {},
-      });
+    it('keys a hospital’s clinic hours by weekday, so its duplicate day is impossible', async () => {
+      const [hospitalA, hospitalB] = [await createHospital(), await createHospital()];
 
-      expect(monday.day).toBe('MON');
+      try {
+        await prisma.clinicWorkingDay.create({ data: { ...MONDAY, hospitalId: hospitalA } });
+        // The rule is per hospital: another hospital has its own Monday.
+        await prisma.clinicWorkingDay.create({ data: { ...MONDAY, hospitalId: hospitalB } });
 
-      await expect(
-        prisma.clinicWorkingDay.create({
-          data: {
-            day: 'MON',
-            open: true,
-            startTime: new Date('1970-01-01T08:00:00Z'),
-            endTime: new Date('1970-01-01T17:00:00Z'),
-          },
-        }),
-      ).rejects.toThrow();
+        await expect(
+          prisma.clinicWorkingDay.create({ data: { ...MONDAY, hospitalId: hospitalA } }),
+        ).rejects.toThrow(/clinic_working_days_hospital_day_key/);
 
-      if (existing === null) {
-        await prisma.clinicWorkingDay.delete({ where: { day: 'MON' } });
+        for (const hospitalId of [hospitalA, hospitalB]) {
+          expect(await prisma.clinicWorkingDay.count({ where: { hospitalId, day: 'MON' } })).toBe(1);
+        }
+      } finally {
+        const own = { in: [hospitalA, hospitalB] };
+        await prisma.clinicWorkingDay.deleteMany({ where: { hospitalId: own } });
+        await prisma.hospital.deleteMany({ where: { id: own } });
       }
+    });
+
+    it('keys the platform-wide default week by weekday among hospital-less rows', async () => {
+      // The default Monday may already exist (saved by another spec in this
+      // database), so it is only created when absent. The refused duplicate
+      // rolls the whole transaction back: no default row is left or lost.
+      await expect(
+        prisma.$transaction(async (tx) => {
+          const existing = await tx.clinicWorkingDay.count({ where: { hospitalId: null, day: 'MON' } });
+          if (existing === 0) await tx.clinicWorkingDay.create({ data: MONDAY });
+          await tx.clinicWorkingDay.create({ data: MONDAY });
+        }),
+      ).rejects.toThrow(/clinic_working_days_legacy_day_key/);
     });
 
     it('refuses a room with no capacity and negative stock', async () => {

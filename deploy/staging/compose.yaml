@@ -1,0 +1,160 @@
+# Medora STAGING on one server. Fictional data only; not for production.
+# Run it through ./staging.sh, which writes the files under ${MEDORA_ETC}.
+# Only Caddy publishes ports (80, 443). Everything else is on private networks.
+name: medora-staging
+
+x-restart: &restart
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 20m, max-file: '5' } }
+
+services:
+  caddy:
+    <<: *restart
+    image: medora-staging-web:${MEDORA_TAG:-none}
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?run ./staging.sh}
+      ACME_EMAIL: ${ACME_EMAIL:?run ./staging.sh}
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${MEDORA_ETC}/tls.caddy:/etc/caddy/tls.caddy:ro
+      - caddy-data:/data
+    networks:
+      edge:
+        ipv4_address: 172.30.0.10
+        # The API reaches storage by its public name, so signed links stay valid,
+        # without leaving the server.
+        aliases: ['files.${STAGING_DOMAIN}']
+      storage: {}
+
+  api:
+    <<: *restart
+    image: medora-staging-api:${MEDORA_TAG:-none}
+    init: true
+    stop_grace_period: 30s
+    env_file: [{ path: '${MEDORA_ETC}/api.env', format: raw }]
+    volumes: ['${MEDORA_ETC}/pki/ca.crt:/run/medora/ca.crt:ro']
+    networks:
+      edge: { ipv4_address: 172.30.0.20 }
+      data: {}
+      scanner: {}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      # The API reaches storage through Caddy, so it is ready only after Caddy.
+      caddy: { condition: service_started }
+
+  postgres:
+    <<: *restart
+    # The digest of backend/docker-compose.yml: PostgreSQL 19.
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/medora/superuser-password
+    command:
+      - postgres
+      - -cssl=on
+      - -cssl_cert_file=/run/medora/postgres.crt
+      - -cssl_key_file=/run/medora/postgres.key
+      - -cssl_min_protocol_version=TLSv1.2
+      - -chba_file=/run/medora/pg_hba.conf
+      - -cident_file=/run/medora/pg_ident.conf
+      - -cpassword_encryption=scram-sha-256
+      - -cshared_preload_libraries=pg_stat_statements
+      - -ctimezone=UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ${MEDORA_ETC}/pki/postgres.crt:/run/medora/postgres.crt:ro
+      - ${MEDORA_ETC}/pki/postgres.key:/run/medora/postgres.key:ro
+      - ${MEDORA_ETC}/secrets/postgres-superuser:/run/medora/superuser-password:ro
+      - ./pg_hba.conf:/run/medora/pg_hba.conf:ro
+      - ./pg_ident.conf:/run/medora/pg_ident.conf:ro
+      - ../../backend/prisma:/prisma:ro
+    networks: [data]
+    healthcheck:
+      # Over TCP: during first start the image runs a temporary server on the socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # `noeviction`: a BullMQ queue must not lose jobs to eviction.
+    command: ['redis-server', '/run/medora/redis.conf']
+    volumes:
+      - redis-data:/data
+      - ${MEDORA_ETC}/secrets/redis.conf:/run/medora/redis.conf:ro
+      - ${MEDORA_ETC}/pki/redis.crt:/run/medora/redis.crt:ro
+      - ${MEDORA_ETC}/pki/redis.key:/run/medora/redis.key:ro
+      - ${MEDORA_ETC}/pki/ca.crt:/run/medora/ca.crt:ro
+    networks: [data]
+    healthcheck:
+      # Answers NOAUTH without the password, which still proves that TLS and Redis are up.
+      test: ['CMD-SHELL', 'redis-cli --tls --cacert /run/medora/ca.crt ping 2>&1 | grep -qE "PONG|NOAUTH"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  minio:
+    <<: *restart
+    # The community build that backend/docker-compose.yml uses.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    command: server /data
+    env_file: [{ path: '${MEDORA_ETC}/secrets/minio.env', format: raw }]
+    volumes: ['minio-data:/data']
+    networks: [storage]
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  clamav:
+    <<: *restart
+    image: clamav/clamav:stable@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
+    environment:
+      # The largest upload is 25 MB.
+      CLAMD_CONF_StreamMaxLength: 30M
+      CLAMD_CONF_MaxFileSize: 30M
+      CLAMD_CONF_MaxScanSize: 100M
+      FRESHCLAM_CHECKS: '4'
+    volumes: ['clamav-data:/var/lib/clamav']
+    # Not `internal`: it downloads new signatures.
+    networks: [scanner]
+
+  # ── One-off operator tools ──────────────────────────────────────────────
+  ops:
+    # A checkout with development dependencies: migrations and seeds. The API
+    # image deliberately has no prisma/ folder.
+    image: medora-staging-ops:${MEDORA_TAG:-none}
+    profiles: [tools]
+    env_file: [{ path: '${MEDORA_ETC}/ops.env', format: raw }]
+    volumes: ['${MEDORA_ETC}/pki/ca.crt:/run/medora/ca.crt:ro']
+    networks: [data]
+
+  bucket:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    profiles: [tools]
+    env_file:
+      - { path: '${MEDORA_ETC}/secrets/minio.env', format: raw }
+      - { path: '${MEDORA_ETC}/secrets/bucket.env', format: raw }
+    entrypoint: ['sh', '/bucket.sh']
+    volumes: ['./bucket.sh:/bucket.sh:ro']
+    networks: [storage]
+
+networks:
+  edge:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+  data: { internal: true }
+  storage: { internal: true }
+  scanner: {}
+
+volumes:
+  caddy-data:
+  postgres-data:
+  redis-data:
+  minio-data:
+  clamav-data:
