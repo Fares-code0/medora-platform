@@ -900,6 +900,14 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       message:
         'is required in ' + where + ' — an unauthenticated SMTP relay is a development-only setup',
     });
+  } else if ((env.SMTP_PASSWORD ?? '').trim() === '') {
+    // #491: without it the mailer sends no credentials at all, and every email
+    // fails at the relay long after the boot that could have said so.
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SMTP_PASSWORD'],
+      message: 'is required in ' + where + ' when SMTP_USER is set — the mail relay would refuse every email without it',
+    });
   }
 }
 
