@@ -320,6 +320,7 @@ describe('production hardening (RM M3.1)', () => {
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
+    SMTP_PASSWORD: 'smtp-secret-value',
     JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',
@@ -390,6 +391,11 @@ describe('production hardening (RM M3.1)', () => {
     expect(captureError().message).toContain('SMTP_USER');
   });
 
+  it('leaves SMTP_USER without SMTP_PASSWORD alone in development (#491)', () => {
+    setEnv({ SMTP_USER: 'mailer', SMTP_PASSWORD: undefined });
+    expect(loadEnv().SMTP_USER).toBe('mailer');
+  });
+
   it('refuses the example data-encryption key', () => {
     // The example value is base64, so the placeholder text is inside the
     // encoding — the rule decodes before it looks (M6.4).
@@ -458,6 +464,7 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
       COOKIE_DOMAIN: 'medora.health',
       CORS_ORIGINS: 'https://app.medora.health',
       SMTP_USER: 'mailer',
+      SMTP_PASSWORD: 'smtp-secret-value',
       JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
       APP_PUBLIC_URL: 'https://app.medora.health',
       CLAMAV_HOST: 'clamav',
@@ -503,6 +510,30 @@ describe('the hospital scope shadow bounds (C1, #26)', () => {
   });
 });
 
+describe('the shadow cannot hold the whole pool (#57)', () => {
+  const env = (inFlight: string, pool: string, on = 'true') =>
+    setEnv({
+      HOSPITAL_SCOPE_SHADOW_COMPARISON: on,
+      HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT: inFlight,
+      DATABASE_POOL_MAX: pool,
+    });
+
+  it.each([
+    ['4', '4'],
+    ['8', '3'],
+  ])('refuses %s in flight on a pool of %s', (inFlight, pool) => {
+    env(inFlight, pool);
+    expect(captureError().message).toContain('could hold every pooled connection');
+  });
+
+  it('accepts a cap below the pool, and any pool while the comparison is off', () => {
+    env('4', '5');
+    expect(loadEnv().DATABASE_POOL_MAX).toBe(5);
+    env('4', '1', 'false');
+    expect(loadEnv().DATABASE_POOL_MAX).toBe(1);
+  });
+});
+
 describe('the link-code HMAC secret (R-18, #80)', () => {
   it('is optional: unset and empty both read as unset', () => {
     setEnv({});
@@ -528,6 +559,7 @@ describe('the link-code HMAC secret (R-18, #80)', () => {
       COOKIE_DOMAIN: 'medora.health',
       CORS_ORIGINS: 'https://app.medora.health',
       SMTP_USER: 'mailer',
+      SMTP_PASSWORD: 'smtp-secret-value',
       JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
       APP_PUBLIC_URL: 'https://app.medora.health',
       CLAMAV_HOST: 'clamav',
@@ -628,6 +660,7 @@ describe('the protected fallback partition (#100)', () => {
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
+    SMTP_PASSWORD: 'smtp-secret-value',
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',
     DATABASE_TENANT_CONTEXT: 'true',
@@ -860,6 +893,7 @@ describe('background-job topology guard (#138)', () => {
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
+    SMTP_PASSWORD: 'smtp-secret-value',
     JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',

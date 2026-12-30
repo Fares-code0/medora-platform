@@ -208,6 +208,24 @@ describe('verified TLS to Redis and object storage (#341)', () => {
   });
 });
 
+describe('mail credentials (#491)', () => {
+  describe.each(['staging', 'production'])('APP_ENV=%s', (appEnv) => {
+    it.each([undefined, '', '  '])('refuses SMTP_USER with SMTP_PASSWORD=%j, naming only the setting', (password) => {
+      setEnv({ APP_ENV: appEnv, SMTP_USER: 'relay-login-5521', SMTP_PASSWORD: password });
+      const error = refusal();
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['SMTP_PASSWORD']);
+      expect(error.message).toContain(`is required in ${appEnv} when SMTP_USER is set`);
+      expect(error.message).not.toContain('relay-login-5521');
+      expect(error.message).not.toContain('medora.health');
+    });
+
+    it.each(['465', '587'])('accepts both together on port %s', (port) => {
+      setEnv({ APP_ENV: appEnv, SMTP_PORT: port });
+      expect(loadEnv().SMTP_PASSWORD).toBe('smtp-secret-value');
+    });
+  });
+});
+
 describe('isLoopbackHost', () => {
   it.each(['localhost', 'LOCALHOST', 'app.localhost', '127.0.0.1', '127.1.2.3', '::1', '[::1]', '0.0.0.0'])(
     'treats %s as this machine',

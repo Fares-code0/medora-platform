@@ -255,14 +255,23 @@ export function isExclusionViolation(error: unknown, constraint?: string): boole
  * `Error`, which Prisma passes through unwrapped. Nothing was written by the
  * query that asked; a caller holding a schedule lock answers it as busy
  * (503) rather than 500.
+ *
+ * Or the server refused to open one (#57): SQLSTATE `53300`, raised for
+ * `max_connections`, and for a role's or database's `CONNECTION LIMIT`. Prisma
+ * reports it as `P2037`, or as `P2010` with the code in `meta` for a raw query.
  */
 export function isPoolExhausted(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2037') return true;
+    const meta = error.meta as { driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
+    return meta?.driverAdapterError?.cause?.originalCode === '53300';
+  }
   return error instanceof Error && error.message.includes('timeout exceeded when trying to connect');
 }
 
 /**
  * ADR-057 — the database could not take this request *right now* and nothing
- * was written: the pool had no connection (`isPoolExhausted`), a lock wait
+ * was written: no connection could be had (`isPoolExhausted`), a lock wait
  * gave up or deadlocked (`isLockNotGranted`, rolled back), or Prisma's
  * interactive transaction never started / ran past its `maxWait` / `timeout`
  * (P2028, rolled back). The global exception filter answers all three with a
