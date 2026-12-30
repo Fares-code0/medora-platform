@@ -2,7 +2,7 @@ import { CircleAlert, Pill } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
-import { isolate, isolateLtr, useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import type { AllergiesOnRecord, MedicationOnRecord } from '../../model/prescription-service';
 import type { PrescriptionPatientSnapshot } from '../../model/types';
@@ -66,8 +66,7 @@ export function PatientContextStrip({
       title={patient.name}
       headingAs="h3"
       subtitle={t('pharmacy.patient.contextLine', {
-        // In Arabic, digits either side of a hyphen otherwise change places.
-        mrn: isolateLtr(patient.mrn),
+        mrn: patient.mrn,
         age: patient.age,
         gender: t(
           patient.gender === 'female'

@@ -144,7 +144,7 @@ describe('NewPrescriptionPage — entry points', () => {
     renderFlow('?patient=PT-1002');
     await screen.findByRole('radio', { name: /Glucophage \(Metformin\)/ });
     // The pinned context strip carries the patient for the rest of the flow.
-    expect(screen.getByText(/MRN \u20664436-58/)).toBeInTheDocument();
+    expect(screen.getByText(/MRN 4436-58/)).toBeInTheDocument();
     expect(screen.getByText('Mona Adel')).toBeInTheDocument();
   });
 
