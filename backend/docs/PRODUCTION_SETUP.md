@@ -715,8 +715,9 @@ connection. Development, test and CI keep cleartext Redis, MinIO and mail.
   validate the whole environment, so they need these values too.
 - **Mail (#496):** the relay is not contacted at boot. One that offers no TLS, or whose certificate is untrusted or
   does not name `SMTP_HOST`, receives neither credentials nor a message: each email fails, the readiness check
-  reports mail as `down`, and the log names the cause under `smtp.reason` (for example
-  `ERR_TLS_CERT_ALTNAME_INVALID`). Implicit TLS on a port other than 465 is not supported.
+  reports mail as `down`, and the log names the cause under `smtp`: `failureReason` for a refused certificate (for
+  example `ERR_TLS_CERT_ALTNAME_INVALID`), `errorCode: ETLS` for a relay that offers no STARTTLS. Implicit TLS on a
+  port other than 465 is not supported.
 - **The certificate must name the host** in the URL (DNS name, or IP address if the URL uses one). With
   `S3_FORCE_PATH_STYLE=false` the client connects to `<bucket>.<endpoint host>`, so the storage certificate must
   cover that name too.

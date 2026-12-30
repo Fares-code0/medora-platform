@@ -74,7 +74,7 @@ describe('MailHealthIndicator', () => {
     try {
       expect(await new MailHealthIndicator(mailer(() => Promise.reject(refused))).check()).toBe('down');
       expect(warn.mock.calls[0]?.[0]).toEqual({
-        smtp: { type: 'Error', errorCode: 'ESOCKET', reason: 'ERR_TLS_CERT_ALTNAME_INVALID', command: 'CONN' },
+        smtp: { type: 'Error', errorCode: 'ESOCKET', failureReason: 'ERR_TLS_CERT_ALTNAME_INVALID', command: 'CONN' },
       });
     } finally {
       warn.mockRestore();

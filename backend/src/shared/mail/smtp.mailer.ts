@@ -210,8 +210,9 @@ export class SmtpMailer implements Mailer {
  * censors those two keys one level down in every logged object, so under
  * `smtp.name` and `smtp.code` the line reached the log store as
  * `[redacted]` — the same trap `error-description.ts` records for `err`.
+ * `failureReason` is not `reason` for that cause too: `reason` is a clinical key.
  *
- * `reason` is why a connection failed: the TLS or system code nodemailer keeps
+ * `failureReason` is why a connection failed: the TLS or system code nodemailer keeps
  * in `originalCode` (`SELF_SIGNED_CERT_IN_CHAIN`, `ERR_TLS_CERT_ALTNAME_INVALID`,
  * `ECONNREFUSED`), or which time limit passed. `REPLY_TIMEOUT` means the
  * relay may have accepted the message; so can a connection lost at that point
@@ -228,12 +229,12 @@ export function smtpDiagnostics(error: unknown): Record<string, string | number>
     command?: unknown;
   };
 
-  const reason = originalCode ?? timeoutType;
+  const failureReason = originalCode ?? timeoutType;
 
   return {
     type: error.name,
     ...(typeof code === 'string' ? { errorCode: code } : {}),
-    ...(typeof reason === 'string' ? { reason } : {}),
+    ...(typeof failureReason === 'string' ? { failureReason } : {}),
     ...(typeof responseCode === 'number' ? { responseCode } : {}),
     ...(typeof command === 'string' ? { command } : {}),
   };
