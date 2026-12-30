@@ -117,7 +117,7 @@ What an attacker holds, by column:
 - Per-account lockout is always on (`SECURITY_LOGIN_ATTEMPT_LIMIT`,
   `SECURITY_LOCKOUT_MINUTES`, editable live under the platform's security settings). It stops
   one account being guessed. It does not stop one client trying many accounts.
-- The per-client limit on the ten public credential routes ships **off**
+- The per-client limit on the eleven public credential routes ships **off**
   (`RATE_LIMIT_ENABLED=false`). Turn it on only if `TRUST_PROXY` has been verified for the
   deployment's proxy chain. Behind an unverified load balancer every user shares one
   allowance, and the limit locks everyone out together (`RATE_LIMITING.md`). If the proxy is

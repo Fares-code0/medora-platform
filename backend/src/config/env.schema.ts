@@ -500,7 +500,7 @@ export const envSchema = z.object({
 
   /**
    * Per-**user** limits (#78), counted while `RATE_LIMIT_ENABLED` is on and,
-   * for these two buckets, **always in `APP_ENV=production`** (D2): the flag
+   * for these buckets, **always in `APP_ENV=production`** (D2): the flag
    * cannot leave booking and account-link unthrottled in production. Redis
    * is the primary counter; if it is down a per-instance in-memory counter
    * with the same max/window takes over, and when neither can count the
