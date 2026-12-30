@@ -129,3 +129,36 @@ export async function withMigrationGate<T>(sharedUrl: string, work: () => Promis
     await session.end();
   }
 }
+
+/**
+ * Refuses a cluster where `role` already holds something in another database.
+ *
+ * `DROP OWNED BY` reaches only the database it runs in, so a spec that
+ * provisions a fixed-name role could never drop it again there: every case
+ * would pass and the file would still fail in teardown with `2BP01`, naming
+ * neither the database nor the cause (seen in #488's full run, after manual
+ * work on the same cluster). Call it with the window open and before
+ * provisioning. A role left with privileges only in the current database, or in
+ * the caller's own isolated one (`ownDatabase`, whose migrations grant to it when
+ * it exists), is not refused: the templates are idempotent and the teardown
+ * drops the one and cleans the other. Nor is a grant on another database itself
+ * (CONNECT, TEMPORARY): `DROP OWNED BY` removes that from anywhere.
+ */
+export async function assertRoleUnusedElsewhere(client: Client, role: string, ownDatabase: string): Promise<void> {
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT DISTINCT d.datname AS name
+       FROM pg_shdepend s
+       JOIN pg_roles r ON r.oid = s.refobjid AND s.refclassid = 'pg_authid'::regclass
+       JOIN pg_database d ON d.oid = CASE WHEN s.classid = 'pg_database'::regclass THEN s.objid ELSE s.dbid END
+      WHERE r.rolname = $1
+        AND (s.classid <> 'pg_database'::regclass OR s.deptype = 'o')
+        AND d.datname NOT IN (current_database(), $2)
+      ORDER BY 1`,
+    [role, ownDatabase],
+  );
+  if (rows.length === 0) return;
+  throw new Error(
+    `The role ${role} was left on this disposable cluster by something else: it still holds privileges in ` +
+      `${rows.map((row) => row.name).join(', ')}. Drop those databases or recreate the cluster, then run again.`,
+  );
+}

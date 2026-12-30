@@ -49,7 +49,7 @@ verified" at the end). Nothing was run against any shared or production database
 |---|---|
 | `GET /api/v1/health` (liveness, always 200) and `GET /api/v1/ready` (503 `service_unavailable` when a dependency is down; the body's `detail` names the keys). Body `services`: `db`, `redis`, `storage`, `mail`, `ai`, each `up` / `down` / `unconfigured`; `status` `ok` / `degraded`. Each indicator is cut off after 3 s. | `db: down` = `SELECT 1` through the application's pool failed **or did not return in 3 s**. It does not distinguish an unreachable server from an exhausted pool (runbook 2). |
 | `GET /api/v1/metrics` (Prometheus text; **404 unless `METRICS_TOKEN` is set**, 401 on a wrong bearer token). Per application instance. | `medora_db_pool_max`, `medora_db_pool_connections`, `medora_db_pool_idle_connections`, `medora_db_pool_active_connections`, `medora_db_pool_waiting_requests`; `medora_http_requests_total{method,route,status_class}`; `medora_http_request_duration_seconds` (histogram); `medora_job_runs_total{job,result}` with `result` = `started`, `succeeded`, `failed_attempt`, `dead_lettered`; `medora_job_last_duration_seconds{job}`; `medora_process_*`. There is **no** metric of database server health, lock waits or replication: those come from PostgreSQL itself (queries below). |
-| Log messages (structured; each request's lines carry `req.id`, the same value as the `ref` in every 5xx body and the `X-Correlation-Id` response header) | `Database connected`, `Database health check failed`, `Health indicator threw`, `Database busy: answering 503 (pool, lock wait or transaction timeout)`, `Database busy AFTER a committed write: not answering a retryable 503`, `Unhandled exception` (error level; has `correlationId`, `path`, `method`), `Job attempt failed`, `Job exhausted its retry policy and was dead-lettered`, `Signed tenant context enforced (key <id>)`, `Staging boot checks passed`. |
+| Log messages (structured; each request's lines carry `req.id`, the same value as the `ref` in every 5xx body and the `X-Correlation-Id` response header) | `Database connected`, `Database health check failed`, `Health indicator threw`, `Database busy: answering 503 (pool, lock wait or transaction timeout)`, `Database busy in a guard: answering 503` (the same, before the handler ran), `Database busy AFTER a committed write: not answering a retryable 503`, `Unhandled exception` (error level; has `correlationId`, `path`, `method`), `Job attempt failed`, `Job exhausted its retry policy and was dead-lettered`, `Signed tenant context enforced (key <id>)`, `Staging boot checks passed`. |
 | The 503 body | A busy database is `503` with body `code: "service_unavailable"`, `detail: "The service is busy. Try again."`, header `Retry-After: 2` (`DatabaseBusyInterceptor`). **The code is `service_unavailable`, not `database_busy`.** A booking-specific variant is `schedule_busy`. A busy error after a write already committed stays a 500. |
 | Preflight (`backend/prisma/ops/preflight.sql`) | The go/no-go gate after a deploy, restore or failover. |
 
@@ -132,12 +132,13 @@ query in runbook 7.
 
 ## 2. Connection-pool exhaustion / 503 storm
 
-**Detection.** The warning `Database busy: answering 503 (pool, lock wait or transaction timeout)`; 503s with
+**Detection.** The warnings `Database busy: answering 503 (pool, lock wait or transaction timeout)` and, on signed-in routes,
+`Database busy in a guard: answering 503`; 503s with
 `service_unavailable` and `Retry-After: 2`; `/ready` flapping with `db: down` while `psql` as the owner works;
 `medora_db_pool_waiting_requests` above 0 for more than a few seconds with `medora_db_pool_active_connections` equal to
 `medora_db_pool_max`. The pool wait is bounded by `DATABASE_CONNECTION_TIMEOUT_MS` (default 5000); the driver's message is
 `timeout exceeded when trying to connect`. Also possible: `FATAL: sorry, too many clients already` from the server (the sum of
-all pools exceeded `max_connections`).
+all pools exceeded `max_connections`) or `too many connections for role "…"` (it exceeded the role's `CONNECTION LIMIT`).
 
 **Triage.** The pool is a symptom; find what holds the connections.
 1. Per instance: `medora_db_pool_connections` against `medora_db_pool_max`. One instance full and the others idle: a stuck

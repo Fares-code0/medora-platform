@@ -146,6 +146,20 @@ describe('AuthorizationGuard', () => {
     adminController = new AdminController();
   });
 
+  it('answers a retryable 503 when a standing read gets no connection (ADR-057)', async () => {
+    const busy = new PermissionResolver(
+      { ...SEEDED_ROLES, standingOf: () => Promise.reject(new Error('timeout exceeded when trying to connect')) },
+      new InMemoryPermissionCache(),
+    );
+    guard = new AuthorizationGuard(new Reflector(), busy, SCOPES);
+    const context = contextFor(adminController, 'doctorOverride', principal('doctor'));
+
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: 'service_unavailable',
+      retryAfterSeconds: 2,
+    });
+  });
+
   describe('deny by default', () => {
     it('refuses an unmarked route even for an administrator', async () => {
       // The whole argument of the guard's header, as one assertion.

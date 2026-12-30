@@ -14,7 +14,7 @@ Decisions this runbook leaves to the owner are marked **[OWNER]**.
 |---|---|---|
 | Schema, data, RLS policies, SECURITY DEFINER functions, triggers, audit partitions, `_prisma_migrations` | the database | yes |
 | Table / function / schema / default privileges | the database | yes (needs the grantee roles to exist at restore) |
-| ACL changes on `pg_catalog` functions (`harden-database.sql`: `lo_*`) | the database | yes (`pg_init_privs` tracking) |
+| ACL changes on `pg_catalog` functions (`harden-database.sql`: `lo_*`) | the database | yes (`pg_init_privs` tracking), **but applied only if a superuser restores**. Restored as an ordinary owner they are lost and `pg_restore` still exits 0 (#488) — re-run `harden-database.sql` |
 | Roles (`medora` owner, runtime role, `medora_audit_maintenance` + its login) | the **cluster** | **no** — `pg_dumpall --roles-only`, or re-provision (§4) |
 | `ALTER DATABASE … SET` (`timezone = 'UTC'`) and `ALTER ROLE … IN DATABASE … SET` | the cluster catalog | **no** (only with `pg_dump --create`) — re-apply (§5 step 4) |
 | Database-level ACL (`REVOKE TEMPORARY ON DATABASE … FROM PUBLIC`) | the cluster catalog | **no** (only with `--create`) — re-run `harden-database.sql` |
@@ -97,7 +97,9 @@ that gets `permission denied`):
 4. Re-run, as the owner, `prisma/roles/provision-runtime-role.sql` and
    `prisma/roles/provision-audit-maintenance-role.sql` (tokens replaced) — idempotent, re-asserts
    grants and default privileges.
-5. As a superuser: `prisma/roles/harden-database.sql` (database ACL not carried by the dump).
+5. `prisma/roles/harden-database.sql`, as a superuser where the server has one (the database ACL is not
+   carried by the dump, and an owner's restore drops the `lo_*` revokes). It exits 3 and names what is
+   still open if the role could not do all of it (`DATABASE_ROLES.md` §7).
 6. Role-level settings on the runtime role (not in the dump unless `pg_dumpall --roles-only` was
    applied): `ALTER ROLE medora_app SET idle_in_transaction_session_timeout = '60s';` and, per
    §9, `statement_timeout`.
@@ -133,6 +135,26 @@ existing database unless `DROP_DST=1`), or by hand:
 6. `vacuumdb --analyze-only -d medora_restored` (a restore leaves no statistics; the planner is
    blind until ANALYZE).
 7. §4 steps 4–8, then §6.
+8. **Prove that the restored server is still verified** (#488). A restore can succeed while the address,
+   certificate or CA of the new server is wrong. As the application connects
+   (`APP_ENV`, `DATABASE_SSL_MODE=verify-full`, `DATABASE_SSL_CA_FILE`), start the API against the restored
+   database three times, and keep the output:
+
+   | Start with | Expected |
+   |---|---|
+   | the right CA and host | starts |
+   | a CA file that did not sign the server certificate | staging: `… (TLS: the server certificate is not signed by the CA in DATABASE_SSL_CA_FILE)` |
+   | a name or IP for the same server that its certificate does not list | staging: `… (TLS: the server certificate does not name the host in DATABASE_URL)` |
+
+   In staging the line begins `Staging boot checks failed: could not connect to the database`. Without a
+   `TLS:` reason the failure is something else (address, port, firewall) and proves nothing. Outside staging
+   the driver's own error is shown. `restore-drill.sh` refuses the same two cases on either side (`FAIL: cannot connect to …`).
+   `backend/test/restore-drill-tls.e2e-spec.ts` runs all of this against a local TLS server; it does not
+   replace the check on the real one.
+
+Every `psql`, `pg_dump` and `pg_restore` command in this runbook that leaves the machine needs
+`export PGSSLMODE=verify-full PGSSLROOTCERT=<CA>` first: libpq does not verify the server by default
+(`backend/docs/PRODUCTION_SETUP.md` §5).
 
 ## 6. Post-restore (and post-upgrade) verification
 
