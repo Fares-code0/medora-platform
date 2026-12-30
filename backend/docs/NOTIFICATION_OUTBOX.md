@@ -38,8 +38,8 @@ No schema change was made. The design uses only the existing columns:
    `failed` on the last allowed attempt. The update is guarded on `status = 'pending'`, so
    it never overwrites a row that another drain delivered in the meantime.
 7. **Per-channel sending** is a separate job (`notifications.delivery-run`,
-   `notification-delivery.service.ts`). It has its own lease, retry and maximum. Nothing
-   here changes it.
+   `notification-delivery.service.ts`). It has its own lease, retry and maximum: see
+   "Per-channel sending" below.
 
 An event with no rule (`UNSOURCED_TOPICS`) is marked `delivered` and gets no fan-out.
 That behaviour is unchanged.
@@ -54,7 +54,7 @@ That behaviour is unchanged.
 | Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. No backoff is stored, because there is no `next_attempt_at` column. |
 | Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count, the oldest goes first. |
 | Dead letter | `status = 'failed'`, masked `last_error`, an error log line (below), and the counts `deadLettered` / `criticalDeadLettered` in the job outcome. |
-| Per-channel external send (email, push) | Unchanged. It is at-least-once, by `notification-delivery.service.ts`. |
+| Per-channel external send (email, push) | At-least-once, by `notification-delivery.service.ts`: see "Per-channel sending". |
 
 ### Crash loops
 
@@ -95,6 +95,34 @@ at its next abort check.
   different: there, attempts are spent. A longer backoff needs a column (below).
 - **Rows already `failed` before this change** were dead-lettered after a single attempt,
   under the old at-most-once code. They are not requeued automatically.
+
+## Per-channel sending
+
+`notifications.delivery-run` (every minute, 120 s timeout) works on
+`notification_deliveries`, one row at a time: claim, send, record, then the next.
+
+- **Order.** Critical notices first, then the oldest. The order is decided again for every
+  row, so a critical notice raised during a run is the next one sent.
+- **An attempt is spent only on an email that is tried.** The claim counts the attempt, and
+  only the row about to be sent is claimed. A row the run does not reach keeps its count.
+- **When a run stops.** After 50 rows, when nothing is due, when the job's stop signal fires,
+  or 85 s after the start (`DELIVERY_CLAIM_WINDOW_MS`). The last 35 s of the job are for the
+  send in hand: 30 s, the limit for a relay that has not taken the message, plus 5 s to record.
+- **Once per run.** A row is tried at most once per run, so the oldest failing email cannot
+  come round again before the emails behind it were tried.
+- **Retry.** Five attempts (`DELIVERY_MAX_ATTEMPTS`), 30 s after the first and doubling after
+  that, up to 30 min. Then the row is `failed`.
+- **Several workers.** `FOR UPDATE SKIP LOCKED` gives each row to one of them.
+- **Crash.** A worker that dies after a claim leaves that one row `sending`. It is claimed
+  again after 10 minutes (`DELIVERY_LEASE_SECONDS`), and its attempt stays spent.
+- **Quiet hours.** A held email is released, or skipped with a reason (`account-inactive` for a
+  closed or suspended account), before the first claim, and costs no attempt.
+
+**An email can still arrive twice.** Once the relay has the whole message, its answer may take
+up to 120 s, as long as the job itself. If the job ends first, or the worker dies in that
+moment, nobody knows whether the message was accepted, so it is sent again after the lease.
+This concerns the one email in hand, never the emails still waiting. For the same reason a
+relay that takes every message and never answers lets each run handle only one or a few emails.
 
 ## Observability
 

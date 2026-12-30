@@ -9,7 +9,13 @@ import {
   type RunHooks,
 } from '../../../shared/jobs';
 
-import type { NotificationDeliveryService } from './notification-delivery.service';
+import { SEND_LIMITS } from '../../../shared/mail';
+
+import {
+  DELIVERY_CLAIM_WINDOW_MS,
+  DELIVERY_JOB_TIMEOUT_MS,
+  type NotificationDeliveryService,
+} from './notification-delivery.service';
 import type { NotificationDispatchService } from './notification-dispatch.service';
 import { DRAIN_RETRY, NotificationJobs } from './notification.jobs';
 
@@ -22,14 +28,14 @@ import { DRAIN_RETRY, NotificationJobs } from './notification.jobs';
 function registered(drain: NotificationDispatchService['drain']) {
   const registry = new JobRegistry();
   const dispatch = { drain: vi.fn(drain) };
-  const delivery = { run: vi.fn() };
+  const delivery = { run: vi.fn().mockResolvedValue({ claimed: 0, sent: 0, failed: 0, skipped: 0, retried: 0 }) };
   new NotificationJobs(
     registry,
     dispatch as unknown as NotificationDispatchService,
     delivery as unknown as NotificationDeliveryService,
   ).onModuleInit();
 
-  return { registry, dispatch };
+  return { registry, dispatch, delivery };
 }
 
 const hooks: RunHooks = {
@@ -60,5 +66,26 @@ describe('notifications.event-drain retry policy (#270)', () => {
     expect(registry.findRunnable('notifications.event-drain')?.retry).toEqual(DRAIN_RETRY);
     expect(DRAIN_RETRY.attempts).toBe(1);
     expect(registry.findRunnable('notifications.delivery-run')?.retry).toEqual(FREQUENT_RETRY);
+  });
+});
+
+describe('notifications.delivery-run and its time limit', () => {
+  it('hands the run the signal that stops it', async () => {
+    const { registry, delivery } = registered(() => Promise.reject(new Error('unused')));
+    const job = registry.findRunnable('notifications.delivery-run');
+    expect(job?.timeoutMs).toBe(DELIVERY_JOB_TIMEOUT_MS);
+
+    await new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()).runToCompletion(
+      job!,
+      'schedule',
+      hooks,
+    );
+
+    expect(delivery.run).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
+  });
+
+  it('claims no email so late that a relay which never takes it could outlast the job', () => {
+    expect(DELIVERY_CLAIM_WINDOW_MS).toBeGreaterThan(0);
+    expect(DELIVERY_CLAIM_WINDOW_MS + SEND_LIMITS.beforeHandoverMs).toBeLessThan(DELIVERY_JOB_TIMEOUT_MS);
   });
 });
