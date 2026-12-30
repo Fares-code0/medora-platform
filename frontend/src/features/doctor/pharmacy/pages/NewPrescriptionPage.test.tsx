@@ -144,7 +144,7 @@ describe('NewPrescriptionPage — entry points', () => {
     renderFlow('?patient=PT-1002');
     await screen.findByRole('radio', { name: /Glucophage \(Metformin\)/ });
     // The pinned context strip carries the patient for the rest of the flow.
-    expect(screen.getByText(/MRN 4436-58/)).toBeInTheDocument();
+    expect(screen.getByText(/MRN \u20664436-58/)).toBeInTheDocument();
     expect(screen.getByText('Mona Adel')).toBeInTheDocument();
   });
 
@@ -697,12 +697,22 @@ describe('NewPrescriptionPage — a renewal whose old dose is not a listed stren
 
     expect(await screen.findByText('What prescription RX-200009 says')).toBeInTheDocument();
     expect(screen.getByText('1 tablet')).toBeInTheDocument();
-    expect(screen.getByText('850 mg')).toBeInTheDocument();
+    const old = screen.getByText('850 mg');
     const strength = await screen.findByRole('combobox', { name: /Strength/ });
+    // Directly above the choice, below the list of medications.
+    const last = screen.getAllByRole('radio').at(-1)!;
+    expect(last.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(old.compareDocumentPosition(strength)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(strength).toHaveTextContent('Choose a strength…');
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Choose a strength stocked for Glucophage.')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /Frequency/ })).not.toBeInTheDocument();
+
+    await user.click(strength);
+    await user.click(await screen.findByRole('option', { name: '850 mg' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('combobox', { name: /Frequency/ })).toBeInTheDocument();
+    expect(screen.getByText('What prescription RX-200009 says')).toBeInTheDocument();
   });
 });

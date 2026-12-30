@@ -2,7 +2,7 @@ import { CircleAlert, Pill } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, isolateLtr, useT } from '@/i18n';
 
 import type { AllergiesOnRecord, MedicationOnRecord } from '../../model/prescription-service';
 import type { PrescriptionPatientSnapshot } from '../../model/types';
@@ -66,7 +66,8 @@ export function PatientContextStrip({
       title={patient.name}
       headingAs="h3"
       subtitle={t('pharmacy.patient.contextLine', {
-        mrn: patient.mrn,
+        // In Arabic, digits either side of a hyphen otherwise change places.
+        mrn: isolateLtr(patient.mrn),
         age: patient.age,
         gender: t(
           patient.gender === 'female'
@@ -171,7 +172,11 @@ function CurrentMedicationsList({ state }: { state: CurrentMedicationsState }) {
         >
           <span className="font-medium">{medication.name}</span>
           <span className="text-text-secondary">
-            {[medication.dosage, medication.frequency].filter((part) => part !== '').join(' · ')}
+            {/* Isolated: in Arabic "1 tablet" otherwise loses its 1 to the other end of the line. */}
+            {[medication.dosage, medication.frequency]
+              .filter((part) => part !== '')
+              .map(isolate)
+              .join(' · ')}
             {' · '}
             {medication.prescriptionId === null
               ? t('pharmacy.context.patientReported')
