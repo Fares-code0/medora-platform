@@ -668,6 +668,17 @@ describe('removing one tester', () => {
       await expect(remove(b)).rejects.toThrow('did not create for it');
       await expect(remove(a)).rejects.toThrow('linked to another account');
       expect(await snapshot()).toEqual(before);
+
+      // The same relink, still uncommitted when the removal starts.
+      await link(a, null);
+      await db.query('BEGIN');
+      await link(a, b);
+      const removal = expect(remove(a)).rejects.toThrow('linked to another account');
+      await new Promise((done) => setTimeout(done, 500));
+      const linked = await snapshot();
+      await db.query('COMMIT');
+      await removal;
+      expect(await snapshot()).toEqual(linked);
     } finally {
       await link(a, null);
       await link(a, a);

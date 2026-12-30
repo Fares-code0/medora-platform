@@ -839,6 +839,13 @@ export function removeStagingTester(
   },
 ): Promise<void> {
   return guarded(prisma, options, async (tx) => {
+    const mrn = `${STAGING_MRN_PREFIX}T-${options.account.slice(STAGING_TESTER_PREFIX.length)}`;
+    // Taken before anything is read, so no hold can be placed and no record relinked between
+    // the checks and the deletes. One already under way is waited for.
+    await tx.$executeRaw`LOCK TABLE legal_holds IN SHARE MODE`;
+    await tx.$queryRaw`SELECT id FROM users WHERE public_id = ${options.account} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM patients WHERE mrn = ${mrn} FOR UPDATE`;
+
     const user = options.account.startsWith(STAGING_TESTER_PREFIX)
       ? await tx.user.findUnique({
           where: { publicId: options.account },
@@ -846,7 +853,6 @@ export function removeStagingTester(
         })
       : null;
     if (user === null) throw new StagingSeedRefused('No tester account of this seed has that id.');
-    const mrn = `${STAGING_MRN_PREFIX}T-${options.account.slice(STAGING_TESTER_PREFIX.length)}`;
     if (user.patient !== null && user.patient.mrn !== mrn) {
       throw new StagingSeedRefused(
         'The account is linked to a patient record this seed did not create for it; nothing was deleted.',
@@ -860,8 +866,6 @@ export function removeStagingTester(
       );
     }
     const patientId = own?.id;
-    // A hold being placed right now is waited for, and none can be placed until this ends.
-    await tx.$executeRaw`LOCK TABLE legal_holds IN SHARE MODE`;
     const subjects = patientId === undefined ? [user.id] : [user.id, patientId];
     const [blockers] = await tx.$queryRaw<{ holds: number; files: number }[]>`
       SELECT (SELECT count(*) FROM legal_holds WHERE released_at IS NULL AND (subject_id = ANY(${subjects}::uuid[])
