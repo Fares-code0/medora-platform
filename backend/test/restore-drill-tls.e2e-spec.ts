@@ -44,8 +44,12 @@ let cleartext: PostgresTlsFront;
 let source: IsolatedDatabase;
 let admin: Client;
 let copy: string;
-/** pg_dump refuses a server newer than itself; then the copy is made with TEMPLATE instead. */
-let toolsTooOld: string | undefined;
+/**
+ * Why these client tools cannot restore into this server; the copy is then made with TEMPLATE.
+ * pg_dump refuses a server newer than itself, and pg_restore 17+ sets `transaction_timeout`,
+ * which a server before 17 does not know. PostgreSQL's own limits, not the drill's.
+ */
+let toolsMismatch: string | undefined;
 let fullDrill: Run | undefined;
 
 interface Run {
@@ -110,10 +114,10 @@ beforeAll(async () => {
     "SELECT current_setting('server_version_num')::int / 10000 AS major",
   );
   const server = rows[0]?.major ?? 0;
-  if (client >= server) {
+  if (client >= server && (server >= 17 || client < 17)) {
     fullDrill = await drill({});
   } else {
-    toolsTooOld = `pg_dump ${String(client)} cannot dump PostgreSQL ${String(server)}`;
+    toolsMismatch = `client tools ${String(client)} cannot copy PostgreSQL ${String(server)} to itself`;
     await admin.query(`CREATE DATABASE "${copy}" TEMPLATE "${source.name}"`);
   }
 }, 420_000);
@@ -142,7 +146,7 @@ afterEach(() => void vi.restoreAllMocks());
 
 describe('restore-drill.sh against a TLS server', () => {
   it('restores and verifies the copy over verified TLS', (ctx) => {
-    if (fullDrill === undefined) return ctx.skip(toolsTooOld);
+    if (fullDrill === undefined) return ctx.skip(toolsMismatch);
     expect(fullDrill.code, fullDrill.output).toBe(0);
     expect(fullDrill.output).toContain('DRILL PASSED');
   });

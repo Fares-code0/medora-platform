@@ -9,7 +9,7 @@
 # both fingerprints match.
 #
 # Usage (from anywhere; bash, also Git Bash on Windows):
-#   PGBIN=/usr/lib/postgresql/19/bin \           # client tools >= the NEWER server
+#   PGBIN=/usr/lib/postgresql/19/bin \           # client tools >= the NEWER server; into a server before 17, use 16 (17+ sends a setting it refuses)
 #   SRC_HOST=127.0.0.1 SRC_PORT=5432 SRC_DB=medora \
 #   DST_HOST=127.0.0.1 DST_PORT=5433 DST_DB=medora_restore_drill \
 #   OWNER=medora SUPERUSER=postgres RUNTIME_ROLE=medora_app \
