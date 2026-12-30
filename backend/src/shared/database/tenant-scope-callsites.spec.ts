@@ -38,6 +38,10 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/auth/services/refresh.service.ts': 'pre-authentication: refresh-token rotation',
   'modules/auth/services/registration.service.ts': 'pre-authentication: self-registration',
   'modules/auth/services/session.service.ts': 'session rows of the token holder',
+  'modules/auth/services/sign-in-enrolment.service.ts':
+    'pre-authentication: staff two-factor enrolment after the password check (#404)',
+  'modules/auth/services/staff-two-factor.policy.ts':
+    'audit row at start-up naming the configured start date; no request and no PHI (#404)',
   'modules/auth/services/step-up.service.ts': 'pre-authentication: second factor',
   'shared/jobs/job-runner.service.ts': 'platform maintenance jobs (no request, no caller input)',
   'cli/retention-dry-run.command.ts':
