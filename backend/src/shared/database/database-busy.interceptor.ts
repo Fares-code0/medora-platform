@@ -58,8 +58,8 @@ export async function retryableWhenBusy<T>(work: () => Promise<T>): Promise<T> {
  *
  * An interceptor rather than a change to `AllExceptionsFilter`, because
  * `common/` is the lowest layer and may not import the shared kernel. Guards
- * run before interceptors, so the two that read the database answer the same
- * 503 through `retryableWhenBusy`.
+ * run before interceptors, so the two that read it first answer the same 503
+ * through `retryableWhenBusy`; `MaintenanceModeGuard` answers a 503 of its own.
  */
 @Injectable()
 export class DatabaseBusyInterceptor implements NestInterceptor {
