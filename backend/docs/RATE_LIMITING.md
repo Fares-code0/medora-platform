@@ -233,7 +233,9 @@ failure the disabled default prevents.
 | Boot notices: production with the flag off warns, other environments only log, TRUST_PROXY warning kept, no secret in the text | `src/shared/rate-limit/rate-limit-boot.spec.ts`, `src/config/env.spec.ts` | Passing |
 | `patient_ai_thread`: per user, own window, protected (production, 503), not charged to `patient_ai` | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
 | `patient_ai_thread` over HTTP: create and delete 429 + `Retry-After`, per-user isolation, 401 not charged, send bucket not spent | `test/rate-limit-patient-ai.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
-| `account_link` and `patient_ai` limits over HTTP | No HTTP test exists (unit level only) | **Gap** |
+| `account_link` over HTTP: 429 + `Retry-After` past the limit, still 429 from another address, another staff account at the same address unaffected | `test/rate-limit-account-link.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
+| 429 and 503 documented in `docs/openapi.json` on every route that can answer them | `test/openapi-contract.e2e-spec.ts` | Passing |
+| `patient_ai` limit over HTTP | No HTTP test exists (unit level only) | **Gap** |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |
 
 ## Open decision: protect the AI send buckets (#269, #249)

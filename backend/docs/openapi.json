@@ -18815,6 +18815,26 @@
           "201": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `ai_doctor` (per signed-in account; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -21391,6 +21411,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -21462,6 +21502,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21541,6 +21601,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21643,6 +21723,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21756,6 +21856,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -21804,6 +21924,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21883,6 +22023,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -22125,6 +22285,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -22178,6 +22358,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -22308,6 +22508,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -22356,6 +22576,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -32679,6 +32919,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai_thread` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_ai_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -32722,6 +33002,46 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai_thread` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_ai_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -32852,6 +33172,26 @@
         "responses": {
           "201": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33197,6 +33537,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_booking_create` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_booking_create`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33574,6 +33954,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_booking_cancel` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_booking_cancel`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -33718,6 +34138,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_reschedule_request` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_reschedule_request`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35351,6 +35811,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -35986,6 +36466,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_reschedule_withdraw` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_reschedule_withdraw`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -40804,6 +41324,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_directory_search` (per signed-in account; only a request with `q` from a role other than doctor; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_directory_search`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -41412,6 +41972,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on) and `account_link` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `account_link`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -44158,6 +44758,46 @@
         "responses": {
           "200": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_directory_search` (per signed-in account; only a request with `q` from a role other than doctor; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_directory_search`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {

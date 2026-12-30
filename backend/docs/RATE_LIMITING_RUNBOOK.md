@@ -379,7 +379,8 @@ threads, auto-archive, or none) and the `patient_ai_thread` values, owner Produc
 | Per-route buckets, keys, defaults, protected set, fallback order, 429/503 bodies | Verified in code and tests (this document's cited files) |
 | Route-to-bucket mapping and the "no limiter" list | Verified, pinned by `rate-limit-route-inventory.spec.ts` |
 | Over HTTP: auth 429, booking 429, patient AI thread 429, `ai_doctor` 429, isolation, 401 not charged | Verified by the e2e specs named above (PostgreSQL + Redis) |
-| `account_link` and `patient_ai` limits over HTTP | **Not covered by an HTTP test**; unit level only |
+| `account_link` limit over HTTP: 429, `Retry-After`, isolation between staff accounts | Verified by `test/rate-limit-account-link.e2e-spec.ts` (PostgreSQL + Redis) |
+| `patient_ai` limit over HTTP | **Not covered by an HTTP test**; unit level only |
 | Production flag, `TRUST_PROXY`, `RATE_LIMIT_MAX_INSTANCES`, fallback mode, Redis topology | **Unverified**: not in the repository |
 | Behaviour of the real production proxy's `X-Forwarded-For` | **Unverified** |
 | Alerts and dashboards for the five metrics | **Do not exist in the repository**; external state unverified |

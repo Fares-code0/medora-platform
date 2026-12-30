@@ -27,6 +27,13 @@ import {
   CAN_METADATA,
   ROLES_METADATA,
 } from '../shared/authz/authz.decorators';
+import {
+  PRINCIPAL_KEYED_BUCKETS,
+  PROTECTED_BUCKETS,
+  RATE_LIMIT_BUCKET,
+  RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
+  type RateLimitBucket,
+} from '../shared/rate-limit';
 
 /**
  * OpenAPI 3.1 generation from the application's own controller metadata
@@ -408,6 +415,59 @@ function successStatus(route: DiscoveredRoute): number {
   return route.method === 'POST' ? 201 : 200;
 }
 
+/** What one bucket counts, and when, as `rate-limit.guard.ts` applies it. */
+function describeBucket(bucket: RateLimitBucket): string {
+  const key = PRINCIPAL_KEYED_BUCKETS.includes(bucket) ? 'per signed-in account' : 'per client address';
+  const only =
+    bucket === 'patient_directory_search' ? '; only a request with `q` from a role other than doctor' : '';
+  const when = PROTECTED_BUCKETS.includes(bucket)
+    ? 'always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on'
+    : 'counted only while `RATE_LIMIT_ENABLED` is on';
+  return `\`${bucket}\` (${key}${only}; ${when})`;
+}
+
+/**
+ * The refusals of a `@RateLimited` route (#78), read from the metadata the
+ * guards read: 429 for every bucket, 503 only where a bucket is protected
+ * (the others let the request through when nothing can count it).
+ */
+function rateLimitResponses(route: DiscoveredRoute): Json {
+  const declared = reflector.getAllAndOverride<RateLimitBucket | RateLimitBucket[] | undefined>(
+    RATE_LIMIT_BUCKET,
+    [route.handler, route.controller],
+  );
+  if (declared === undefined) return {};
+  const buckets = Array.isArray(declared) ? declared : [declared];
+  const guarded = buckets.filter((bucket) => PROTECTED_BUCKETS.includes(bucket));
+
+  const refusal = (description: string, always: boolean): Json => ({
+    description,
+    headers: {
+      'Retry-After': {
+        description: 'Seconds to wait before trying again.',
+        required: always,
+        schema: { type: 'integer', minimum: 1 },
+      },
+    },
+    content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+  });
+
+  return {
+    '429': refusal(
+      `Too many requests: code \`rate_limited\`. Limited by ${buckets.map(describeBucket).join(' and ')}. Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.`,
+      true,
+    ),
+    ...(guarded.length === 0
+      ? {}
+      : {
+          '503': refusal(
+            `Code \`rate_limit_unavailable\`, \`Retry-After: ${String(RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS)}\`: the request could not be counted against ${guarded.map((bucket) => `\`${bucket}\``).join(', ')}, so it was refused and nothing was done. Sent when no counter can answer, or, with \`RATE_LIMIT_PROTECTED_FALLBACK=refuse\`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.`,
+            false,
+          ),
+        }),
+  };
+}
+
 export function buildOpenApiDocument(controllers: readonly Type[], options: OpenApiOptions): Json {
   const routes = discoverRoutes(controllers);
   const paths: Record<string, Record<string, Json>> = {};
@@ -538,6 +598,7 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
               },
             }
           : {}),
+        ...rateLimitResponses(route),
         default: {
           description: 'Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it.',
           content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
