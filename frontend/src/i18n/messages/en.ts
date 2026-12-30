@@ -1310,7 +1310,7 @@ export const en = {
   'admin.hospitals.form.name': 'Hospital name',
   'admin.hospitals.form.optional': 'Optional',
   'admin.hospitals.form.timezoneHelp': 'An IANA time zone name, such as Africa/Cairo.',
-  'admin.hospitals.form.timezoneHelpNew': 'An IANA time zone name, such as Africa/Cairo. Leave blank to use the platform default.',
+  'admin.hospitals.form.timezoneHelpNew': 'An IANA time zone name, such as Africa/Cairo. Leave blank for UTC.',
   'admin.hospitals.form.unchanged': 'Nothing has changed yet.',
   'admin.hospitals.form.error.nameShort': 'Enter at least 2 characters.',
   'admin.hospitals.form.error.tooLong': 'Use {max} characters or fewer.',
@@ -1954,7 +1954,6 @@ export const en = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'Where Medora reaches you. Changes apply immediately.',
-  'settings.notifications.quietHours.description': 'Hold non-critical notifications during this window.',
   'settings.notifications.quietHours.enableHint': 'Critical patient and security alerts always come through.',
   'settings.notifications.categories.title': 'Alert categories',
   'settings.notifications.categories.description': 'Choose which kinds of alerts you receive.',

@@ -1385,7 +1385,7 @@ export const ar: Messages = {
   'admin.hospitals.form.name': 'اسم المستشفى',
   'admin.hospitals.form.optional': 'اختياري',
   'admin.hospitals.form.timezoneHelp': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo.',
-  'admin.hospitals.form.timezoneHelpNew': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo. اتركه فارغًا لاستخدام المنطقة الافتراضية للمنصة.',
+  'admin.hospitals.form.timezoneHelpNew': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo. إذا تركته فارغًا يُستخدم التوقيت العالمي UTC.',
   'admin.hospitals.form.unchanged': 'لم يتغيّر شيء بعد.',
   'admin.hospitals.form.error.nameShort': 'أدخل حرفين على الأقل.',
   'admin.hospitals.form.error.tooLong': 'استخدم {max} حرفًا أو أقل.',
@@ -2107,7 +2107,6 @@ export const ar: Messages = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'كيف يصل إليك ميدورا. تُطبَّق التغييرات فورًا.',
-  'settings.notifications.quietHours.description': 'تأجيل الإشعارات غير الحرجة خلال هذه الفترة.',
   'settings.notifications.quietHours.enableHint': 'تصل تنبيهات المرضى الحرجة وتنبيهات الأمان دائمًا.',
   'settings.notifications.categories.title': 'فئات التنبيهات',
   'settings.notifications.categories.description': 'اختر أنواع التنبيهات التي تصلك.',
