@@ -1,5 +1,45 @@
 # Dependency risk register
 
+## State on 2026-12-30
+
+`npm audit --package-lock-only` (npm 11.21.3, Node 24) on copies of the lockfiles of `main` (`c60ebbcc`). Nothing was
+installed or upgraded. **This section replaces the counts and the "until merged" wording below;** sections 1 to 6 remain the
+record of 2026-12-23. The fixes they call "on this branch" (F-1, F-3, P-1) are on `main` since #433 (2026-12-25), and none
+of those advisories is reported any more.
+
+| Tree | Scope | Packages (critical / high / moderate / low) | Unique advisories |
+|---|---|---|---|
+| `backend/` | all | 20 (0 / 8 / 9 / 3) | 15 |
+| `backend/` | `--omit=dev` | 6 (0 / 4 / 2 / 0) | 3 |
+| `frontend/` | all | 12 (2 / 4 / 6 / 0) | 14 |
+| `frontend/` | `--omit=dev` | 3 (0 / 2 / 1 / 0) | 5 |
+| `patient-app/` | all | 19 (0 / 6 / 13 / 0) | 7 |
+| `patient-app/` | `--omit=dev` | 6 (0 / 1 / 5 / 0) | 5 |
+
+**What remains in `backend/`**
+
+- **B-1 (high, production tree), unchanged:** `effect` 3.20.0 and `mysql2` 3.24.4, through `prisma` 7.10.1.
+- **B-3 (moderate, production tree), unchanged:** `@nestjs/core` 10.4.22.
+- **B-2 (high, development only), unchanged:** the `@nestjs/cli` 10 chain.
+- **New (moderate, development only):** GHSA-p9q2-3w37-w9wr, `minimatch` 11.0.21 through `typescript-eslint`, fixed in
+  11.0.25. The fix is inside the declared range (`^11.0.1`), so a lockfile-only update is enough. Not applied here.
+
+**B-1 review: overdue, needs the owner's decision.** It was due on 2026-12-29 and none is recorded here or on #373. This
+update does not extend the deferral or change its proposed limit (2027-01-31). Facts for the review:
+
+- 7.10.1 is still the newest stable 7.x, so there is still no compatible fix.
+- `prisma` 8.0.1 is the `latest` release, but npm has no `@prisma/client` or `@prisma/adapter-pg` 8.0.1. Their newest stable
+  release is 7.10.1.
+- The Node version no longer blocks Prisma 8: the image is `node:24-alpine` since #441.
+
+**What remains in the clients**
+
+- `frontend/`: F-2, C-1, F-4, C-2 and C-3, with no new advisory.
+- `patient-app/`: C-1, C-2 and C-3, and one **new** advisory: GHSA-xmcr-vgrj-vxj8 (moderate), `ua-parser-js` 1.0.41 through
+  `fbjs`, in the production tree. `npm audit` reports a compatible fix. Whether the app runs this code was not checked.
+
+## Record of 2026-12-23
+
 Verified 2026-12-23 with `npm audit` against the three lockfiles of `main` (`a280c9c`): `backend/`, `frontend/` and
 `patient-app/`, and again after the compatible fixes in this pull request (F-1, F-3, P-1). There are no other packages:
 `database/` and `scripts/` have no `package.json`. Tracking issue: #373 (backend). The client trees have no tracking issue yet. Advisories are published daily, so re-run the commands at the end
@@ -15,7 +55,7 @@ names teams and lead roles, but no person for them.
 ## 1. Counts
 
 Vulnerable packages, as `npm audit` counts them (critical / high / moderate / low). "Before" is `main` at `a280c9c`;
-"after" is this branch. **Until this pull request is merged, `main` still has the "before" state.**
+"after" is pull request #433, now merged. For the current counts, see "State on 2026-12-30".
 
 | Tree | Scope | Before | After | Unique advisories, before → after |
 |---|---|---|---|---|
@@ -120,11 +160,11 @@ not tested by attack.
 - **Fix:** no compatible one. 7.10.1 is still the newest stable 7.x. Do not downgrade to 6.x, which `npm audit fix --force`
   has proposed.
 - **Prisma 8.0.1 is not a clean way out.** It ships fixed `effect` and `mysql2`, but on a lockfile copy it brings `tar`
-  7.5.24, which has 22 advisories of its own (21 high). It also needs Node 22.18 or later, while `main`'s
-  image is `node:20-alpine` until #441 is merged, and it is a major upgrade one day old.
+  7.5.24, which has 22 advisories of its own (21 high). It also needs Node 22.18 or later, which the image has since
+  #441, and it is a major upgrade (one day old on 2026-12-23).
 - **Mitigation:** the image does not run the Prisma CLI. Leaving the CLI out of the image would remove both packages from
   it; not tested.
-- **Status:** temporarily deferred by the owner. Escalate if application code starts to load either package.
+- **Status:** temporarily deferred by the owner. The review due 2026-12-29 is **overdue**. Escalate if application code starts to load either package.
 
 ### F-3. Other frontend build tools — high, fixed on this branch
 
