@@ -15,8 +15,8 @@ const PUBLIC_ID = /^[A-Za-z0-9-]{1,20}$/;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** `source|instant|id`, the audit feed's `instant|id` form with the source first. */
-export function alertCursor(position: AlertPosition): string {
-  return `${position.source}|${position.at.toISOString()}|${position.id}`;
+export function alertCursor(last: AlertPosition): string {
+  return `${last.source}|${last.at.toISOString()}|${last.id}`;
 }
 
 export function parseAlertCursor(cursor: string): AlertPosition | null {
