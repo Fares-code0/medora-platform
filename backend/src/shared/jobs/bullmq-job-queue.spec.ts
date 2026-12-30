@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Queue, type Worker } from 'bullmq';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BullmqJobQueue, QUEUE_NAME, type BullmqTuning } from './bullmq-job-queue';
 import { InMemoryDeadLetterStore } from './dead-letter.store';
@@ -13,6 +13,7 @@ import { JobRegistry } from './job-registry.service';
 import { JobRunner } from './job-runner.service';
 import { dailyAtUtc, everyHours, everyMinutes } from './job-schedule';
 import type { JobContext, RunnableJob } from './job.types';
+import { classifyQueueHealth, unreachableObservation } from './queue-health';
 
 /**
  * The BullMQ driver, against a real broker (RM M30.1).
@@ -660,7 +661,21 @@ describe.runIf(REDIS_SERVER)('BullmqJobQueue when the broker is unreachable (#13
     }
   }, 60_000);
 
-  it('stop() still waits for a running job, past its bound, while Redis answers', async () => {
+  it('refuses an enqueue promptly while Redis is down', async () => {
+    const queue = replicaOf(job(), url, { startWaitMs: 300, stopWaitMs: 300 });
+    await queue.start();
+
+    try {
+      await expect(queue.enqueue('test.bullmq-sweep', 'manual')).rejects.toMatchObject({
+        status: 503,
+        code: 'service_unavailable',
+      });
+    } finally {
+      await queue.stop();
+    }
+  }, 10_000);
+
+  it('stop() still waits for a running job, past its bound, after one probe that got no answer', async () => {
     await startServer();
     let started = false;
     let finished = false;
@@ -681,8 +696,12 @@ describe.runIf(REDIS_SERVER)('BullmqJobQueue when the broker is unreachable (#13
       await queue.start();
       await queue.enqueue('test.bullmq-sweep', 'manual');
       await until(() => started, 'the job to start');
+      const health = vi
+        .spyOn(queue, 'health')
+        .mockResolvedValueOnce(classifyQueueHealth(unreachableObservation('bullmq')));
       await queue.stop();
       expect(finished).toBe(true);
+      expect(health.mock.calls.length).toBeGreaterThan(1);
     } finally {
       await stopServer();
     }

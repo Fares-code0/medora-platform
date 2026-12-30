@@ -54,7 +54,7 @@ const bullmq = (redisUrl: string) =>
     registry,
     new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
     redisUrl,
-    {},
+    { startWaitMs: 300, stopWaitMs: 300 },
     QUEUE,
   );
 
@@ -185,30 +185,40 @@ describe('GET /administration/jobs — queue health (#137)', () => {
   });
 });
 
-describe('running a job where the queue was never started (#138)', () => {
-  // `JOBS_ENABLED=false` with the BullMQ driver: nothing here can hand a job over.
-  it('refuses a manual run with 503 instead of accepting it', async () => {
-    const response = await request(up.server)
+describe('running a job the queue cannot take (#138)', () => {
+  beforeAll(async () => {
+    await down.app.get<BullmqJobQueue>(JOB_QUEUE).start();
+  });
+
+  // `JOBS_ENABLED=false` with the BullMQ driver, and a started queue whose Redis is down.
+  const cases = [
+    { state: 'was never started', harness: () => up },
+    { state: 'has lost its broker', harness: () => down },
+  ];
+
+  it.each(cases)('refuses a manual run with 503 when the queue $state', async ({ harness }) => {
+    const response = await request(harness().server)
       .post(`${JOBS}/files.orphan-sweep/run`)
       .set(as(adminToken));
 
     expect(response.status).toBe(503);
     expect(response.body).toMatchObject({ code: 'service_unavailable' });
-  });
+  }, 10_000);
 
-  it('refuses a replay with 503 and leaves the dead letter replayable', async () => {
-    const store = up.app.get(DeadLetterStore);
+  it.each(cases)('refuses a replay and leaves it replayable when the queue $state', async ({ harness }) => {
+    const { app, prisma, server } = harness();
+    const store = app.get(DeadLetterStore);
     const { id } = await store.record({
       job: 'files.orphan-sweep',
       failedAt: new Date(),
       attempts: 3,
       error: new Error('planted'),
-      correlationId: 'c-e2e-not-started',
+      correlationId: 'c-e2e-no-queue',
       trigger: 'schedule',
     });
 
     try {
-      const response = await request(up.server)
+      const response = await request(server)
         .post(`${JOBS}/dead-letters/${id}/replay`)
         .set(as(adminToken));
 
@@ -216,7 +226,7 @@ describe('running a job where the queue was never started (#138)', () => {
       expect(response.body).toMatchObject({ code: 'service_unavailable' });
       expect(await store.find(id)).toMatchObject({ replayedAt: null, replayedBy: null });
     } finally {
-      await up.prisma.jobDeadLetter.deleteMany({ where: { id } });
+      await prisma.jobDeadLetter.deleteMany({ where: { id } });
     }
-  });
+  }, 10_000);
 });

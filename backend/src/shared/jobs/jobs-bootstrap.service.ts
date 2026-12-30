@@ -14,8 +14,9 @@
  *
  * It suppresses *firing*, not declaring. The schedules are still
  * registered, still sealed, still listed by `GET /administration/jobs`
- * and still runnable on demand — which is what the e2e suite and an
- * operator debugging a sweep both need. Turning the variable off is
+ * and, under the inline driver, still runnable on demand — which is what
+ * the e2e suite and an operator debugging a sweep both need. (Under BullMQ
+ * this instance has no queue, and a run on demand answers 503.) Turning the variable off is
  * "this instance is not the one running the sweeps", not "this build has
  * no jobs".
  */

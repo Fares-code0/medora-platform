@@ -477,11 +477,14 @@ not a fleet-wide view.
   `BROKER_START_WAIT_MS` (10 s), logs `The job broker did not answer at boot…` and lets the API
   boot; the registration stays pending and completes when Redis comes up (the test starts Redis
   afterwards and sees the scheduler appear). Redis being unreachable is also visible on `/health`.
-- **Redis down at shutdown.** **Tested** (#138): BullMQ's `close()` never settles while Redis is
-  unreachable. `BullmqJobQueue.stop()` checks the broker every `BROKER_STOP_WAIT_MS` (5 s); if it
-  does not answer, it logs `The job broker did not answer at shutdown…` and lets the shutdown go
-  on. A job cut off this way is re-delivered as a stalled one. While Redis answers, `stop()` still
-  waits for the running job.
+- **Redis down at shutdown.** **Tested** (#138): BullMQ's `close()` does not settle while Redis is
+  unreachable. `BullmqJobQueue.stop()` checks the broker every `BROKER_STOP_WAIT_MS` (2 s); after
+  two checks in a row without an answer (at most 7 s) it logs `The job broker did not answer at
+  shutdown…` and lets the shutdown go on. A job cut off this way counts as stalled once Redis is
+  back with its data (below). While Redis answers, `stop()` still waits for the running job.
+- **Manual runs and replays.** **Tested** (#138): `POST …/jobs/{name}/run` and `…/replay` answer 503
+  `service_unavailable` while Redis is down, and on an instance with `JOBS_ENABLED=false`; a replay
+  stays available. Send them to an instance that runs jobs.
 - **Lock expiry and stalled jobs.** The worker uses BullMQ's defaults (`lockDuration` 30 s,
   renewed at half that, `stalledInterval` 30 s, `maxStalledCount` 1). A worker that dies or
   whose event loop stalls beyond the lock has its job treated as stalled and re-delivered to

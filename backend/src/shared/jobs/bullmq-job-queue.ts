@@ -77,13 +77,13 @@ interface JobData {
 export const BROKER_START_WAIT_MS = 10_000;
 
 /**
- * How long `stop()` waits for BullMQ to close before it checks whether the
- * broker still answers (#138). With Redis down `Worker.close()` never settles
- * (its `QUIT` waits in ioredis's offline queue), which held the shutdown until
- * the platform killed the process. Short enough to leave room for the other
- * shutdown hooks inside Docker's default 10 s grace.
+ * How often `stop()`, while BullMQ is closing, checks whether the broker still
+ * answers (#138). With Redis down `Worker.close()` never settles (its `QUIT`
+ * waits in ioredis's offline queue), which held the shutdown until the platform
+ * killed the process. Two checks in a row must fail, each bounded by
+ * `QUEUE_PROBE_TIMEOUT_MS`: at most 7 s, inside Docker's default 10 s grace.
  */
-export const BROKER_STOP_WAIT_MS = 5_000;
+export const BROKER_STOP_WAIT_MS = 2_000;
 
 /**
  * The most time kept between computing an `every` scheduler's `startDate`
@@ -240,8 +240,8 @@ export class BullmqJobQueue implements JobQueuePort {
   }
 
   /**
-   * Waits for the running job for as long as the broker answers. When it does
-   * not, the close is left pending (it completes if Redis returns) and the
+   * Waits for the running job for as long as the broker answers. When it fails
+   * to twice in a row (one slow probe is not an outage), the close is left pending (it completes if Redis returns) and the
    * shutdown goes on: the outcome of a job still running could not be recorded
    * anyway, and the broker re-delivers it once its lock expires.
    */
@@ -255,8 +255,11 @@ export class BullmqJobQueue implements JobQueuePort {
       return true;
     })();
 
+    let unanswered = 0;
+
     while (!(await withDeadline(closed, waitMs, false))) {
-      if ((await this.health()).brokerReachable === true) continue;
+      unanswered = (await this.health()).brokerReachable === true ? 0 : unanswered + 1;
+      if (unanswered < 2) continue;
 
       this.logger.error(
         { waitMs },
@@ -292,12 +295,14 @@ export class BullmqJobQueue implements JobQueuePort {
       return;
     }
 
-    if (this.queue === null) {
-      // `JOBS_ENABLED=false`, or shut down. Only a manual run or a replay gets
-      // here (the broker fires the schedules), and its caller must not report
-      // it accepted: a replay releases its claim on this error (ADR-051).
+    if (this.queue === null || (await this.health()).brokerReachable !== true) {
+      // `JOBS_ENABLED=false`, shut down, or Redis is down. Only a manual run or
+      // a replay gets here (the broker fires the schedules), and its caller must
+      // not report it accepted: a replay releases its claim on this error
+      // (ADR-051). Asked before `add`, which waits for Redis without a bound; a
+      // timeout on `add` itself could refuse a job that is then queued anyway.
       throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-        message: 'Background jobs are not running on this instance',
+        message: 'The background job queue is unavailable on this instance',
         code: 'service_unavailable',
       });
     }
