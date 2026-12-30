@@ -157,6 +157,22 @@ describe('BullmqJobQueue', () => {
     });
   });
 
+  it('refuses an enqueue when the queue is closed while its health is checked', async () => {
+    const queue = replicaOf(job());
+    await queue.start();
+    const health = queue.health.bind(queue);
+    vi.spyOn(queue, 'health').mockImplementationOnce(async () => {
+      const answer = await health();
+      await queue.stop();
+      return answer;
+    });
+
+    await expect(queue.enqueue('test.bullmq-sweep', 'manual')).rejects.toMatchObject({
+      status: 503,
+      code: 'service_unavailable',
+    });
+  });
+
   it('registers one scheduler per runnable job, and upserting does not duplicate it', async () => {
     // The restart case: `upsertJobScheduler` is keyed by the job's own
     // name, so a redeploy updates the entry rather than adding a second

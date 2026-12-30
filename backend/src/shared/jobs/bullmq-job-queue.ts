@@ -295,7 +295,11 @@ export class BullmqJobQueue implements JobQueuePort {
       return;
     }
 
-    if (this.queue === null || (await this.health()).brokerReachable !== true) {
+    const answers = this.queue !== null && (await this.health()).brokerReachable === true;
+    // Read after the check: a shutdown may have closed the queue meanwhile.
+    const queue = this.queue;
+
+    if (!answers || queue === null) {
       // `JOBS_ENABLED=false`, shut down, or Redis is down. Only a manual run or
       // a replay gets here (the broker fires the schedules), and its caller must
       // not report it accepted: a replay releases its claim on this error
@@ -307,7 +311,7 @@ export class BullmqJobQueue implements JobQueuePort {
       });
     }
 
-    await this.queue.add(name, { trigger }, optionsFor(job));
+    await queue.add(name, { trigger }, optionsFor(job));
   }
 
   /**
