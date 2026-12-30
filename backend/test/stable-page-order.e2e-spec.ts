@@ -34,6 +34,11 @@ const PAGE_SIZE = 10;
 let token = '';
 let patientId = '';
 let chart = '';
+let userId = '';
+let doctorId = '';
+let conversationId = '';
+/** The `id` of every patient in the doctor's care, by public id. */
+const patients = new Map<string, string>();
 let stamp: Awaited<ReturnType<typeof clinicalStampFor>>;
 
 /** Random ids, so the order they are inserted in is not the `id` order. */
@@ -69,24 +74,34 @@ beforeAll(async () => {
   await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
   await markVerified(harness.prisma, email);
   const doctor = await makeClinicalDoctor(harness.prisma, email);
+  doctorId = doctor.doctorId;
+  userId = (await harness.prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })).id;
   const login = await request(harness.server)
     .post('/api/v1/auth/login')
     .send({ email, password: PASSWORD, rememberMe: false });
   token = dataOf<{ accessToken: string }>(login).accessToken;
 
-  const [patient] = await createPatientRecords(harness.prisma, TAG, 1);
+  // None has visited, so all of them tie on the last visit.
+  const records = await createPatientRecords(harness.prisma, TAG, TIED);
+  const [patient] = records;
   if (patient === undefined) throw new Error('fixture: no patient');
   patientId = patient.id;
   chart = `/patients/${patient.publicId}`;
-  await recordPatientAt(harness.prisma, patientId, doctor.hospitalId);
-  stamp = await clinicalStampFor(harness.prisma, doctor.doctorId, patientId);
-  await harness.prisma.patientDoctorAssignment.create({
-    data: { ...stamp, patientId, doctorId: doctor.doctorId, role: 'primary' },
-  });
+  for (const { id, publicId } of records) {
+    patients.set(publicId, id);
+    await recordPatientAt(harness.prisma, id, doctor.hospitalId);
+    const own = await clinicalStampFor(harness.prisma, doctorId, id);
+    if (id === patientId) stamp = own;
+    await harness.prisma.patientDoctorAssignment.create({
+      data: { ...own, patientId: id, doctorId, role: 'primary' },
+    });
+  }
 }, 60_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
+  await harness.prisma.labOrder.deleteMany({ where: { publicId: { startsWith: `LAB-T${TAG}` } } });
+  if (conversationId !== '') await harness.prisma.conversation.deleteMany({ where: { id: conversationId } });
   await destroyPatientRecords(harness.prisma, TAG);
   await harness.reset();
   await harness.close();
@@ -110,6 +125,72 @@ describe('paging through tied rows (#538)', () => {
 
     const seen = await walk<{ id: string }>(`${chart}/medications`, (row) => row.id);
 
+    expect(new Set(seen).size).toBe(TIED);
+    expect(seen).toEqual([...ids].sort());
+  });
+
+  it('returns every patient once when none has a last visit', async () => {
+    const seen = await walk<{ id: string }>('/patients?sort=lastVisit:desc', (row) => row.id);
+
+    expect(new Set(seen).size).toBe(TIED);
+    expect(seen.map((publicId) => patients.get(publicId))).toEqual([...patients.values()].sort());
+  });
+
+  it('returns every lab order once when all share a priority and request time', async () => {
+    const test = await harness.prisma.labTestCatalogue.findFirstOrThrow({ select: { id: true } });
+    const ids = newIds();
+    const orders = new Map(ids.map((id, index) => [`LAB-T${TAG}${index}`, id]));
+    await harness.prisma.labOrder.createMany({
+      data: [...orders].map(([publicId, id]) => ({
+        ...stamp,
+        id,
+        publicId,
+        patientId,
+        testId: test.id,
+        orderedBy: doctorId,
+        clinicalIndication: 'Synthetic',
+        requestedAt: new Date('2026-01-05T08:00:00.000Z'),
+      })),
+    });
+
+    for (const sort of ['priority:desc', 'requestedAt:desc']) {
+      const seen = await walk<{ id: string }>(`/lab-orders?sort=${sort}`, (row) => row.id);
+
+      expect(new Set(seen).size).toBe(TIED);
+      expect(seen.map((publicId) => orders.get(publicId))).toEqual([...ids].sort());
+    }
+  });
+
+  it('returns every message once when a thread is read by cursor through one send time', async () => {
+    const ids = newIds();
+    const thread = await harness.prisma.conversation.create({
+      data: { participants: { create: { userId } } },
+      select: { id: true },
+    });
+    conversationId = thread.id;
+    await harness.prisma.message.createMany({
+      data: ids.map((id) => ({
+        id,
+        conversationId,
+        authorId: userId,
+        body: 'Synthetic',
+        sentAt: new Date('2026-01-05T08:00:00.000Z'),
+      })),
+    });
+
+    const seen: string[] = [];
+    let before: string | null = null;
+    // One request more than the pages there are: the last one is empty.
+    for (let reads = 0; reads <= TIED / PAGE_SIZE; reads += 1) {
+      const body: { items: { id: string }[]; nextCursor: string | null } = await page(
+        `/conversations/${conversationId}/messages?pageSize=${PAGE_SIZE}${before === null ? '' : `&before=${before}`}`,
+      );
+      seen.push(...body.items.map((row) => row.id));
+      before = body.nextCursor;
+      if (before === null) break;
+    }
+
+    expect(before).toBeNull();
     expect(new Set(seen).size).toBe(TIED);
     expect(seen).toEqual([...ids].sort());
   });

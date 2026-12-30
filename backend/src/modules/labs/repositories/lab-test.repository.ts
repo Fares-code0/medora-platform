@@ -86,10 +86,10 @@ export class LabTestRepository {
       this.prisma.db.labTestCatalogue.findMany({
         where,
         select: CATALOGUE_SELECT,
-        // Category then name: the order form groups by category, and a
-        // stable secondary key keeps paging deterministic rather than
-        // letting two tests swap between requests.
-        orderBy: [{ category: 'asc' }, { name: 'asc' }],
+        // Category then name: the order form groups by category. Neither is
+        // unique, so `id` keeps paging deterministic rather than letting two
+        // tests of one name swap between requests.
+        orderBy: [{ category: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

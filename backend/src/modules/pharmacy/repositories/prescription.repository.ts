@@ -458,7 +458,7 @@ export class PrescriptionRepository {
       this.prisma.db.prescription.findMany({
         where,
         select: DETAIL_SELECT,
-        orderBy: { createdAt: criteria.sort === 'createdAt:asc' ? 'asc' : 'desc' },
+        orderBy: [{ createdAt: criteria.sort === 'createdAt:asc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

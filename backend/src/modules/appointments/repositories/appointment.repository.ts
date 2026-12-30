@@ -527,7 +527,7 @@ export class AppointmentRepository {
       this.prisma.db.appointment.findMany({
         where,
         select: BOOK_SELECT,
-        orderBy,
+        orderBy: [orderBy, { id: 'asc' }],
         // A calendar view draws every cell it has; a page-2 link on a
         // week means nothing. The cap on the window is the date range,
         // which the service always sets for those views.
@@ -1272,7 +1272,7 @@ export class AppointmentRepository {
       this.prisma.db.appointment.findMany({
         where,
         select: BOOK_SELECT,
-        orderBy,
+        orderBy: [orderBy, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

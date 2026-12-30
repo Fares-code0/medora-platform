@@ -157,7 +157,11 @@ export class ConversationRepository {
         select: LIST_SELECT,
         // Pinned first, then most recently active — the order the thread
         // list renders in, and the index `[lastActivityAt desc]` serves.
-        orderBy: [{ pinned: 'desc' }, { conversation: { lastActivityAt: 'desc' } }],
+        orderBy: [
+          { pinned: 'desc' },
+          { conversation: { lastActivityAt: 'desc' } },
+          { conversationId: 'asc' },
+        ],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

@@ -141,7 +141,7 @@ export class AdminDoctorRepository {
       this.prisma.db.doctor.findMany({
         where,
         select: SUMMARY_SELECT,
-        orderBy: orderFor(criteria.sort),
+        orderBy: [orderFor(criteria.sort), { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

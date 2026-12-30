@@ -79,7 +79,7 @@ export class DirectoryRepository {
     return Promise.all([
       this.prisma.db.staffMember.findMany({
         select: STAFF_SELECT,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
