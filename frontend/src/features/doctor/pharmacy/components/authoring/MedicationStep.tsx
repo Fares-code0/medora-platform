@@ -6,14 +6,20 @@ import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { SearchBar, StatusBadge } from '@/components/patterns';
 import { Button, Radio, RadioGroup, Select } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   MEDICATION_SEARCH_MIN_LENGTH,
   useMedicationSearchQuery,
 } from '../../api/usePrescriptionsQuery';
-import { findMedicationSpec, type StepValidation } from '../../model/authoring';
+import { findMedicationSpec, issueMessage, type StepValidation } from '../../model/authoring';
 import type { Formulary } from '../../model/catalogue';
 import { SAFETY_EVIDENCE_META, type SafetyEvidenceSource } from '../../model/safety-check';
+import {
+  MEDICATION_CATEGORY_KEY,
+  MEDICATION_FORM_KEY,
+  MEDICATION_ROUTE_KEY,
+} from '../../model/vocabulary';
 
 import { MonographDrawer } from './MonographDrawer';
 
@@ -66,6 +72,7 @@ export function MedicationStep({
   validation,
   showIssues,
 }: MedicationStepProps) {
+  const t = useT();
   const spec = genericName === null ? null : findMedicationSpec(genericName, formulary);
   const evidence = SAFETY_EVIDENCE_META[source];
   const [monographOpen, setMonographOpen] = useState(false);
@@ -93,25 +100,29 @@ export function MedicationStep({
   }, [searching, search.isSuccess, search.data, formulary, spec]);
 
   const issueFor = (field: string) =>
-    showIssues ? validation.issues.find((entry) => entry.field === field)?.message : undefined;
+    showIssues ? issueMessage(t, validation, field) : undefined;
 
   return (
     <Stack gap={4}>
       {evidence.isDemo ? (
-        <Alert variant="info" title={`${evidence.label} — ${String(formulary.length)} medications`}>
-          {evidence.detail} Search covers this formulary only: a full drug reference dataset (D-18)
-          is still to come, and monographs are shown only when the clinic formulary serves them.
+        <Alert
+          variant="info"
+          title={t('pharmacy.medicationStep.demoTitle', {
+            label: t(evidence.labelKey),
+            count: formulary.length,
+          })}
+        >
+          {t(evidence.detailKey)} {t('pharmacy.medicationStep.demoScope')}
         </Alert>
       ) : (
         <p className="text-body-sm text-text-secondary">
-          The clinic formulary — {formulary.length}{' '}
-          {formulary.length === 1 ? 'medication' : 'medications'}.
+          {t('pharmacy.medicationStep.clinicFormulary', { count: formulary.length })}
         </p>
       )}
 
       <SearchBar
-        label="Search the formulary"
-        placeholder="Brand or generic name…"
+        label={t('pharmacy.medicationStep.search')}
+        placeholder={t('pharmacy.medicationStep.placeholder')}
         value={query}
         onValueChange={setQuery}
         onDebouncedChange={setTerm}
@@ -121,38 +132,38 @@ export function MedicationStep({
 
       {tooShort ? (
         <p className="text-caption text-text-tertiary">
-          Type at least {MEDICATION_SEARCH_MIN_LENGTH} characters to search.
+          {t('pharmacy.medicationStep.tooShort', { count: MEDICATION_SEARCH_MIN_LENGTH })}
         </p>
       ) : null}
 
       {searching && search.isPending ? (
         <p role="status" className="text-body-sm text-text-secondary">
-          Searching the formulary…
+          {t('pharmacy.medicationStep.searching')}
         </p>
       ) : null}
 
       {searching && search.isError ? (
         <Alert
           variant="error"
-          title="The search could not be completed"
+          title={t('pharmacy.medicationStep.searchFailed')}
           actions={
             <Button variant="secondary" size="sm" onClick={() => void search.refetch()}>
-              Retry
+              {t('ui.retry')}
             </Button>
           }
         >
-          The list below is the whole formulary, unfiltered, rather than a partial result.
+          {t('pharmacy.medicationStep.searchFailedBody')}
         </Alert>
       ) : null}
 
       {matchCount === 0 ? (
         <p className="text-body-sm text-text-secondary">
-          {`No medication in the formulary matches “${term.trim()}”.`}
+          {t('pharmacy.medicationStep.noMatch', { term: term.trim() })}
         </p>
       ) : null}
 
       <RadioGroup
-        label="Medication"
+        label={t('pharmacy.field.medication')}
         name="prescription-medication"
         required
         value={genericName}
@@ -164,7 +175,12 @@ export function MedicationStep({
             key={entry.genericName}
             value={entry.genericName}
             label={`${entry.name} (${entry.genericName})`}
-            description={`${entry.category} · ${entry.form} · ${entry.route} · ${entry.manufacturer}`}
+            description={[
+              t(MEDICATION_CATEGORY_KEY[entry.category]),
+              t(MEDICATION_FORM_KEY[entry.form]),
+              t(MEDICATION_ROUTE_KEY[entry.route]),
+              entry.manufacturer,
+            ].join(' · ')}
           />
         ))}
       </RadioGroup>
@@ -172,10 +188,17 @@ export function MedicationStep({
       {spec !== null ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {spec.isHighRisk ? <StatusBadge status="critical" label="High-alert medication" /> : null}
-            {spec.isControlled ? <StatusBadge status="expiring" label="Controlled substance" /> : null}
+            {spec.isHighRisk ? (
+              <StatusBadge status="critical" label={t('pharmacy.flag.highAlertMedication')} />
+            ) : null}
+            {spec.isControlled ? (
+              <StatusBadge status="expiring" label={t('pharmacy.flag.controlledSubstance')} />
+            ) : null}
             {spec.allergyClass !== null ? (
-              <StatusBadge status="info" label={`Allergy class: ${spec.allergyClass}`} />
+              <StatusBadge
+                status="info"
+                label={t('pharmacy.flag.allergyClass', { allergyClass: spec.allergyClass })}
+              />
             ) : null}
             {monographs ? (
               <Button
@@ -183,29 +206,30 @@ export function MedicationStep({
                 size="sm"
                 leadingIcon={BookOpen}
                 onClick={() => setMonographOpen(true)}
-                aria-label={`View monograph for ${spec.name}`}
+                aria-label={t('pharmacy.medicationStep.viewMonographFor', { name: spec.name })}
               >
-                View monograph
+                {t('pharmacy.medicationStep.viewMonograph')}
               </Button>
             ) : null}
           </div>
 
           <Select
-            label="Strength"
+            label={t('pharmacy.field.strength')}
             required
             value={strength}
-            placeholder="Choose a strength…"
+            placeholder={t('pharmacy.medicationStep.strengthPlaceholder')}
             onChange={onSelectStrength}
             error={issueFor('strength')}
             options={spec.strengths.map((value) => ({ value, label: value }))}
-            helperText={`Strengths stocked for ${spec.name}.`}
+            helperText={t('pharmacy.medicationStep.strengthHint', { name: spec.name })}
           />
 
           {spec.interactionNote !== null ? (
             <p className="text-caption text-text-secondary">
-              <span className="font-medium text-text-primary">Formulary note.</span>{' '}
-              {spec.interactionNote} It is screened against this patient&apos;s active medications
-              after the dosage step.
+              <span className="font-medium text-text-primary">
+                {t('pharmacy.medicationStep.formularyNote')}
+              </span>{' '}
+              {spec.interactionNote} {t('pharmacy.medicationStep.formularyNoteScreened')}
             </p>
           ) : null}
         </>

@@ -25,7 +25,7 @@ import type { CreateAppointmentInput } from '../model/appointment-service';
 import {
   BOOKING_DURATIONS,
   BOOKING_STEPS,
-  SLOT_STATE_LABELS,
+  SLOT_STATE_LABEL_KEYS,
   bookingFailureFrom,
   formatBookingDate,
   formatBookingTime,
@@ -70,7 +70,7 @@ export function NewAppointmentPage() {
   const t = useT();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
-  const doctorName = profile.fullName || 'Doctor';
+  const doctorName = profile.fullName || t('doctorDashboard.doctorFallback');
 
   const flow = useAppointmentBooking({
     defaultDepartment: DEPARTMENTS.includes(profile.department)
@@ -135,8 +135,11 @@ export function NewAppointmentPage() {
     if (slot !== undefined && slot.state !== 'available') {
       flow.fail({
         kind: 'slot',
-        title: 'Time slot unavailable',
-        message: `${time} is no longer available (${SLOT_STATE_LABELS[slot.state].toLowerCase()}). Nothing was sent. Please choose an available time slot.`,
+        title: t('appt.fail.slotTitle'),
+        message: t('appt.fail.slotTaken', {
+          time,
+          state: t(SLOT_STATE_LABEL_KEYS[slot.state]).toLowerCase(),
+        }),
         serverDetail: null,
         refusedTime: time,
       });
@@ -147,8 +150,8 @@ export function NewAppointmentPage() {
     if (instant === null) {
       flow.fail({
         kind: 'slot',
-        title: 'Time slot unavailable',
-        message: `${time} does not exist on this day in the clinic's time zone — a clock change skips it. Nothing was sent. Please choose another time.`,
+        title: t('appt.fail.slotTitle'),
+        message: t('appt.fail.skippedTime', { time }),
         serverDetail: null,
         refusedTime: time,
       });
@@ -161,7 +164,8 @@ export function NewAppointmentPage() {
       durationMin: draft.durationMin,
       visitType: draft.visitType,
       department: draft.department,
-      doctor: doctorName,
+      // Sent to the server, so the fallback is not translated.
+      doctor: profile.fullName || 'Doctor',
       priority: draft.priority,
       reason: draft.reason.trim(),
     };
@@ -175,7 +179,11 @@ export function NewAppointmentPage() {
           toast({
             variant: 'success',
             title: t('appointments.toast.booked'),
-            description: `${patient.name} · ${formatBookingDate(date)}, ${formatBookingTime(time, draft.durationMin)}`,
+            description: t('appt.new.bookedDetail', {
+              patient: patient.name,
+              date: formatBookingDate(date),
+              time: formatBookingTime(time, draft.durationMin),
+            }),
           });
           setLeaveTo(routes.doctor.appointment(created.id));
         },
@@ -194,7 +202,12 @@ export function NewAppointmentPage() {
     );
   };
 
-  const stepMeta = BOOKING_STEPS.find((entry) => entry.id === step);
+  const steps = BOOKING_STEPS.map((meta) => ({
+    id: meta.id,
+    label: t(meta.labelKey),
+    caption: t(meta.captionKey),
+  }));
+  const stepMeta = steps.find((entry) => entry.id === step);
   const pending = createAppointment.isPending;
   const failure = flow.failure;
 
@@ -202,16 +215,16 @@ export function NewAppointmentPage() {
     <PageContainer width="xl">
       <PageSections>
         <ContentHeader
-          title="New appointment"
-          caption="Book a visit in three steps. The server confirms the time when you book."
+          title={t('appointments.page.newAppointment')}
+          caption={t('appt.new.caption')}
           icon={CalendarPlus}
           tone="secondary"
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: 'Overview', href: routes.doctor.overview },
-                { label: 'Appointments', href: routes.doctor.appointments },
-                { label: 'New appointment' },
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.appointments'), href: routes.doctor.appointments },
+                { label: t('appointments.page.newAppointment') },
               ]}
             />
           }
@@ -222,14 +235,14 @@ export function NewAppointmentPage() {
               onClick={() => navigate(routes.doctor.appointments)}
               disabled={pending}
             >
-              Back to appointments
+              {t('timeOff.back')}
             </Button>
           }
         />
 
         <FlowStepper
-          steps={BOOKING_STEPS}
-          ariaLabel="Booking steps"
+          steps={steps}
+          ariaLabel={t('appt.new.steps')}
           current={step}
           furthestReached={flow.furthestReached}
           isStepValid={flow.isStepValid}
@@ -289,7 +302,7 @@ export function NewAppointmentPage() {
               ) : null}
 
               {failure?.kind === 'fields' ? (
-                <Alert variant="error" title="Some details need attention">
+                <Alert variant="error" title={t('appt.new.attention')}>
                   {failure.message}
                 </Alert>
               ) : null}
@@ -298,7 +311,7 @@ export function NewAppointmentPage() {
                 <div className="flex flex-wrap gap-2">
                   {previousBookingStep(step) !== null ? (
                     <Button variant="secondary" onClick={flow.goBack} disabled={pending}>
-                      Previous
+                      {t('appt.new.previous')}
                     </Button>
                   ) : null}
                   <Button
@@ -306,15 +319,15 @@ export function NewAppointmentPage() {
                     onClick={() => navigate(routes.doctor.appointments)}
                     disabled={pending}
                   >
-                    Cancel
+                    {t('ui.cancel')}
                   </Button>
                 </div>
                 {step === 'details' ? (
                   <Button onClick={onConfirm} loading={pending} disabled={pending}>
-                    Confirm appointment
+                    {t('appt.new.confirm')}
                   </Button>
                 ) : (
-                  <Button onClick={flow.goNext}>Continue</Button>
+                  <Button onClick={flow.goNext}>{t('appt.new.continue')}</Button>
                 )}
               </div>
             </Stack>
@@ -326,10 +339,10 @@ export function NewAppointmentPage() {
 
       <ConfirmationDialog
         open={blocker.state === 'blocked'}
-        title="Leave without booking?"
-        description="The appointment you started is not booked. Leaving discards your entries."
-        confirmLabel="Discard and leave"
-        cancelLabel="Stay here"
+        title={t('appt.new.leaveTitle')}
+        description={t('appt.new.leaveBody')}
+        confirmLabel={t('appt.new.leaveConfirm')}
+        cancelLabel={t('appt.new.stay')}
         onClose={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       />

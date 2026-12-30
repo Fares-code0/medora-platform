@@ -1,4 +1,5 @@
 import { Fact, FactGrid } from '@/components/patterns';
+import { useT } from '@/i18n';
 import { formatDate, relativeDayLabel } from '@/utils/dates';
 
 import type { Prescription } from '../../model/types';
@@ -8,29 +9,33 @@ import { PharmacySectionCard } from './PharmacySectionCard';
 
 /** Prescription information — status, refills, and lifecycle dates. */
 export function PrescriptionInfoCard({ prescription }: { prescription: Prescription }) {
+  const t = useT();
   return (
-    <PharmacySectionCard title="Prescription information">
+    <PharmacySectionCard title={t('pharmacy.detail.infoTitle')}>
       <div className="flex flex-wrap items-center gap-2">
         <PrescriptionStatusBadge prescription={prescription} />
         <RefillStatusBadge prescription={prescription} />
       </div>
       <FactGrid>
-        <Fact label="Prescription ID">
+        <Fact label={t('pharmacy.field.prescriptionId')}>
           <span className="font-mono">{prescription.id}</span>
         </Fact>
-        <Fact label="Quantity">
+        <Fact label={t('pharmacy.field.quantity')}>
           <span className="tabular-nums">{prescription.quantity}</span>
         </Fact>
-        <Fact label="Start date">{formatDate(prescription.startDate)}</Fact>
-        <Fact label="End date">
+        <Fact label={t('pharmacy.field.startDate')}>{formatDate(prescription.startDate)}</Fact>
+        <Fact label={t('pharmacy.field.endDate')}>
           {formatDate(prescription.endDate)} · {relativeDayLabel(prescription.endDate)}
         </Fact>
-        <Fact label="Refills">
+        <Fact label={t('pharmacy.field.refills')}>
           <span className="tabular-nums">
-            {prescription.refillsRemaining} of {prescription.refillsAllowed} remaining
+            {t('pharmacy.detail.refillsRemaining', {
+              remaining: prescription.refillsRemaining,
+              allowed: prescription.refillsAllowed,
+            })}
           </span>
         </Fact>
-        <Fact label="Last updated">
+        <Fact label={t('pharmacy.field.lastUpdated')}>
           {formatDate(prescription.updatedAt)} · {relativeDayLabel(prescription.updatedAt)}
         </Fact>
       </FactGrid>

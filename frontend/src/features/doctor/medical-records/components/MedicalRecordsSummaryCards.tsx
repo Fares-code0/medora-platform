@@ -2,7 +2,7 @@ import { FilePlus2, FolderCheck, FolderHeart, FolderOpen, TriangleAlert } from '
 
 import { Grid } from '@/components/layout';
 import { StatisticCard, type StatisticTone } from '@/components/patterns';
-import { formatNumber } from '@/i18n';
+import { formatNumber, useT } from '@/i18n';
 
 import type { MedicalRecordsSummary } from '../model/selectors';
 
@@ -18,6 +18,7 @@ export function MedicalRecordsSummaryCards({
   summary: MedicalRecordsSummary;
   loading: boolean;
 }) {
+  const t = useT();
   const cards: ReadonlyArray<{
     id: string;
     label: string;
@@ -27,29 +28,35 @@ export function MedicalRecordsSummaryCards({
   }> = [
     {
       id: 'total',
-      label: 'Total records',
+      label: t('records.summary.total'),
       value: summary.total,
       icon: FolderHeart,
       tone: 'secondary',
     },
-    { id: 'open', label: 'Open records', value: summary.open, icon: FolderOpen, tone: 'info' },
+    {
+      id: 'open',
+      label: t('records.summary.open'),
+      value: summary.open,
+      icon: FolderOpen,
+      tone: 'info',
+    },
     {
       id: 'closed',
-      label: 'Closed records',
+      label: t('records.summary.closed'),
       value: summary.closed,
       icon: FolderCheck,
       tone: 'success',
     },
     {
       id: 'critical',
-      label: 'Critical cases',
+      label: t('records.summary.critical'),
       value: summary.critical,
       icon: TriangleAlert,
       tone: 'error',
     },
     {
       id: 'createdToday',
-      label: 'Created today',
+      label: t('records.summary.createdToday'),
       value: summary.createdToday,
       icon: FilePlus2,
       tone: 'secondary',

@@ -129,7 +129,7 @@ async function createDraft(
       patientId,
       medicationId,
       strength: '500 mg',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       durationDays: 7,
       quantity: 21,
@@ -248,7 +248,7 @@ describe('RM M13.6 verify — signing an Rx adds a patient_medications row', () 
 
     expect(after).toHaveLength(1);
     expect(after[0]?.name).toBe('Amoxil');
-    expect(after[0]?.dosage).toBe('1 capsule');
+    expect(after[0]?.dosage).toBe('500 mg');
     expect(after[0]?.frequency).toBe('Three times daily');
     expect(after[0]?.status).toBe('active');
     expect(after[0]?.startDate).toBe('2026-09-14');
@@ -419,6 +419,7 @@ describe('external entries', () => {
     await giveExternalEntry(patient.id, 'Vitamin D (self-reported)');
     const draft = await createDraft(token, patient.publicId, eltroxinId, {
       strength: '50 mcg',
+      dosage: '50 mcg',
       frequency: 'Once daily before breakfast',
       startDate: '2025-06-01T00:00:00.000Z',
       durationDays: 5,

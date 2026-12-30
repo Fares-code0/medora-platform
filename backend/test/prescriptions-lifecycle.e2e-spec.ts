@@ -125,7 +125,7 @@ function draftBody(patientId: string, medicationId: string, overrides: Record<st
     patientId,
     medicationId,
     strength: '500 mg',
-    dosage: '1 capsule',
+    dosage: '500 mg',
     frequency: 'Three times daily',
     durationDays: 7,
     quantity: 21,
@@ -271,7 +271,7 @@ describe('RM M13.4 verify — refill bounds enforced', () => {
       const response = await request(harness.server)
         .post(PRESCRIPTIONS)
         .set('Authorization', `Bearer ${token}`)
-        .send(draftBody(patientId, eltroxinId, { strength: '50 mcg', frequency: 'Once daily before breakfast', refillsAllowed: 3 }));
+        .send(draftBody(patientId, eltroxinId, { strength: '50 mcg', dosage: '50 mcg', frequency: 'Once daily before breakfast', refillsAllowed: 3 }));
 
       expect(response.status).toBe(422);
       expect(errorBody(response).fieldErrors?.refillsAllowed?.[0]).toContain('controlled');

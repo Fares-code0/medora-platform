@@ -5,15 +5,15 @@ import { Link } from 'react-router-dom';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Select } from '@/components/ui';
-import { isolateLtr, useT } from '@/i18n';
+import { isolateLtr, useT, useTx, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
 import type { BookingScheduleState } from '../../hooks/useBookingSchedule';
-import { WEEKDAY_LABELS, type AvailabilityDay } from '../../model/availability';
+import { WEEKDAY_LABEL_KEYS, type AvailabilityDay } from '../../model/availability';
 import {
   BOOKING_DURATIONS,
-  SLOT_STATE_LABELS,
+  SLOT_STATE_LABEL_KEYS,
   hasWorkingHours,
   type BookingFailure,
   type BookingIssues,
@@ -48,10 +48,12 @@ export interface BookingScheduleStepProps {
   readonly failure: Extract<BookingFailure, { kind: 'slot' }> | null;
 }
 
-function rangesLabel(day: AvailabilityDay): string {
+function rangesLabel(t: TranslateFn, day: AvailabilityDay): string {
   const windows = day.windows.map((range) => `${range.start}–${range.end}`).join(', ');
   const breaks = day.breaks.map((range) => `${range.start}–${range.end}`).join(', ');
-  return breaks === '' ? windows : `${windows} · break ${breaks}`;
+  return breaks === ''
+    ? isolateLtr(windows)
+    : t('appt.schedule.withBreaks', { windows: isolateLtr(windows), breaks: isolateLtr(breaks) });
 }
 
 export function BookingScheduleStep({
@@ -67,6 +69,7 @@ export function BookingScheduleStep({
   failure,
 }: BookingScheduleStepProps) {
   const t = useT();
+  const tx = useTx();
   const { availability, schedule, timeZone, today, occupancyFailed } = scheduling;
 
   /*
@@ -108,10 +111,13 @@ export function BookingScheduleStep({
                 ? null
                 : `${
                     failure.refusedTime === null
-                      ? 'The server said'
-                      : `The server refused ${failure.refusedTime}`
-                  }: “${failure.serverDetail}”. `}
-              Your other details are kept.
+                      ? t('appt.schedule.serverSaid', { detail: failure.serverDetail })
+                      : t('appt.schedule.serverRefused', {
+                          time: failure.refusedTime,
+                          detail: failure.serverDetail,
+                        })
+                  } `}
+              {t('appt.schedule.detailsKept')}
             </p>
           </Alert>
         </div>
@@ -123,27 +129,29 @@ export function BookingScheduleStep({
         <div
           className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))]"
           aria-busy="true"
-          aria-label="Loading your working hours"
+          aria-label={t('appt.schedule.loading')}
         >
           <Skeleton className="h-80 w-full" />
           <Skeleton className="h-80 w-full" />
         </div>
       ) : availability.isError ? (
         <ErrorState
-          title="Couldn't load your working hours"
+          title={t('appt.hours.loadError')}
           error={availability.error}
           onRetry={() => void availability.refetch()}
         />
       ) : !hasWorkingHours(availability.data) ? (
-        <Alert variant="warning" title="You have no working hours set">
-          The server books only inside your working hours, so there is no time to offer yet.{' '}
-          <Link
-            className="font-medium text-primary underline"
-            to={routes.doctor.settings('availability')}
-          >
-            Set your working hours
-          </Link>
-          .
+        <Alert variant="warning" title={t('publishedSlots.emptyGrid.title')}>
+          {tx('appt.schedule.noHoursBody', {
+            link: (
+              <Link
+                className="font-medium text-primary underline"
+                to={routes.doctor.settings('availability')}
+              >
+                {t('appt.schedule.setHours')}
+              </Link>
+            ),
+          })}
         </Alert>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -164,7 +172,7 @@ export function BookingScheduleStep({
                 id="booking-hours-heading"
                 className="text-body-sm font-semibold text-text-primary"
               >
-                Your working hours
+                {t('appt.schedule.yourHours')}
               </h3>
               <dl className="mt-2 divide-y divide-border rounded-surface border border-border">
                 {availability.data.week.map((day) => {
@@ -184,8 +192,10 @@ export function BookingScheduleStep({
                           open ? 'text-text-primary' : 'text-text-tertiary',
                         )}
                       >
-                        {WEEKDAY_LABELS[day.weekday]}
-                        {current ? <span className="sr-only"> (selected day)</span> : null}
+                        {t(WEEKDAY_LABEL_KEYS[day.weekday])}
+                        {current ? (
+                          <span className="sr-only">{` ${t('appt.schedule.selectedDay')}`}</span>
+                        ) : null}
                       </dt>
                       <dd
                         className={cn(
@@ -193,7 +203,7 @@ export function BookingScheduleStep({
                           open ? 'text-text-secondary' : 'text-text-tertiary',
                         )}
                       >
-                        {open ? isolateLtr(rangesLabel(day)) : 'Not working'}
+                        {open ? rangesLabel(t, day) : t('appt.schedule.notWorking')}
                       </dd>
                     </div>
                   );
@@ -204,63 +214,62 @@ export function BookingScheduleStep({
 
           <Stack gap={4}>
             <Select
-              label="Duration"
+              label={t('appointments.column.duration')}
               required
               value={String(durationMin)}
               onChange={(value) => onDurationChange(Number(value))}
               options={BOOKING_DURATIONS.map((value) => ({
                 value: String(value),
-                label: isolateLtr(`${String(value)} min`),
+                label: t('appointments.durationMinutes', { minutes: value, count: value }),
               }))}
-              helperText="Only times where the whole visit fits your hours are offered."
+              helperText={t('appt.schedule.durationHint')}
               error={issues.duration}
               containerClassName="max-w-xs"
             />
 
             {lostTime === null || time !== null ? null : (
-              <Alert variant="warning" title={`${lostTime} is no longer available`}>
-                It is no longer open for a {String(durationMin)}-minute visit on this day. Choose
-                another time.
+              <Alert variant="warning" title={t('appt.schedule.lostTitle', { time: lostTime })}>
+                {t('appt.schedule.lostBody', { minutes: durationMin })}
               </Alert>
             )}
 
             {occupancyFailed ? (
-              <Alert variant="warning" title="Existing bookings could not be checked">
-                Times are offered by your working hours only. The server checks your appointments
-                and time off when you confirm.
+              <Alert variant="warning" title={t('appt.schedule.uncheckedTitle')}>
+                {t('appt.schedule.uncheckedBody')}
               </Alert>
             ) : null}
 
             {date === null ? (
               <p className="rounded-surface border border-dashed border-border p-6 text-center text-body-sm text-text-secondary">
-                Choose a date to see its available times.
+                {t('appt.schedule.chooseDate')}
               </p>
             ) : schedule === null ? null : schedule.hours === null ? (
               <p className="rounded-surface border border-dashed border-border p-6 text-center text-body-sm text-text-secondary">
-                You do not work on {WEEKDAY_LABELS[schedule.weekday]}s. Choose another date.
+                {t('appt.schedule.closedDay', { weekday: t(WEEKDAY_LABEL_KEYS[schedule.weekday]) })}
               </p>
             ) : (
               <fieldset
                 aria-describedby={issues.time === undefined ? undefined : 'booking-time-error'}
               >
                 <legend className="text-body-sm font-semibold text-text-primary">
-                  Available times
+                  {t('appt.schedule.times')}
                   <span aria-hidden="true" className="text-error">
                     {' '}
                     *
                   </span>
                 </legend>
                 <p className="mt-0.5 text-caption text-text-secondary">
-                  {isolateLtr(`${rangesLabel(schedule.hours)}`)} ·{' '}
-                  {String(schedule.slots.filter((slot) => slot.state === 'available').length)} of{' '}
-                  {String(schedule.slots.length)} times open
+                  {t('appt.schedule.openCount', {
+                    hours: rangesLabel(t, schedule.hours),
+                    open: schedule.slots.filter((slot) => slot.state === 'available').length,
+                    total: schedule.slots.length,
+                  })}
                 </p>
 
                 {schedule.slots.length === 0 ||
                 schedule.slots.every((slot) => slot.state !== 'available') ? (
                   <p className="mt-3 text-body-sm text-text-secondary" role="status">
-                    No open times on this day for a {String(durationMin)}-minute visit. Choose
-                    another date or a shorter duration.
+                    {t('appt.schedule.noTimes', { minutes: durationMin })}
                   </p>
                 ) : null}
 
@@ -284,7 +293,15 @@ export function BookingScheduleStep({
                             setLostTime(null);
                             onTimeChange(slot.time);
                           }}
-                          aria-label={`${slot.time} to ${slot.endTime}${available ? '' : ` — ${SLOT_STATE_LABELS[slot.state].toLowerCase()}`}`}
+                          aria-label={
+                            available
+                              ? t('appt.slot.range', { start: slot.time, end: slot.endTime })
+                              : t('appt.slot.rangeState', {
+                                  start: slot.time,
+                                  end: slot.endTime,
+                                  state: t(SLOT_STATE_LABEL_KEYS[slot.state]).toLowerCase(),
+                                })
+                          }
                         />
                         <span
                           className={cn(
@@ -302,7 +319,9 @@ export function BookingScheduleStep({
                             {slot.time}
                           </span>
                           <span className="text-caption">
-                            {available ? `until ${slot.endTime}` : SLOT_STATE_LABELS[slot.state]}
+                            {available
+                              ? t('appt.slot.until', { end: slot.endTime })
+                              : t(SLOT_STATE_LABEL_KEYS[slot.state])}
                           </span>
                         </span>
                       </label>

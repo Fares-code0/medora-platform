@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton, type MenuEntry } from '@/components/ui';
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -41,34 +42,35 @@ export function PrescriptionQuickActions({
   onRenew,
   onEnd,
 }: PrescriptionQuickActionsProps) {
+  const t = useT();
   const navigate = useNavigate();
   const patientId = prescription.patient.id;
 
   const entries: MenuEntry[] = [
     {
       id: 'renew',
-      label: 'Renew prescription',
+      label: t('pharmacy.action.renew'),
       icon: RotateCcw,
       disabled: !isRenewable(prescription),
       onSelect: () => onRenew(prescription),
     },
-    ...endMenuEntries(prescription, () => onEnd(prescription), Ban),
+    ...endMenuEntries(prescription, () => onEnd(prescription), Ban, t),
     { type: 'separator', id: 'sep-lifecycle' },
     {
       id: 'view-labs',
-      label: 'View labs',
+      label: t('pharmacy.action.viewLabs'),
       icon: FlaskConical,
       onSelect: () => navigate(`${routes.doctor.labs}?patient=${patientId}`),
     },
     {
       id: 'print',
-      label: 'Print prescription',
+      label: t('pharmacy.action.print'),
       icon: Printer,
       onSelect: () => printDataset(prescriptionDataset(prescription)),
     },
     {
       id: 'export-pdf',
-      label: 'Export PDF',
+      label: t('pharmacy.action.exportPdf'),
       icon: FileDown,
       onSelect: () => exportPdf(prescriptionDataset(prescription)),
     },
@@ -77,14 +79,14 @@ export function PrescriptionQuickActions({
   return (
     <>
       <Button leadingIcon={UserRound} onClick={() => navigate(routes.doctor.patient(patientId))}>
-        View patient
+        {t('pharmacy.action.viewPatient')}
       </Button>
       <Button
         variant="secondary"
         leadingIcon={FolderHeart}
         onClick={() => navigate(`${routes.doctor.medicalRecords}?patient=${patientId}`)}
       >
-        Medical record
+        {t('pharmacy.action.medicalRecord')}
       </Button>
       {isAiAssistantAvailable() ? (
         <Button
@@ -96,14 +98,14 @@ export function PrescriptionQuickActions({
             )
           }
         >
-          Ask AI
+          {t('pharmacy.action.askAi')}
         </Button>
       ) : null}
       <Dropdown
         align="end"
-        menuLabel={`More actions for ${prescription.id}`}
+        menuLabel={t('pharmacy.action.moreFor', { id: prescription.id })}
         entries={entries}
-        trigger={<IconButton icon={EllipsisVertical} aria-label="More prescription actions" />}
+        trigger={<IconButton icon={EllipsisVertical} aria-label={t('pharmacy.action.more')} />}
       />
     </>
   );

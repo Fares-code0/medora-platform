@@ -41,7 +41,7 @@ export function SafetyWarningsSection({ prescription }: { prescription: Prescrip
 
   return (
     <PharmacySectionCard
-      title="Safety checks"
+      title={t('pharmacy.detail.safetyTitle')}
       caption={t('rx.safety.caption')}
     >
       {warnings.length === 0 ? (

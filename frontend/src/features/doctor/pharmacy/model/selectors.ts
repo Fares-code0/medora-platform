@@ -1,4 +1,5 @@
 import type { SortState } from '@/components/ui';
+import type { MessageKey } from '@/i18n';
 import { dayDiffFromToday } from '@/utils/dates';
 
 import type { PharmacyListFilters } from './filters';
@@ -153,13 +154,13 @@ export function summarizePrescriptions(
 export type EndAct = 'cancel' | 'discontinue';
 
 /** The menu label for each act — one source for the row menu and the detail page. */
-export const END_ACT_LABEL: Readonly<Record<EndAct, string>> = {
-  cancel: 'Cancel prescription',
-  discontinue: 'Discontinue',
+export const END_ACT_LABEL_KEY: Readonly<Record<EndAct, MessageKey>> = {
+  cancel: 'pharmacy.action.cancel',
+  discontinue: 'pharmacy.action.discontinue',
 };
 
 /** The menu label for discarding an unsigned server draft (BR-DEC-002). */
-export const DISCARD_DRAFT_LABEL = 'Discard draft';
+export const DISCARD_DRAFT_LABEL_KEY: MessageKey = 'pharmacy.action.discardDraft';
 
 /**
  * Whether to offer Discard (BR-DEC-002, ADR-044): an unsigned draft only. The

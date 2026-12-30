@@ -260,10 +260,13 @@ function detailOf(appointment: Appointment): AppointmentDetail {
 
 export const fixtureAppointmentService: AppointmentService = {
   async list(scope, page = 1): Promise<AppointmentPage> {
-    const base = scope === 'past' ? PAST : [...created, ...UPCOMING];
-    const sorted = base
+    const now = new Date().toISOString();
+    const sorted = [...created, ...ALL]
       .map(current)
-      .filter(({ status }) => scope !== 'next' || OPEN_APPOINTMENT_STATUSES.includes(status))
+      .filter(({ status, startsAt }) => {
+        const upcoming = startsAt > now && OPEN_APPOINTMENT_STATUSES.includes(status);
+        return upcoming === (scope === 'upcoming');
+      })
       .sort((a, b) =>
         scope === 'past'
           ? b.startsAt.localeCompare(a.startsAt)

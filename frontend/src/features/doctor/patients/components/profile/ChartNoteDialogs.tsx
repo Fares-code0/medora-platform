@@ -5,6 +5,7 @@ import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, ConfirmationDialog, Input, Modal, Textarea } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 
 import {
   useAddNoteMutation,
@@ -28,20 +29,20 @@ import type { ClinicalNote } from '../../model/profile-types';
  * typed.
  */
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   // A 403 carries no detail through the client's normalisation, and "try
   // again" would be wrong: the answer will not change.
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const { code } = error as { readonly code?: unknown };
     if (code === NOT_NOTE_AUTHOR) {
-      return 'Only the note’s author can edit or sign it. Nothing was changed.';
+      return t('patients.noteDialog.notAuthor');
     }
   }
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? t('patients.error.nothingSaved');
 }
 
 export function ChartNoteDialog({
@@ -58,6 +59,7 @@ export function ChartNoteDialog({
   note: ClinicalNote | null;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const { user } = useAuth();
   const add = useAddNoteMutation(patientId);
@@ -76,8 +78,8 @@ export function ChartNoteDialog({
   }, [open, note]);
 
   const issues = {
-    title: title.trim() === '' ? 'Give the note a title' : undefined,
-    body: body.trim() === '' ? 'Write the note' : undefined,
+    title: title.trim() === '' ? t('patients.noteDialog.issue.title') : undefined,
+    body: body.trim() === '' ? t('patients.noteDialog.issue.body') : undefined,
   };
   const valid = issues.title === undefined && issues.body === undefined;
 
@@ -95,8 +97,8 @@ export function ChartNoteDialog({
       close();
       toast({
         variant: 'success',
-        title: note === null ? 'Note saved, unsigned' : 'Note updated',
-        description: `“${saved.title}” — sign it once it is final.`,
+        title: t(note === null ? 'patients.noteDialog.saved' : 'patients.noteDialog.updated'),
+        description: t('patients.noteDialog.savedBody', { title: saved.title }),
       });
     };
     const author = { id: user?.id ?? '', name: user?.name ?? 'Doctor' };
@@ -112,16 +114,16 @@ export function ChartNoteDialog({
       open={open}
       onClose={close}
       size="lg"
-      title={note === null ? 'Write a note' : 'Edit note'}
-      description={`For ${patientName}. Saved unsigned — you can correct it until you sign it.`}
+      title={t(note === null ? 'patients.noteDialog.writeTitle' : 'patients.noteDialog.editTitle')}
+      description={t('patients.noteDialog.description', { name: patientName })}
       dismissible={!write.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={write.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={write.isPending}>
-            {note === null ? 'Save note' : 'Save changes'}
+            {t(note === null ? 'patients.noteDialog.save' : 'patients.noteDialog.saveChanges')}
           </Button>
         </>
       }
@@ -135,16 +137,16 @@ export function ChartNoteDialog({
       >
         <Stack gap={4}>
           <Input
-            label="Title"
+            label={t('patients.noteDialog.titleField')}
             required
             maxLength={NOTE_TITLE_MAX}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             error={showIssues ? issues.title : undefined}
-            placeholder="e.g. Telephone encounter"
+            placeholder={t('patients.noteDialog.titlePlaceholder')}
           />
           <Textarea
-            label="Note"
+            label={t('patients.noteDialog.body')}
             required
             rows={8}
             maxLength={NOTE_BODY_MAX}
@@ -153,8 +155,11 @@ export function ChartNoteDialog({
             error={showIssues ? issues.body : undefined}
           />
           {write.isError ? (
-            <Alert variant="error" title={failureTitle(write.error, 'The note was not saved')}>
-              {failureOf(write.error)}
+            <Alert
+              variant="error"
+              title={failureTitle(write.error, t('patients.noteDialog.failed'))}
+            >
+              {failureOf(t, write.error)}
             </Alert>
           ) : null}
         </Stack>
@@ -173,6 +178,7 @@ export function SignChartNoteDialog({
   note: ClinicalNote | null;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const { user } = useAuth();
   const sign = useSignChartNoteMutation(patientId);
@@ -187,9 +193,9 @@ export function SignChartNoteDialog({
       open={note !== null}
       onClose={close}
       tone="primary"
-      title="Sign this note?"
+      title={t('patients.signDialog.title')}
       description={note?.title}
-      confirmLabel="Sign note"
+      confirmLabel={t('patients.signDialog.confirm')}
       loading={sign.isPending}
       onConfirm={() => {
         if (note === null) return;
@@ -201,8 +207,8 @@ export function SignChartNoteDialog({
               close();
               toast({
                 variant: 'success',
-                title: 'Note signed',
-                description: `“${signed.title}” can no longer be edited.`,
+                title: t('patients.signDialog.signed'),
+                description: t('patients.signDialog.signedBody', { title: signed.title }),
               });
             },
           },
@@ -210,15 +216,15 @@ export function SignChartNoteDialog({
       }}
     >
       <div className="flex flex-col gap-3 text-body-sm text-text-secondary">
-        <p>Your signature attests to this note as written. Once signed it cannot be edited.</p>
+        <p>{t('patients.signDialog.body')}</p>
         {note === null ? null : (
           <p className="max-h-40 overflow-y-auto whitespace-pre-line rounded-control border border-border p-3 text-text-primary">
             {note.body}
           </p>
         )}
         {sign.isError ? (
-          <Alert variant="error" title={failureTitle(sign.error, 'The note was not signed')}>
-            {failureOf(sign.error)}
+          <Alert variant="error" title={failureTitle(sign.error, t('patients.signDialog.failed'))}>
+            {failureOf(t, sign.error)}
           </Alert>
         ) : null}
       </div>

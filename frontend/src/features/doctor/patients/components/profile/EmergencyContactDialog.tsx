@@ -5,6 +5,7 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Checkbox, Input, Modal } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 
 import { useSaveEmergencyContactMutation } from '../../api/usePatientProfileQuery';
 import {
@@ -49,12 +50,12 @@ function draftOf(contact: EmergencyContact | null, hasPrimary: boolean): Draft {
       };
 }
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? t('patients.error.nothingSaved');
 }
 
 export function EmergencyContactDialog({
@@ -65,6 +66,7 @@ export function EmergencyContactDialog({
   hasPrimary,
   onClose,
 }: EmergencyContactDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const save = useSaveEmergencyContactMutation(patientId);
   const [draft, setDraft] = useState<Draft>(() => draftOf(contact, hasPrimary));
@@ -81,9 +83,10 @@ export function EmergencyContactDialog({
 
   const phone = draft.phone.trim();
   const issues = {
-    name: draft.name.trim() === '' ? 'Name the contact' : undefined,
-    relationship: draft.relationship.trim() === '' ? 'Say how they are related' : undefined,
-    phone: CONTACT_PHONE_PATTERN.test(phone) ? undefined : 'Enter a valid phone number',
+    name: draft.name.trim() === '' ? t('patients.contactDialog.issue.name') : undefined,
+    relationship:
+      draft.relationship.trim() === '' ? t('patients.contactDialog.issue.relationship') : undefined,
+    phone: CONTACT_PHONE_PATTERN.test(phone) ? undefined : t('validation.phoneInvalid'),
   };
   const valid = Object.values(issues).every((issue) => issue === undefined);
   const takesPrimaryFromAnother = draft.isPrimary && hasPrimary && contact?.isPrimary !== true;
@@ -103,10 +106,15 @@ export function EmergencyContactDialog({
           close();
           toast({
             variant: 'success',
-            title: editing ? `${saved.name} updated` : `${saved.name} added`,
-            description: saved.isPrimary
-              ? `The primary emergency contact for ${patientName}.`
-              : `An emergency contact for ${patientName}.`,
+            title: t(editing ? 'patients.contactDialog.updated' : 'patients.contactDialog.added', {
+              name: saved.name,
+            }),
+            description: t(
+              saved.isPrimary
+                ? 'patients.contactDialog.primaryFor'
+                : 'patients.contactDialog.contactFor',
+              { name: patientName },
+            ),
           });
         },
       },
@@ -120,16 +128,16 @@ export function EmergencyContactDialog({
       open={open}
       onClose={close}
       size="md"
-      title={editing ? 'Edit emergency contact' : 'Add an emergency contact'}
-      description={`For ${patientName}.`}
+      title={t(editing ? 'patients.contactDialog.editTitle' : 'patients.contactDialog.addTitle')}
+      description={t('patients.forPatient', { name: patientName })}
       dismissible={!save.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={save.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={save.isPending}>
-            {editing ? 'Save contact' : 'Add contact'}
+            {t(editing ? 'patients.contactDialog.save' : 'patients.contactDialog.add')}
           </Button>
         </>
       }
@@ -143,7 +151,7 @@ export function EmergencyContactDialog({
       >
         <Stack gap={4}>
           <Input
-            label="Name"
+            label={t('patients.contact.name')}
             required
             maxLength={CONTACT_NAME_MAX}
             value={draft.name}
@@ -152,17 +160,17 @@ export function EmergencyContactDialog({
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
-              label="Relationship"
+              label={t('patients.contact.relationship')}
               required
               maxLength={CONTACT_RELATIONSHIP_MAX}
               value={draft.relationship}
               onChange={(event) => setDraft({ ...draft, relationship: event.target.value })}
               error={issue('relationship')}
-              placeholder="e.g. Spouse"
+              placeholder={t('patients.contactDialog.relationshipPlaceholder')}
             />
             <Input
               type="tel"
-              label="Phone"
+              label={t('patients.field.phone')}
               required
               dir="ltr"
               maxLength={30}
@@ -173,18 +181,21 @@ export function EmergencyContactDialog({
             />
           </div>
           <Checkbox
-            label="Primary contact"
+            label={t('patients.contactDialog.primary')}
             description={
               takesPrimaryFromAnother
-                ? 'The current primary contact will no longer be primary.'
-                : 'The one to call first.'
+                ? t('patients.contactDialog.primaryTakes')
+                : t('patients.contactDialog.primaryHint')
             }
             checked={draft.isPrimary}
             onChange={(event) => setDraft({ ...draft, isPrimary: event.target.checked })}
           />
           {save.isError ? (
-            <Alert variant="error" title={failureTitle(save.error, 'The contact was not saved')}>
-              {failureOf(save.error)}
+            <Alert
+              variant="error"
+              title={failureTitle(save.error, t('patients.contactDialog.failed'))}
+            >
+              {failureOf(t, save.error)}
             </Alert>
           ) : null}
         </Stack>

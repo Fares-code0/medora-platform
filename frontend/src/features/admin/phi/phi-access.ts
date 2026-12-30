@@ -17,8 +17,10 @@ import {
   type AccessGrant,
   type ReasonValidation,
 } from '@/features/shared-domain/audited-access';
+import type { MessageKey } from '@/i18n';
 
 import type { PhiJustificationCategory } from '../administration.types';
+import { say } from '../localized';
 
 /** How long one justified reveal stays open before it re-masks itself. */
 export const PHI_ELEVATION_MINUTES = 15;
@@ -29,34 +31,46 @@ export const PHI_REASON_MIN_LENGTH = 12;
 export interface PhiCategoryMeta {
   readonly id: PhiJustificationCategory;
   readonly label: string;
+  readonly labelKey: MessageKey;
   readonly description: string;
+  readonly descriptionKey: MessageKey;
 }
 
 export const PHI_JUSTIFICATION_CATEGORIES: readonly PhiCategoryMeta[] = [
   {
     id: 'clinical-review',
     label: 'Clinical review',
+    labelKey: 'adminx.phi.category.clinicalReview',
     description: 'Supporting a clinician handling this patient right now.',
+    descriptionKey: 'adminx.phi.category.clinicalReview.description',
   },
   {
     id: 'patient-request',
     label: 'Patient request',
+    labelKey: 'adminx.phi.category.patientRequest',
     description: 'The patient asked for this record or correction themselves.',
+    descriptionKey: 'adminx.phi.category.patientRequest.description',
   },
   {
     id: 'safety-investigation',
     label: 'Safety investigation',
+    labelKey: 'adminx.phi.category.safetyInvestigation',
     description: 'Investigating a flagged incident, complaint, or safety alert.',
+    descriptionKey: 'adminx.phi.category.safetyInvestigation.description',
   },
   {
     id: 'billing-dispute',
     label: 'Billing dispute',
+    labelKey: 'adminx.phi.category.billingDispute',
     description: 'Resolving a disputed charge or insurance claim.',
+    descriptionKey: 'adminx.phi.category.billingDispute.description',
   },
   {
     id: 'legal-request',
     label: 'Legal or regulatory request',
+    labelKey: 'adminx.phi.category.legalRequest',
     description: 'Responding to a subpoena, regulator, or formal audit.',
+    descriptionKey: 'adminx.phi.category.legalRequest.description',
   },
 ];
 
@@ -87,7 +101,16 @@ export function grantFor(
 }
 
 export function validateReason(reason: string): ReasonValidation {
-  return validateAccessReason(reason, PHI_REASON_MIN_LENGTH);
+  const result = validateAccessReason(reason, PHI_REASON_MIN_LENGTH);
+  if (result.ok) return result;
+  // The shared policy decides; the sentence is worded here, in the UI language.
+  return {
+    ok: false,
+    message:
+      reason.trim().length === 0
+        ? say('adminx.reason.required')
+        : say('adminx.reason.tooShort.audit', { count: PHI_REASON_MIN_LENGTH }),
+  };
 }
 
 export { formatExpiry, isLive, pruneGrants, type ReasonValidation };

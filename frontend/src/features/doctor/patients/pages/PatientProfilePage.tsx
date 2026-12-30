@@ -7,6 +7,7 @@ import { useAuth } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Card, LinkButton, Tabs, type TabItem } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { usePatientDocumentAccess } from '../api/usePatientDocumentAccess';
@@ -115,6 +116,7 @@ function ProfileSkeleton() {
 }
 
 export function PatientProfilePage() {
+  const t = useT();
   const { patientId = '' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -172,9 +174,9 @@ export function PatientProfilePage() {
   const breadcrumb = (
     <Breadcrumb
       items={[
-        { label: 'Overview', href: routes.doctor.overview },
-        { label: 'Patients', href: routes.doctor.patients },
-        { label: query.data?.patient.name ?? 'Patient profile' },
+        { label: t('nav.overview'), href: routes.doctor.overview },
+        { label: t('nav.patients'), href: routes.doctor.patients },
+        { label: query.data?.patient.name ?? t('route.patientProfile') },
       ]}
     />
   );
@@ -197,12 +199,12 @@ export function PatientProfilePage() {
           {breadcrumb}
           <EmptyState
             icon={UserRoundX}
-            title="Patient not found"
+            title={t('patients.profile.notFoundTitle')}
             headingLevel="h1"
-            description={`No patient with id "${patientId}" is under your care.`}
+            description={t('patients.profile.notFoundBody', { id: patientId })}
             action={
               <LinkButton href={routes.doctor.patients} variant="secondary">
-                Back to patients
+                {t('patients.new.back')}
               </LinkButton>
             }
           />
@@ -219,7 +221,7 @@ export function PatientProfilePage() {
         <PageSections>
           {breadcrumb}
           <ErrorState
-            title="Couldn't load this patient"
+            title={t('patients.profile.loadError')}
             headingLevel="h1"
             onRetry={() => void query.refetch()}
           />
@@ -235,7 +237,7 @@ export function PatientProfilePage() {
   const tabs: readonly TabItem[] = [
     {
       value: 'overview',
-      label: 'Overview',
+      label: t('nav.overview'),
       content: (
         <OverviewTab
           bundle={bundle}
@@ -251,10 +253,10 @@ export function PatientProfilePage() {
     },
     {
       value: 'history',
-      label: 'Medical history',
+      label: t('patients.tab.history'),
       ...countOf(history.data),
       content: (
-        <ProfileTabPanel query={history} label="medical history">
+        <ProfileTabPanel query={history} label={t('patients.noun.history')}>
           {(events) => (
             <HistoryTab
               events={events}
@@ -267,17 +269,17 @@ export function PatientProfilePage() {
     },
     {
       value: 'medications',
-      label: 'Medications',
+      label: t('patients.tab.medications'),
       ...countOf(medications.data),
       content: (
-        <ProfileTabPanel query={medications} label="medications">
+        <ProfileTabPanel query={medications} label={t('patients.noun.medications')}>
           {(rows) => <MedicationsTab medications={rows} />}
         </ProfileTabPanel>
       ),
     },
     {
       value: 'allergies',
-      label: 'Allergies',
+      label: t('patients.field.allergies'),
       count: profile.allergies.length,
       content: (
         <AllergiesTab allergies={profile.allergies} onRecord={() => setRecordingAllergy(true)} />
@@ -285,22 +287,20 @@ export function PatientProfilePage() {
     },
     {
       value: 'labs',
-      label: 'Lab results',
+      label: t('patients.tab.labs'),
       content: <PatientLabStudiesTab patientId={bundle.patient.id} />,
     },
     {
       value: 'imaging',
-      label: 'Imaging',
+      label: t('patients.tab.imaging'),
       content: (
-        <ProfileTabPanel query={imaging} label="imaging studies">
+        <ProfileTabPanel query={imaging} label={t('patients.noun.imaging')}>
           {(categories) => (
             <StudyCategoriesTab
               categories={categories}
               notice={
-                <Alert variant="info" title="Imaging reports are not available in this build">
-                  Studies ordered for this patient are listed below, but no imaging or PACS service
-                  is connected, so there is no report to open. The lab side of D-05 reads real
-                  orders; imaging has no equivalent source anywhere in the app.
+                <Alert variant="info" title={t('patients.imaging.noticeTitle')}>
+                  {t('patients.imaging.noticeBody')}
                 </Alert>
               }
             />
@@ -310,16 +310,16 @@ export function PatientProfilePage() {
     },
     {
       value: 'appointments',
-      label: 'Appointments',
+      label: t('nav.appointments'),
       count: profile.appointments.length,
       content: <AppointmentsTab appointments={profile.appointments} />,
     },
     {
       value: 'notes',
-      label: 'Notes',
+      label: t('patients.tab.notes'),
       ...countOf(notes.data),
       content: (
-        <ProfileTabPanel query={notes} label="notes">
+        <ProfileTabPanel query={notes} label={t('patients.noun.notes')}>
           {(rows) => (
             <NotesTab
               notes={rows}
@@ -334,10 +334,10 @@ export function PatientProfilePage() {
     },
     {
       value: 'documents',
-      label: 'Documents',
+      label: t('patients.tab.documents'),
       ...countOf(documents.data),
       content: (
-        <ProfileTabPanel query={documents} label="documents">
+        <ProfileTabPanel query={documents} label={t('patients.noun.documents')}>
           {(rows) => (
             <DocumentsTab documents={rows} patientId={bundle.patient.id} access={documentAccess} />
           )}
@@ -369,7 +369,7 @@ export function PatientProfilePage() {
           </div>
           <div className="order-1 min-w-0 lg:order-2 lg:col-span-8 xl:col-span-9">
             <Tabs
-              aria-label="Patient record sections"
+              aria-label={t('patients.profile.sections')}
               items={tabs}
               value={tab}
               onValueChange={setTab}

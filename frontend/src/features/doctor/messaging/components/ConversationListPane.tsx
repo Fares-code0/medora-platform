@@ -6,12 +6,13 @@ import { MessageSquareDashed, Pin, Star } from 'lucide-react';
 import { EmptyState, Skeleton } from '@/components/feedback';
 import { Avatar, CountBadge, SearchInput } from '@/components/ui';
 import type { Conversation } from '@/features/shared-domain/conversations';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
-import { relativeDayLabel } from '@/utils/dates';
+import { localizedRelativeDayLabel } from '@/utils/dates';
 
 import {
-  FOLDER_LABELS,
+  FOLDER_LABEL_KEYS,
   conversationContacts,
   type BodyMatches,
   type ContactIndex,
@@ -67,6 +68,7 @@ export function ConversationListPane({
   loading,
   bodyMatches,
 }: ConversationListPaneProps) {
+  const t = useT();
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -86,8 +88,8 @@ export function ConversationListPane({
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 border-b border-border p-2.5">
         <SearchInput
-          aria-label="Search conversations and messages"
-          placeholder="Search messages…"
+          aria-label={t('messaging.list.searchLabel')}
+          placeholder={t('messaging.list.searchPlaceholder')}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onClear={() => onQueryChange('')}
@@ -100,11 +102,13 @@ export function ConversationListPane({
         <EmptyState
           icon={MessageSquareDashed}
           tone="info"
-          title={query !== '' ? 'No matches' : `Nothing in ${FOLDER_LABELS[folder]}`}
-          description={
+          title={
             query !== ''
-              ? 'No conversation or message matches this search.'
-              : 'Conversations will appear here as your care team writes to you.'
+              ? t('newMessage.noResults.title')
+              : t('messaging.list.emptyFolder', { folder: t(FOLDER_LABEL_KEYS[folder]) })
+          }
+          description={
+            query !== '' ? t('messaging.list.noMatchBody') : t('messaging.list.emptyBody')
           }
           className="py-10"
         />
@@ -112,7 +116,7 @@ export function ConversationListPane({
         <div
           ref={listRef}
           role="list"
-          aria-label={`${FOLDER_LABELS[folder]} conversations`}
+          aria-label={t('messaging.list.label', { folder: t(FOLDER_LABEL_KEYS[folder]) })}
           onKeyDown={onListKeyDown}
           className="min-h-0 flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]"
         >
@@ -153,20 +157,20 @@ export function ConversationListPane({
                       </p>
                       {conversation.pinned ? (
                         <Pin
-                          aria-label="Pinned"
+                          aria-label={t('messaging.list.pinned')}
                           className="h-3 w-3 shrink-0 text-text-tertiary"
                           strokeWidth={2}
                         />
                       ) : null}
                       {conversation.starred ? (
                         <Star
-                          aria-label="Starred"
+                          aria-label={t('messaging.list.starred')}
                           className="h-3 w-3 shrink-0 fill-warning text-warning"
                           strokeWidth={2}
                         />
                       ) : null}
                       <span className="shrink-0 text-caption text-text-tertiary">
-                        {relativeDayLabel(conversation.lastActivityAt)}
+                        {localizedRelativeDayLabel(conversation.lastActivityAt)}
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5">
@@ -184,13 +188,15 @@ export function ConversationListPane({
                       </p>
                       {matches > 0 ? (
                         <span className="shrink-0 rounded-pill bg-info-subtle px-1.5 text-caption font-medium text-info">
-                          {matches} match{matches === 1 ? '' : 'es'}
+                          {t('messaging.list.matches', { count: matches })}
                         </span>
                       ) : null}
                       {conversation.unreadCount > 0 ? (
                         <CountBadge
                           count={conversation.unreadCount}
-                          aria-label={`${String(conversation.unreadCount)} unread messages`}
+                          aria-label={t('messaging.list.unread', {
+                            count: conversation.unreadCount,
+                          })}
                         />
                       ) : null}
                     </div>

@@ -1,9 +1,9 @@
 import { Stack } from '@/components/layout';
 import { Button, Drawer, Input, Select, type SelectOption } from '@/components/ui';
-import { isolateLtr } from '@/i18n';
+import { isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 
 import type { AdvancedFilterKey } from '../model/reports-service';
-import type { ReportFilters } from '../model/types';
+import { MEDICATION_VALUE_KEY, STATUS_VALUE_KEY, type ReportFilters } from '../model/types';
 import { reportsService } from '../service';
 
 /**
@@ -14,14 +14,6 @@ import { reportsService } from '../service';
  * a narrower snapshot immediately.
  */
 
-const STATUS_OPTIONS = ['Completed', 'In progress', 'Pending', 'Critical', 'Cancelled'];
-const MEDICATION_OPTIONS = [
-  'Antibiotics',
-  'Analgesics',
-  'Cardiovascular',
-  'Antidiabetic',
-  'Respiratory',
-];
 const LAB_TEST_OPTIONS = ['CBC', 'Lipid panel', 'HbA1c', 'Metabolic panel', 'Thyroid'];
 
 const ALL_FILTERS: readonly AdvancedFilterKey[] = [
@@ -35,6 +27,18 @@ const ALL_FILTERS: readonly AdvancedFilterKey[] = [
 
 function options(all: readonly string[], allLabel: string): SelectOption[] {
   return [{ value: 'all', label: allLabel }, ...all.map((value) => ({ value, label: value }))];
+}
+
+/** `options` for the values the app names itself: the value stays, its label is translated. */
+function keyedOptions(
+  all: Readonly<Record<string, MessageKey>>,
+  allLabel: string,
+  t: TranslateFn,
+): SelectOption[] {
+  return [
+    { value: 'all', label: allLabel },
+    ...Object.entries(all).map(([value, key]) => ({ value, label: t(key) })),
+  ];
 }
 
 export interface ReportsFiltersDrawerProps {
@@ -54,6 +58,7 @@ export function ReportsFiltersDrawer({
   onCustomRange,
   onClear,
 }: ReportsFiltersDrawerProps) {
+  const t = useT();
   // Only what the source applies is offered: an unapplied filter would draw
   // an unfiltered chart under a filter the doctor believes is on.
   const supported = reportsService.capabilities.advancedFilters;
@@ -63,34 +68,34 @@ export function ReportsFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Advanced filters"
+      title={t('reports.filter.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear all
+            {t('ui.clearAll')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={4}>
         {unapplied.length > 0 ? (
           <p className="text-body-sm text-text-secondary">
-            The Medora server filters these reports by age band and gender only.
+            {t('reports.filter.limited')}
           </p>
         ) : null}
         {filters.range === 'custom' ? (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               type="date"
-              label="From"
+              label={t('admin.audit.filter.from')}
               value={filters.customFrom ?? ''}
               onChange={(event) => onCustomRange(event.target.value || null, filters.customTo)}
             />
             <Input
               type="date"
-              label="To"
+              label={t('admin.audit.filter.to')}
               value={filters.customTo ?? ''}
               onChange={(event) => onCustomRange(filters.customFrom, event.target.value || null)}
             />
@@ -99,43 +104,46 @@ export function ReportsFiltersDrawer({
 
         {applies('department') ? (
           <Select
-            label="Department"
+            label={t('appointments.column.department')}
             value={filters.department}
             onChange={(value) => onFilter('department', value)}
-            options={options(reportsService.capabilities.departmentOptions, 'All departments')}
+            options={options(
+              reportsService.capabilities.departmentOptions,
+              t('appointments.filters.allDepartments'),
+            )}
           />
         ) : null}
         {applies('status') ? (
           <Select
-            label="Status"
+            label={t('appointments.column.status')}
             value={filters.status}
             onChange={(value) => onFilter('status', value)}
-            options={options(STATUS_OPTIONS, 'Any status')}
+            options={keyedOptions(STATUS_VALUE_KEY, t('reports.filter.anyStatus'), t)}
           />
         ) : null}
         {applies('medication') ? (
           <Select
-            label="Medication class"
+            label={t('reports.filter.medication')}
             value={filters.medication}
             onChange={(value) => onFilter('medication', value)}
-            options={options(MEDICATION_OPTIONS, 'All medications')}
+            options={keyedOptions(MEDICATION_VALUE_KEY, t('reports.filter.allMedications'), t)}
           />
         ) : null}
         {applies('labTest') ? (
           <Select
-            label="Lab test"
+            label={t('reports.filter.labTest')}
             value={filters.labTest}
             onChange={(value) => onFilter('labTest', value)}
-            options={options(LAB_TEST_OPTIONS, 'All lab tests')}
+            options={options(LAB_TEST_OPTIONS, t('reports.filter.allLabTests'))}
           />
         ) : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
-            label="Age band"
+            label={t('reports.filter.age')}
             value={filters.age}
             onChange={(value) => onFilter('age', value)}
             options={[
-              { value: 'all', label: 'All ages' },
+              { value: 'all', label: t('reports.filter.allAges') },
               { value: '0-17', label: '0–17' },
               { value: '18-39', label: '18–39' },
               { value: '40-64', label: '40–64' },
@@ -144,13 +152,13 @@ export function ReportsFiltersDrawer({
             ]}
           />
           <Select
-            label="Gender"
+            label={t('reports.filter.gender')}
             value={filters.gender}
             onChange={(value) => onFilter('gender', value)}
             options={[
-              { value: 'all', label: 'All' },
-              { value: 'female', label: 'Female' },
-              { value: 'male', label: 'Male' },
+              { value: 'all', label: t('reports.filter.allGenders') },
+              { value: 'female', label: t('appointments.patient.female') },
+              { value: 'male', label: t('appointments.patient.male') },
             ]}
           />
         </div>

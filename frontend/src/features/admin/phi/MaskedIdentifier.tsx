@@ -1,11 +1,20 @@
 import { Eye, EyeOff, Lock } from 'lucide-react';
 
 import { Tooltip } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 import { cn } from '@/utils/cn';
-import { maskPhi, PHI_FIELD_LABEL, type PhiFieldKind } from '@/utils/phi-mask';
+import { maskPhi, type PhiFieldKind } from '@/utils/phi-mask';
 
 import { formatExpiry } from './phi-access';
 import { usePhiAccess } from './phi-context';
+
+const FIELD_LABEL_KEY: Record<PhiFieldKind, MessageKey> = {
+  name: 'adminx.phi.field.name',
+  mrn: 'adminx.phi.field.mrn',
+  email: 'adminx.phi.field.email',
+  phone: 'adminx.phi.field.phone',
+  dateOfBirth: 'adminx.phi.field.dateOfBirth',
+};
 
 /**
  * A patient identifier in the admin area (ADM-10 · UX §1.5.6).
@@ -36,10 +45,11 @@ export function MaskedIdentifier({
   value,
   className,
 }: MaskedIdentifierProps) {
+  const t = useT();
   const { canReveal, isRevealed, grantOf, requestReveal, hide } = usePhiAccess();
   const revealed = isRevealed(subjectId);
   const grant = grantOf(subjectId);
-  const fieldLabel = PHI_FIELD_LABEL[kind];
+  const fieldLabel = t(FIELD_LABEL_KEY[kind]);
 
   const text = revealed ? value : maskPhi(kind, value);
 
@@ -50,34 +60,46 @@ export function MaskedIdentifier({
       <span className={cn(!revealed && 'tabular-nums tracking-wide')}>
         {text}
         <span className="sr-only">
-          {revealed ? ` — ${fieldLabel}, revealed` : ` — ${fieldLabel}, masked`}
+          {t(revealed ? 'adminx.phi.revealed' : 'adminx.phi.masked', { field: fieldLabel })}
         </span>
       </span>
 
       {!canReveal ? (
-        <Tooltip content="Your role cannot reveal patient identifiers.">
+        <Tooltip content={t('adminx.phi.cannotReveal')}>
           <span className="inline-flex">
             <Lock aria-hidden="true" className="h-3.5 w-3.5 text-text-tertiary" strokeWidth={2} />
-            <span className="sr-only">Revealing is not permitted for your role.</span>
+            <span className="sr-only">{t('adminx.phi.notPermitted')}</span>
           </span>
         </Tooltip>
       ) : revealed ? (
-        <Tooltip content={grant ? `Re-masks at ${formatExpiry(grant)}` : 'Re-mask now'}>
+        <Tooltip
+          content={
+            grant
+              ? t('adminx.phi.remasksAt', { time: formatExpiry(grant) })
+              : t('adminx.phi.remaskNow')
+          }
+        >
           <button
             type="button"
             onClick={() => hide(subjectId)}
-            aria-label={`Hide ${fieldLabel.toLowerCase()} for ${subjectLabel}`}
+            aria-label={t('adminx.phi.hide', {
+              field: fieldLabel.toLowerCase(),
+              subject: subjectLabel,
+            })}
             className="hit-target touch-target inline-flex rounded text-text-tertiary [--touch-x:15px] [--touch-y:15px] transition-colors duration-fast hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
         </Tooltip>
       ) : (
-        <Tooltip content="Reveal — requires a justification and is logged">
+        <Tooltip content={t('adminx.phi.revealHint')}>
           <button
             type="button"
             onClick={() => requestReveal(subjectId, subjectLabel)}
-            aria-label={`Reveal ${fieldLabel.toLowerCase()} for ${subjectLabel}`}
+            aria-label={t('adminx.phi.reveal', {
+              field: fieldLabel.toLowerCase(),
+              subject: subjectLabel,
+            })}
             className="hit-target touch-target inline-flex rounded text-text-tertiary [--touch-x:15px] [--touch-y:15px] transition-colors duration-fast hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />

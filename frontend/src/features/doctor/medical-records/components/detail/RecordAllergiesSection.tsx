@@ -1,4 +1,5 @@
 import { StatusBadge } from '@/components/patterns';
+import { useT } from '@/i18n';
 
 import { RECORD_ALLERGY_SEVERITY_META, type MedicalRecord } from '../../model/types';
 
@@ -10,10 +11,11 @@ import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
  * this section carries the reactions in full.
  */
 export function RecordAllergiesSection({ record }: { record: MedicalRecord }) {
+  const t = useT();
   return (
-    <RecordSectionCard title="Allergies">
+    <RecordSectionCard title={t('records.field.allergies')}>
       {record.allergies.length === 0 ? (
-        <EmptySectionNote>No known allergies documented.</EmptySectionNote>
+        <EmptySectionNote>{t('records.detail.noAllergies')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {record.allergies.map((allergy) => {
@@ -27,7 +29,7 @@ export function RecordAllergiesSection({ record }: { record: MedicalRecord }) {
                   <p className="text-body-sm font-medium text-text-primary">{allergy.allergen}</p>
                   <p className="text-caption text-text-tertiary">{allergy.reaction}</p>
                 </div>
-                <StatusBadge status={meta.kind} label={meta.label} />
+                <StatusBadge status={meta.kind} label={t(meta.labelKey)} />
               </li>
             );
           })}

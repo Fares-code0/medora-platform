@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
-import { formatDate, relativeDayLabel } from '@/utils/dates';
+import { useT } from '@/i18n';
+import { formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { primaryDiagnosis, type MedicalRecordSummary } from '../model/types';
 
@@ -33,6 +34,7 @@ export function MedicalRecordCardList({
   error,
   emptyState,
 }: MedicalRecordCardListProps) {
+  const t = useT();
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
@@ -51,7 +53,11 @@ export function MedicalRecordCardList({
 
   if (error) {
     return (
-      <ErrorState title={error.title ?? "Couldn't load medical records"} onRetry={error.onRetry} error={error.error} />
+      <ErrorState
+        title={error.title ?? t('records.list.loadError')}
+        onRetry={error.onRetry}
+        error={error.error}
+      />
     );
   }
 
@@ -78,17 +84,17 @@ export function MedicalRecordCardList({
             </div>
             {/* Two columns while the labels fit side by side, one at large text. */}
             <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
-              <Fact label="Record">
+              <Fact label={t('records.field.record')}>
                 <span className="font-mono">{record.id}</span>
               </Fact>
-              <Fact label="MRN">
+              <Fact label={t('appointments.column.mrn')}>
                 <span className="font-mono">{record.patient.mrn}</span>
               </Fact>
-              <Fact label="Visit">
-                {formatDate(record.visitDate)} · {relativeDayLabel(record.visitDate)}
+              <Fact label={t('records.field.visit')}>
+                {formatDate(record.visitDate)} · {localizedRelativeDayLabel(record.visitDate)}
               </Fact>
-              <Fact label="Diagnosis">{primaryDiagnosis(record)?.label ?? '—'}</Fact>
-              <Fact label="Department">{record.department}</Fact>
+              <Fact label={t('records.field.diagnosis')}>{primaryDiagnosis(record)?.label ?? '—'}</Fact>
+              <Fact label={t('appointments.column.department')}>{record.department}</Fact>
             </FactGrid>
           </Card>
         </li>

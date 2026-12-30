@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { Users } from 'lucide-react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_DOCTOR_PROFILE } from '@/app/providers/DoctorProfileProvider';
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
+import { SidebarItem } from '@/components/ui';
+import { LocaleProvider, loadCatalogue, setFormatLocale, translate } from '@/i18n';
 
 import { MobileNavDrawer } from '../MobileNavDrawer';
 import {
@@ -113,15 +116,43 @@ describe('AppSidebar account card', () => {
   });
 
   it.each([
-    ['reception', 'Sara Haddad', receptionNavigation],
-    ['pharmacy', 'Lina Farouk', pharmacyNavigation],
-    ['admin', 'Platform Admin', adminNavigation],
-  ] as const)('captions a %s account with its role, never a physician’s', (role, name, config) => {
+    ['reception', 'Sara Haddad', receptionNavigation, 'Reception'],
+    ['pharmacy', 'Lina Farouk', pharmacyNavigation, 'Pharmacy'],
+    ['admin', 'Platform Admin', adminNavigation, 'Administrator'],
+  ] as const)('captions a %s account with its role, never a physician’s', (role, name, config, label) => {
     renderAs(role, name, config);
     expect(screen.getByText(name)).toBeInTheDocument();
-    expect(screen.getByText(role)).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.queryByText('MD, FACP')).not.toBeInTheDocument();
     expect(screen.queryByText('Dr. Amelia Chen')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppSidebar in Arabic', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    setFormatLocale('en');
+    document.documentElement.removeAttribute('dir');
+    document.documentElement.removeAttribute('lang');
+  });
+
+  it('names the role and the unread count', async () => {
+    window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
+    await loadCatalogue('ar');
+    auth.user = { id: 'reception-1', name: 'Sara Haddad', role: 'reception' };
+    render(
+      <LocaleProvider>
+        <ThemeProvider>
+          <MemoryRouter>
+            <AppSidebar config={receptionNavigation} />
+            <SidebarItem icon={Users} label="x" badgeCount={3} />
+          </MemoryRouter>
+        </ThemeProvider>
+      </LocaleProvider>,
+    );
+    expect(screen.getByText('الاستقبال')).toBeInTheDocument();
+    expect(screen.queryByText('reception')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(translate('ar', 'shell.unreadCount', { count: 3 }))).toBeInTheDocument();
   });
 });
 

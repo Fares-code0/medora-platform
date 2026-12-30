@@ -84,8 +84,12 @@ export function PracticePulseWidget({
                 >
                   {stat.delta.label}
                   <span className="sr-only">
-                    {` ${stat.delta.direction === 'up' ? 'up' : stat.delta.direction === 'down' ? 'down' : 'unchanged'}${
-                      stat.delta.comparison ? ` ${stat.delta.comparison}` : ''
+                    {` ${
+                      stat.delta.comparison
+                        ? t(`dash.delta.${stat.delta.direction}Compared`, {
+                            comparison: stat.delta.comparison,
+                          })
+                        : t(`dash.delta.${stat.delta.direction}`)
                     }`}
                   </span>
                 </Badge>

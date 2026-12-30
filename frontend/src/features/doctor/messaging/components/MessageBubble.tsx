@@ -21,7 +21,7 @@ import {
   type MessageAttachment,
   type MessageStatus,
 } from '@/features/shared-domain/conversations';
-import { formatDateWith, useT } from '@/i18n';
+import { formatDateWith, useT, type MessageKey } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { MessageBody } from './MessageBody';
@@ -41,12 +41,16 @@ function timeLabel(iso: string): string {
 
 const STATUS_META: Record<
   Exclude<MessageStatus, 'failed'>,
-  { readonly label: string; readonly icon: typeof Check; readonly className: string }
+  { readonly labelKey: MessageKey; readonly icon: typeof Check; readonly className: string }
 > = {
-  sending: { label: 'Sending', icon: Clock3, className: 'text-text-disabled' },
-  sent: { label: 'Sent', icon: Check, className: 'text-text-tertiary' },
-  delivered: { label: 'Delivered', icon: CheckCheck, className: 'text-text-tertiary' },
-  read: { label: 'Read', icon: CheckCheck, className: 'text-primary' },
+  sending: { labelKey: 'messaging.bubble.sending', icon: Clock3, className: 'text-text-disabled' },
+  sent: { labelKey: 'messaging.bubble.sent', icon: Check, className: 'text-text-tertiary' },
+  delivered: {
+    labelKey: 'messaging.bubble.delivered',
+    icon: CheckCheck,
+    className: 'text-text-tertiary',
+  },
+  read: { labelKey: 'messaging.bubble.read', icon: CheckCheck, className: 'text-primary' },
 };
 
 export interface MessageBubbleProps {
@@ -108,14 +112,20 @@ export const MessageBubble = memo(function MessageBubble({
     >
       {!isMine ? (
         <div className="w-7 shrink-0">
-          {!grouped ? <Avatar name={author?.name ?? 'Unknown'} size="xs" decorative /> : null}
+          {!grouped ? (
+            <Avatar
+              name={author?.name ?? t('messaging.bubble.unknownAuthor')}
+              size="xs"
+              decorative
+            />
+          ) : null}
         </div>
       ) : null}
 
       <div className={cn('flex max-w-[78%] flex-col md:max-w-[64%]', isMine && 'items-end')}>
         {!grouped && !isMine ? (
           <p className="mb-0.5 px-1 text-caption font-medium text-text-tertiary">
-            {author?.name ?? 'Unknown'}
+            {author?.name ?? t('messaging.bubble.unknownAuthor')}
           </p>
         ) : null}
 
@@ -150,7 +160,7 @@ export const MessageBubble = memo(function MessageBubble({
               >
                 {attachment.kind === 'image' ? (
                   <div
-                    aria-label={`Image attachment ${attachment.name}`}
+                    aria-label={t('messaging.bubble.image', { name: attachment.name })}
                     role="img"
                     className="flex h-28 items-center justify-center rounded-surface bg-info-subtle text-info"
                   >
@@ -202,13 +212,13 @@ export const MessageBubble = memo(function MessageBubble({
                     className={cn('h-3.5 w-3.5', status.className)}
                     strokeWidth={2}
                   />
-                  <span className="sr-only">{status.label}</span>
+                  <span className="sr-only">{t(status.labelKey)}</span>
                 </>
               ) : null}
               {failed ? (
                 <span className="inline-flex items-center gap-1 font-medium text-error">
                   <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
-                  Not delivered
+                  {t('messaging.bubble.notDelivered')}
                 </span>
               ) : null}
             </div>
@@ -222,12 +232,12 @@ export const MessageBubble = memo(function MessageBubble({
             )}
           >
             {failed ? (
-              <Tooltip content="Retry">
+              <Tooltip content={t('ui.retry')}>
                 <IconButton
                   icon={RefreshCw}
                   size="sm"
                   variant="neutral"
-                  aria-label="Retry sending message"
+                  aria-label={t('messaging.bubble.retry')}
                   disabled={retryDisabled}
                   onClick={() => onRetry(message)}
                 />
@@ -244,12 +254,12 @@ export const MessageBubble = memo(function MessageBubble({
                 />
               </Tooltip>
             ) : null}
-            <Tooltip content="Copy">
+            <Tooltip content={t('messaging.bubble.copy')}>
               <IconButton
                 icon={Copy}
                 size="sm"
                 variant="neutral"
-                aria-label="Copy message"
+                aria-label={t('messaging.bubble.copyLabel')}
                 onClick={() => onCopy(message.body)}
               />
             </Tooltip>

@@ -1,4 +1,5 @@
 import { StatusBadge } from '@/components/patterns';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { isolate, isolateLtr, useT, useTx } from '@/i18n';
 import { cn } from '@/utils/cn';
 
@@ -177,7 +178,7 @@ export function CalendarAppointmentCard({
           data-visit-type=""
           className="max-w-full shrink-0 truncate text-caption text-text-tertiary"
         >
-          {appointment.visitType}
+          {visitTypeLabel(t, appointment.visitType)}
         </span>
         <StatusBadge status={statusMeta.kind} label={statusLabel} />
       </span>

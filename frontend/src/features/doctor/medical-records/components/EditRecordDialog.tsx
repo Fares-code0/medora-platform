@@ -7,9 +7,11 @@ import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Badge, Button, IconButton, Input, Modal, Select, Textarea } from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 
 import { useUpdateRecordMutation } from '../api/useRecordMutations';
 import { withDiagnosisAdded, withDiagnosisRemoved, withPrimaryDiagnosis } from '../model/authoring';
+import { inline, visitTypeLabel } from '../model/localize';
 import {
   editChangesOf,
   editFormOf,
@@ -50,21 +52,21 @@ import { TreatmentPlanEditor } from './TreatmentPlanEditor';
  * session's account, so the client cannot tell the author (DEC-004).
  */
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (error instanceof Error && error.message === RECORD_NO_CHANGE) {
-    return 'The record already holds these values.';
+    return t('records.edit.refusal.noChange');
   }
   if (error instanceof Error && error.message === RECORD_NOT_AUTHOR) {
-    return 'Only the doctor who wrote this record can edit it. Add an addendum to correct it.';
+    return t('records.edit.refusal.notAuthor');
   }
   if (error instanceof Error && error.message === RECORD_NOT_EDITABLE) {
-    return 'This record can no longer be edited. Add an addendum instead.';
+    return t('records.edit.refusal.notEditable');
   }
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? t('records.edit.refusal.other');
 }
 
 export function EditRecordDialog({
@@ -76,6 +78,7 @@ export function EditRecordDialog({
   record: MedicalRecord;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const { user } = useAuth();
   const update = useUpdateRecordMutation();
@@ -120,11 +123,11 @@ export function EditRecordDialog({
           close();
           toast({
             variant: 'success',
-            title: `${record.id} updated`,
+            title: t('records.edit.done.title', { id: record.id }),
             description:
               reason.trim() === ''
-                ? 'The change is in the record’s edit history.'
-                : 'The change and your reason are in the record’s edit history.',
+                ? t('records.edit.done.body')
+                : t('records.edit.done.bodyWithReason'),
           });
         },
       },
@@ -143,16 +146,19 @@ export function EditRecordDialog({
       open={open}
       onClose={close}
       size="lg"
-      title="Edit draft record"
-      description={`${record.id} · ${record.patient.name}. Editable until a note on it is signed; after that, corrections are addenda.`}
+      title={t('records.edit.title')}
+      description={t('records.edit.description', {
+        id: record.id,
+        name: inline(record.patient.name),
+      })}
       dismissible={!update.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={update.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={update.isPending} disabled={changedCount === 0}>
-            Save changes
+            {t('records.edit.save')}
           </Button>
         </>
       }
@@ -168,31 +174,36 @@ export function EditRecordDialog({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Input
               type="date"
-              label="Visit date"
+              label={t('records.field.visitDate')}
               required
               value={form.visitDate}
               onChange={(event) => set('visitDate', event.target.value)}
               error={issue('visitDate')}
             />
             <Select
-              label="Visit type"
+              label={t('appointments.column.visitType')}
               value={form.visitType}
               onChange={(value) => set('visitType', value)}
-              options={RECORD_VISIT_TYPES.map((type) => ({ value: type, label: type }))}
+              options={RECORD_VISIT_TYPES.map((type) => ({
+                value: type,
+                label: visitTypeLabel(t, type),
+              }))}
             />
             {/* Read-only: the records service keeps the department it was created with. */}
             <div className="flex flex-col gap-1">
-              <span className="text-body-sm font-medium text-text-primary">Department</span>
+              <span className="text-body-sm font-medium text-text-primary">
+                {t('appointments.column.department')}
+              </span>
               <span className="text-body-sm text-text-secondary">
                 {record.department === '' ? '—' : record.department}
               </span>
               <span className="text-caption text-text-tertiary">
-                Set when the record was created
+                {t('records.edit.departmentFixed')}
               </span>
             </div>
           </div>
           <Textarea
-            label="Chief complaint"
+            label={t('records.field.chiefComplaint')}
             required
             rows={2}
             maxLength={RECORD_NARRATIVE_MAX}
@@ -201,7 +212,7 @@ export function EditRecordDialog({
             error={issue('chiefComplaint')}
           />
           <Textarea
-            label="History of present illness"
+            label={t('records.field.history')}
             required
             rows={4}
             maxLength={RECORD_NARRATIVE_MAX}
@@ -210,7 +221,7 @@ export function EditRecordDialog({
             error={issue('historyOfPresentIllness')}
           />
           <Textarea
-            label="Physical examination"
+            label={t('records.field.examination')}
             required
             rows={4}
             maxLength={RECORD_NARRATIVE_MAX}
@@ -220,9 +231,13 @@ export function EditRecordDialog({
           />
 
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-body-sm font-medium text-text-primary">Diagnoses</legend>
+            <legend className="text-body-sm font-medium text-text-primary">
+              {t('records.field.diagnoses')}
+            </legend>
             {form.diagnoses.length === 0 ? (
-              <p className="text-body-sm text-text-secondary">No diagnoses on this record.</p>
+              <p className="text-body-sm text-text-secondary">
+                {t('records.edit.noDiagnoses')}
+              </p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {form.diagnoses.map((diagnosis) => (
@@ -232,14 +247,14 @@ export function EditRecordDialog({
                         {diagnosis.code}
                       </span>
                       <span className="text-text-secondary">{diagnosis.label}</span>
-                      {diagnosis.isPrimary ? <Badge variant="info">Primary</Badge> : null}
+                      {diagnosis.isPrimary ? <Badge variant="info">{t('records.detail.primary')}</Badge> : null}
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
                       {diagnosis.isPrimary ? null : (
                         <IconButton
                           icon={Star}
                           size="sm"
-                          aria-label={`Make ${diagnosis.code} primary`}
+                          aria-label={t('records.edit.makePrimary', { code: diagnosis.code })}
                           onClick={() =>
                             set('diagnoses', withPrimaryDiagnosis(form.diagnoses, diagnosis.code))
                           }
@@ -248,7 +263,7 @@ export function EditRecordDialog({
                       <IconButton
                         icon={X}
                         size="sm"
-                        aria-label={`Remove ${diagnosis.code}`}
+                        aria-label={t('ui.removeItem', { label: diagnosis.code })}
                         onClick={() =>
                           set('diagnoses', withDiagnosisRemoved(form.diagnoses, diagnosis.code))
                         }
@@ -260,9 +275,9 @@ export function EditRecordDialog({
             )}
             {addable.length > 0 ? (
               <Select
-                label="Add a diagnosis"
+                label={t('records.new.diagnoses.add')}
                 value={null}
-                placeholder="Choose a diagnosis…"
+                placeholder={t('records.edit.chooseDiagnosis')}
                 onChange={(code) => set('diagnoses', withDiagnosisAdded(form.diagnoses, code))}
                 options={addable.map((concept) => ({
                   value: concept.code,
@@ -281,7 +296,7 @@ export function EditRecordDialog({
           <div className="flex flex-wrap items-end gap-2">
             <Input
               type="date"
-              label="Follow-up date (optional)"
+              label={t('records.edit.followUpDate')}
               containerClassName="min-w-0 sm:max-w-xs"
               min={form.visitDate === '' ? undefined : form.visitDate}
               value={form.followUpDate}
@@ -290,28 +305,30 @@ export function EditRecordDialog({
             />
             {form.followUpDate === '' ? null : (
               <Button variant="ghost" size="sm" onClick={() => set('followUpDate', '')}>
-                Clear follow-up
+                {t('records.edit.clearFollowUp')}
               </Button>
             )}
           </div>
 
           <Textarea
-            label="Reason for the change (optional)"
+            label={t('records.edit.reason')}
             rows={2}
             maxLength={RECORD_EDIT_REASON_MAX}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             error={issue('reason')}
-            helperText="Kept with this version in the edit history."
-            placeholder="e.g. Corrected the visit date entered at intake."
+            helperText={t('records.edit.reasonHelp')}
+            placeholder={t('records.edit.reasonPlaceholder')}
           />
 
           {showIssues && valid && changedCount === 0 ? (
-            <p className="text-body-sm text-text-secondary">Nothing has changed yet.</p>
+            <p className="text-body-sm text-text-secondary">
+              {t('records.edit.nothingChanged')}
+            </p>
           ) : null}
           {update.isError ? (
-            <Alert variant="error" title={failureTitle(update.error, 'The record was not updated')}>
-              {failureOf(update.error)}
+            <Alert variant="error" title={failureTitle(update.error, t('records.edit.failed'))}>
+              {failureOf(t, update.error)}
             </Alert>
           ) : null}
         </Stack>

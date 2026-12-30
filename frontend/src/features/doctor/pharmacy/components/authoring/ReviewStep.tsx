@@ -4,9 +4,11 @@ import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import type { CompleteDraft } from '../../model/authoring';
-import { SIGN_BLOCKED_META, type SignabilityResult } from '../../model/safety-check';
+import { SIGN_BLOCKED_KEY, type SignabilityResult } from '../../model/safety-check';
+import { MEDICATION_ROUTE_KEY } from '../../model/vocabulary';
 
 /**
  * Step 4 — Review & sign.
@@ -40,62 +42,58 @@ export function ReviewStep({
   savingDraft,
   transmits,
 }: ReviewStepProps) {
+  const t = useT();
   const { signable } = signability;
 
   return (
     <Stack gap={4}>
-      <Card title="Prescription summary" headingAs="h3" padding="compact">
+      <Card title={t('pharmacy.review.title')} headingAs="h3" padding="compact">
         <FactGrid columns={2}>
-          <Fact label="Patient">
-            {draft.patient.name} · MRN {draft.patient.mrn}
+          <Fact label={t('pharmacy.field.patient')}>
+            {t('pharmacy.patient.withMrn', { name: draft.patient.name, mrn: draft.patient.mrn })}
           </Fact>
-          <Fact label="Medication">
+          <Fact label={t('pharmacy.field.medication')}>
             {draft.spec.name} ({draft.spec.genericName})
           </Fact>
-          <Fact label="Dose">{draft.strength}</Fact>
-          <Fact label="Frequency">{draft.frequency}</Fact>
-          <Fact label="Route">{draft.spec.route}</Fact>
-          <Fact label="Duration">
-            <span dir="ltr">{draft.durationDays} days</span>
+          <Fact label={t('pharmacy.field.dose')}>{draft.strength}</Fact>
+          <Fact label={t('pharmacy.field.frequency')}>{draft.frequency}</Fact>
+          <Fact label={t('pharmacy.field.route')}>{t(MEDICATION_ROUTE_KEY[draft.spec.route])}</Fact>
+          <Fact label={t('pharmacy.field.duration')}>
+            <span dir="auto">{t('pharmacy.review.days', { count: draft.durationDays })}</span>
           </Fact>
-          <Fact label="Quantity">{draft.quantity}</Fact>
-          <Fact label="Refills">{draft.refillsAllowed}</Fact>
+          <Fact label={t('pharmacy.field.quantity')}>{draft.quantity}</Fact>
+          <Fact label={t('pharmacy.field.refills')}>{draft.refillsAllowed}</Fact>
         </FactGrid>
         <div className="mt-3 border-t border-border pt-3">
           <p className="text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-            Instructions
+            {t('pharmacy.field.instructions')}
           </p>
           <p className="mt-0.5 text-body-sm text-text-primary">{draft.instructions}</p>
         </div>
       </Card>
 
       {signable === null ? (
-        <Alert variant="warning" title="This prescription cannot be signed yet">
-          <p>{SIGN_BLOCKED_META[signability.blockedBy]}</p>
-          <p className="mt-1">
-            The signing control appears only once the safety screen has completed and every warning
-            it raised has been acknowledged.
-          </p>
+        <Alert variant="warning" title={t('pharmacy.review.blockedTitle')}>
+          <p>{t(SIGN_BLOCKED_KEY[signability.blockedBy])}</p>
+          <p className="mt-1">{t('pharmacy.review.blockedBody')}</p>
         </Alert>
       ) : null}
 
       <div className="flex flex-wrap gap-2">
         {signable === null ? null : (
           <Button leadingIcon={PenLine} loading={signing} onClick={() => onSign(signable)}>
-            Sign &amp; issue
+            {t('pharmacy.review.sign')}
           </Button>
         )}
         <Button variant="secondary" leadingIcon={Save} loading={savingDraft} onClick={onSaveDraft}>
-          Save as draft
+          {t('pharmacy.new.saveDraft')}
         </Button>
       </div>
 
       {/* No fake success state: what signing does is said before the doctor
           signs, not only after — and it is said from the adapter in use. */}
       <p className="text-caption text-text-tertiary">
-        {transmits
-          ? 'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if a warning that blocks it, or one you must acknowledge, is new or has changed. A new notice does not stop it, for example about an allergy that could not be matched.'
-          : 'Signing records the prescription in this session only. No pharmacy system is connected to this build, so nothing is transmitted to a dispenser.'}
+        {transmits ? t('pharmacy.review.transmits') : t('pharmacy.review.local')}
       </p>
     </Stack>
   );

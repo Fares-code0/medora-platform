@@ -4,7 +4,7 @@ import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Button, Checkbox, Modal, Textarea } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useT, useTx } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -62,6 +62,7 @@ export function MarkReviewedDialog({
   outcomeUnknown = false,
 }: MarkReviewedDialogProps) {
   const t = useT();
+  const tx = useTx();
   const [acknowledged, setAcknowledged] = useState<readonly string[]>([]);
   const [note, setNote] = useState('');
 
@@ -97,15 +98,20 @@ export function MarkReviewedDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={critical.length > 0 ? 'Acknowledge and mark reviewed' : 'Mark this result reviewed'}
-      description={`${test.testName} · ${test.id} · ${test.patient.name} (MRN ${test.patient.mrn})`}
+      title={t(critical.length > 0 ? 'labs.markReview.titleCritical' : 'labs.markReview.title')}
+      description={t('labs.testWithMrn', {
+        test: test.testName,
+        id: test.id,
+        patient: test.patient.name,
+        mrn: test.patient.mrn,
+      })}
       size="md"
       role="alertdialog"
       dismissible={!submitting}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Go back
+            {t('ui.goBack')}
           </Button>
           <Button
             loading={submitting}
@@ -114,16 +120,16 @@ export function MarkReviewedDialog({
               if (reviewable !== null) onConfirm(reviewable);
             }}
           >
-            {critical.length > 0 ? 'Acknowledge & mark reviewed' : 'Mark reviewed'}
+            {t(critical.length > 0 ? 'labs.markReview.confirmCritical' : 'labs.action.markReviewed')}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The result was not marked reviewed'}>
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : t('labs.markReview.failed')}>
             {errorMessage}
-            {outcomeUnknown ? null : ' Nothing was recorded — this result is still awaiting review.'}
+            {outcomeUnknown ? null : ` ${t('labs.markReview.nothingRecorded')}`}
           </Alert>
         ) : null}
 
@@ -132,15 +138,14 @@ export function MarkReviewedDialog({
             <Alert
               variant="error"
               critical
-              title={`${String(critical.length)} critical value${critical.length === 1 ? '' : 's'} on this result`}
+              title={t('labs.markReview.criticalCount', { count: critical.length })}
             >
-              UX §2.6 makes review mandatory here. Acknowledge each value and record what was done
-              about it; both are stored on the result with your name against them.
+              {t('labs.markReview.criticalBody')}
             </Alert>
 
             <fieldset className="min-w-0">
               <legend className="mb-2 text-body-sm font-medium text-text-primary">
-                Critical values
+                {t('labs.markReview.criticalLegend')}
               </legend>
               <Stack gap={2}>
                 {critical.map((result) => (
@@ -153,9 +158,9 @@ export function MarkReviewedDialog({
                       onChange={() => toggle(result.id)}
                       disabled={submitting}
                       label={`${result.analyte} ${result.value}${result.unit ? ` ${result.unit}` : ''}`}
-                      description={`Reference ${result.referenceRange.text}${
-                        result.unit ? ` ${result.unit}` : ''
-                      } — I have seen this value and acted on it.`}
+                      description={t('labs.markReview.acknowledge', {
+                        range: `${result.referenceRange.text}${result.unit ? ` ${result.unit}` : ''}`,
+                      })}
                     />
                     <div className="mt-2 ps-7">
                       <StatusBadge
@@ -169,28 +174,29 @@ export function MarkReviewedDialog({
             </fieldset>
 
             <Textarea
-              label="What was done about it"
+              label={t('labs.markReview.noteLabel')}
               required
               rows={3}
               value={note}
               disabled={submitting}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="e.g. Patient called, advised to attend ED; repeat sample requested."
-              helperText="Recorded on the result. Required before a critical value can be signed off."
+              placeholder={t('labs.markReview.notePlaceholder')}
+              helperText={t('labs.markReview.noteHelp')}
             />
           </>
         ) : (
           <p className="text-body-sm text-text-secondary">
-            All {test.results.length} released value{test.results.length === 1 ? '' : 's'} are
-            within their reference ranges. Marking this reviewed records{' '}
-            <span className="font-medium text-text-primary">{reviewer}</span> against it and takes
-            it out of the Inbox. Collected {formatDate(test.collectedDate ?? test.requestedDate)}.
+            {tx('labs.markReview.normalBody', {
+              count: test.results.length,
+              reviewer: <span className="font-medium text-text-primary">{reviewer}</span>,
+              date: formatDate(test.collectedDate ?? test.requestedDate),
+            })}
           </p>
         )}
 
         {reviewable === null && blockedBy !== 'no-reviewer' ? (
           <p role="status" className="text-caption text-text-tertiary">
-            {REVIEW_BLOCKED_META[blockedBy]}
+            {t(REVIEW_BLOCKED_META[blockedBy])}
           </p>
         ) : null}
       </Stack>

@@ -1,5 +1,6 @@
 import { type DataTableColumn } from '@/components/ui';
-import { formatDate, relativeDayLabel } from '@/utils/dates';
+import { formatLocale, translate, type TranslateFn } from '@/i18n';
+import { formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { type MedicalRecordSummary } from '../model/types';
 
@@ -30,18 +31,21 @@ import { MedicalRecordRowActions } from './MedicalRecordRowActions';
  */
 export function buildMedicalRecordColumns(callbacks: {
   onOpenRecord: (record: MedicalRecordSummary) => void;
+  /** The page's translator; without one, the active format locale is read directly. */
+  t?: TranslateFn;
 }): ReadonlyArray<DataTableColumn<MedicalRecordSummary>> {
+  const t: TranslateFn = callbacks.t ?? ((key, params) => translate(formatLocale(), key, params));
   return [
     {
       id: 'id',
-      header: 'Record ID',
+      header: t('records.field.recordId'),
       sortable: true,
       mono: true,
       cell: (r) => <span className="whitespace-nowrap">{r.id}</span>,
     },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('appointments.column.patient'),
       sortable: true,
       width: '220px',
       // A floor on the content as well as the column: the name truncates, so
@@ -62,61 +66,61 @@ export function buildMedicalRecordColumns(callbacks: {
     },
     {
       id: 'mrn',
-      header: 'MRN',
+      header: t('appointments.column.mrn'),
       sortable: true,
       mono: true,
       cell: (r) => <span className="whitespace-nowrap">{r.patient.mrn}</span>,
     },
     {
       id: 'visitDate',
-      header: 'Visit date',
+      header: t('records.field.visitDate'),
       sortable: true,
       cell: (r) => (
         <div className="min-w-0">
           <p className="whitespace-nowrap text-body-sm tabular-nums">{formatDate(r.visitDate)}</p>
-          <p className="text-caption text-text-tertiary">{relativeDayLabel(r.visitDate)}</p>
+          <p className="text-caption text-text-tertiary">{localizedRelativeDayLabel(r.visitDate)}</p>
         </div>
       ),
     },
     {
       id: 'diagnosis',
-      header: 'Diagnosis',
+      header: t('records.field.diagnosis'),
       sortable: true,
       width: '220px',
       cell: (r) => <RecordDiagnosisCell record={r} />,
     },
     {
       id: 'status',
-      header: 'Status',
+      header: t('appointments.column.status'),
       sortable: true,
       cell: (r) => <RecordStatusBadge record={r} />,
     },
     {
       id: 'priority',
-      header: 'Priority',
+      header: t('appointments.column.priority'),
       sortable: true,
       cell: (r) => <RecordPriorityBadge record={r} />,
     },
     {
       id: 'department',
-      header: 'Department',
+      header: t('appointments.column.department'),
       sortable: true,
       cell: (r) => <span className="whitespace-nowrap">{r.department}</span>,
     },
     {
       id: 'updatedAt',
-      header: 'Last updated',
+      header: t('records.field.lastUpdated'),
       sortable: true,
       cell: (r) => (
         <div className="min-w-0">
           <p className="whitespace-nowrap text-body-sm tabular-nums">{formatDate(r.updatedAt)}</p>
-          <p className="text-caption text-text-tertiary">{relativeDayLabel(r.updatedAt)}</p>
+          <p className="text-caption text-text-tertiary">{localizedRelativeDayLabel(r.updatedAt)}</p>
         </div>
       ),
     },
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('appointments.column.actions'),
       align: 'right',
       width: '110px',
       cell: (r) => <MedicalRecordRowActions record={r} onOpenRecord={callbacks.onOpenRecord} />,

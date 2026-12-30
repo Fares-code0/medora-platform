@@ -14,6 +14,7 @@ import {
 import type { NamedSeries, Slice } from '@/components/charts';
 import type { StatisticDelta, StatusKind } from '@/components/patterns';
 import { httpPatientDirectory } from '@/features/shared-domain/patient-identity';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 
@@ -90,6 +91,9 @@ import {
  * returned.
  */
 
+/** This adapter runs outside React; its labels are in the active language. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+
 type QueueKind = 'appointment-request' | 'critical-lab' | 'unsigned-note' | 'stale-message';
 type QueueUrgency = 'critical' | 'high' | 'normal';
 
@@ -102,12 +106,18 @@ const QUEUE_KINDS: readonly QueueKind[] = [
 const URGENCIES: readonly QueueUrgency[] = ['critical', 'high', 'normal'];
 
 const QUEUE_PRESENTATION: Readonly<
-  Record<QueueKind, { readonly label: string; readonly href: (id: string) => string }>
+  Record<QueueKind, { readonly labelKey: MessageKey; readonly href: (id: string) => string }>
 > = {
-  'appointment-request': { label: 'Request', href: (id) => routes.doctor.appointment(id) },
-  'critical-lab': { label: 'Critical', href: (id) => routes.doctor.labReport(id) },
-  'unsigned-note': { label: 'Unsigned', href: (id) => routes.doctor.medicalRecord(id) },
-  'stale-message': { label: 'Message', href: () => routes.doctor.messages },
+  'appointment-request': {
+    labelKey: 'dash.queue.request',
+    href: (id) => routes.doctor.appointment(id),
+  },
+  'critical-lab': { labelKey: 'dash.queue.critical', href: (id) => routes.doctor.labReport(id) },
+  'unsigned-note': {
+    labelKey: 'dash.queue.unsigned',
+    href: (id) => routes.doctor.medicalRecord(id),
+  },
+  'stale-message': { labelKey: 'dash.queue.message', href: () => routes.doctor.messages },
 };
 
 const URGENCY_STATUS: Readonly<Record<QueueUrgency, StatusKind>> = {
@@ -125,15 +135,15 @@ const LIVE_STATUSES = new Set([
   'awaiting-patient',
 ]);
 
-const SCHEDULE_STATUS: Readonly<Record<string, { kind: StatusKind; label: string }>> = {
-  scheduled: { kind: 'scheduled', label: 'Scheduled' },
-  confirmed: { kind: 'confirmed', label: 'Confirmed' },
-  pending: { kind: 'pending', label: 'Pending' },
-  rescheduled: { kind: 'scheduled', label: 'Rescheduled' },
-  'awaiting-patient': { kind: 'awaiting', label: 'Awaiting patient' },
-  completed: { kind: 'completed', label: 'Completed' },
-  cancelled: { kind: 'cancelled', label: 'Cancelled' },
-  'no-show': { kind: 'rejected', label: 'No-show' },
+const SCHEDULE_STATUS: Readonly<Record<string, { kind: StatusKind; labelKey: MessageKey }>> = {
+  scheduled: { kind: 'scheduled', labelKey: 'appointmentStatus.scheduled' },
+  confirmed: { kind: 'confirmed', labelKey: 'appointmentStatus.confirmed' },
+  pending: { kind: 'pending', labelKey: 'appointmentStatus.pending' },
+  rescheduled: { kind: 'scheduled', labelKey: 'appointmentStatus.rescheduled' },
+  'awaiting-patient': { kind: 'awaiting', labelKey: 'appointmentStatus.awaitingPatient' },
+  completed: { kind: 'completed', labelKey: 'appointmentStatus.completed' },
+  cancelled: { kind: 'cancelled', labelKey: 'appointmentStatus.cancelled' },
+  'no-show': { kind: 'rejected', labelKey: 'appointmentStatus.noShow' },
 };
 
 function todayRange(now = new Date()): { from: string; to: string } {
@@ -156,7 +166,7 @@ function toAlert(value: unknown): OverviewNotification {
   return {
     id,
     status: URGENCY_STATUS[readEnum(dto, 'urgency', URGENCIES, what)],
-    statusLabel: presentation.label,
+    statusLabel: say(presentation.labelKey),
     text: patient === null ? label : `${label} — ${readString(patient, 'name', what)}`,
     time: waitedFor(readString(dto, 'waitingSince', what)),
     href: presentation.href(id),
@@ -179,7 +189,7 @@ function toScheduleRows(items: readonly unknown[]): readonly TodayRow[] {
       const dateTime = readString(dto, 'dateTime', what);
       // The visit's own hospital zone (#101, #120), as the appointment book shows it.
       const zone = zoneOrDevice(typeof dto.timezone === 'string' ? dto.timezone : null);
-      const meta = SCHEDULE_STATUS[status] ?? { kind: 'info' as const, label: status };
+      const meta = SCHEDULE_STATUS[status];
       return {
         startsAt: new Date(dateTime).getTime(),
         status,
@@ -189,8 +199,8 @@ function toScheduleRows(items: readonly unknown[]): readonly TodayRow[] {
           patientName: readString(patient, 'name', what),
           patientAge: readNumber(patient, 'age', what),
           visitType: readString(dto, 'visitType', what),
-          status: meta.kind,
-          statusLabel: meta.label,
+          status: meta?.kind ?? 'info',
+          statusLabel: meta === undefined ? status : say(meta.labelKey),
         },
       };
     })
@@ -258,14 +268,19 @@ function toWeekCompletion(body: unknown): WeekCompletion {
 /** The tile's comparison, worded as the demo's: "2" up/down "vs last week". */
 export function weekDelta(delta: number): StatisticDelta {
   if (delta === 0) {
-    return { direction: 'flat', label: '0', tone: 'neutral', comparison: 'vs last week' };
+    return {
+      direction: 'flat',
+      label: '0',
+      tone: 'neutral',
+      comparison: say('dash.delta.lastWeek'),
+    };
   }
   return {
     direction: delta > 0 ? 'up' : 'down',
     label: String(Math.abs(delta)),
     // More completed visits is the good direction for this tile.
     tone: delta > 0 ? 'positive' : 'negative',
-    comparison: 'vs last week',
+    comparison: say('dash.delta.lastWeek'),
   };
 }
 
@@ -396,7 +411,8 @@ export const httpDashboardService: DashboardService = {
     // beneath it cannot disagree.
     const pendingRequests = readNumber(summary, 'pending', 'summary');
     const alerts = readArray(queue, 'items', 'actionQueue').map(toAlert);
-    const firstRequest = alerts.find((alert) => alert.statusLabel === 'Request');
+    const requestLabel = say(QUEUE_PRESENTATION['appointment-request'].labelKey);
+    const firstRequest = alerts.find((alert) => alert.statusLabel === requestLabel);
 
     const active = patients.filter((patient) => patient.status !== 'discharged');
     const critical = active.filter((patient) => patient.status === 'critical').length;
@@ -405,16 +421,19 @@ export const httpDashboardService: DashboardService = {
     const kpis: readonly OverviewKpi[] = [
       {
         id: 'appointments-today',
-        label: "Today's appointments",
+        label: say('doctorDashboard.widget.appointmentsToday.title'),
         value: String(readNumber(summary, 'today', 'summary')),
         icon: Calendar,
         tone: 'primary',
-        caption: `${next === undefined ? 'None still ahead' : `Next at ${next.entry.time}`} · ${String(completedToday)} completed`,
+        caption:
+          next === undefined
+            ? say('dash.kpi.noneAhead', { count: completedToday })
+            : say('dash.kpi.nextAt', { time: next.entry.time, count: completedToday }),
         href: routes.doctor.appointments,
       },
       {
         id: 'pending-requests',
-        label: 'Pending requests',
+        label: say('doctorDashboard.widget.pendingRequests.title'),
         value: String(pendingRequests),
         icon: ClipboardList,
         tone: 'warning',
@@ -423,16 +442,16 @@ export const httpDashboardService: DashboardService = {
       },
       {
         id: 'total-patients',
-        label: 'Active patients',
+        label: say('doctorDashboard.widget.activePatients.title'),
         value: String(active.length),
         icon: Users,
         tone: 'info',
-        caption: `${String(critical)} critical · ${String(highRisk)} high risk`,
+        caption: say('dash.kpi.patientMix', { critical, highRisk }),
         href: routes.doctor.patients,
       },
       {
         id: 'completed-week',
-        label: 'Completed this week',
+        label: say('doctorDashboard.widget.completedWeek.title'),
         value: String(readNumber(summary, 'completedThisWeek', 'summary')),
         icon: CalendarCheck,
         tone: 'success',

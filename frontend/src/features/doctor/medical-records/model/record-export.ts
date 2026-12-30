@@ -1,7 +1,7 @@
-import { formatDate, formatDateTime } from '@/i18n';
+import { formatDate } from '@/i18n';
 import type { ExportDataset } from '@/utils/export';
 
-import type { MedicalRecord, RecordAttachment } from './types';
+import type { MedicalRecord } from './types';
 
 /**
  * Per-record export datasets — feed the shared export engine (print / PDF)
@@ -36,26 +36,6 @@ export function recordSummaryDataset(record: MedicalRecord): ExportDataset {
           `${medication.name} ${medication.dosage} · ${medication.frequency}`,
         ],
       ),
-    ],
-  };
-}
-
-export function recordAttachmentDataset(
-  record: MedicalRecord,
-  attachment: RecordAttachment,
-): ExportDataset {
-  return {
-    filename: attachment.name.replace(/\.[^.]+$/, ''),
-    title: `${attachment.name} — ${record.visitType}, ${record.patient.name}`,
-    columns: ['Field', 'Value'],
-    rows: [
-      ['Attachment', attachment.name],
-      ['Kind', attachment.kind],
-      ['Size', `${String(attachment.sizeKb)} KB`],
-      ['Uploaded by', attachment.uploadedBy],
-      ['Uploaded', formatDateTime(attachment.uploadedAt)],
-      ['Record', `${record.id} · ${record.visitType}`],
-      ['Patient', record.patient.name],
     ],
   };
 }

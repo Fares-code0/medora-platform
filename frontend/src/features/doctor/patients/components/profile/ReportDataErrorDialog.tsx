@@ -5,11 +5,13 @@ import { useToast } from '@/app/providers';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
 import {
   DATA_ERROR_FIELDS,
-  DATA_ERROR_FIELD_LABEL,
   useFileDataErrorReportMutation,
   type DataErrorField,
 } from '@/features/shared-domain/data-error-reports';
 import type { Patient } from '@/features/shared-domain/patient-identity';
+import { useT } from '@/i18n';
+
+import { DATA_ERROR_FIELD_LABEL_KEY } from '../../model/data-error-labels';
 
 /**
  * "Flag data error → routed to admin" — UX §2.3, D-07.
@@ -46,6 +48,7 @@ export function ReportDataErrorDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useToast();
   const [field, setField] = useState<DataErrorField>('name');
   const [description, setDescription] = useState('');
@@ -82,18 +85,16 @@ export function ReportDataErrorDialog({
           // write landed, and unfalsifiable to the doctor either way.
           toast({
             variant: 'success',
-            title: `Reported as ${report.id}`,
-            description:
-              'It is now on this patient’s account in the administrators’ queue as a data correction.',
+            title: t('patients.reportError.done', { id: report.id }),
+            description: t('patients.reportError.doneBody'),
           });
           close();
         },
         onError: (error) => {
           toast({
             variant: 'error',
-            title: 'The report was not filed',
-            description:
-              writeRefusal(error) ?? 'Nothing was sent to the administrators. Try again.',
+            title: t('patients.reportError.failed'),
+            description: writeRefusal(error) ?? t('patients.reportError.failedBody'),
           });
         },
       },
@@ -104,39 +105,42 @@ export function ReportDataErrorDialog({
     <Modal
       open={open}
       onClose={close}
-      title="Flag a data error"
-      description={`Reports a correction on ${patient.name} (MRN ${patient.mrn}) to the administrators. It does not change the record.`}
+      title={t('patients.header.flagError')}
+      description={t('patients.reportError.description', {
+        name: patient.name,
+        mrn: patient.mrn,
+      })}
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={mutation.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={mutation.isPending}>
-            Send to administrators
+            {t('patients.reportError.submit')}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <Select
-          label="What is wrong"
+          label={t('patients.reportError.field')}
           value={field}
           onChange={(value) => setField(value as DataErrorField)}
           options={DATA_ERROR_FIELDS.map((id) => ({
             value: id,
-            label: DATA_ERROR_FIELD_LABEL[id],
+            label: t(DATA_ERROR_FIELD_LABEL_KEY[id]),
           }))}
         />
         <Textarea
-          label="What should it say"
+          label={t('patients.reportError.correction')}
           required
           rows={4}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
           onBlur={() => setTouched(true)}
-          placeholder="e.g. Date of birth is 1962-03-14 per the patient's ID, not 1963-03-14."
-          error={touched && invalid ? 'Describe the correction so it can be acted on.' : undefined}
-          helperText="Goes to the administrators verbatim."
+          placeholder={t('patients.reportError.placeholder')}
+          error={touched && invalid ? t('patients.reportError.issue') : undefined}
+          helperText={t('patients.reportError.verbatim')}
         />
       </div>
     </Modal>

@@ -26,6 +26,7 @@ const readJson = <T>(file: string): T =>
   JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8')) as T;
 
 const { build } = readJson<{ build: Record<string, Profile> }>('eas.json');
+const { expo } = readJson<{ expo: { extra?: { eas?: { projectId?: string } } } }>('app.json');
 const pkg = readJson<{ scripts: Record<string, string> }>('package.json');
 
 function profile(name: string): Profile {
@@ -39,6 +40,7 @@ describe('eas.json', () => {
     ['development', 'development', 'development'],
     ['preview', 'preview', 'staging'],
     ['production', 'production', 'production'],
+    ['device-check', 'development', 'development'],
   ])('%s reads the %s variables and calls itself %s', (name, environment, appEnv) => {
     expect(profile(name).environment).toBe(environment);
     expect(profile(name).env.EXPO_PUBLIC_APP_ENV).toBe(appEnv);
@@ -51,6 +53,22 @@ describe('eas.json', () => {
   it('gives testers an Android file they can install directly', () => {
     expect(profile('preview').distribution).toBe('internal');
     expect(profile('preview').android?.buildType).toBe('apk');
+  });
+
+  /** The accessibility and Arabic checks need a phone, not a server. */
+  it('has a sample-data build that installs and opens without a backend', () => {
+    const { distribution, android, env } = profile('device-check');
+    expect(distribution).toBe('internal');
+    expect(android?.buildType).toBe('apk');
+    expect(profile('device-check')).not.toHaveProperty('developmentClient');
+    expect(parseEnv(env).enableMocks).toBe(true);
+  });
+
+  /** `eas init` refuses to link a project while any ID is present, a made-up one included. */
+  it('carries a real EAS project ID or none', () => {
+    const id = expo.extra?.eas?.projectId;
+    if (id !== undefined)
+      expect(id).toMatch(/^(?!0{8}-)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   });
 
   it('builds on the Node.js major the repository uses', () => {

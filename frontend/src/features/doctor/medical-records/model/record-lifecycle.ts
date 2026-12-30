@@ -1,3 +1,5 @@
+import type { MessageKey } from '@/i18n';
+
 import type { MedicalRecord, MedicalRecordStatus, RecordClinicalNote } from './types';
 
 /**
@@ -121,13 +123,13 @@ export type NoteSignBlockedReason =
   | 'not-the-author'
   | 'record-archived';
 
-export const NOTE_SIGN_BLOCKED_META: Record<NoteSignBlockedReason, string> = {
-  'not-found': 'That note is not on this record.',
-  'already-signed': 'This note is already signed. Add an addendum instead.',
-  'empty-body': 'A note needs content before it can be signed.',
-  'no-signer': 'The signing clinician is unknown.',
-  'not-the-author': 'Only the clinician who wrote a note can sign it.',
-  'record-archived': 'This record is archived and cannot be changed.',
+export const NOTE_SIGN_BLOCKED_META: Record<NoteSignBlockedReason, MessageKey> = {
+  'not-found': 'records.sign.blocked.notFound',
+  'already-signed': 'records.sign.blocked.alreadySigned',
+  'empty-body': 'records.sign.blocked.emptyBody',
+  'no-signer': 'records.sign.blocked.noSigner',
+  'not-the-author': 'records.sign.blocked.notAuthor',
+  'record-archived': 'records.sign.blocked.archived',
 };
 
 export interface NoteSignabilityInput {

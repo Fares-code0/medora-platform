@@ -128,7 +128,6 @@ describe('§1 — the app raises two opt-in permission prompts, and §1.1 names 
     };
 
     expect(app.expo.android?.permissions ?? []).toEqual([
-      'android.permission.CALL_PHONE',
       'android.permission.USE_BIOMETRIC',
       'android.permission.ACCESS_COARSE_LOCATION',
     ]);
@@ -244,7 +243,7 @@ describe('§1 — the app raises two opt-in permission prompts, and §1.1 names 
     expect(serialized).not.toContain('UIBackgroundModes');
   });
 
-  it('dials with tel:, which is why CALL_PHONE is unused', () => {
+  it('dials with tel:, which is why CALL_PHONE is not declared', () => {
     const dial = fs.readFileSync(
       path.join(ROOT, 'src', 'features', 'emergency', 'dial.ts'),
       'utf8',
@@ -252,8 +251,8 @@ describe('§1 — the app raises two opt-in permission prompts, and §1.1 names 
 
     // `tel:` is ACTION_DIAL — it opens the dialler with the number
     // entered and the patient presses call. `ACTION_CALL` would place it,
-    // and THAT is what CALL_PHONE is for. If this ever changes, §1.1's
-    // "declared but never used" stops being true.
+    // and THAT is what CALL_PHONE is for. If this ever changes, the
+    // permission has to come back, and §1.1 with it.
     expect(dial).toContain('`tel:${');
     expect(dial).not.toContain('ACTION_CALL');
     expect(dial).not.toContain('IntentLauncher');
@@ -296,7 +295,6 @@ describe('the document itself', () => {
   const doc = fs.readFileSync(path.join(ROOT, 'docs', 'STORE_PRIVACY.md'), 'utf8');
 
   it('accounts for every manifest declaration', () => {
-    expect(doc).toContain('CALL_PHONE');
     expect(doc).toContain('USE_BIOMETRIC');
     expect(doc).toContain('NSFaceIDUsageDescription');
     expect(doc).toContain('LSApplicationQueriesSchemes');
