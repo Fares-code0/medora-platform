@@ -35863,6 +35863,116 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorEnvelope"
+                        },
+                        {
+                          "properties": {
+                            "code": {
+                              "const": "slot_conflict"
+                            },
+                            "fieldErrors": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "reason": {
+                                  "items": {
+                                    "enum": [
+                                      "past_midnight",
+                                      "outside_working_hours",
+                                      "time_off",
+                                      "overlaps_appointment",
+                                      "overlaps_slot",
+                                      "overlaps_in_batch"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "slotIndex": {
+                                  "items": {
+                                    "description": "0-based index of the slot in the request; \"0\" for a single-object body.",
+                                    "pattern": "^[0-9]+$",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "slotIndex"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "fieldErrors"
+                          ],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "One slot cannot be published, and nothing was. `reason` names the rule and `slotIndex` the slot (for `overlaps_in_batch`, the later-starting one of the pair). `detail` is English text for people, not for parsing."
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorEnvelope"
+                        },
+                        {
+                          "properties": {
+                            "code": {
+                              "const": "employment_ended"
+                            },
+                            "fieldErrors": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "reason": {
+                                  "items": {
+                                    "enum": [
+                                      "employment_ended"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "reason"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "fieldErrors"
+                          ],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "The doctor’s employment ended during the request, and nothing was published. It applies to the whole request, so there is no `slotIndex`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict: `slot_conflict` or `employment_ended`. Any other 409 is the plain error envelope."
+          },
           "default": {
             "content": {
               "application/json": {

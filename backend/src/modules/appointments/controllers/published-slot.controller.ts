@@ -12,6 +12,7 @@ import {
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import { DocumentsConflicts } from '../../../common/http/documented-conflict.decorator';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -22,6 +23,7 @@ import {
   type PublishSlotsInput,
 } from '../dto/published-slot.schema';
 import {
+  PUBLISH_CONFLICT_REASONS,
   PublishedSlotService,
   type PublishedSlotPage,
   type PublishedSlotView,
@@ -72,10 +74,27 @@ export class PublishedSlotController {
    *   The English `detail` is unchanged and still says "Slot <index + 1>:"
    *   for arrays — human text only, not for parsing.
    * - 409 `employment_ended` — the employment ended during the request
-   *   (`fieldErrors.reason[0]` is `employment_ended`; no `slotIndex`).
+   *   (`fieldErrors.reason[0]` is `employment_ended`; no `slotIndex`, because
+   *   it refuses the whole request and not one slot of it).
    */
   @Post()
   @Idempotent()
+  @DocumentsConflicts(
+    {
+      code: 'slot_conflict',
+      description:
+        'One slot cannot be published, and nothing was. `reason` names the rule and `slotIndex` the slot (for `overlaps_in_batch`, the later-starting one of the pair). `detail` is English text for people, not for parsing.',
+      reasons: PUBLISH_CONFLICT_REASONS.filter((reason) => reason !== 'employment_ended'),
+      slotIndex: true,
+    },
+    {
+      code: 'employment_ended',
+      description:
+        'The doctor’s employment ended during the request, and nothing was published. It applies to the whole request, so there is no `slotIndex`.',
+      reasons: ['employment_ended'],
+      slotIndex: false,
+    },
+  )
   @HttpCode(HttpStatus.CREATED)
   publish(
     @CurrentUser() user: AuthenticatedUser,
