@@ -285,6 +285,9 @@ before relying on it.
 
 When #315 or #266 is resolved, update this section in the same pull request.
 
+**Update 2026-12-30:** the `database/` folder described above was removed with the owner's approval (#108, #109, #117). The
+"Repository" section is right again: `backend/prisma/` is the only database source. The old export stays in Git history.
+
 
 ## Claude Code Context and Token Efficiency
 

@@ -4,7 +4,8 @@
 
 The authoritative database is `backend/prisma/` and nothing else: the split Prisma schema in
 `prisma/schema/`, the migrations in `prisma/migrations/`, and the seeds in `prisma/seed*`. This
-repository has no standalone `database/` SQL or DBML package (see the root `CLAUDE.md`).
+repository has no standalone `database/` SQL or DBML package (see the root `CLAUDE.md`). A historical
+export that was kept there until 2026-12-30 has been removed (#108).
 
 The multi-hospital foundation (`20261122150000_hospital_core`, `20261122160000_facility_foundation`)
 and the Phase 21 data model (`20261122170000_phase21_data_model` plus its corrective migration

@@ -78,7 +78,7 @@ proofing, RA-030.1). It is deferred to implementation and affects claim tooling 
 - [ ] **G7** Down-migrations; rehearsal on a production-like copy (Phase 31)
 - [ ] **G8** Replace `schema-adr010.e2e-spec.ts`'s scope-out assertion (AF-02)
 - [ ] **G9** Seed for gates (`SECURITY_AND_DATA_ISOLATION.md` §9): two hospitals (≥2 locations and ≥1 clinic each); doctors dA (Break-Glass permission), dA2, dB, dX; patient P with records at A and B; admins aA, aB, pA; insured and uninsured patients
-- [ ] **G10** Fix or retire `database/schema.sql` (AF-37)
+- [x] **G10** Fix or retire `database/schema.sql` (AF-37) — retired: the `database/` folder was removed on 2026-12-30 with the owner's approval (#108)
 
 ## H. Row-level security (production gate G-8)
 
