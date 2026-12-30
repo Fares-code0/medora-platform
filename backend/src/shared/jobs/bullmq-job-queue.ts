@@ -38,9 +38,11 @@
  * failures this instance saw, and the broker's set is the complete one.
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Queue, Worker, type Job, type MinimalJob, type WorkerOptions } from 'bullmq';
 import { Redis } from 'ioredis';
+
+import { AppException } from '../../common/errors/app.exception';
 
 import { JobRegistry } from './job-registry.service';
 import { JobRunner, messageOf } from './job-runner.service';
@@ -284,10 +286,20 @@ export class BullmqJobQueue implements JobQueuePort {
   async enqueue(name: string, trigger: JobTrigger): Promise<void> {
     const job = this.registry.findRunnable(name);
 
-    if (job === null || this.queue === null) {
+    if (job === null) {
       this.logger.warn({ job: name }, 'Ignored an enqueue for a job that is not runnable');
 
       return;
+    }
+
+    if (this.queue === null) {
+      // `JOBS_ENABLED=false`, or shut down. Only a manual run or a replay gets
+      // here (the broker fires the schedules), and its caller must not report
+      // it accepted: a replay releases its claim on this error (ADR-051).
+      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+        message: 'Background jobs are not running on this instance',
+        code: 'service_unavailable',
+      });
     }
 
     await this.queue.add(name, { trigger }, optionsFor(job));

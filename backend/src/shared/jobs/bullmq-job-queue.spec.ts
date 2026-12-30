@@ -147,6 +147,15 @@ describe('BullmqJobQueue', () => {
     await queue.stop();
   });
 
+  it('rejects an enqueue while the queue is not started, rather than dropping it (#138)', async () => {
+    const queue = replicaOf(job());
+
+    await expect(queue.enqueue('test.bullmq-sweep', 'replay')).rejects.toMatchObject({
+      status: 503,
+      code: 'service_unavailable',
+    });
+  });
+
   it('registers one scheduler per runnable job, and upserting does not duplicate it', async () => {
     // The restart case: `upsertJobScheduler` is keyed by the job's own
     // name, so a redeploy updates the entry rather than adding a second

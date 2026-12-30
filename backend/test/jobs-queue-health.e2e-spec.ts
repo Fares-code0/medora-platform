@@ -5,6 +5,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_RETRY,
+  DeadLetterStore,
+  everyMinutes,
   InMemoryDeadLetterStore,
   JOB_QUEUE,
   JobMetricsService,
@@ -35,9 +38,20 @@ const JOBS = '/api/v1/administration/jobs';
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const QUEUE = `medora-jobs-e2e-health-${randomUUID().slice(0, 8)}`;
 
+/** The driver knows one job of the application's, so a run of it gets as far as the queue. */
+const registry = new JobRegistry();
+registry.register({
+  name: 'files.orphan-sweep',
+  summary: 'a sweep',
+  schedule: everyMinutes(5),
+  retry: DEFAULT_RETRY,
+  timeoutMs: 5_000,
+  handler: () => Promise.resolve({}),
+});
+
 const bullmq = (redisUrl: string) =>
   new BullmqJobQueue(
-    new JobRegistry(),
+    registry,
     new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
     redisUrl,
     {},
@@ -167,6 +181,42 @@ describe('GET /administration/jobs — queue health (#137)', () => {
         where: { userId: hospitalAdmin.userId },
       });
       await down.prisma.hospital.delete({ where: { id: hospitalId } }).catch(() => undefined);
+    }
+  });
+});
+
+describe('running a job where the queue was never started (#138)', () => {
+  // `JOBS_ENABLED=false` with the BullMQ driver: nothing here can hand a job over.
+  it('refuses a manual run with 503 instead of accepting it', async () => {
+    const response = await request(up.server)
+      .post(`${JOBS}/files.orphan-sweep/run`)
+      .set(as(adminToken));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'service_unavailable' });
+  });
+
+  it('refuses a replay with 503 and leaves the dead letter replayable', async () => {
+    const store = up.app.get(DeadLetterStore);
+    const { id } = await store.record({
+      job: 'files.orphan-sweep',
+      failedAt: new Date(),
+      attempts: 3,
+      error: new Error('planted'),
+      correlationId: 'c-e2e-not-started',
+      trigger: 'schedule',
+    });
+
+    try {
+      const response = await request(up.server)
+        .post(`${JOBS}/dead-letters/${id}/replay`)
+        .set(as(adminToken));
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({ code: 'service_unavailable' });
+      expect(await store.find(id)).toMatchObject({ replayedAt: null, replayedBy: null });
+    } finally {
+      await up.prisma.jobDeadLetter.deleteMany({ where: { id } });
     }
   });
 });
