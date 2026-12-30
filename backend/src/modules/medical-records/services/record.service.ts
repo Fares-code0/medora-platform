@@ -42,6 +42,7 @@ import {
   type OptionalPageQuery,
   pageRequestOf,
   requireComplete,
+  UNPAGED_ROW_LIMIT,
   UNPAGED_TAKE,
 } from '../../../common/http/optional-paging';
 import {
@@ -647,6 +648,11 @@ export class RecordService {
     const page = pageRequestOf(query);
     if (page === null) {
       const rows = await this.records.versions(current.id, { skip: 0, take: UNPAGED_TAKE });
+      // The PHI-read interceptor audits a served read and skips a failed one.
+      // A refusal still says how long the trail is, so it is recorded here.
+      if (rows.length > UNPAGED_ROW_LIMIT) {
+        await this.recordPhiRead(user, current.publicId, 'medical_record.versions_view');
+      }
       return requireComplete(rows).map(toVersionView);
     }
 

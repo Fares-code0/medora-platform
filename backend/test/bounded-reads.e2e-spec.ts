@@ -194,9 +194,25 @@ async function walkPages<T>(path: string, pageSize: number, expected: number): P
   return items;
 }
 
-/** The unpaged array at the limit, then the refusal one row past it. */
+/** The audit events one request writes about the chart or the record it names. */
+async function auditedBy(path: string, status: number): Promise<string[]> {
+  const where = { target: { endsWith: `:${path.split('/')[2] ?? ''}` } };
+  const seen = await harness.prisma.auditEvent.findMany({ where, select: { id: true } });
+  expect((await get(path)).status).toBe(status);
+  const written = await harness.prisma.auditEvent.findMany({
+    where: { ...where, id: { notIn: seen.map((row) => row.id) } },
+    select: { eventType: true },
+  });
+  return written.map((row) => row.eventType);
+}
+
+/**
+ * The unpaged array at the limit, then the refusal one row past it, which is
+ * on the ledger as `refusedEvent`: it still says how long the list is.
+ */
 async function expectBoundary(
   path: string,
+  refusedEvent: string,
   addOne: () => Promise<unknown>,
   rowsIn: (body: unknown[]) => number,
 ): Promise<void> {
@@ -209,6 +225,7 @@ async function expectBoundary(
   const refused = await get(path);
   expect(refused.status).toBe(REFUSED);
   expect(errorBody(refused).code).toBe('page_required');
+  expect(await auditedBy(path, REFUSED)).toEqual([refusedEvent]);
 
   // Nothing is out of reach: the same list, paged, still has every row.
   const last = await get(`${path}?pageSize=100&page=${String(Math.ceil((UNPAGED_ROW_LIMIT + 1) / 100))}`);
@@ -239,6 +256,11 @@ describe('record versions', () => {
     expect(versions.map((row) => row.version)).toEqual([5, 4, 3, 2, 1]);
   });
 
+  it('audits a served read once, paged or not', async () => {
+    expect(await auditedBy(versionsPath, 200)).toEqual(['phi.read']);
+    expect(await auditedBy(`${versionsPath}?page=1`, 200)).toEqual(['phi.read']);
+  });
+
   it('pages the same rows in the same order', async () => {
     const rows = await walkPages<{ version: number }>(versionsPath, 2, 5);
 
@@ -249,6 +271,7 @@ describe('record versions', () => {
     await add(6, UNPAGED_ROW_LIMIT);
     await expectBoundary(
       versionsPath,
+      'medical_record.versions_view',
       () => add(UNPAGED_ROW_LIMIT + 1, UNPAGED_ROW_LIMIT + 1),
       (body) => body.length,
     );
@@ -292,7 +315,7 @@ describe('studies', () => {
 
   it('answers every study at the limit and refuses to shorten the list past that', async () => {
     await add(UNPAGED_ROW_LIMIT - 7, 'Abdomen');
-    await expectBoundary(`${chart}/studies`, () => add(1, 'Abdomen'), count);
+    await expectBoundary(`${chart}/studies`, 'patient.tab_view', () => add(1, 'Abdomen'), count);
   });
 });
 
@@ -321,7 +344,7 @@ describe('emergency contacts', () => {
 
   it('answers every contact at the limit and refuses to shorten the list past that', async () => {
     await add(UNPAGED_ROW_LIMIT - 5);
-    await expectBoundary(`${chart}/emergency-contacts`, () => add(1), (body) => body.length);
+    await expectBoundary(`${chart}/emergency-contacts`, 'patient.tab_view', () => add(1), (body) => body.length);
   });
 });
 
