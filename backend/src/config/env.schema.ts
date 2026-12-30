@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { normalizeAppVersion } from './app-version';
 import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
 import { nodeTlsVerificationProblem, redisUrlTlsProblem, s3EndpointTlsProblem } from './service-tls';
 import { parseTrustProxy } from './trust-proxy';
@@ -416,6 +417,32 @@ export const envSchema = z.object({
   // rather than a second configuration path.
   MAINTENANCE_MODE: booleanish.default(false),
   MAINTENANCE_MESSAGE: z.string().max(300).default(''),
+
+  // ── Patient app version floor (#500) ─────────────────────────────────
+  /**
+   * The oldest patient-app version still allowed to run, sent to the
+   * mobile client as `X-Minimum-App-Version`. Unset or empty, no header is
+   * sent. The accepted grammar is the app's own (`app-version.ts`):
+   * the app ignores a value it cannot read, so a typo has to stop the boot
+   * here or the block would silently not happen.
+   */
+  PATIENT_APP_MINIMUM_VERSION: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .transform((value, ctx) => {
+        const version = normalizeAppVersion(value);
+        if (version === null) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be a version such as 1.4.0 (major.minor.patch), or empty to send no minimum',
+          });
+          return z.NEVER;
+        }
+        return version;
+      })
+      .optional(),
+  ),
 
   // ── Background jobs (M30.1) ────────────────────────────────────────
   /**

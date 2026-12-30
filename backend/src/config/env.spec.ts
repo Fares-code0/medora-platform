@@ -59,6 +59,30 @@ afterEach(() => {
   resetEnvForTesting();
 });
 
+describe('PATIENT_APP_MINIMUM_VERSION (#500)', () => {
+  it('is optional: unset and empty both mean no minimum', () => {
+    setEnv({});
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBeUndefined();
+
+    setEnv({ PATIENT_APP_MINIMUM_VERSION: '' });
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBeUndefined();
+  });
+
+  it('accepts a version, normalised to major.minor.patch', () => {
+    setEnv({ PATIENT_APP_MINIMUM_VERSION: '1.4.0-beta.2' });
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBe('1.4.0');
+  });
+
+  it.each(['1.4', 'v1.4.0', '1.4.x', 'latest', ' ', '1.4.0.1', '99999999999999999999.0.0'])(
+    'refuses %j and names the variable',
+    (value) => {
+      setEnv({ PATIENT_APP_MINIMUM_VERSION: value });
+      expect(() => loadEnv()).toThrow(EnvValidationError);
+      expect(() => loadEnv()).toThrow(/PATIENT_APP_MINIMUM_VERSION — must be a version such as 1\.4\.0/);
+    },
+  );
+});
+
 describe('loadEnv (RM M3.1)', () => {
   it('accepts a complete environment and applies the documented defaults', () => {
     setEnv({});
