@@ -23,6 +23,18 @@ describe('hospital timezone validation', () => {
     },
   );
 
+  it.each([
+    ['africa/cairo', 'Africa/Cairo'],
+    ['EUROPE/BUCHAREST', 'Europe/Bucharest'],
+    ['Asia/Kolkata', 'Asia/Kolkata'],
+  ])('stores %s as %s, the spelling the database knows', (typed, stored) => {
+    expect(createHospitalSchema.parse({ name: 'Hospital', timezone: typed }).timezone).toBe(stored);
+  });
+
+  it('refuses an older name in small letters, whose spelling cannot be looked up', () => {
+    expect(createHospitalSchema.safeParse({ name: 'Hospital', timezone: 'asia/kolkata' }).success).toBe(false);
+  });
+
   it('trims before checking, as it did before', () => {
     expect(createHospitalSchema.parse({ name: 'Hospital', timezone: ' Europe/Bucharest ' }).timezone).toBe(
       'Europe/Bucharest',

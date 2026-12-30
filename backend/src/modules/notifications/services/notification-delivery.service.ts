@@ -38,7 +38,7 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
-import { NotificationChannel } from '../../../generated/prisma/enums';
+import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { MAILER, type Mailer } from '../../../shared/mail';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
@@ -91,6 +91,8 @@ const COLUMN_VALUE: Record<NotificationChannel, ChannelColumnValue> = {
 const BATCH = 50;
 /** Held emails looked at per read by `releaseAfterQuietHours`. */
 const HELD_PAGE = 500;
+/** Why a held email is not sent to an account that was closed while it waited. */
+const ACCOUNT_INACTIVE = 'account-inactive';
 
 /**
  * NOT-01 — crash recovery and retry, on the columns the table already has
@@ -150,7 +152,9 @@ export class NotificationDeliveryService {
    * `quiet-hours`, which the claim leaves alone. The same decision as at the
    * fan-out is taken again for each: still quiet, it stays; the window has
    * ended, it is released to the claim; email or the category was switched
-   * off meanwhile, it is skipped with that reason. Nothing here is a send.
+   * off meanwhile, it is skipped with that reason, and so it is when the
+   * account was closed or suspended while it waited. A locked account (too many
+   * wrong passwords) still belongs to its person. Nothing here is a send.
    *
    * Every held row is read, a page at a time: the oldest may belong to people
    * whose window is still open, and must not hide the ones that are due.
@@ -178,7 +182,7 @@ export class NotificationDeliveryService {
               category: true,
               priority: true,
               hospitalId: true,
-              recipient: { select: { notificationPrefs: true } },
+              recipient: { select: { notificationPrefs: true, status: true, deletedAt: true } },
             },
           },
         },
@@ -191,6 +195,11 @@ export class NotificationDeliveryService {
       );
       const outcomes = new Map<string | null, string[]>();
       for (const { id, notification } of held) {
+        const { status, deletedAt } = notification.recipient;
+        if (deletedAt !== null || status === UserStatus.INACTIVE || status === UserStatus.SUSPENDED) {
+          outcomes.set(ACCOUNT_INACTIVE, [...(outcomes.get(ACCOUNT_INACTIVE) ?? []), id]);
+          continue;
+        }
         const email = selectChannels({
           prefs: notification.recipient.notificationPrefs ?? DEFAULT_PREFERENCES,
           category: notification.category,
@@ -247,33 +256,38 @@ export class NotificationDeliveryService {
    * statement, joining the notification and the recipient so the worker
    * does not then issue two queries per row — the N+1 a per-delivery
    * lookup would be.
+   *
+   * Critical notices first, then the oldest. When quiet hours end, many held
+   * emails become due together and are older than a critical result raised
+   * now; by age alone it would wait for all of them.
    */
   private async claim(limit: number): Promise<readonly ClaimedDelivery[]> {
     return this.prisma.$queryRaw<ClaimedDelivery[]>`
       WITH claimed AS (
-        SELECT id
-        FROM notification_deliveries
+        SELECT d.id
+        FROM notification_deliveries AS d
+        JOIN notifications AS n ON n.id = d.notification_id
         WHERE (
-            status = 'pending'
-            AND error IS DISTINCT FROM ${QUIET_HOURS}
+            d.status = 'pending'
+            AND d.error IS DISTINCT FROM ${QUIET_HOURS}
             AND (
-              attempts = 0
-              OR last_attempt_at IS NULL
-              OR last_attempt_at + make_interval(
+              d.attempts = 0
+              OR d.last_attempt_at IS NULL
+              OR d.last_attempt_at + make_interval(
                    secs => LEAST(
                      ${DELIVERY_BACKOFF_CAP_SECONDS}::double precision,
-                     ${DELIVERY_BACKOFF_BASE_SECONDS}::double precision * power(2, attempts - 1)
+                     ${DELIVERY_BACKOFF_BASE_SECONDS}::double precision * power(2, d.attempts - 1)
                    )
                  ) <= now()
             )
           )
           OR (
-            status = 'sending'
-            AND last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
-            AND attempts < ${DELIVERY_MAX_ATTEMPTS}
+            d.status = 'sending'
+            AND d.last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
+            AND d.attempts < ${DELIVERY_MAX_ATTEMPTS}
           )
-        ORDER BY created_at
-        FOR UPDATE SKIP LOCKED
+        ORDER BY (n.priority = 'critical') DESC, d.created_at
+        FOR UPDATE OF d SKIP LOCKED
         LIMIT ${limit}
       ),
       taken AS (

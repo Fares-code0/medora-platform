@@ -167,6 +167,12 @@ describe('hospitals (platform tier)', () => {
         .send({ timezone: zone });
       expect(response.status, zone).toBe(422);
     }
+    // Intl ignores the spelling and the database does not: stored as it spells it.
+    const small = await request(harness.server)
+      .patch(`${API}/hospitals/${createdHospitalIds[0]}`)
+      .set(as(admin.token))
+      .send({ timezone: 'africa/cairo' });
+    expect(small.status, JSON.stringify(small.body)).toBe(200);
     const kept = await harness.prisma.hospital.findUniqueOrThrow({
       where: { id: createdHospitalIds[0] ?? '' },
       select: { timezone: true },

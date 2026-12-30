@@ -108,7 +108,7 @@ function NotificationPreferencesForm({
 
       <SettingsCard
         title={t('notifications.prefs.quietHours')}
-        description={t('settings.notifications.quietHours.description')}
+        description={t('notifications.prefs.quietHoursCaption')}
         icon={Clock}
       >
         <div className="flex flex-col gap-4">
