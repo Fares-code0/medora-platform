@@ -111,6 +111,38 @@ describe('loadEnv (RM M3.1)', () => {
     expect(message).toContain('backend/.env.example');
   });
 
+  describe('APP_ENV when NODE_ENV=production (#398)', () => {
+    it('refuses a missing APP_ENV, and reports it with every other problem', () => {
+      setEnv({ NODE_ENV: 'production', APP_ENV: undefined });
+      const error = captureError();
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['APP_ENV']);
+      expect(error.message).toContain('is required when NODE_ENV=production');
+      for (const secret of [COMPLETE_ENV['JWT_SECRET'], COMPLETE_ENV['DATABASE_URL'], COMPLETE_ENV['DATA_ENCRYPTION_KEY']]) {
+        expect(error.message).not.toContain(secret);
+      }
+
+      setEnv({ NODE_ENV: 'production', APP_ENV: undefined, REDIS_URL: undefined });
+      expect(captureError().issues.map((issue) => issue.variable)).toEqual(['APP_ENV', 'REDIS_URL']);
+    });
+
+    it.each(['', ' ', 'Production', 'prod'])('refuses APP_ENV=%j, with or without NODE_ENV=production', (value) => {
+      for (const nodeEnv of ['production', undefined]) {
+        setEnv({ NODE_ENV: nodeEnv, APP_ENV: value });
+        expect(captureError().issues.map((issue) => issue.variable)).toEqual(['APP_ENV']);
+      }
+    });
+
+    it.each(['development', 'test'])('accepts an explicit APP_ENV=%s (CI starts the image with test)', (value) => {
+      setEnv({ NODE_ENV: 'production', APP_ENV: value });
+      expect(loadEnv().APP_ENV).toBe(value);
+    });
+
+    it.each([undefined, '', 'development', 'test'])('still defaults to development with NODE_ENV=%s', (nodeEnv) => {
+      setEnv({ NODE_ENV: nodeEnv, APP_ENV: undefined });
+      expect(loadEnv().APP_ENV).toBe('development');
+    });
+  });
+
   it('reports every problem at once rather than one per restart', () => {
     setEnv({ DATABASE_URL: undefined, REDIS_URL: undefined, JWT_SECRET: undefined });
 

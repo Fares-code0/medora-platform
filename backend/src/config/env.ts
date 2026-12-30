@@ -1,6 +1,6 @@
 import { config as loadDotenv } from 'dotenv';
 
-import { type Env, productionEnvSchema } from './env.schema';
+import { APP_ENVS, type Env, productionEnvSchema } from './env.schema';
 
 /**
  * Parses and validates the environment exactly once (RM M3.1).
@@ -32,6 +32,26 @@ function formatIssues(issues: ReadonlyArray<{ variable: string; message: string 
     '',
     'Copy backend/.env.example to backend/.env and fill in the values above.',
   ].join('\n');
+}
+
+/**
+ * #398: an unset `APP_ENV` defaults to `development`, which turns every
+ * production check off. The Docker image sets only `NODE_ENV=production`, so a
+ * deployment that forgot `APP_ENV` would skip them silently; it is refused.
+ *
+ * Read before the schema, because after it the default is indistinguishable
+ * from an explicit value. An empty or unknown `APP_ENV` is refused by the
+ * schema in every environment. Any valid value is accepted with
+ * `NODE_ENV=production`: CI starts the image with `APP_ENV=test`.
+ */
+function missingAppEnv(source: NodeJS.ProcessEnv): Array<{ variable: string; message: string }> {
+  if (source['NODE_ENV'] !== 'production' || source['APP_ENV'] !== undefined) return [];
+  return [
+    {
+      variable: 'APP_ENV',
+      message: `is required when NODE_ENV=production — set it to one of ${APP_ENVS.join(', ')}; the production checks depend on it`,
+    },
+  ];
 }
 
 let cached: Env | undefined;
@@ -67,16 +87,18 @@ export function loadDotenvFile(): void {
 export function loadEnv(): Env {
   if (cached !== undefined) return cached;
 
+  const issues = missingAppEnv(process.env);
   const result = productionEnvSchema.safeParse(process.env);
 
-  if (!result.success) {
-    throw new EnvValidationError(
-      result.error.issues.map((issue) => ({
+  if (!result.success || issues.length > 0) {
+    throw new EnvValidationError([
+      ...issues,
+      ...(result.error?.issues ?? []).map((issue) => ({
         // Every issue in this schema is keyed by a single env variable.
         variable: issue.path.join('.') || '(root)',
         message: issue.message,
       })),
-    );
+    ]);
   }
 
   cached = Object.freeze(result.data);
