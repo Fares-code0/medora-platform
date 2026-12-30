@@ -50,6 +50,8 @@ export interface AppointmentCounts {
   readonly cancelled: number;
   readonly noShow: number;
   readonly started: number;
+  /** No-shows among `started`: one can be recorded earlier on the same day. */
+  readonly startedNoShow: number;
 }
 
 export type BucketCounts = AppointmentCounts & { readonly bucket: string };
@@ -88,7 +90,8 @@ function counts(window: AdminReportWindow): Prisma.Sql {
     count(*) FILTER (WHERE a.status = 'completed')::int AS completed,
     count(*) FILTER (WHERE a.status = 'cancelled')::int AS cancelled,
     count(*) FILTER (WHERE a.status = 'no-show')::int AS "noShow",
-    count(*) FILTER (WHERE a.starts_at < ${window.now})::int AS started`;
+    count(*) FILTER (WHERE a.starts_at < ${window.now})::int AS started,
+    count(*) FILTER (WHERE a.status = 'no-show' AND a.starts_at < ${window.now})::int AS "startedNoShow"`;
 }
 
 /** The appointments a report is about: one hospital's, or every one (`null`). */
@@ -200,7 +203,7 @@ export class AdminReportRepository {
 
   private byDepartment(hospitalId: string | null, window: AdminReportWindow): Prisma.Sql {
     return Prisma.sql`
-      SELECT d.name AS department, g.total, g.completed, g.cancelled, g."noShow", g.started,
+      SELECT d.name AS department, g.total, g.completed, g.cancelled, g."noShow", g.started, g."startedNoShow",
              count(*) OVER ()::int AS "totalItems"
         FROM (SELECT a.department_id, ${counts(window)}
                 FROM appointments a

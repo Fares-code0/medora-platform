@@ -21,7 +21,7 @@ export interface AdminReportAppointmentsView {
   readonly noShow: number;
   /** Those whose start time has passed: the denominator of `noShowRate`. */
   readonly started: number;
-  /** `noShow / started`, a fraction of 1; `null` when nothing has started. */
+  /** The no-shows among `started`, a fraction of 1; `null` when nothing has started. */
   readonly noShowRate: number | null;
 }
 

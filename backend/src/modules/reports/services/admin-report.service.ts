@@ -61,28 +61,29 @@ function usableZone(stored: string | null): string {
 
 /**
  * The same definition as `noShowRate7d` of `GET /admin/appointments/summary`:
- * of every appointment whose start has passed. `null`, not 0, without one.
+ * the no-shows among the appointments whose start has passed. `null`, not 0, without one.
  */
 function appointmentsView(counts: AppointmentCounts): AdminReportAppointmentsView {
-  const { total, completed, cancelled, noShow, started } = counts;
+  const { total, completed, cancelled, noShow, started, startedNoShow } = counts;
   return {
     total,
     completed,
     cancelled,
     noShow,
     started,
-    noShowRate: started === 0 ? null : Math.round((noShow / started) * 10_000) / 10_000,
+    noShowRate: started === 0 ? null : Math.round((startedNoShow / started) * 10_000) / 10_000,
   };
 }
 
 function sum(rows: readonly AppointmentCounts[]): AppointmentCounts {
-  const total = { total: 0, completed: 0, cancelled: 0, noShow: 0, started: 0 };
+  const total = { total: 0, completed: 0, cancelled: 0, noShow: 0, started: 0, startedNoShow: 0 };
   for (const row of rows) {
     total.total += row.total;
     total.completed += row.completed;
     total.cancelled += row.cancelled;
     total.noShow += row.noShow;
     total.started += row.started;
+    total.startedNoShow += row.startedNoShow;
   }
   return total;
 }

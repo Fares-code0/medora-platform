@@ -324,6 +324,28 @@ describe('GET /admin/reports/hospital', () => {
       rows.slice(0, 100).map(({ index }) => `Cap ${String(index).padStart(3, '0')}`),
     );
   });
+
+  it('leaves a no-show recorded before its start out of the rate, not out of the count', async () => {
+    const doctor = await doctorAt('ar-d4', 'Dr. Report Four', hospitalC);
+    const patient = patients[1] as PatientRecord;
+    await openRecord(patient, hospitalC, '2004-01-01T00:00:00Z');
+    const HOUR = 3_600_000;
+    const now = Date.now();
+    const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
+    await appointment(doctor, patient, at(1), 'NO_SHOW');
+    await appointment(doctor, patient, at(2), 'NO_SHOW');
+    const range = { from: at(-24).slice(0, 10), to: at(24).slice(0, 10) };
+
+    const none = await report<HospitalReport>(HOSPITAL, adminC.token, range);
+    expect(none.appointments).toMatchObject({ total: 2, noShow: 2, started: 0, noShowRate: null });
+
+    await appointment(doctor, patient, at(-1), 'NO_SHOW');
+    await appointment(doctor, patient, at(-2), 'COMPLETED');
+    const some = await report<HospitalReport>(HOSPITAL, adminC.token, range);
+    const expected = { total: 4, completed: 1, cancelled: 0, noShow: 3, started: 2, noShowRate: 0.5 };
+    expect(some.appointments).toEqual(expected);
+    expect(some.departments.items).toEqual([{ department: 'Cardiology', ...expected }]);
+  });
 });
 
 describe('GET /admin/reports/platform', () => {
