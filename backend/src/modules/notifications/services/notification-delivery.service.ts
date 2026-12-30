@@ -34,13 +34,18 @@
  * two instances cannot both send one email. `notification_deliveries`
  * carries `@@unique([notificationId, channel])`, which is the backstop —
  * there can only ever be one row per channel to claim.
+ *
+ * One row at a time: claim, send, record, then the next. A claim spends one
+ * of the row's five attempts, so a row the run never reaches must not be
+ * claimed: a batch claimed at once lost an attempt from every email in it
+ * when a slow relay used up the job's time.
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
-import { MAILER, type Mailer } from '../../../shared/mail';
+import { MAILER, type Mailer, SEND_LIMITS } from '../../../shared/mail';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 
 import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
@@ -88,7 +93,21 @@ const COLUMN_VALUE: Record<NotificationChannel, ChannelColumnValue> = {
   IN_APP: 'inApp',
 };
 
+/** The most rows one run takes, claimed one by one. */
 const BATCH = 50;
+/** `timeoutMs` of `notifications.delivery-run`. */
+export const DELIVERY_JOB_TIMEOUT_MS = 120_000;
+/**
+ * How long after its start a run may claim another row (85 s). The rest of the
+ * job's time is for the send in hand: 30 s, after which `SmtpMailer` gives up
+ * on a relay that has not taken the message, and 5 s to record the outcome.
+ *
+ * It does not cover the longest send. Once the relay has the message, its
+ * answer may take another 120 s, which is as long as the whole job. A send cut
+ * off there was tried, so it keeps its attempt; its row stays `sending` and is
+ * sent again after the lease, even if the relay had accepted it.
+ */
+export const DELIVERY_CLAIM_WINDOW_MS = DELIVERY_JOB_TIMEOUT_MS - SEND_LIMITS.beforeHandoverMs - 5_000;
 /** Held emails looked at per read by `releaseAfterQuietHours`. */
 const HELD_PAGE = 500;
 /** Why a held email is not sent to an account that was closed while it waited. */
@@ -125,17 +144,33 @@ export class NotificationDeliveryService {
     private readonly recipients: NotificationRecipientRepository,
   ) {}
 
-  async run(limit: number = BATCH): Promise<DeliveryRunResult> {
+  /**
+   * One delivery at a time until `limit`, an empty queue, `signal` (the job's
+   * timeout) or the end of the claim window. A row is tried at most once per
+   * run: otherwise the oldest failing email would be due again, its backoff
+   * over, before the emails behind it had been tried.
+   */
+  async run(
+    limit: number = BATCH,
+    signal?: AbortSignal,
+    claimWindowMs: number = DELIVERY_CLAIM_WINDOW_MS,
+  ): Promise<DeliveryRunResult> {
+    const claimUntil = Date.now() + claimWindowMs;
     await this.failExhaustedClaims();
     await this.releaseAfterQuietHours();
-    const claimed = await this.claim(limit);
 
+    const tried: string[] = [];
     let sent = 0;
     let failed = 0;
     let skipped = 0;
     let retried = 0;
 
-    for (const delivery of claimed) {
+    while (tried.length < limit && Date.now() < claimUntil && !isAborted(signal)) {
+      const delivery = await this.claimNext(tried);
+      // Aborted during the claim: the outcome of a send could not be recorded.
+      if (delivery === null || isAborted(signal)) break;
+      tried.push(delivery.id);
+
       const outcome = await this.deliver(delivery);
 
       if (outcome === 'sent') sent += 1;
@@ -144,7 +179,7 @@ export class NotificationDeliveryService {
       else skipped += 1;
     }
 
-    return { claimed: claimed.length, sent, failed, skipped, retried };
+    return { claimed: tried.length, sent, failed, skipped, retried };
   }
 
   /**
@@ -252,22 +287,23 @@ export class NotificationDeliveryService {
   }
 
   /**
-   * Claims pending rows and moves them out of `pending` in one
+   * Claims the next row that is due and moves it out of `pending` in one
    * statement, joining the notification and the recipient so the worker
-   * does not then issue two queries per row — the N+1 a per-delivery
-   * lookup would be.
+   * needs no further query to send it. `exclude` holds the rows this run
+   * already tried.
    *
    * Critical notices first, then the oldest. When quiet hours end, many held
    * emails become due together and are older than a critical result raised
    * now; by age alone it would wait for all of them.
    */
-  private async claim(limit: number): Promise<readonly ClaimedDelivery[]> {
-    return this.prisma.$queryRaw<ClaimedDelivery[]>`
+  private async claimNext(exclude: readonly string[]): Promise<ClaimedDelivery | null> {
+    const rows = await this.prisma.$queryRaw<ClaimedDelivery[]>`
       WITH claimed AS (
         SELECT d.id
         FROM notification_deliveries AS d
         JOIN notifications AS n ON n.id = d.notification_id
-        WHERE (
+        WHERE NOT (d.id = ANY(${[...exclude]}::uuid[]))
+          AND ((
             d.status = 'pending'
             AND d.error IS DISTINCT FROM ${QUIET_HOURS}
             AND (
@@ -285,10 +321,10 @@ export class NotificationDeliveryService {
             d.status = 'sending'
             AND d.last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
             AND d.attempts < ${DELIVERY_MAX_ATTEMPTS}
-          )
+          ))
         ORDER BY (n.priority = 'critical') DESC, d.created_at
         FOR UPDATE OF d SKIP LOCKED
-        LIMIT ${limit}
+        LIMIT 1
       ),
       taken AS (
         UPDATE notification_deliveries AS d
@@ -310,6 +346,8 @@ export class NotificationDeliveryService {
       JOIN notifications n ON n.id = taken.notification_id
       JOIN users u ON u.id = n.recipient_id
     `;
+
+    return rows[0] ?? null;
   }
 
   private async deliver(delivery: ClaimedDelivery): Promise<'sent' | 'failed' | 'skipped' | 'retry'> {
@@ -495,4 +533,9 @@ export class NotificationDeliveryService {
     }
     this.logger.warn({ deliveryId: delivery.id }, 'Delivery outcome dropped: the claim was superseded');
   }
+}
+
+/** A call, not a property read, so TypeScript does not carry the answer across an `await`. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }

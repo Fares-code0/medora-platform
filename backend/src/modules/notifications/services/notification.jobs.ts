@@ -43,7 +43,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import { everyMinutes, FREQUENT_RETRY, JobRegistry, type RetryPolicy } from '../../../shared/jobs';
 
-import { NotificationDeliveryService } from './notification-delivery.service';
+import { DELIVERY_JOB_TIMEOUT_MS, NotificationDeliveryService } from './notification-delivery.service';
 import { NotificationDispatchService } from './notification-dispatch.service';
 
 /**
@@ -88,9 +88,9 @@ export class NotificationJobs implements OnModuleInit {
       summary: 'Sends the pending per-channel deliveries (M19.5).',
       schedule: everyMinutes(1),
       retry: FREQUENT_RETRY,
-      timeoutMs: 120_000,
-      handler: async () => {
-        const result = await this.delivery.run();
+      timeoutMs: DELIVERY_JOB_TIMEOUT_MS,
+      handler: async ({ signal }) => {
+        const result = await this.delivery.run(undefined, signal);
 
         return {
           claimed: result.claimed,
