@@ -52,7 +52,17 @@ const pastDate = z
  * oracle over its contents.
  */
 export const patientListSchema = z.object({
-  q: z.string().trim().min(1).max(120).optional(),
+  /*
+   * Arabic digits (٠-٩, ۰-۹) are read as 0-9: records are kept in 0-9, and the
+   * kind of search (Patient ID, MRN, phone or name) is recognised by them.
+   */
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .transform((value) => value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf)))
+    .optional(),
   scope: z.enum(['name', 'id', 'phone', 'mrn']).optional(),
   status: z.enum(PATIENT_STATUS_VALUES).optional(),
   gender: z.enum(GENDER_VALUES).optional(),

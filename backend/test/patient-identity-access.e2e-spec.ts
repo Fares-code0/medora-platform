@@ -180,6 +180,8 @@ describe('the masked patient directory', () => {
       ['q', { q: PHONE }],
       ['q', { q: '+201007339152' }],
       ['q', { q: '1007339' }],
+      ['q', { q: '٩١٨٢٧٣-٦٤٥' }],
+      ['q', { q: '+٢٠١٠٠٧٣٣٩١٥٢' }],
       ['scope', { q: MRN, scope: 'mrn' }],
       ['scope', { q: '%', scope: 'mrn' }],
       ['scope', { q: PHONE, scope: 'phone' }],
