@@ -141,6 +141,18 @@ afterAll(async () => {
   await harness.close();
 }, 120_000);
 
+describe('a doctor’s own list, searched in Arabic digits', () => {
+  it.each([
+    ['Patient ID', `PT-T${TAG}٠`],
+    ['MRN', '٩١٨٢٧٣-٦٤٥٥'],
+    ['MRN, in Persian digits', '۹۱۸۲۷۳-۶۴۵۵'],
+    ['phone number', '+٢٠ ١٠٠ ٧٣٣ ٩١٥٢'],
+  ])('finds the doctor’s own patient by %s, and nobody for another hospital’s doctor', async (_label, q) => {
+    expect(await idsOf('doctorA', { q })).toEqual([here.publicId]);
+    expect(await idsOf('doctorB', { q })).toEqual([]);
+  });
+});
+
 describe('the masked patient directory', () => {
   describe.each(DIRECTORY_ROLES)('%s', (role) => {
     it('lists its own hospital, masked', async () => {
@@ -156,6 +168,7 @@ describe('the masked patient directory', () => {
     it.each([
       ['a whole name, in any letter case', NAME.toUpperCase()],
       ['its Patient ID, in any letter case', `pt-t${TAG}0`],
+      ['its Patient ID, with an Arabic digit', `PT-T${TAG}٠`],
     ])('finds a patient by %s, at its own hospital only', async (_label, q) => {
       expect(await idsOf(role, { q })).toEqual([here.publicId]);
       const csv = await csvOf(role, { q });
