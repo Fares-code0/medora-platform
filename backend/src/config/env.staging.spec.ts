@@ -109,6 +109,7 @@ describe('APP_ENV=staging (ADR-056)', () => {
     ['S3_ENDPOINT', { S3_ENDPOINT: 'https://127.0.0.1:9000' }, 'loopback'],
     ['AI_PROVIDER', { AI_PROVIDER: 'mock', AI_API_KEY: 'k' }, 'mock provider'],
     ['AI_API_KEY', { AI_PROVIDER: 'openai-compatible' }, 'required'],
+    ['RATE_LIMIT_ENABLED', { AI_PROVIDER: 'some-provider', AI_API_KEY: 'k' }, 'must be true in staging'],
     ['SMS_PROVIDER', { SMS_PROVIDER: 'fake' }, 'mock provider'],
     ['DATABASE_URL', { DATABASE_URL: 'postgresql://medora:medora-dev-secret@db:5432/medora' }, 'placeholder'],
   ])('refuses a staging-only unsafe %s (%#)', (variable, overrides, fragment) => {

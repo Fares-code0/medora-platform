@@ -378,6 +378,40 @@ describe('production hardening (RM M3.1)', () => {
     expect(loadEnv().APP_ENV).toBe('production');
   });
 
+  describe('an AI provider needs the rate limiter (#269)', () => {
+    const PROVIDER = { AI_PROVIDER: 'some-provider', AI_API_KEY: 'an-ai-key-value-7731' };
+    const READY = { ...PRODUCTION, S3_SECRET_ACCESS_KEY: 'a-real-production-key' };
+
+    it.each([undefined, 'false', '0'])('refuses a configured provider with RATE_LIMIT_ENABLED=%s', (value) => {
+      setEnv({ ...READY, ...PROVIDER, RATE_LIMIT_ENABLED: value });
+      const error = captureError();
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['RATE_LIMIT_ENABLED']);
+      expect(error.message).toContain('must be true in production when an AI provider is configured');
+      expect(error.message).not.toContain('an-ai-key-value-7731');
+    });
+
+    it('starts with the provider and the limiter', () => {
+      setEnv({ ...READY, ...PROVIDER, RATE_LIMIT_ENABLED: 'true' });
+      expect(loadEnv().RATE_LIMIT_ENABLED).toBe(true);
+    });
+
+    // Today's deployments: no provider, and the limiter waits for a verified proxy.
+    it.each([{}, { AI_PROVIDER: '', AI_API_KEY: '' }, { AI_PROVIDER: 'some-provider' }, { AI_API_KEY: 'k' }])(
+      'asks nothing of a deployment without a configured provider (%#)',
+      (ai) => {
+        setEnv({ ...READY, ...ai });
+        expect(new ConfigService(loadEnv()).isAiConfigured).toBe(false);
+      },
+    );
+
+    it('asks nothing of development or test', () => {
+      for (const APP_ENV of ['development', 'test']) {
+        setEnv({ APP_ENV, ...PROVIDER });
+        expect(loadEnv().RATE_LIMIT_ENABLED).toBe(false);
+      }
+    });
+  });
+
   it('applies none of these rules outside production', () => {
     // Development ships working defaults on purpose; the cost of that
     // convenience is that they must be impossible to deploy.
