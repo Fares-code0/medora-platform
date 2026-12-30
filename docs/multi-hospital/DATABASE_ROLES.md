@@ -485,7 +485,36 @@ inside a request reuses only that request's own signed context, for at most 300 
   ledger owner or the audit maintenance role (F-11, migration `20261205110000`). CREATE on `public` is
   revoked from PUBLIC.
 * PUBLIC executes no `app_rls` function; the roles with USAGE on `app_rls` do.
-* Superuser-only hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`,
-  once per database, as a superuser.
+* Hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`, once per
+  database and again after a restore. See "What `harden-database.sql` needs" below.
 * Maintenance — audit retention, partitions outside the window, re-encryption, backfills, key
   installation — runs under the owner or the audit maintenance role, never the runtime role.
+
+### What `harden-database.sql` needs (#488)
+
+Measured on PostgreSQL 19.0 and 16 with a database owner that has `CREATEROLE CREATEDB NOSUPERUSER`.
+**No provider has been selected, and none was tested.**
+
+| Statement | Needs | As a non-superuser database owner |
+|---|---|---|
+| `REVOKE TEMPORARY ON DATABASE … FROM PUBLIC` | database owner | works |
+| `REVOKE CREATE ON SCHEMA public FROM PUBLIC` | schema owner: the database owner on PostgreSQL 15+ | works (migration `20261205110000` already does it) |
+| `REVOKE EXECUTE` on `lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `lo_open` | the functions' owner, the bootstrap superuser: a **superuser** | **does nothing**: PostgreSQL answers with a WARNING, not an error |
+| `REVOKE EXECUTE` on `lo_import` (both) | as above | not needed: PUBLIC never holds it by default |
+| `database.harden` record | `INSERT` on the trail: the migration owner | works |
+
+Everything else needs no superuser: the 126 migrations (the four extensions are *trusted*) and the runtime
+role, audit-maintenance and context-key scripts all ran as that same role.
+
+The script reads the privileges back. If PUBLIC still holds any, it exits 3, names them and records
+`database.harden.incomplete`; `database.harden` means that nothing was left open. `preflight.sql` repeats
+the check as a warning. `backend/test/harden-database.e2e-spec.ts` covers both roles.
+
+**If the server gives no superuser.** Any SQL running as the runtime role can then create large objects.
+They sit outside Row-Level Security, and every request uses the same role, so content staged there is not
+separated by hospital. It gives no access to tenant tables. The application uses none, so
+`SELECT count(*) FROM pg_largeobject_metadata` must be 0 and can be monitored.
+
+Before a provider is chosen, run the script on a disposable database there, as the role the provider
+supports, and record the output in #488. If it exits 3, the owner decides: another provider, the provider
+applying the `REVOKE`s, or accepting the gap in writing with that monitor. **[OWNER]**

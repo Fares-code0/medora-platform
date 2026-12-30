@@ -20,10 +20,20 @@ async function run(error: unknown, before?: () => Promise<void> | void): Promise
 
 const known = (code: string): Error => new Prisma.PrismaClientKnownRequestError('x', { code, clientVersion: 'test' });
 
+/** A raw query's failure, shaped as Prisma 7 with adapter-pg reports it (database-connection-limit.e2e-spec.ts). */
+const rawFailure = (originalCode: string): Error =>
+  new Prisma.PrismaClientKnownRequestError('x', {
+    code: 'P2010',
+    clientVersion: 'test',
+    meta: { driverAdapterError: { name: 'DriverAdapterError', cause: { originalCode } } },
+  });
+
 describe('DatabaseBusyInterceptor (ADR-057)', () => {
   it.each([
     ['pool exhaustion', new Error('timeout exceeded when trying to connect')],
     ['P2028 transaction timeout', known('P2028')],
+    ['P2037 the server refused a connection (53300)', known('P2037')],
+    ['53300 from a raw query', rawFailure('53300')],
     ['P2034 write conflict / deadlock', known('P2034')],
   ])('maps %s to a retryable 503', async (_name, error) => {
     const out = (await run(error)) as HttpException & { code: string; retryAfterSeconds: number };
@@ -36,6 +46,8 @@ describe('DatabaseBusyInterceptor (ADR-057)', () => {
   it('leaves an unrelated database error alone (stays a 500 in the filter)', async () => {
     const e = known('P2002');
     expect(await run(e)).toBe(e);
+    const raw = rawFailure('42501');
+    expect(await run(raw)).toBe(raw);
     const d = new Error('Connection terminated unexpectedly');
     expect(await run(d)).toBe(d);
   });

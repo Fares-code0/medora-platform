@@ -51,6 +51,8 @@ const PLATFORM_SETTINGS = `${PREFIX}/platform-settings`;
 const originalQuery = pg.Client.prototype.query;
 let sent: string[] = [];
 let failing: string | null = null;
+/** Statements naming this table are refused as a server out of connections refuses a login. */
+let refusing: string | null = null;
 
 let doctor = '';
 let patient = '';
@@ -104,6 +106,17 @@ beforeAll(async () => {
     const [first, ...rest] = args;
     const text = textOf(first);
     sent.push(text);
+    if (refusing !== null && text.includes(refusing)) {
+      const refusal = Object.assign(new pg.DatabaseError('too many connections for role "x"', 0, 'error'), {
+        code: '53300',
+        severity: 'FATAL',
+      });
+      // pg's two calling conventions: `pg-pool` passes a callback.
+      const callback = args.at(-1);
+      if (typeof callback !== 'function') return Promise.reject(refusal);
+      process.nextTick(() => (callback as (error: Error) => void)(refusal));
+      return undefined;
+    }
     if (failing === null || !text.includes(failing)) {
       return (originalQuery as (...params: unknown[]) => unknown).apply(this, args);
     }
@@ -140,6 +153,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   failing = null;
+  refusing = null;
   await harness.prisma.platformSetting.update({ where: { key: 'general' }, data: { value: generalBefore } });
 });
 
@@ -187,6 +201,21 @@ describe('one statement answers the standing and the maintenance switch', () => 
     await harness.app.get(PermissionResolver).standingFor(userId, 'doctor');
     expect(sent.some((text) => text.includes('FROM doctors'))).toBe(true);
     expect(sent.some((text) => text.includes('platform_settings'))).toBe(false);
+  });
+});
+
+describe('a guard that gets no connection (53300, ADR-057)', () => {
+  it.each([
+    ['the session read', 'sessions'],
+    ["a doctor's standing", 'FROM doctors'],
+  ])('%s: a retryable 503, not a 500', async (_name, table) => {
+    refusing = table;
+    const refused = await get(BADGE, doctor);
+    expect(refused.status).toBe(503);
+    expect(refused.headers['retry-after']).toBe('2');
+    expect(errorBody(refused)).toMatchObject({ code: 'service_unavailable' });
+    refusing = null;
+    await get(BADGE, doctor).expect(200);
   });
 });
 
