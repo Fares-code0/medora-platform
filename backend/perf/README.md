@@ -160,18 +160,18 @@ The budgets say whether a run was fast enough; a slow runner misses them too. So
 profile the nightly runs a fixed older commit and the current one **on the same runner, in turn**,
 and reports how their p95 compare.
 
-**It is report-only.** A slowdown of 20% or more, or a comparison that is not valid, shows a warning
+**It is report-only.** A slowdown of 20% or more, or a comparison without a conclusion, shows a warning
 and the run stays as the budgets left it. Making the 20% rule fail a run needs the acceptance criteria
 of the pull request that added it, and the owner's explicit approval. A failed **security check** on
 either version does fail the run.
 
-| Budgets | Comparison  | Meaning                                     |
-| ------- | ----------- | ------------------------------------------- |
-| Met     | No slowdown | Healthy                                     |
-| Met     | Slowdown    | Medora got slower                           |
-| Missed  | Slowdown    | Medora probably got slower                  |
-| Missed  | No slowdown | No large slowdown found: look at the runner |
-| Any     | Not valid   | No conclusion; the summary gives the reason |
+| Budgets | Comparison    | Meaning                                      |
+| ------- | ------------- | -------------------------------------------- |
+| Met     | No slowdown   | Healthy                                      |
+| Met     | Slowdown      | Medora got slower                            |
+| Missed  | Slowdown      | Medora probably got slower                   |
+| Missed  | No slowdown   | No large slowdown found: look at the runner  |
+| Any     | No conclusion | **Not a pass.** The summary gives the reason |
 
 **The baseline** is the full commit SHA in [`compare/baseline.json`](compare/baseline.json). Nothing
 updates it: small slowdowns would each become the new normal. It changes only in an approved pull
@@ -196,11 +196,49 @@ keep up. It is **not** a forecast of a clinic's traffic, a capacity limit, or th
 slowdown that appears only near saturation can be missed: the `load` profile and its budgets remain
 the check for that.
 
-**The result** per metric (general reads, badge count) is the geometric mean of the 8 ratios of p95,
-current / baseline, with a 95% interval. The verdict takes the worse of the two metrics: from 1.10 a
-warning, from 1.20 a slowdown. A run with requests that were never sent, 1% or more failures, a
-missing pair or an unexpected request count is not valid, and is never repeated until it passes.
+**The result** per metric (general reads, badge count) is the **median** of the 8 ratios of p95,
+current / baseline, so a pair in which the runner stalled during one run cannot decide it. The second
+smallest and second largest ratio give a 93% interval. The verdict takes the worse of the two metrics:
+from 1.10 a warning, from 1.20 a slowdown.
+
+**A pair is unusable** if in either run requests were never sent, 1% or more failed, the request count
+is unexpected, or k6 gave no result. All 8 pairs are always measured, none is repeated, and every
+unusable one is listed. None is dropped either, because a slower Medora may be what spoiled it: the
+result is calculated as if the current version had been infinitely fast in those pairs, and again as if
+infinitely slow. If the two differ, there is **no conclusion**. With 4 or more unusable pairs there
+never is one. A usable pair whose ratio is 1.5 times away from the median is listed as disturbed, and
+counts like the others.
+
+**The pairs must agree.** A warning or slowdown is reported only if the 93% interval of a metric that
+reaches it is entirely above ×1. Otherwise there is no conclusion: on a busy runner, identical code
+once came out at ×1.25 with an interval from ×0.78 to ×1.47. The summary then says what it looks like.
+With 2 or more unusable pairs the interval has no lower end, so a slowdown can only be suspected.
+"No slowdown" does not say how small a slowdown the run could have seen; the interval does.
+
+**A slow runner or a slower Medora?** When a budget is missed, the summary also shows the badge p95 of
+the baseline in the comparison. In 48 runs up to 2026-12-27 it was 9.9 to 15.7 ms where the 50 ms badge
+budget was met and 15.5 to 25.8 ms where it was missed. That points to slow machines, but the ranges
+touch, so a value near 15.6 ms decides nothing. The number is for information only, and the run stays
+failed.
+
+The steps "Build" and "Generate the synthetic dataset" show the same before the load starts, because
+they are fixed work. Over 78 runs up to 2026-12-29, the badge budget was missed in 0 of 34 where the two
+together took 28 s or less, in 9 of 23 at 29 to 35 s, and in 20 of 21 at 36 s or more.
 
 **Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
 find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be
-found) and `self-busy` (two CPU-bound loops beside both; must find nothing).
+found) and `self-busy` (two CPU-bound loops beside both; must find nothing). On the slowest runners
+`self-busy` cannot send its 65 requests/s, so it ends without a conclusion.
+
+**How small a slowdown it finds.** Calculated, not measured: the pairs of 34 same-version runs, each
+used in both directions, with one side multiplied by a known factor.
+
+| Real slowdown | No slowdown | No conclusion | Warning | Slowdown |
+| ------------: | ----------: | ------------: | ------: | -------: |
+|          none |          64 |             3 |       1 |        0 |
+|           10% |          19 |            10 |      37 |        2 |
+|           20% |           1 |             4 |      16 |       47 |
+|           25% |           0 |             2 |       2 |       64 |
+|           40% |           0 |             0 |       0 |       68 |
+
+So a false _warning_ is possible, and a slowdown of 10% can go unseen.
