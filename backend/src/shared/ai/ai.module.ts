@@ -3,7 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '../../config';
 import { AiGatewayMetrics, MetricsKernelModule } from '../metrics';
 
-import { AI_GATEWAY, type AiGatewayPort } from './ai-gateway.types';
+import { AI_GATEWAY, type AiGatewayAdapter, type AiGatewayPort } from './ai-gateway.types';
 import { AiTranscriptLog } from './ai-transcript.log';
 import { AI_GATEWAY_INNER, ResilientAiGateway } from './resilient-ai-gateway';
 import { UnconfiguredAiGateway } from './unconfigured-ai-gateway';
@@ -30,7 +30,7 @@ import { UnconfiguredAiGateway } from './unconfigured-ai-gateway';
     {
       provide: AI_GATEWAY,
       inject: [AI_GATEWAY_INNER, ConfigService, AiGatewayMetrics],
-      useFactory: (inner: AiGatewayPort, config: ConfigService, metrics: AiGatewayMetrics): AiGatewayPort =>
+      useFactory: (inner: AiGatewayAdapter, config: ConfigService, metrics: AiGatewayMetrics): AiGatewayPort =>
         new ResilientAiGateway(inner, config.aiGatewayResilience, metrics),
     },
     AiTranscriptLog,

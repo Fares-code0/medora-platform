@@ -296,3 +296,27 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
     expect(offenders.map((file) => file.path)).toEqual([]);
   });
 });
+
+describe('ADR-064 D2 — no tool can run', () => {
+  const shipped = sourceFilesUnder(SRC);
+
+  it('nothing outside shared/ai runs an agent step or asks for a structured answer', () => {
+    // The port carries tool requests (#497); the registry and the loop that
+    // would act on them (#141) wait for D2. The commit that adds them changes
+    // this test on purpose.
+    const callers = shipped.filter(
+      (file) => !file.path.startsWith('shared/ai/') && /\b(?:runAgentStep|generateStructured)\b/.test(file.text),
+    );
+    expect(callers.map((file) => file.path)).toEqual([]);
+  });
+
+  it('nothing turns tool calls on', () => {
+    const mentions = shipped.flatMap((file) =>
+      [...file.text.matchAll(/\btoolCalls\b\s*(?::|=(?!=))\s*(\w+)/g)].map((match) => `${file.path}: ${match[1] ?? ''}`),
+    );
+    expect(mentions).toEqual([]);
+    // The control: the switch those requests are refused by is still there.
+    const gateway = shipped.find((file) => file.path === 'shared/ai/resilient-ai-gateway.ts');
+    expect(gateway?.text).toContain('this.options.toolCalls !== true');
+  });
+});
