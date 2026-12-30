@@ -10425,6 +10425,33 @@
       ],
       "type": "object"
     },
+    "SignInEnrolment": {
+      "additionalProperties": false,
+      "properties": {
+        "enrolmentToken": {
+          "type": "string"
+        },
+        "otpauthUrl": {
+          "type": "string"
+        },
+        "recoveryCodes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enrolmentToken",
+        "otpauthUrl",
+        "recoveryCodes",
+        "secret"
+      ],
+      "type": "object"
+    },
     "SliceView": {
       "additionalProperties": false,
       "properties": {
@@ -11100,11 +11127,30 @@
       ],
       "type": "object"
     },
+    "TwoFactorEnrolmentWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "daysRemaining": {
+          "type": "number"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "daysRemaining",
+        "deadline"
+      ],
+      "type": "object"
+    },
     "TwoFactorStatus": {
       "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "enrolment": {
+          "$ref": "#/components/schemas/TwoFactorEnrolmentWindow"
         },
         "recoveryCodesRemaining": {
           "type": "number"
@@ -13710,6 +13756,9 @@
         "type": "object"
       }
     },
+    "Auth_enableTwoFactor": {
+      "kind": "empty"
+    },
     "Auth_forgotPassword": {
       "kind": "json",
       "schema": {
@@ -13791,6 +13840,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/CurrentSessionUserPayload"
+      }
+    },
+    "Auth_setUpTwoFactor": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/SignInEnrolment"
       }
     },
     "Auth_signIn": {

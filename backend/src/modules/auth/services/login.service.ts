@@ -19,6 +19,7 @@ import { OtpChallengeService } from './otp-challenge.service';
 import { PasswordService } from './password.service';
 import { PermissionService } from './permission.service';
 import { SessionService } from './session.service';
+import { StaffTwoFactorPolicy } from './staff-two-factor.policy';
 import { runAsSystem } from '../../../shared/database';
 
 /**
@@ -117,6 +118,7 @@ export class LoginService {
     private readonly otp: OtpChallengeService,
     private readonly policy: PolicyService,
     private readonly lockout: CredentialLockoutService,
+    private readonly staffTwoFactor: StaffTwoFactorPolicy,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -145,7 +147,15 @@ export class LoginService {
     return runAsSystem(() => this.loginAsSystem(input, context));
   }
 
-  private async loginAsSystem(input: LoginInput, context: RequestContext = {}): Promise<LoginOutcome> {
+  /**
+   * Everything up to and including "this is the account holder, and the
+   * account may sign in". Shared with `SignInEnrolmentService`, so enrolling
+   * without a session costs exactly what signing in does.
+   */
+  async provePassword(
+    input: Pick<LoginInput, 'email' | 'password'>,
+    context: RequestContext = {},
+  ): Promise<UserWithCredentials> {
     const email = input.email.trim();
     const user = await this.identity.findByEmail(email);
 
@@ -184,6 +194,12 @@ export class LoginService {
     }
 
     await this.assertMaySignIn(user, context, email);
+    return user;
+  }
+
+  private async loginAsSystem(input: LoginInput, context: RequestContext = {}): Promise<LoginOutcome> {
+    const email = input.email.trim();
+    const user = await this.provePassword(input, context);
 
     // A successful password check clears the counter (on success only;
     // see `CredentialLockoutService.clear`) — when the password is the
@@ -212,6 +228,14 @@ export class LoginService {
         message: 'This account requires two-factor authentication. Contact your administrator.',
         code: 'two_factor_required',
       });
+    }
+
+    // OD-004: a staff account whose grace period has ended (#404). Asked
+    // before the platform-wide switch because this refusal has a way out:
+    // `POST /auth/2fa/setup` lets the account enrol, and nothing else.
+    if (this.staffTwoFactor.isOverdue(user)) {
+      await this.fail(email, user.id, 'two_factor_required', context);
+      throw twoFactorOverdue();
     }
 
     // The platform-wide policy meets the same wall the administrator
@@ -421,16 +445,19 @@ export class LoginService {
  * compromising — and the next role to hold those capabilities should be
  * added here rather than discovered to have been exempt.
  *
- * Doctors are deliberately not on it. ADR-035 §7 has MFA "strongly
- * recommended" for clinicians rather than required, and turning it on
- * for every existing doctor account at once would lock out every
- * clinician who has not enrolled — a platform-wide outage delivered as a
- * security improvement. The global `twoFactorRequired` policy flag is
- * the supported way to raise the floor for everyone, and an
- * administrator can already turn it on.
+ * Other staff are not on it because they get a grace period first
+ * (OD-004): `StaffTwoFactorPolicy` is their rule. An administrator has none.
  */
 function isPrivilegedRole(roleCode: string): boolean {
   return roleCode === 'admin';
+}
+
+/** 403 for staff past the OD-004 deadline, at sign-in and at refresh alike. */
+export function twoFactorOverdue(): AppException {
+  return new AppException(HttpStatus.FORBIDDEN, {
+    message: 'Set up two-factor authentication to continue using this account.',
+    code: 'two_factor_required',
+  });
 }
 
 /**

@@ -10485,6 +10485,33 @@
         ],
         "type": "object"
       },
+      "SignInEnrolment": {
+        "additionalProperties": false,
+        "properties": {
+          "enrolmentToken": {
+            "type": "string"
+          },
+          "otpauthUrl": {
+            "type": "string"
+          },
+          "recoveryCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrolmentToken",
+          "otpauthUrl",
+          "recoveryCodes",
+          "secret"
+        ],
+        "type": "object"
+      },
       "SliceView": {
         "additionalProperties": false,
         "properties": {
@@ -11160,11 +11187,30 @@
         ],
         "type": "object"
       },
+      "TwoFactorEnrolmentWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "daysRemaining": {
+            "type": "number"
+          },
+          "deadline": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "daysRemaining",
+          "deadline"
+        ],
+        "type": "object"
+      },
       "TwoFactorStatus": {
         "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "enrolment": {
+            "$ref": "#/components/schemas/TwoFactorEnrolmentWindow"
           },
           "recoveryCodesRemaining": {
             "type": "number"
@@ -21249,6 +21295,134 @@
             "logs.export"
           ],
           "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/auth/2fa/enable": {
+      "post": {
+        "operationId": "Auth_enableTwoFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "maxLength": 6,
+                    "minLength": 6,
+                    "pattern": "^\\d+$",
+                    "type": "string"
+                  },
+                  "enrolmentToken": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "enrolmentToken",
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Success, with no response body."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [],
+          "public": true,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/auth/2fa/setup": {
+      "post": {
+        "operationId": "Auth_setUpTwoFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "format": "email",
+                    "minLength": 1,
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                    "type": "string"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SignInEnrolment"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [],
+          "public": true,
           "roles": []
         }
       }
@@ -49129,14 +49303,14 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 389,
-    "withAnyRequestSchema": 234,
+    "operations": 391,
+    "withAnyRequestSchema": 236,
     "withoutRequestSchema": 155,
     "withQuery": 73,
     "withQuerySchema": 70,
     "withQueryWithoutSchema": 3,
-    "withRequestBody": 164,
-    "withRequestBodySchema": 164,
+    "withRequestBody": 166,
+    "withRequestBodySchema": 166,
     "withRequestBodyWithoutSchema": 0
   }
 }

@@ -386,6 +386,20 @@ export const envSchema = z.object({
   // backend that defaults differently would silently change the policy
   // an administrator already sees in the panel.
   SECURITY_TWO_FACTOR_REQUIRED: booleanish.default(false),
+  /**
+   * The announced date two-factor becomes mandatory for staff (OD-004, #404).
+   * A full instant with its offset, so it cannot mean different days in
+   * different places. Unset (or empty) means not announced: nothing changes.
+   * Anything else refuses to boot rather than silently not enforcing.
+   */
+  SECURITY_STAFF_TWO_FACTOR_START: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .datetime({ offset: true, message: 'Expected a date and time with an offset, e.g. 2030-01-31T00:00:00Z' })
+      .transform((value) => new Date(value))
+      .optional(),
+  ),
   SECURITY_PASSWORD_EXPIRY_DAYS: positiveInt.default(180),
   SECURITY_SESSION_TIMEOUT_MINUTES: positiveInt.default(60),
   SECURITY_LOGIN_ATTEMPT_LIMIT: positiveInt.default(5),

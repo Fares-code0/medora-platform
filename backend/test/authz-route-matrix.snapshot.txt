@@ -262,6 +262,8 @@ POST /api/v1/appointments/:appointmentId/reschedule                       .DR...
 POST /api/v1/appointments/reschedule-requests/:requestId/approve          .DR....  can:appointments.manageOwn
 POST /api/v1/appointments/reschedule-requests/:requestId/reject           .DR....  can:appointments.manageOwn
 POST /api/v1/audit-events/export                                          A......  can:logs.export
+POST /api/v1/auth/2fa/enable                                              ADRLPTN  public
+POST /api/v1/auth/2fa/setup                                               ADRLPTN  public
 POST /api/v1/auth/admin-invitations                                       A......  can:roles.manage
 POST /api/v1/auth/admin-invitations/accept                                ADRLPTN  public
 POST /api/v1/auth/admin-invitations/activate                              ADRLPTN  public

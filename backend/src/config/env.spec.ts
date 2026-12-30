@@ -93,6 +93,22 @@ describe('loadEnv (RM M3.1)', () => {
     expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(true);
   });
 
+  it('has no staff two-factor start date until one is set, and refuses an unclear one (#404)', () => {
+    for (const value of [undefined, '']) {
+      resetEnvForTesting();
+      setEnv({ SECURITY_STAFF_TWO_FACTOR_START: value });
+      expect(loadEnv().SECURITY_STAFF_TWO_FACTOR_START).toBeUndefined();
+    }
+    resetEnvForTesting();
+    setEnv({ SECURITY_STAFF_TWO_FACTOR_START: '2030-01-31T00:00:00+02:00' });
+    expect(loadEnv().SECURITY_STAFF_TWO_FACTOR_START).toEqual(new Date('2030-01-30T22:00:00Z'));
+    for (const value of ['2030-01-31', '2030-01-31T00:00:00', 'soon', 'false', '0']) {
+      resetEnvForTesting();
+      setEnv({ SECURITY_STAFF_TWO_FACTOR_START: value });
+      expect(() => loadEnv(), value).toThrow(/SECURITY_STAFF_TWO_FACTOR_START/);
+    }
+  });
+
   it('names the missing variable in the error message', () => {
     setEnv({ DATABASE_URL: undefined });
 

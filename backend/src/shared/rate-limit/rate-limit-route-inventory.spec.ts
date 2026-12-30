@@ -81,6 +81,8 @@ const EXPECTED_LIMITED: Readonly<Record<string, readonly RateLimitBucket[]>> = {
   'POST /auth/otp/verify': ['auth'],
   'POST /auth/otp/recovery': ['auth'],
   'POST /auth/otp/resend': ['auth'],
+  'POST /auth/2fa/setup': ['auth'],
+  'POST /auth/2fa/enable': ['auth'],
   'POST /auth/forgot-password': ['auth'],
   'POST /auth/reset-password': ['auth'],
   'POST /auth/verify-email': ['auth'],

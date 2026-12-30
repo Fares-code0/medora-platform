@@ -114,6 +114,9 @@ const PUBLIC_ROUTES = new Set<string>([
   // Owner decision R1: a recovery code against the same pending challenge.
   'POST /api/v1/auth/otp/recovery',
   'POST /api/v1/auth/otp/resend',
+  // OD-004: enrolment for staff past the grace period, who have no session.
+  'POST /api/v1/auth/2fa/setup',
+  'POST /api/v1/auth/2fa/enable',
   'POST /api/v1/auth/refresh',
   'POST /api/v1/auth/forgot-password',
   'POST /api/v1/auth/reset-password',

@@ -7,9 +7,10 @@ import { UserStatus } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
 import { AccessTokenService } from './access-token.service';
-import type { AuthenticatedPayload, RequestContext } from './login.service';
+import { type AuthenticatedPayload, type RequestContext, twoFactorOverdue } from './login.service';
 import { PermissionService } from './permission.service';
 import { type RefreshOutcome, SessionService } from './session.service';
+import { StaffTwoFactorPolicy } from './staff-two-factor.policy';
 import { runAsSystem, runWithTenantContext } from '../../../shared/database';
 
 /**
@@ -62,6 +63,7 @@ export class RefreshService {
     private readonly identity: IdentityRepository,
     private readonly permissions: PermissionService,
     private readonly accessTokens: AccessTokenService,
+    private readonly staffTwoFactor: StaffTwoFactorPolicy,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
@@ -100,13 +102,13 @@ export class RefreshService {
         throw expiredSession();
 
       case 'rotated':
-        return this.issue(outcome, outcome.refreshToken, outcome.ttlSeconds);
+        return this.issue(outcome, outcome.refreshToken, outcome.ttlSeconds, context);
 
       case 'grace': {
         // Not rotated again and `expires_at` not slid: the retry receives
         // exactly the token the rotation issued, which is still the
         // session's current one, so every caller converges on one token.
-        const result = await this.issue(outcome, outcome.refreshToken, outcome.ttlSeconds);
+        const result = await this.issue(outcome, outcome.refreshToken, outcome.ttlSeconds, context);
 
         // `info`, not `warning`: this is the expected shape of a lost
         // response, a second tab or a concurrent refresh. It is audited so
@@ -134,6 +136,7 @@ export class RefreshService {
     live: { readonly sessionId: string; readonly userId: string },
     refreshToken: string,
     ttlSeconds: number,
+    context: RequestContext,
   ): Promise<{ payload: AuthenticatedPayload; refreshToken: string; ttlSeconds: number }> {
     const user = await this.identity.findById(live.userId);
     // The account was deleted, suspended, locked or deactivated between
@@ -159,6 +162,25 @@ export class RefreshService {
     if (await this.permissions.isTerminated(user.id, user.role.code)) {
       await this.sessions.revoke(live.sessionId);
       throw expiredSession();
+    }
+
+    // OD-004 (#404): a session opened during the grace period ends with it.
+    // 403 and not the 401 above, because the account is fine and the user has
+    // something to do. System actor for the reason `reportReplay` gives.
+    if (this.staffTwoFactor.isOverdue(user)) {
+      await this.sessions.revoke(live.sessionId);
+      await this.audit.record({
+        action: 'auth.refresh_refused_two_factor',
+        actor: {
+          userId: null,
+          role: null,
+          ...(context.ipAddress === undefined ? {} : { ipAddress: context.ipAddress }),
+        },
+        entityType: 'session',
+        entityId: live.sessionId,
+        metadata: { userId: user.id, reason: 'two_factor_required' },
+      });
+      throw twoFactorOverdue();
     }
 
     const permissions = await this.permissions.resolve(user.id, user.roleId, user.role.code);

@@ -153,6 +153,7 @@ beforeEach(() => {
     lockScreen,
     lockout,
     {} as never,
+    { isInForceFor: () => false } as never,
     audit,
     activity,
   );

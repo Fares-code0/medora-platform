@@ -29,7 +29,7 @@ The per-account controls stop one account being guessed. The per-client limit is
 one client trying **many** accounts (credential stuffing), spamming registration, or cycling
 OTP codes across challenges. It covers, as one shared allowance per client address:
 
-`POST /auth/register`, `/auth/login`, `/auth/otp/verify`, `/auth/otp/recovery`, `/auth/otp/resend`,
+`POST /auth/register`, `/auth/login`, `/auth/otp/verify`, `/auth/otp/recovery`, `/auth/otp/resend`, `/auth/2fa/setup`, `/auth/2fa/enable`,
 `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`,
 `/auth/verification/resend`, `/auth/admin-invitations/accept`, `/auth/admin-invitations/activate`,
 and (authenticated, but still counted per address, before authentication) `POST /me/patient-link/code`.
