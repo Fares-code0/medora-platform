@@ -138,6 +138,27 @@ export class AuthMailService {
   }
 
   /**
+   * Two-factor was turned on without a session (OD-004, #404). No link and no
+   * secret, like the message above, and for the same reason: an unexpected one
+   * means that someone else holds the password.
+   */
+  sendTwoFactorEnabledAtSignIn(to: string, displayName: string, enabledAt: Date): Promise<void> {
+    return this.mailer.send({
+      to,
+      subject: 'Two-factor authentication was turned on for your Medora account',
+      text: [
+        `Hello ${displayName},`,
+        '',
+        `Two-factor authentication was turned on for your Medora account at ${enabledAt.toISOString()}.`,
+        'Signing in now needs your password and a code from the authenticator app',
+        'that was set up.',
+        '',
+        'If this was not you, contact your administrator immediately.',
+      ].join('\n'),
+    });
+  }
+
+  /**
    * `URL` rather than string concatenation, so a base with or without a
    * trailing slash produces the same link and the token is percent-
    * encoded. The token is base64url and needs no escaping today; relying

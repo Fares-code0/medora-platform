@@ -4,7 +4,9 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ConfigService } from '../src/config';
+import { ConfigService, PolicyService } from '../src/config';
+import { AuthMailService } from '../src/modules/auth/services/auth-mail.service';
+import { SessionService } from '../src/modules/auth/services/session.service';
 import { StaffTwoFactorPolicy } from '../src/modules/auth/services/staff-two-factor.policy';
 import {
   type AuthHarness,
@@ -17,11 +19,12 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { createGate, waitUntil } from './support/barrier';
 import { as, PASSWORD, seedAdminToken } from './support/hospital-admin-fixture';
 
 /**
  * OD-004 / #404: two-factor is mandatory for every non-patient role, 14 days
- * after the start date or the account's creation, whichever is later.
+ * after the start date or the account's activation, whichever is later.
  *
  * `NOW` is the deadline of an old account under the default `start`. Only
  * `Date` is faked, and only by a second or so around the real time, so the
@@ -75,21 +78,21 @@ interface Status {
   enrolment?: { deadline: string; daysRemaining: number };
 }
 
-async function account(local: string, role = 'doctor', createdAt = NOW - 400 * DAY): Promise<string> {
+async function account(local: string, role = 'doctor', createdAt = NOW - 400 * DAY, verifiedAt = createdAt): Promise<string> {
   const email = testEmail(local);
   const body = role === 'patient' ? patientRegistrationBody({ email }) : registrationBody({ email });
   await post('/auth/register', body).expect(201);
   await markVerified(harness.prisma, email);
   const { id: roleId } = await harness.prisma.role.findUniqueOrThrow({ where: { code: role } });
-  await harness.prisma.user.update({ where: { email }, data: { roleId, createdAt: new Date(createdAt) } });
+  await harness.prisma.user.update({ where: { email }, data: { roleId, createdAt: new Date(createdAt), emailVerifiedAt: new Date(verifiedAt) } });
   return email;
 }
 
 const userOf = (email: string) => harness.prisma.user.findUniqueOrThrow({ where: { email } });
 const liveSessions = (email: string) =>
   harness.prisma.session.count({ where: { user: { email }, revokedAt: null } });
-const refusals = (email: string) =>
-  harness.prisma.loginEvent.count({ where: { attemptedEmail: email, result: 'FAILED', failureCode: 'two_factor_required' } });
+const refusals = (email: string, failureCode = 'two_factor_required') =>
+  harness.prisma.loginEvent.count({ where: { attemptedEmail: email, result: 'FAILED', failureCode } });
 const statusOf = async (token: string) =>
   dataOf<Status>(await request(harness.server).get(`${V1}/me/2fa`).set(as(token)).expect(200));
 
@@ -114,7 +117,10 @@ beforeEach(async () => {
   startAt(null);
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 afterAll(async () => {
   await harness.reset();
@@ -157,8 +163,9 @@ describe('the 14-day boundary', () => {
     }
   });
 
-  it('created after the start: measured from the creation of the account', async () => {
-    const email = await account('newcomer', 'doctor', NOW - 14 * DAY);
+  it('activated after the start: measured from the verification of the address, not from creation', async () => {
+    // Verified on day 15, so already "overdue" if counted from creation.
+    const email = await account('newcomer', 'doctor', NOW - 29 * DAY, NOW - 14 * DAY);
     startAt(NOW - 60 * DAY);
     clock(NOW - 1_000);
     await signIn(email).expect(200);
@@ -175,6 +182,26 @@ describe('the 14-day boundary', () => {
     const row = await harness.prisma.auditEvent.findFirstOrThrow({ where: { target: `session:${session.id}`, eventType: 'auth.refresh_refused_two_factor' } });
     expect(row.actorId).toBeNull();
     expect(row.payload).toMatchObject({ userId: (await userOf(email)).id });
+  });
+
+  it('two refreshes at once end the session once, and one of them reports it', async () => {
+    const email = await account('amelia');
+    const cookie = cookieOf(await signIn(email).expect(200));
+    const session = await harness.prisma.session.findFirstOrThrow({ where: { user: { email } } });
+    startAt(NOW - 30 * DAY);
+    const sessions = harness.app.get(SessionService);
+    const revoke = sessions.revoke.bind(sessions);
+    const gate = createGate();
+    vi.spyOn(sessions, 'revoke').mockImplementation(async (id) => {
+      await gate.arrive();
+      return revoke(id);
+    });
+    const both = Promise.all([refresh(cookie), refresh(cookie)]);
+    await waitUntil(() => (gate.arrivals() === 2 ? true : undefined), 'both refreshes');
+    gate.open();
+    expect((await both).map(answer)).toEqual([[403, 'two_factor_required'], [403, 'two_factor_required']]);
+    const rows = await harness.prisma.auditEvent.findMany({ where: { target: `session:${session.id}` } });
+    expect(rows.filter((row) => row.eventType === 'auth.refresh_refused_two_factor')).toHaveLength(1);
   });
 });
 
@@ -200,6 +227,18 @@ describe('who it does not reach', () => {
     await post('/me/2fa/disable', { password: PASSWORD }, as(token)).expect(204);
   });
 
+  it('an administrator already signed in without a factor: refresh as before, and no countdown', async () => {
+    const email = await account('root');
+    const cookie = cookieOf(await signIn(email).expect(200));
+    const { id: roleId } = await harness.prisma.role.findUniqueOrThrow({ where: { code: 'admin' } });
+    await harness.prisma.user.update({ where: { email }, data: { roleId } });
+    // The database ends sessions on a role change; this case is about one that is open.
+    await harness.prisma.session.updateMany({ where: { user: { email } }, data: { revokedAt: null } });
+    startAt(NOW - 100 * DAY);
+    const refreshed = await refresh(cookie).expect(200);
+    expect(await statusOf(dataOf<{ accessToken: string }>(refreshed).accessToken)).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+  });
+
   it('an administrator without a factor keeps the stricter rule: no grace, no self-enrolment', async () => {
     const email = await account('root', 'admin', NOW);
     for (const start of [null, NOW + 5 * DAY, NOW - 100 * DAY]) {
@@ -208,7 +247,9 @@ describe('who it does not reach', () => {
       expect(answer(refused)).toEqual([403, 'two_factor_required']);
       expect(errorBody(refused).message).toMatch(/Contact your administrator/);
     }
+    const before = await refusals(email);
     expect(answer(await setup(email))).toEqual([403, 'two_factor_required']);
+    expect(await refusals(email)).toBe(before + 1);
     expect((await harness.prisma.userCredential.findFirstOrThrow({ where: { user: { email } } })).totpSecretEnc).toBeNull();
   });
 });
@@ -234,10 +275,10 @@ describe('the deadline cannot be moved', () => {
 
     const again = dataOf<{ accessToken: string }>(await signIn(email, NEW_PASSWORD).expect(200)).accessToken;
     expect((await statusOf(again)).enrolment).toEqual({ deadline, daysRemaining: 4 });
-    expect((await userOf(email)).createdAt).toEqual(new Date(created));
+    expect((await userOf(email)).emailVerifiedAt).toEqual(new Date(created));
   }, 60_000);
 
-  it('a patient account made staff is measured from its creation, never later', async () => {
+  it('a patient account made staff is measured from its activation, never later', async () => {
     const email = await account('sara', 'patient');
     startAt(NOW - 30 * DAY);
     await signIn(email).expect(200);
@@ -305,6 +346,8 @@ describe('enrolling after the deadline', () => {
     const email = await account('amelia');
     startAt(NOW - 13 * DAY);
     expect(answer(await setup(email))).toEqual([409, 'conflict']);
+    // The password was right, so the refusal is in the sign-in history.
+    expect(await refusals(email, 'enrolment_not_applicable')).toBe(1);
 
     startAt(NOW - 30 * DAY);
     const wrong = await setup(email, 'Wrong123!');
@@ -347,6 +390,129 @@ describe('enrolling after the deadline', () => {
 
     await harness.prisma.userCredential.updateMany({ where: { user: { email } }, data: { passwordHash: 'changed' } });
     expect(answer(await enable(current))).toEqual([401, 'token_invalid']);
+    expect((await userOf(email)).twoFactorEnabled).toBe(false);
+  });
+});
+
+describe('the notice to the account holder', () => {
+  const enrol = async (email: string) => {
+    startAt(NOW - 30 * DAY);
+    const { enrolmentToken, secret } = dataOf<Enrolment>(await setup(email).expect(200));
+    harness.sink.clear();
+    await post('/auth/2fa/enable', { enrolmentToken, code: codeFor(secret) }).expect(204);
+    return secret;
+  };
+
+  it('is sent after enrolling without a session, and carries no secret', async () => {
+    const email = await account('amelia');
+    const secret = await enrol(email);
+    const mail = await waitUntil(() => harness.sink.lastTo(email), 'the notice');
+    expect(mail.raw).toMatch(/Two-factor authentication was turned on/);
+    expect(mail.raw).not.toContain(secret);
+  });
+
+  it.each([
+    ['never answers', () => new Promise<void>(() => undefined)],
+    ['fails', () => Promise.reject(new Error('relay'))],
+  ])('does not hold up or fail the enrolment when the relay %s', async (_, relay) => {
+    const email = await account('amelia');
+    const send = vi.spyOn(harness.app.get(AuthMailService), 'sendTwoFactorEnabledAtSignIn').mockImplementation(relay);
+    await enrol(email);
+    expect(send).toHaveBeenCalledOnce();
+    expect((await userOf(email)).twoFactorEnabled).toBe(true);
+  });
+});
+
+describe('with "two-factor required for everyone" switched on', () => {
+  it('staff still in the grace period can enrol, because sign-in refuses them', async () => {
+    const email = await account('amelia');
+    startAt(NOW);
+    harness.policy.overrides = { twoFactorRequired: true };
+    await expectRefused(email);
+    const { enrolmentToken, secret } = dataOf<Enrolment>(await setup(email).expect(200));
+    await post('/auth/2fa/enable', { enrolmentToken, code: codeFor(secret) }).expect(204);
+    expect(dataOf<{ requiresOtp: boolean }>(await signIn(email).expect(200)).requiresOtp).toBe(true);
+  });
+
+  it('a patient is refused both, as before', async () => {
+    const email = await account('sara', 'patient');
+    startAt(NOW);
+    harness.policy.overrides = { twoFactorRequired: true };
+    const refused = await signIn(email);
+    expect(answer(refused)).toEqual([403, 'two_factor_required']);
+    expect(errorBody(refused).message).toMatch(/Contact your administrator/);
+    expect(answer(await setup(email))).toEqual([409, 'conflict']);
+  });
+
+  it('a switch that cannot be read answers 503, as at sign-in, and stores nothing', async () => {
+    const email = await account('amelia');
+    startAt(NOW);
+    vi.spyOn(harness.app.get(PolicyService), 'twoFactorRequirement').mockRejectedValue(new Error('unreadable'));
+    expect(answer(await setup(email))).toEqual([503, 'service_unavailable']);
+    expect((await harness.prisma.userCredential.findFirstOrThrow({ where: { user: { email } } })).totpSecretEnc).toBeNull();
+  });
+});
+
+/**
+ * `/me/2fa` against itself. `whileLocked` holds the account's rows, starts the
+ * request, waits until PostgreSQL reports it blocked, applies what the other
+ * request would have committed, and lets go.
+ */
+describe('enrolling with a session, twice at once', () => {
+  async function whileLocked(
+    userId: string,
+    start: () => request.Test,
+    change: (tx: Parameters<Parameters<typeof harness.prisma.$transaction>[0]>[0]) => Promise<unknown>,
+  ) {
+    let pending!: Promise<request.Response>;
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${userId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        const [me] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        pending = Promise.resolve(start());
+        await waitUntil(async () => {
+          const [row] = await harness.prisma.$queryRaw<{ blocked: number }[]>`
+            SELECT count(*)::int AS blocked FROM pg_stat_activity
+             WHERE ${me?.pid ?? 0}::int = ANY(pg_blocking_pids(pid))`;
+          return (row?.blocked ?? 0) > 0 ? true : undefined;
+        }, 'the request to block');
+        await change(tx);
+      },
+      { timeout: 20_000 },
+    );
+    return pending;
+  }
+
+  const begin = async () => {
+    const email = await account('amelia');
+    const token = dataOf<{ accessToken: string }>(await signIn(email).expect(200)).accessToken;
+    const setupMine = () => post('/me/2fa/setup', { password: PASSWORD }, as(token));
+    const { secret } = dataOf<{ secret: string }>(await setupMine().expect(200));
+    const user = await userOf(email);
+    const stored = async () =>
+      Buffer.from((await harness.prisma.userCredential.findUniqueOrThrow({ where: { userId: user.id } })).totpSecretEnc ?? []).toString('hex');
+    return { token, setupMine, secret, user, email, stored };
+  };
+
+  it('a setup does not replace a factor that was turned on while it waited', async () => {
+    const { setupMine, user, stored } = await begin();
+    const proven = await stored();
+    const response = await whileLocked(user.id, setupMine, (tx) =>
+      tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } }),
+    );
+    expect(answer(response)).toEqual([409, 'conflict']);
+    expect(await stored()).toBe(proven);
+  });
+
+  it('an enable does not turn on a secret other than the one it proved', async () => {
+    const { token, secret, user, email } = await begin();
+    const response = await whileLocked(
+      user.id,
+      () => post('/me/2fa/enable', { code: codeFor(secret) }, as(token)),
+      (tx) => tx.userCredential.update({ where: { userId: user.id }, data: { totpSecretEnc: Buffer.from('another setup') } }),
+    );
+    expect(answer(response)).toEqual([409, 'conflict']);
     expect((await userOf(email)).twoFactorEnabled).toBe(false);
   });
 });

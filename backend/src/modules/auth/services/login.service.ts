@@ -246,6 +246,9 @@ export class LoginService {
     // than challenging applies to every role the policy reaches.
     if (!user.twoFactorEnabled && (await this.secondFactorDemanded(user, context, email))) {
       await this.fail(email, user.id, 'two_factor_required', context);
+      // Staff may enrol without a session once a start date is configured
+      // (`SignInEnrolmentService`), so they are told to do that.
+      if (this.staffTwoFactor.appliesTo(user.role.code)) throw twoFactorOverdue();
       throw new AppException(HttpStatus.FORBIDDEN, {
         message: 'This account requires two-factor authentication. Contact your administrator.',
         code: 'two_factor_required',
@@ -273,10 +276,10 @@ export class LoginService {
    * can still sign in and put the settings right. The answer does not mention
    * two-factor, because whether it is required is what is not known.
    */
-  private async secondFactorDemanded(
+  async secondFactorDemanded(
     user: UserWithCredentials,
-    context: RequestContext,
-    attemptedEmail: string,
+    context: RequestContext = {},
+    attemptedEmail: string = user.email,
   ): Promise<boolean> {
     try {
       return await this.policy.twoFactorRequirement();
@@ -419,7 +422,8 @@ export class LoginService {
     };
   }
 
-  private async fail(
+  /** One FAILED row of the sign-in history. Also used by `SignInEnrolmentService`. */
+  async fail(
     attemptedEmail: string,
     userId: string | undefined,
     failureCode: string,
@@ -452,7 +456,7 @@ function isPrivilegedRole(roleCode: string): boolean {
   return roleCode === 'admin';
 }
 
-/** 403 for staff past the OD-004 deadline, at sign-in and at refresh alike. */
+/** 403 for staff who must enrol first and can (OD-004), at sign-in and at refresh alike. */
 export function twoFactorOverdue(): AppException {
   return new AppException(HttpStatus.FORBIDDEN, {
     message: 'Set up two-factor authentication to continue using this account.',

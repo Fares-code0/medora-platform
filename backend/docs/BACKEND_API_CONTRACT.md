@@ -92,7 +92,7 @@
 | 1.3 | `POST /auth/otp/verify` | 2FA step-up | — (otp session token) |
 | 1.4 | `POST /auth/otp/resend` | Resend OTP | — (otp session token) |
 | 1.4a | `POST /auth/otp/recovery` `{ otpToken, recoveryCode }` | Complete the step-up with a single-use recovery code (owner decision R1). Same challenge, attempt bound and success payload as 1.3; 401 `otp_invalid` / 429 like 1.3. Never returns the remaining count. Mails the account holder (R3) | — (otp session token) |
-| 1.4b | `POST /auth/2fa/setup` `{ email, password }` → `{ otpauthUrl, secret, recoveryCodes, enrolmentToken }` · `POST /auth/2fa/enable` `{ enrolmentToken, code }` → 204 | Enrolment for staff past the OD-004 deadline, who have no session (#404). Issues no session. 404 while no start date is configured; see `STAFF_TWO_FACTOR.md` | — (password / enrolment token) |
+| 1.4b | `POST /auth/2fa/setup` `{ email, password }` → `{ otpauthUrl, secret, recoveryCodes, enrolmentToken }` · `POST /auth/2fa/enable` `{ enrolmentToken, code }` → 204 | Enrolment for staff whom sign-in refuses until they enrol: past the OD-004 deadline, or while two-factor is required for everyone (#404). They have no session. Issues no session. 404 while no start date is configured; see `STAFF_TWO_FACTOR.md` | — (password / enrolment token) |
 | 1.5 | `POST /auth/refresh` | Rotate refresh cookie → new access token | cookie |
 | 1.6 | `POST /auth/logout` | Revoke session, clear cookie | ✓ |
 | 1.7 | `POST /auth/forgot-password` | Start reset (anti-enumeration) | — |

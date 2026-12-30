@@ -168,18 +168,21 @@ export class RefreshService {
     // 403 and not the 401 above, because the account is fine and the user has
     // something to do. System actor for the reason `reportReplay` gives.
     if (this.staffTwoFactor.isOverdue(user)) {
-      await this.sessions.revoke(live.sessionId);
-      await this.audit.record({
-        action: 'auth.refresh_refused_two_factor',
-        actor: {
-          userId: null,
-          role: null,
-          ...(context.ipAddress === undefined ? {} : { ipAddress: context.ipAddress }),
-        },
-        entityType: 'session',
-        entityId: live.sessionId,
-        metadata: { userId: user.id, reason: 'two_factor_required' },
-      });
+      // One row per session ended: of two refreshes at once (a second tab)
+      // only the one that revoked it reports it.
+      if (await this.sessions.revoke(live.sessionId)) {
+        await this.audit.record({
+          action: 'auth.refresh_refused_two_factor',
+          actor: {
+            userId: null,
+            role: null,
+            ...(context.ipAddress === undefined ? {} : { ipAddress: context.ipAddress }),
+          },
+          entityType: 'session',
+          entityId: live.sessionId,
+          metadata: { userId: user.id, reason: 'two_factor_required' },
+        });
+      }
       throw twoFactorOverdue();
     }
 

@@ -75,8 +75,20 @@ const prisma = {
       return Promise.resolve({});
     }),
   },
-  userCredential: { update: vi.fn(credentialUpdate) },
-  $transaction: vi.fn((steps: Promise<unknown>[]) => Promise.all(steps)),
+  userCredential: {
+    update: vi.fn(credentialUpdate),
+    findUnique: vi.fn(() =>
+      Promise.resolve({
+        totpSecretEnc: row.totpSecretEnc,
+        user: { twoFactorEnabled: row.twoFactorEnabled },
+      }),
+    ),
+  },
+  $queryRaw: vi.fn(() => Promise.resolve([])),
+  $transaction: vi.fn(
+    (steps: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)): Promise<unknown> =>
+      typeof steps === 'function' ? steps(prisma) : Promise.all(steps),
+  ),
 };
 
 const identity = {

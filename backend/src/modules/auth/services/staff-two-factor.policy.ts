@@ -13,6 +13,8 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 export interface StaffTwoFactorSubject {
   readonly twoFactorEnabled: boolean;
   readonly createdAt: Date;
+  /** When the account became usable; `null` cannot sign in at all. */
+  readonly emailVerifiedAt: Date | null;
   readonly role: { readonly code: string };
 }
 
@@ -31,29 +33,35 @@ export interface TwoFactorEnrolmentWindow {
  *
  * An unenrolled staff account is refused a session from
  *
- *     max(SECURITY_STAFF_TWO_FACTOR_START, users.created_at) + 14 days
+ *     max(SECURITY_STAFF_TWO_FACTOR_START, activation) + 14 days
  *
- * With the setting unset nothing here applies.
+ * Activation (owner decision 2026-11-10) is read as `users.email_verified_at`:
+ * no account signs in before it. `users.created_at` stands in while it is
+ * null. With the setting unset nothing here applies.
+ *
+ * Administrators are not covered. They have no grace period, so there is no
+ * deadline to count to: `LoginService` refuses them without a factor from the
+ * first sign-in (ADR-035 §7).
  *
  * ## Why nobody can extend it
  *
  * Both inputs are out of the account's reach. The start date is deployment
- * configuration, not an administrator's panel. `users.created_at` is written
- * once, by the insert: no route or service updates it, so signing out,
- * changing a password, a role, a hospital or an employment, or being
- * deactivated and reactivated all leave the deadline where it was. Nothing is
- * computed from a value a client sends.
+ * configuration, not an administrator's panel. `users.email_verified_at` is
+ * stamped once: `EmailVerificationService` writes it only while it is null, and
+ * nothing clears it. Signing out, changing a password, a role, a hospital or an
+ * employment, or being deactivated and reactivated all leave the deadline where
+ * it was. Nothing is computed from a value a client sends.
  *
  * ## An account that became staff after it was created
  *
  * The moment a patient account was given a staff role is not stored in any
  * column. It is on an audit row, but that row is best-effort and is purged, so
  * a sign-in decision must not rest on it. Such an account is measured from its
- * creation, which can only shorten its grace period. It can still enrol
- * (`SignInEnrolmentService`), so it is never locked out.
+ * activation as a patient, which can only shorten its grace period. It can
+ * still enrol (`SignInEnrolmentService`), so it is never locked out.
  *
- * Every role other than `patient` is staff, custom roles included: a role
- * added later is covered without being listed here.
+ * Every role other than `patient` and `admin` is covered, custom roles
+ * included: a role added later is covered without being listed here.
  */
 @Injectable()
 export class StaffTwoFactorPolicy implements OnApplicationBootstrap {
@@ -104,7 +112,12 @@ export class StaffTwoFactorPolicy implements OnApplicationBootstrap {
    */
   isInForceFor(roleCode: string): boolean {
     const start = this.config.staffTwoFactorStart;
-    return start !== null && isStaff(roleCode) && Date.now() >= start.getTime();
+    return start !== null && hasGracePeriod(roleCode) && Date.now() >= start.getTime();
+  }
+
+  /** Whether a start date is configured and this role is one it reaches. */
+  appliesTo(roleCode: string): boolean {
+    return this.configured && hasGracePeriod(roleCode);
   }
 
   /** The countdown, or `null` when the account has no deadline. */
@@ -119,13 +132,12 @@ export class StaffTwoFactorPolicy implements OnApplicationBootstrap {
 
   private deadlineFor(account: StaffTwoFactorSubject): number | null {
     const start = this.config.staffTwoFactorStart;
-    if (start === null || account.twoFactorEnabled || !isStaff(account.role.code)) return null;
-    return (
-      Math.max(start.getTime(), account.createdAt.getTime()) + STAFF_TWO_FACTOR_GRACE_DAYS * DAY_MS
-    );
+    if (start === null || account.twoFactorEnabled || !hasGracePeriod(account.role.code)) return null;
+    const activation = account.emailVerifiedAt ?? account.createdAt;
+    return Math.max(start.getTime(), activation.getTime()) + STAFF_TWO_FACTOR_GRACE_DAYS * DAY_MS;
   }
 }
 
-function isStaff(roleCode: string): boolean {
-  return roleCode !== 'patient';
+function hasGracePeriod(roleCode: string): boolean {
+  return roleCode !== 'patient' && roleCode !== 'admin';
 }

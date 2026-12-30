@@ -141,11 +141,7 @@ export class TwoFactorService {
     // replaces it only through re-enrollment (password, current factor, new
     // factor proved). Before this check, a session alone could overwrite
     // the live secret and recovery codes here.
-    if (account.twoFactorEnabled) {
-      throw AppException.conflict(
-        'Two-factor authentication is already enabled. Use re-enrollment to replace the factor.',
-      );
-    }
+    if (account.twoFactorEnabled) throw alreadyEnabled();
 
     // After the 409, deliberately: that answer does not depend on the
     // password, so it spends nothing from the guess budget.
@@ -153,13 +149,26 @@ export class TwoFactorService {
 
     const enrolment = this.totp.enrol(account.email);
 
-    await this.prisma.db.userCredential.update({
-      where: { userId: user.id },
-      data: {
-        totpSecretEnc: this.envelope.encrypt(enrolment.secret),
-        recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
-      },
+    // The flag again, under the row lock every writer of the factor takes: it
+    // may have been turned on since it was read above, and the live secret must
+    // not be replaced here.
+    const stored = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${user.id}::uuid FOR UPDATE`;
+      const credential = await tx.userCredential.findUnique({
+        where: { userId: user.id },
+        select: { user: { select: { twoFactorEnabled: true } } },
+      });
+      if (credential === null || credential.user.twoFactorEnabled) return false;
+      await tx.userCredential.update({
+        where: { userId: user.id },
+        data: {
+          totpSecretEnc: this.envelope.encrypt(enrolment.secret),
+          recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
+        },
+      });
+      return true;
     });
+    if (!stored) throw alreadyEnabled();
 
     await this.audit.record({
       action: 'auth.two_factor_setup',
@@ -173,8 +182,9 @@ export class TwoFactorService {
 
   /** API §2.9 — proves the round trip, then turns the flag on. */
   async enable(user: AuthenticatedUser, code: string): Promise<void> {
-    const secret = await this.secretFor(user.id);
-    if (secret === null) {
+    const pending = await this.storedSecret(user.id);
+    const secret = this.openSecret(pending);
+    if (pending === null || secret === null) {
       throw AppException.conflict(
         'Run setup before enabling two-factor authentication',
         'conflict',
@@ -186,11 +196,23 @@ export class TwoFactorService {
       throw AppException.unauthorized('otp_invalid', 'That code is not valid');
     }
 
-    // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
-    await this.prisma.db.user.update({
-      where: { id: user.id },
-      data: { twoFactorEnabled: true },
+    // The secret again, under the same lock: a setup that ran since would have
+    // replaced it, and the flag must only ever cover the secret just proved.
+    const enabled = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${user.id}::uuid FOR UPDATE`;
+      const credential = await tx.userCredential.findUnique({
+        where: { userId: user.id },
+        select: { totpSecretEnc: true },
+      });
+      const current = credential?.totpSecretEnc ?? null;
+      if (current === null || digestOf(current) !== digestOf(pending)) return false;
+      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
+      await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
+      return true;
     });
+    if (!enabled) {
+      throw AppException.conflict('This enrollment was replaced by a newer setup. Use its code.');
+    }
 
     await this.recordActivity(user, 'Two-factor authentication enabled');
     await this.audit.record({
@@ -245,15 +267,15 @@ export class TwoFactorService {
     await this.reauthentication.verify(user, password);
 
     await this.prisma.$transaction([
-      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
-      this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
       // The secret goes with the flag. Leaving it behind would mean a
       // later `enable` silently reactivated a secret the user believes
-      // they removed.
+      // they removed. First, because `enable` locks the rows in this order.
       this.prisma.userCredential.update({
         where: { userId: user.id },
         data: { totpSecretEnc: null, recoveryCodesEnc: null },
       }),
+      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
+      this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
     ]);
 
     await this.sessions.revokeAllFor(user.id);
@@ -414,15 +436,21 @@ export class TwoFactorService {
    * isn't one. The verification then fails, which is the safe direction.
    */
   async secretFor(userId: string): Promise<string | null> {
+    return this.openSecret(await this.storedSecret(userId));
+  }
+
+  private async storedSecret(userId: string): Promise<Uint8Array | null> {
     const credential = await this.prisma.db.userCredential.findUnique({
       where: { userId },
       select: { totpSecretEnc: true },
     });
+    return credential?.totpSecretEnc ?? null;
+  }
 
-    if (credential?.totpSecretEnc == null) return null;
-
+  private openSecret(sealed: Uint8Array | null): string | null {
+    if (sealed === null) return null;
     try {
-      return this.envelope.decrypt(credential.totpSecretEnc);
+      return this.envelope.decrypt(sealed);
     } catch {
       return null;
     }
@@ -477,4 +505,10 @@ export class TwoFactorService {
 /** A stable fingerprint of a stored secret's ciphertext. Not secret itself. */
 function digestOf(ciphertext: Uint8Array): string {
   return createHash('sha256').update(ciphertext).digest('hex');
+}
+
+function alreadyEnabled(): AppException {
+  return AppException.conflict(
+    'Two-factor authentication is already enabled. Use re-enrollment to replace the factor.',
+  );
 }

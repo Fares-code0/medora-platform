@@ -3350,6 +3350,19 @@ relation to O-12's "first verified login" is open clarification C-10. A lost
 factor follows the Q7/R4 decision (FINAL, Option A): recovery codes are
 single-use, and a fresh set is issued only through re-enrolment.
 
+> **Note, 2026-12-30 (#404).** The staff rule is now built, and off until the
+> owner's start date is configured
+> ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). Authenticator app and recovery
+> codes only. The 14 days run from the later of the start date and activation.
+> For a self-registered account we read "activation" as the moment its email
+> address was verified (`email_verified_at`, stamped once); **Fares should
+> confirm that reading**, and that reactivating an account does not restart the
+> 14 days, which is how it is built.
+> Still missing: when a former patient account became staff is not stored
+> (`staff_since`, Shamail), so its 14 days run from its activation as a patient.
+> The date must not be set before a recovery route for a lost authenticator is
+> approved (C-1).
+
 Implementation dependencies of the new-staff rule, recorded and not decided
 here:
 

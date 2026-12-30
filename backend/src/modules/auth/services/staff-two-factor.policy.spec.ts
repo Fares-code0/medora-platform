@@ -9,16 +9,22 @@ const LONG_AGO = new Date('2028-01-01T00:00:00.000Z');
 
 const policyWith = (start: Date | null) =>
   new StaffTwoFactorPolicy({ staffTwoFactorStart: start } as never, { record: vi.fn() });
-const account = (role: string, createdAt = LONG_AGO, twoFactorEnabled = false) => ({
+const account = (
+  role: string,
+  emailVerifiedAt: Date | null = LONG_AGO,
+  twoFactorEnabled = false,
+  createdAt = LONG_AGO,
+) => ({
   twoFactorEnabled,
   createdAt,
+  emailVerifiedAt,
   role: { code: role },
 });
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
 
-const STAFF = ['admin', 'doctor', 'reception', 'laboratory', 'pharmacy', 'nurse', 'ward-lead'];
+const STAFF = ['doctor', 'reception', 'laboratory', 'pharmacy', 'nurse', 'ward-lead'];
 
 describe('StaffTwoFactorPolicy (OD-004, #404)', () => {
   it.each(STAFF)('%s: allowed one second before the deadline, refused at it and after it', (role) => {
@@ -29,13 +35,33 @@ describe('StaffTwoFactorPolicy (OD-004, #404)', () => {
     }
   });
 
-  it('measures an account created after the start from its creation', () => {
+  it('measures an account activated after the start from its activation', () => {
     const policy = policyWith(START);
-    const createdAt = new Date(START.getTime() + 5 * DAY);
+    const verifiedAt = new Date(START.getTime() + 5 * DAY);
     vi.setSystemTime(DEADLINE + 5 * DAY - 1_000);
-    expect(policy.isOverdue(account('doctor', createdAt))).toBe(false);
+    expect(policy.isOverdue(account('doctor', verifiedAt))).toBe(false);
     vi.setSystemTime(DEADLINE + 5 * DAY);
-    expect(policy.isOverdue(account('doctor', createdAt))).toBe(true);
+    expect(policy.isOverdue(account('doctor', verifiedAt))).toBe(true);
+  });
+
+  it('an address verified on day 15 still gets the whole 14 days; unverified, creation stands in', () => {
+    const policy = policyWith(START);
+    const createdAt = new Date(START.getTime() + DAY);
+    const verifiedAt = new Date(createdAt.getTime() + 15 * DAY);
+    vi.setSystemTime(verifiedAt);
+    expect(policy.enrolmentWindow(account('doctor', verifiedAt, false, createdAt))).toEqual({
+      deadline: new Date(verifiedAt.getTime() + 14 * DAY).toISOString(),
+      daysRemaining: 14,
+    });
+    expect(policy.isOverdue(account('doctor', null, false, createdAt))).toBe(true);
+  });
+
+  it('gives an administrator no countdown and no deadline: sign-in has the stricter rule', () => {
+    vi.setSystemTime(DEADLINE + 365 * DAY);
+    const policy = policyWith(START);
+    expect(policy.isOverdue(account('admin'))).toBe(false);
+    expect(policy.enrolmentWindow(account('admin'))).toBeNull();
+    expect(policy.appliesTo('admin')).toBe(false);
   });
 
   it('never applies to a patient, to an enrolled account, or without a start date', () => {

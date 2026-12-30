@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
 import { AppException } from '../../../common/errors/app.exception';
+import { describeError } from '../../../common/logging/error-description';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { EnvelopeService } from '../../../shared/crypto';
@@ -11,6 +12,7 @@ import { PrismaService, runAsSystem } from '../../../shared/database';
 import type { SignInEnrolmentSetupInput } from '../dto/two-factor.schema';
 import { IdentityRepository, type UserWithCredentials } from '../repositories/identity.repository';
 
+import { AuthMailService } from './auth-mail.service';
 import { CredentialLockoutService } from './credential-lockout.service';
 import { LoginService, type RequestContext } from './login.service';
 import { OTP_CHALLENGE_TTL_SECONDS } from './otp-challenge.service';
@@ -34,7 +36,9 @@ interface SignInEnrolmentClaims {
 }
 
 /**
- * Enrolment for a staff account whose grace period has ended (OD-004, #404).
+ * Enrolment for staff whom sign-in refuses for want of a second factor: the
+ * grace period has ended (OD-004, #404), or the platform demands a factor of
+ * everyone. Only while a start date is configured.
  *
  * Such an account gets no session, and `/me/2fa` needs one. These two public
  * calls are the only thing left open to it. They ask for everything the
@@ -56,6 +60,8 @@ interface SignInEnrolmentClaims {
  */
 @Injectable()
 export class SignInEnrolmentService {
+  private readonly logger = new Logger(SignInEnrolmentService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly identity: IdentityRepository,
@@ -68,6 +74,7 @@ export class SignInEnrolmentService {
     private readonly lockout: CredentialLockoutService,
     private readonly sessions: SessionService,
     private readonly jwt: JwtService,
+    private readonly mail: AuthMailService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -85,7 +92,7 @@ export class SignInEnrolmentService {
     const user = await this.login.provePassword(input, context);
     // Before the lockout counter is touched: for an enrolled account it also
     // holds second-factor guesses, which a password must not clear (AUTH-07).
-    this.assertEligible(user);
+    await this.assertEligible(user, context, input.email.trim());
     await this.lockout.clear(user.id);
 
     const enrolment = this.totp.enrol(user.email);
@@ -112,7 +119,7 @@ export class SignInEnrolmentService {
       });
       return true;
     });
-    if (!stored) throw notApplicable();
+    if (!stored) throw await this.notApplicable(user, context, input.email.trim());
 
     await this.record('auth.two_factor_setup', user, context);
 
@@ -144,7 +151,7 @@ export class SignInEnrolmentService {
     }
     // Suspended, terminated or given another role since step 1.
     await this.login.assertMaySignIn(user, context);
-    this.assertEligible(user);
+    await this.assertEligible(user, context);
 
     // The account's one guess budget, reserved first (AUTH-07).
     const lockedFor = await this.lockout.reserveSecondFactorAttempt(user.id);
@@ -187,6 +194,14 @@ export class SignInEnrolmentService {
       summary: 'Two-factor authentication enabled',
     });
     await this.record('auth.two_factor_enable', user, context);
+
+    // No session shows the account holder this happened, so mail does. Not
+    // awaited: a slow relay must not hold up an enrolment already committed.
+    void this.mail
+      .sendTwoFactorEnabledAtSignIn(user.email, user.displayName, new Date())
+      .catch((error: unknown) => {
+        this.logger.warn({ err: describeError(error) }, 'Two-factor notice was not sent');
+      });
   }
 
   /** With no start date there is nothing to enrol for here, for anybody. */
@@ -194,14 +209,44 @@ export class SignInEnrolmentService {
     if (!this.policy.configured) throw AppException.notFound();
   }
 
-  private assertEligible(user: UserWithCredentials): void {
+  /**
+   * Only an account sign-in would refuse for want of a factor. The password was
+   * right, so a refusal is recorded in the sign-in history, as sign-in's own
+   * refusals are.
+   */
+  private async assertEligible(
+    user: UserWithCredentials,
+    context: RequestContext,
+    attemptedEmail: string = user.email,
+  ): Promise<void> {
     if (user.role.code === 'admin') {
+      await this.login.fail(attemptedEmail, user.id, 'two_factor_required', context);
       throw new AppException(HttpStatus.FORBIDDEN, {
         message: 'This account requires two-factor authentication. Contact your administrator.',
         code: 'two_factor_required',
       });
     }
-    if (!this.policy.isOverdue(user)) throw notApplicable();
+    if (this.policy.isOverdue(user)) return;
+    // Still in the grace period, but sign-in demands a factor of everyone.
+    if (
+      !user.twoFactorEnabled &&
+      this.policy.appliesTo(user.role.code) &&
+      (await this.login.secondFactorDemanded(user, context, attemptedEmail))
+    ) {
+      return;
+    }
+    throw await this.notApplicable(user, context, attemptedEmail);
+  }
+
+  private async notApplicable(
+    user: UserWithCredentials,
+    context: RequestContext,
+    attemptedEmail: string,
+  ): Promise<AppException> {
+    await this.login.fail(attemptedEmail, user.id, 'enrolment_not_applicable', context);
+    return AppException.conflict(
+      'This account does not need to enrol before signing in. Sign in instead.',
+    );
   }
 
   private async claimsOf(token: string): Promise<SignInEnrolmentClaims | null> {
@@ -242,12 +287,6 @@ function isCurrent(
 
 function digestOf(secretEnc: Uint8Array, passwordHash: string): string {
   return createHash('sha256').update(secretEnc).update(passwordHash).digest('hex');
-}
-
-function notApplicable(): AppException {
-  return AppException.conflict(
-    'This account does not need to enrol before signing in. Sign in instead.',
-  );
 }
 
 function tokenInvalid(): AppException {
