@@ -11,7 +11,10 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-const run = promisify(execFile);
+const execute = promisify(execFile);
+/** Bounded: a container engine that hangs must not use up the test's own time. */
+const run = (file: string, args: readonly string[], env?: NodeJS.ProcessEnv) =>
+  execute(file, args, { timeout: 60_000, ...(env === undefined ? {} : { env }) });
 const TOOLS = ['psql', 'pg_dump', 'pg_restore', 'pg_dumpall', 'vacuumdb'];
 const BACKEND = resolve(__dirname, '../..');
 
@@ -30,10 +33,16 @@ export const canCopy = (client: number, server: number): boolean =>
 
 /**
  * Writes a directory of tools (for `PGBIN`) that run in the image of the local
- * container publishing `port`. Undefined when there is no such container of
- * major `server`. Linux only: the tools share the host's network.
+ * container publishing `port`. Undefined when no such container has major
+ * `server`, or when its tools cannot connect with `connection` (the PG*
+ * variables): some engines do not share the host's network or files.
  */
-export async function serverClientTools(dir: string, port: string, server: number): Promise<string | undefined> {
+export async function serverClientTools(
+  dir: string,
+  port: string,
+  server: number,
+  connection: Readonly<Record<string, string>>,
+): Promise<string | undefined> {
   if (process.platform !== 'linux') return undefined;
   let images: string[];
   try {
@@ -62,7 +71,15 @@ export async function serverClientTools(dir: string, port: string, server: numbe
       );
       chmodSync(file, 0o755);
     }
-    if ((await clientMajor(join(bin, 'pg_dump'))) === server) return bin;
+    if ((await clientMajor(join(bin, 'pg_dump'))) !== server) continue;
+    const { PGHOST = '', PGPORT = '', PGUSER = '', PGDATABASE = '', ...settings } = connection;
+    const target = ['-X', '-h', PGHOST, '-p', PGPORT, '-U', PGUSER, '-d', PGDATABASE, '-c', 'SELECT 1'];
+    try {
+      await run(join(bin, 'psql'), target, { PATH: process.env['PATH'], HOME: dir, ...settings });
+      return bin;
+    } catch {
+      continue;
+    }
   }
   return undefined;
 }

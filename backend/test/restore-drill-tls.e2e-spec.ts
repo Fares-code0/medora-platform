@@ -111,11 +111,22 @@ beforeAll(async () => {
   const client = await clientMajor();
   // The installed tools when they fit, else those of the server's own image.
   const local = canCopy(client, server);
-  const pgbin = local ? undefined : await serverClientTools(dir, new URL(SHARED_URL).port || '5432', server);
+  const url = new URL(SHARED_URL);
+  const pgbin = local
+    ? undefined
+    : await serverClientTools(dir, url.port || '5432', server, {
+        PGHOST: 'localhost',
+        PGPORT: String(front.port),
+        PGUSER: decodeURIComponent(url.username),
+        PGDATABASE: source.name,
+        PGPASSWORD: decodeURIComponent(url.password),
+        PGSSLMODE: 'verify-full',
+        PGSSLROOTCERT: certificates.trustedCa,
+      });
   if (local || pgbin !== undefined) {
     fullDrill = await drill(pgbin === undefined ? {} : { PGBIN: pgbin });
   } else {
-    toolsMismatch = `client tools ${String(client)} cannot copy PostgreSQL ${String(server)} to itself, and no local container has its tools`;
+    toolsMismatch = `client tools ${String(client)} cannot copy PostgreSQL ${String(server)} to itself, and no local container has usable ones`;
     await admin.query(`CREATE DATABASE "${copy}" TEMPLATE "${source.name}"`);
   }
 }, 420_000);
@@ -146,7 +157,7 @@ describe('restore-drill.sh against a TLS server', () => {
   it('restores and verifies the copy over verified TLS', (ctx) => {
     if (fullDrill === undefined) {
       // CI always runs the server in a container, so there the restore has to happen.
-      if (process.env['CI'] !== undefined) throw new Error(toolsMismatch);
+      if (process.env['CI'] === 'true') throw new Error(toolsMismatch);
       return ctx.skip(toolsMismatch);
     }
     expect(fullDrill.code, fullDrill.output).toBe(0);
