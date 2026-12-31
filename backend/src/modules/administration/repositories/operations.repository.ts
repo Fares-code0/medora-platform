@@ -519,58 +519,7 @@ export class OperationsRepository {
     return result.count;
   }
 
-  /* ── M23.1 overview and M23.7 audit feed ───────────────────── */
-
-  overviewCounts(from: Date, to: Date) {
-    const window = { gte: from, lt: to };
-
-    return this.prisma.$transaction([
-      this.prisma.db.appointment.count({ where: { startsAt: window } }),
-      this.prisma.db.appointment.count({ where: { startsAt: window, status: 'COMPLETED' } }),
-      this.prisma.db.appointment.count({ where: { startsAt: window, status: 'CANCELLED' } }),
-      this.prisma.db.waitingRoomEntry.count({ where: { status: 'WAITING' } }),
-      this.prisma.db.queueEntry.count(),
-      this.prisma.db.doctor.count(),
-      this.prisma.db.room.count(),
-      this.prisma.db.room.count({ where: { status: 'OCCUPIED' } }),
-    ]);
-  }
-
-  /** Distinct patients with an appointment today. */
-  async todaysPatients(from: Date, to: Date): Promise<number> {
-    const grouped = await this.prisma.db.appointment.groupBy({
-      by: ['patientId'],
-      where: { startsAt: { gte: from, lt: to } },
-    });
-
-    return grouped.length;
-  }
-
-  /** Start times, for the hourly-activity histogram. */
-  todaysStarts(from: Date, to: Date) {
-    return this.prisma.db.appointment.findMany({
-      where: { startsAt: { gte: from, lt: to } },
-      select: { startsAt: true },
-    });
-  }
-
-  /** Doctors with at least one appointment today, for utilisation. */
-  async busyDoctors(from: Date, to: Date): Promise<number> {
-    const grouped = await this.prisma.db.appointment.groupBy({
-      by: ['doctorId'],
-      where: { startsAt: { gte: from, lt: to } },
-    });
-
-    return grouped.length;
-  }
-
-  /** Waiting-room check-in times, for the average wait. */
-  waitingSince() {
-    return this.prisma.db.waitingRoomEntry.findMany({
-      where: { status: 'WAITING' },
-      select: { checkedInAt: true },
-    });
-  }
+  /* ── M23.7 audit feed ─────────────────────────────────────── */
 
   /** M23.7 — the thin recent feed. The full surface is M28. */
   recentAuditEvents(take: number) {
