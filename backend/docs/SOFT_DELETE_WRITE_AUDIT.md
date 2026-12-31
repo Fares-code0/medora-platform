@@ -38,8 +38,8 @@ model, and of the guard added so it stays fixed. Audited at `origin/main`
 
 | | Sites |
 |---|---|
-| fixed | 42 |
-| safe, annotated in code | 36 |
+| fixed | 44 |
+| safe, annotated in code | 34 |
 | ai: safe, resolved by the rule's `...LIVE` spread (after the `as const` fix) | 4 |
 | ai: lock/touch `update` by id, annotated (second pass) | 4 |
 | appointments: fixed (second pass) | 4 |
@@ -56,7 +56,7 @@ test was also run against the unfixed repositories and failed there.
 | Model | Route / path | File | Fix |
 |---|---|---|---|
 | PatientClinicalAlert | `PATCH /patients/:id/alerts/:alertId` | `patients/repositories/patient.repository.ts` `updateAlert` | `deletedAt: null` |
-| Patient | `PATCH /patients/:id` with `If-Match` (compare-and-set) | `patient.repository.ts` `update` | `deletedAt: null` (a miss re-reads, which 404s) |
+| Patient | `PATCH /patients/:id`, `DELETE /patients/:id` | `patient.repository.ts` `update`, `deactivate` | `deletedAt: null`. A chart removed between the reach check and the write answers 404 with no audit row; a `PATCH` with `If-Match` answers 412, as for any lost compare-and-set |
 | PatientMedicalHistory | `DELETE …/history/:eventId` | `patients/repositories/patient-tabs.repository.ts` | `deletedAt: null` |
 | PatientEmergencyContact | `PATCH/DELETE …/emergency-contacts/:contactId`, and the "demote the other primary" writes | `patient-tabs.repository.ts` | `deletedAt: null`; see the side effect below |
 | PatientNote | `PATCH …/notes/:noteId`, `POST …/notes/:noteId/sign` | `patient-tabs.repository.ts` | `deletedAt: null` |
@@ -94,7 +94,6 @@ comment; the reason is the one stated here.
 |---|---|
 | `patients/…/patient-account-link.repository.ts` link (`patient.update`), unlink (`patient.update`) | patient row locked `FOR UPDATE … deleted_at IS NULL` earlier in the transaction |
 | same file, `user.update` (authzVersion), `aiConversation.deleteMany` | the bump must take effect whatever the row state; unlinking purges personal and unified AI threads, removed ones included, by design (R-04) |
-| `patients/…/patient.repository.ts` `update`, `deactivate` | resolved through the filtered `requireReachable` first (a removed chart already 404s); the optimistic-lock variant was fixed instead |
 | `patients/…/patient-tabs.repository.ts` `file.update` | file read live earlier in the same transaction; adopts it into the chart's hospital |
 | `medical-records/…/record.repository.ts` `medicalRecord.update` | `lockForWrite` took the row `FOR NO KEY UPDATE … deleted_at IS NULL` in the transaction |
 | same file, `file.update` | file read live earlier in the transaction |
