@@ -1,9 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { lockBodyScroll } from './scroll-lock';
 
 /** Longer than the longest dialog exit (the 300ms panels). */
 const EXIT_BACKSTOP_MS = 1200;
+
+/** The modal dialogs open now, in the order they opened: the last one is on top. */
+let openDialogs: readonly HTMLDialogElement[] = [];
+const listeners = new Set<() => void>();
+
+function setOpenDialogs(next: readonly HTMLDialogElement[]): void {
+  openDialogs = next;
+  listeners.forEach((listener) => listener());
+}
+
+function dialogOpened(dialog: HTMLDialogElement): void {
+  if (!openDialogs.includes(dialog)) setOpenDialogs([...openDialogs, dialog]);
+}
+
+function dialogClosed(dialog: HTMLDialogElement): void {
+  if (openDialogs.includes(dialog)) setOpenDialogs(openDialogs.filter((each) => each !== dialog));
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * The modal dialog on top, or `null`. While one is open everything outside it is
+ * inert and behind its scrim, whatever its z-index: something that must still
+ * be seen and pressed has to be rendered inside this element.
+ */
+export function useTopDialog(): HTMLDialogElement | null {
+  return useSyncExternalStore(subscribe, () => openDialogs.at(-1) ?? null);
+}
 
 /**
  * The native-`<dialog>` lifecycle the Drawer, the Modal and the mobile nav
@@ -40,6 +71,7 @@ export function useModalDialog(open: boolean, onCancel: () => void) {
     if (open) {
       setClosing(false);
       if (!dialog.open) dialog.showModal();
+      dialogOpened(dialog);
     } else if (dialog.open) {
       setClosing(true);
     }
@@ -49,6 +81,15 @@ export function useModalDialog(open: boolean, onCancel: () => void) {
     const dialog = dialogRef.current;
     setClosing(false);
     if (dialog?.open) dialog.close();
+    if (dialog) dialogClosed(dialog);
+  }, []);
+
+  // One that is unmounted while open never reports its exit.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    return () => {
+      if (dialog) dialogClosed(dialog);
+    };
   }, []);
 
   // A backstop, never the path: if an exit is interrupted and never reports

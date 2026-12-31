@@ -133,6 +133,8 @@ describe('enrolling', () => {
 
     await waitFor(() => expect(enable).toHaveBeenCalledWith('123456'));
     expect(await screen.findByTestId('two-factor-notice')).toBeTruthy();
+    // The server takes each code once (#413), this one included.
+    expect(screen.getByText(/asked for a new code the next time.*Each code works only once/)).toBeTruthy();
   });
 
   it('drops the recovery codes from memory once 2FA is on', async () => {
@@ -397,7 +399,9 @@ describe('replacing the authenticator app (owner decision Q7 / R4)', () => {
     await proveCurrentFactor(screen);
 
     expect(
-      await screen.findByText('That code did not match your current authenticator app.'),
+      await screen.findByText(
+        'That code did not match your current authenticator app or was already used. Wait for the next code, then try again.',
+      ),
     ).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
   });

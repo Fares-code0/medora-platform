@@ -55,16 +55,19 @@ export const en = {
     'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
   'login.twoFactor.notNeeded':
     'Two-factor authentication does not need to be set up here. Sign in with your password.',
+  'login.twoFactor.notHere':
+    'This account cannot set up two-factor authentication here. Try to sign in again. If that is refused, contact your administrator.',
   'login.twoFactor.expired':
     'This setup is no longer valid. Enter your password and sign in to start again.',
   'login.twoFactor.unconfirmed':
     'The server did not confirm this code. Try again, or sign in to check whether two-factor authentication is on.',
   'login.twoFactor.done':
-    'Sign in with your password and the code from your authenticator app.',
+    'Wait for the next code in your authenticator app, then sign in with your password and that code. Each code works only once.',
   'twoFactorDeadline.title': {
     one: '{count} day left to set up two-factor authentication',
     other: '{count} days left to set up two-factor authentication',
   },
+  'twoFactorDeadline.over': 'The time to set up two-factor authentication is over',
   'twoFactorDeadline.body':
     'From {date} you cannot sign in until it is set up. You need an authenticator app.',
   'twoFactorDeadline.action': 'Set it up now',
@@ -154,7 +157,8 @@ export const en = {
   'otp.resendIn': 'Ask again in',
   'otp.resent':
     'Your authenticator app shows a new code every 30 seconds. This sign-in ends 10 minutes after it began.',
-  'otp.error.invalid': 'That code is incorrect. Please try again.',
+  'otp.error.invalid':
+    'That code is incorrect or was already used. Wait for the next code in your app, then try again.',
   'otp.error.generic': 'We could not verify the code. Please try again.',
   'otp.error.expired': 'This sign-in has expired. Go back and sign in again.',
   'otp.useRecoveryCode': 'Use a recovery code instead',
@@ -169,7 +173,8 @@ export const en = {
   // Lock screen
   'lock.soon.title': 'This session is about to lock',
   'lock.soon.body':
-    'You have not used Medora for almost an hour. Press a key or click to keep working.',
+    'You have not used Medora for almost an hour. Select “Keep working” or press a key to continue.',
+  'lock.soon.keep': 'Keep working',
   'lock.title': 'Session locked',
   'lock.subtitle': 'Enter your password to continue where you left off.',
   'lock.unlock': 'Unlock',
@@ -342,7 +347,7 @@ export const en = {
   'invitation.submitCode': 'Activate account',
   'invitation.successTitle': 'Your account is active',
   'invitation.successBody':
-    'Sign in with your email, your new password and your authenticator code.',
+    'Wait for the next code in your authenticator app, then sign in with your email, your new password and that code. Each code works only once.',
   'invitation.successCta': 'Go to sign in',
   'invitation.error.token':
     'This invitation link is no longer valid. Ask an administrator for a new one.',
@@ -4675,7 +4680,7 @@ export const en = {
   'settings.posture.good': 'Your account is in good shape — one improvement available.',
   'settings.posture.atRisk': 'Your account needs attention.',
   'settings.twoFactor.error.codeMismatch':
-    'That code did not match. Use the newest code from the app.',
+    'That code did not match or was already used. Wait for the next code in the app, then try again.',
   'settings.twoFactor.error.password': 'That password is not correct.',
   'settings.twoFactor.error.cannotDisable':
     'Two-factor authentication cannot be turned off for this account.',
@@ -4686,7 +4691,8 @@ export const en = {
   'settings.twoFactor.error.lockedOut':
     'Too many incorrect passwords. Your account is temporarily locked and this session has been signed out.',
   'settings.twoFactor.error.stillOn': 'Two-factor authentication is still on.',
-  'settings.twoFactor.error.currentCode': 'That code did not match your current authenticator app.',
+  'settings.twoFactor.error.currentCode':
+    'That code did not match your current authenticator app or was already used. Wait for the next code, then try again.',
   'settings.twoFactor.error.notVerified': 'Your authenticator could not be verified.',
   'settings.twoFactor.error.expired':
     'This replacement expired before it was confirmed. Start again.',

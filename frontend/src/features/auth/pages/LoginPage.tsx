@@ -124,7 +124,9 @@ export default function LoginPage() {
     } catch (error) {
       setStep('sign-in');
       if (isApiError(error) && error.kind === 'conflict') {
-        setFormError(t('login.twoFactor.notNeeded'));
+        // One answer for two cases: it has enrolled since, and can sign in, or
+        // it is a patient's, whom sign-in will refuse again.
+        setFormError(t('login.twoFactor.notHere'));
       } else if (isApiError(error) && error.kind === 'not_found') {
         // This server does not enrol anyone at sign-in.
         setFormError(t('login.error.twoFactorRequired'));

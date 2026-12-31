@@ -121,6 +121,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const [lockingSoon, setLockingSoon] = useState(false);
+  /** What a key press does while the idle limit is armed. */
+  const activityRef = useRef<() => void>(() => undefined);
+  const keepWorking = useCallback(() => activityRef.current(), []);
   const [previousUserId, setPreviousUserId] = useState<string | null>(null);
   const pendingRef = useRef<PendingSignIn | null>(null);
   /** Remember Me for the live session, so a refresh can re-persist it. */
@@ -700,6 +703,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       recordActivity(lastActive);
     };
 
+    activityRef.current = onActivity;
+
     let timer: number;
     const check = () => {
       window.clearTimeout(timer);
@@ -726,6 +731,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('pageshow', check);
     document.addEventListener('visibilitychange', check);
     return () => {
+      activityRef.current = () => undefined;
       setLockingSoon(false);
       window.clearTimeout(timer);
       window.clearInterval(reporter);
@@ -746,6 +752,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signedOut: previousUserId !== null && !sessionEnded,
       signOutUnconfirmed: unconfirmedFor !== null,
       lockingSoon,
+      keepWorking,
       login,
       logout,
       lock,
@@ -766,6 +773,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       previousUserId,
       unconfirmedFor,
       lockingSoon,
+      keepWorking,
       login,
       logout,
       lock,

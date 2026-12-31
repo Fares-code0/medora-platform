@@ -5,6 +5,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Seam from '@/api/seam';
+import { LocaleProvider } from '@/i18n';
+import { loadCatalogue } from '@/i18n/messages';
+import { setPreference } from '@/services/preferences';
 import { envelope, json, stubApi } from '@/test/api-stub';
 
 import { TwoFactorDeadlineNotice } from './TwoFactorDeadlineNotice';
@@ -19,15 +22,18 @@ vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: { id: 'usr_1' } }) }
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setPreference('locale', 'en');
 });
 
 function renderWith(answer: () => unknown) {
   const api = stubApi({ 'GET /me/2fa': answer });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <TwoFactorDeadlineNotice href="/reception/settings/security" />
-      </MemoryRouter>
+      <LocaleProvider>
+        <MemoryRouter>
+          <TwoFactorDeadlineNotice href="/reception/settings/security" />
+        </MemoryRouter>
+      </LocaleProvider>
     </QueryClientProvider>,
   );
   return api;
@@ -40,7 +46,7 @@ describe('TwoFactorDeadlineNotice', () => {
   it.each([
     [5, '5 days left to set up two-factor authentication'],
     [1, '1 day left to set up two-factor authentication'],
-    [0, '0 days left to set up two-factor authentication'],
+    [0, 'The time to set up two-factor authentication is over'],
   ])('says %i days, the date, and where to do it', async (daysRemaining, title) => {
     renderWith(status({ deadline: '2027-02-14T08:00:00.000Z', daysRemaining }));
     expect(await screen.findByText(title)).toBeInTheDocument();
@@ -49,6 +55,13 @@ describe('TwoFactorDeadlineNotice', () => {
       'href',
       '/reception/settings/security',
     );
+  });
+
+  it('says the same in Arabic once the time is over', async () => {
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    renderWith(status({ deadline: '2027-02-14T08:00:00.000Z', daysRemaining: 0 }));
+    expect(await screen.findByText('انتهت مهلة إعداد المصادقة الثنائية')).toBeInTheDocument();
   });
 
   it('can be put away', async () => {

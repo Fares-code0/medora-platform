@@ -60,9 +60,10 @@ export interface TwoFactorStatus {
   readonly enrolment: TwoFactorDeadline | null;
 }
 
+/** Not under `session`: `AuthProvider` reads a change there as a change of hospital. */
 export const twoFactorKeys = {
-  all: ['session', 'two-factor'] as const,
-  forUser: (userId: string) => ['session', 'two-factor', userId] as const,
+  all: ['account', 'two-factor'] as const,
+  forUser: (userId: string) => ['account', 'two-factor', userId] as const,
 };
 
 const isCount = (value: unknown): value is number =>

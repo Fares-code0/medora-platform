@@ -110,6 +110,12 @@ describe('setting up two-factor from a refused sign-in', () => {
     expect(
       await screen.findByRole('heading', { name: 'Two-factor authentication on' }),
     ).toHaveFocus();
+    // The code just proved is used up (#413), and the app may still show it.
+    expect(
+      screen.getByText(
+        'Wait for the next code in your authenticator app, then sign in with your password and that code. Each code works only once.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(SECRET)).toBeNull();
     expect(api.requests.map(({ path, body }) => [path, body])).toEqual([
       ['/auth/2fa/setup', { email: EMAIL, password: PASSWORD }],
@@ -131,15 +137,20 @@ describe('setting up two-factor from a refused sign-in', () => {
     for (const secret of [SECRET, TOKEN, 'a1b2c-3d4e5', PASSWORD]) expect(kept).not.toContain(secret);
   });
 
-  it('keeps the key on the screen after a wrong code', async () => {
+  it('keeps the key on the screen after a wrong code, and starts the code again', async () => {
     const { user } = await startSetup({
       'POST /auth/2fa/setup': () => envelope(ENROLMENT),
       'POST /auth/2fa/enable': () => json({ code: 'otp_invalid' }, 401),
     });
     await screen.findByText(SECRET);
     await enterCode(user, '000000');
-    expect(await screen.findByRole('alert')).toHaveTextContent('That code did not match.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code did not match or was already used. Wait for the next code in the app, then try again.',
+    );
     expect(screen.getByText(SECRET)).toBeInTheDocument();
+    const cells = screen.getAllByRole('textbox');
+    for (const cell of cells) expect(cell).toHaveValue('');
+    expect(cells[0]).toHaveFocus();
   });
 
   it.each([
@@ -163,7 +174,13 @@ describe('setting up two-factor from a refused sign-in', () => {
     ['a server that does not offer it', { code: 'not_found' }, 404, CONTACT],
     ['a password changed since', { code: 'invalid_credentials' }, 401, /Incorrect email or password/],
     ['a throttled form', { code: 'rate_limited' }, 429, /Too many sign-in attempts/],
-    ['an account that may simply sign in', { code: 'conflict' }, 409, /Sign in with your password/],
+    // A patient, whom sign-in refuses again, or an account that has enrolled since.
+    [
+      'an account that cannot enrol here',
+      { code: 'conflict' },
+      409,
+      'This account cannot set up two-factor authentication here. Try to sign in again. If that is refused, contact your administrator.',
+    ],
     ['a server fault', { code: 'service_unavailable', ref: 'ERR-1' }, 503, /setup could not start/],
   ])('names the refusal for %s, and offers nothing more', async (_who, body, status, message) => {
     await startSetup({ 'POST /auth/2fa/setup': () => json(body, status) });
