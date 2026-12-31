@@ -192,6 +192,7 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'platform_settings.retention_updated': 'warning',
   'platform_settings.api_key_issued': 'warning',
   'platform_settings.api_key_revoked': 'warning',
+  'platform_settings.api_key_rotated': 'warning',
 
   // Off-schedule platform work (M30.1). `warning` rather than `info`
   // because the registry includes the retention sweep, whose day job is

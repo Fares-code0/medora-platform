@@ -381,6 +381,7 @@ POST /api/v1/patients/:patientId/reveal                                   .D....
 POST /api/v1/patients/:patientId/vitals                                   ADRLP..  can:patients.view
 POST /api/v1/platform-settings/api-keys                                   A......  can:settings.manageSystem
 POST /api/v1/platform-settings/api-keys/:id/revoke                        A......  can:settings.manageSystem
+POST /api/v1/platform-settings/api-keys/:id/rotate                        A......  can:settings.manageSystem
 POST /api/v1/platform-settings/backups                                    A......  can:settings.manageSystem
 POST /api/v1/platform-settings/backups/:id/restore                        A......  can:settings.manageSystem
 POST /api/v1/platform-settings/integrations/:id/test-connection           A......  can:integrations.manage

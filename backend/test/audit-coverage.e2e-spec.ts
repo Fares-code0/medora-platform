@@ -240,6 +240,7 @@ describe('every flagged action master guide §6.4-5 names has a call site', () =
     ['platform-settings write (M24.2)', 'platform_settings.*'],
     ['API key issued (M24.3)', 'platform_settings.api_key_issued'],
     ['API key revoked (M24.3)', 'platform_settings.api_key_revoked'],
+    ['API key rotated (#411)', 'platform_settings.api_key_rotated'],
     ['AI conversation / context (M16.3)', 'ai.conversation.create'],
     ['P4 administrative cancellation', 'appointment.cancel_administratively'],
     ['P4 patient deactivation', 'patient.deactivate'],

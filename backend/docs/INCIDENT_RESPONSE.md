@@ -141,6 +141,10 @@ Revoke it: `POST /api/v1/platform-settings/api-keys/{id}/revoke`. **Today no rou
 an API key** (RA-M24.1), so a leaked key grants nothing. Revoke it anyway, so it grants
 nothing on the day keys start authenticating.
 
+A revocation stops one key. If the answer names another key in `rotatedFrom` or `rotatedTo`
+with `revoked: false`, that key still works: revoke it too if it may have leaked. Do not rotate
+a leaked key instead: the old key then keeps working for the overlap.
+
 ### 3.8 Suspected misuse of patient data by a signed-in user
 
 1. Contain the account if the misuse is ongoing (§3.1).

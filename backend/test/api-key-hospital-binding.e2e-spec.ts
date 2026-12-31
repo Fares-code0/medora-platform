@@ -6,13 +6,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Prisma } from '../src/generated/prisma/client';
 import { ApiKeyService } from '../src/modules/platform-settings/services/api-key.service';
 
-import { type AuthHarness, createAuthHarness, registrationBody, testEmail } from './support/auth-app';
+import {
+  type AuthHarness,
+  createAuthHarness,
+  makeClinicalDoctor,
+  registrationBody,
+  testEmail,
+} from './support/auth-app';
 import { makeHospital } from './support/hospital-admin-fixture';
 
 /**
  * OD-003 (#411): a key belongs to one hospital, with an owner, scopes and an end
- * date. The database keeps the binding; `verify` accepts nothing else. No route
- * issues or accepts such a key yet, so the rows are written here directly.
+ * date. The database keeps the binding; `verify` accepts nothing else. The rows
+ * are written here directly, past the API's own checks; issue and rotation
+ * through the API are in `api-key-rotation.e2e-spec.ts`.
  */
 let harness: AuthHarness;
 let hospitalId: string;
@@ -68,6 +75,8 @@ beforeEach(async () => {
   await harness.reset();
   await harness.prisma.hospital.update({ where: { id: hospitalId }, data: { status: 'ACTIVE' } });
   ownerId = await accountId('owner');
+  // The owner works at the hospital: `verify` asks for that too.
+  await makeClinicalDoctor(harness.prisma, testEmail('owner'), hospitalId);
 });
 
 afterAll(async () => {

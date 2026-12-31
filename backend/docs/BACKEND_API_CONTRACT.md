@@ -655,10 +655,28 @@ and ADR-041 §3 records why it exists instead of a mounted Bull Board.
 | 19.1 | `GET /platform-settings` | Full `AdminSettingsDocument` (11 form slices + users/integrations/apiKeys/backups collections) |
 | 19.2 | `PATCH /platform-settings/{slice}` | slice ∈ general/organization/branding/localization/notifications/security/email/sms/backup/retention/privacy — Zod-validated per the slice interfaces; optimistic concurrency; **security & retention slices require typed confirmation** (`confirm: true` + audited consequence text) |
 | 19.3 | Users | module 2.10 |
-| 19.4 | API keys | `POST /platform-settings/api-keys` → **full key returned exactly once** `{ key, prefix }`; `GET` lists prefix-only; `POST …/{id}/revoke` |
+| 19.4 | API keys | `POST /platform-settings/api-keys` → **full key returned exactly once** `{ key, prefix }`; `GET` lists prefix-only; `POST …/{id}/rotate`; `POST …/{id}/revoke`. **No route accepts a key.** See §19.4 below |
 | 19.5 | Integrations | `GET /platform-settings/integrations` · `PATCH …/{id}` (config write-only, encrypted) · `POST …/{id}/test-connection` → result trail · enable/disable (P4 consequence summary) |
 | 19.6 | Backups | `GET /platform-settings/backups` · `POST /platform-settings/backups` (manual) · `POST …/{id}/restore` [DERIVED — restore requires out-of-band confirmation policy] |
 | 19.7 | Maintenance mode | via 19.2 general slice — when on, middleware returns 503 + message to non-admin requests |
+
+### 19.4 API keys (#411, OD-003)
+
+All four routes are for a Platform Admin. The answers show a key's prefix, never its hash; only the answer to an issue or a rotation carries `key`, once.
+
+- **Issue.** `{ label }` alone issues a key without a hospital, as before. It can be listed and revoked, and is never accepted. For a key that belongs to a hospital, send
+  `hospitalId`, `ownerId` (`usr_…`), `scopes` and `expiresAt` with the label, all four or none (422 names the missing ones). The hospital must be active, the owner an active
+  account that works there now, and the end date in the future and at most 90 days away.
+- **Scopes** are 1 to 20 different names of lower-case words joined by dots (`example.read`), 64 characters at most. The API checks only this shape. **The names are not decided,
+  none has a meaning, and no route honours one.**
+- **Rotate.** `POST …/{id}/rotate` with an optional `{ expiresAt, overlapMinutes }` answers 201 with a new key for the same hospital, owner and scopes, and `replaced`, the old key.
+  Without `expiresAt` the new key lives as long as the old one was given. The old key's end date moves to `overlapMinutes` from now (60 by default, 0 to 1440), and never later than it
+  was. A key is rotated once; the new key can be rotated in its turn. 409: `api_key_revoked`, `api_key_unbound` (no hospital), `api_key_already_rotated`, `api_key_expired`,
+  `api_key_hospital_inactive`, `api_key_owner_inactive`.
+- **Revoke** stops that key only. The other key of a rotation keeps working: `rotatedFrom` and `rotatedTo` (`{ id, prefix, revoked }`) name it. If a key may have leaked, revoke it; if
+  the key it replaced or its replacement may have leaked too, revoke that one as well.
+- **`Idempotency-Key` is ignored** on issue and rotation: a stored answer would keep the key. A lost answer cannot be read again: rotate the new key, or revoke it and issue another.
+- The 90 days, the 60 minutes and the 1440 minutes are engineering defaults (`platform-settings.schema.ts`), not a decision. There is no rate limit on these routes.
 
 ---
 

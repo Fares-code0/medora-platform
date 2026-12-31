@@ -267,8 +267,69 @@ export type SlicePatchBody = z.infer<typeof slicePatchSchema>;
 
 /* ── API keys (§19.4, M24.3) ─────────────────────────────────────── */
 
-export const apiKeySchema = z.object({ label: required(120) });
+/** The longest a key may live. An engineering default: OD-003 leaves it open. */
+export const API_KEY_MAX_LIFETIME_DAYS = 90;
+/** How long the old key still works after a rotation, unless the request says otherwise. An engineering default. */
+export const API_KEY_ROTATION_OVERLAP_MINUTES = 60;
+/** The longest overlap a request may ask for. An engineering default. */
+export const API_KEY_ROTATION_MAX_OVERLAP_MINUTES = 24 * 60;
+const API_KEY_MAX_SCOPES = 20;
+
+/**
+ * Lower-case words joined by dots, two or more: a shape, not a list. The
+ * names are not decided (OD-003, #411), so none means anything here and no
+ * route honours one. A wildcard is not a name and is refused.
+ */
+const API_KEY_SCOPE = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
+
+const API_KEY_BINDING = ['hospitalId', 'ownerId', 'scopes', 'expiresAt'] as const;
+
+/**
+ * `label` alone issues a key without a hospital, as before: it can be listed
+ * and revoked, and is never accepted. With a hospital comes an owner, scopes
+ * and an end date, together or not at all, as the database requires.
+ */
+export const apiKeySchema = z
+  .object({
+    label: required(120),
+    hospitalId: z.string().uuid().optional(),
+    /** The owner's public account id (`usr_…`). */
+    ownerId: required(64).optional(),
+    scopes: z
+      .array(z.string().max(64).regex(API_KEY_SCOPE, 'Expected lower-case words joined by dots'))
+      .min(1)
+      .max(API_KEY_MAX_SCOPES)
+      .refine((scopes) => new Set(scopes).size === scopes.length, 'Name each scope once')
+      .optional(),
+    expiresAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .superRefine((body, context) => {
+    const missing = API_KEY_BINDING.filter((field) => body[field] === undefined);
+    if (missing.length === 0 || missing.length === API_KEY_BINDING.length) return;
+    for (const field of missing) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [field],
+        message: 'A key for a hospital needs a hospital, an owner, scopes and an end date together',
+      });
+    }
+  });
 export type ApiKeyBody = z.infer<typeof apiKeySchema>;
+
+/** A rotation keeps the hospital, owner and scopes, so the body cannot name them. */
+export const apiKeyRotationSchema = z
+  .object({
+    /** The new key's end date. Left out: as long a life as the replaced key had. */
+    expiresAt: z.string().datetime({ offset: true }).optional(),
+    overlapMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(API_KEY_ROTATION_MAX_OVERLAP_MINUTES)
+      .default(API_KEY_ROTATION_OVERLAP_MINUTES),
+  })
+  .strict();
+export type ApiKeyRotationBody = z.infer<typeof apiKeyRotationSchema>;
 
 /* ── Integrations (§19.5, M24.4) ─────────────────────────────────── */
 

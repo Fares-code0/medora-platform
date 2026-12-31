@@ -1462,6 +1462,14 @@ the working rules forbid. **Blocked on a product decision**; the verification
 half is built and tested so that the day the model is stated, the guard is the
 only new code.
 
+*2026-12-31 (#411, OD-003).* A key can now be issued for one hospital, with an
+owner, scopes and an end date, and rotated with a bounded overlap. Still no route
+accepts one. Open: the scope names (any well-shaped name is stored and none means
+anything, so the guard must accept only names from a decided list and must settle
+what happens to keys issued before it), the rate limits, who may issue a key, and
+whether the longest lifetime and the overlap keep their engineering defaults.
+`last_used_at` is written by nothing until a guard exists.
+
 #### RA-M24.2 — a backup catalogue row is not a backup
 
 M24.5's `POST` and restore are 501. Two dependencies and one unstated policy:
