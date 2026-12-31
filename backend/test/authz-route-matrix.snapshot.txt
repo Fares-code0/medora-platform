@@ -38,8 +38,6 @@ GET /api/v1/admin/conversations                                           ADR...
 GET /api/v1/admin/conversations/:conversationId/content                   A......  roles:admin
 GET /api/v1/admin/message-flags                                           A......  can:communications.resolveFlags
 GET /api/v1/admin/record-issues                                           A......  roles:admin
-GET /api/v1/admin/reports/hospital                                        A......  roles:admin
-GET /api/v1/admin/reports/platform                                        A......  roles:admin
 GET /api/v1/admin/users                                                   A......  can:roles.manage
 GET /api/v1/admin/users/:userId                                           A......  can:roles.manage
 GET /api/v1/admin/users/:userId/activity                                  A......  can:roles.manage
