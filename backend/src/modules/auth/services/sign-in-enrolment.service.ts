@@ -183,11 +183,12 @@ export class SignInEnrolmentService {
         },
       });
       // Replaced by a later setup, or already enabled, while this one waited.
-      if (credential === null || credential.user.twoFactorEnabled || !isCurrent(credential, claims)) {
+      const secretEnc = credential?.totpSecretEnc ?? null;
+      if (credential === null || secretEnc === null || credential.user.twoFactorEnabled || !isCurrent(credential, claims)) {
         return false;
       }
       // Used up here, so the same code does not also open the first sign-in.
-      if (!(await claimTotpStep(tx, user.id, step))) return false;
+      if (!(await claimTotpStep(tx, user.id, secretEnc, step))) return false;
       // eslint-disable-next-line local/soft-delete-write-where -- the account was resolved by a filtered read in this request, and no application path writes users.deleted_at
       await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
       // A session opened by the password alone must not become refreshable

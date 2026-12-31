@@ -16,8 +16,6 @@ import {
   OTP_CHALLENGE_TTL_SECONDS,
 } from './otp-challenge.service';
 import { RecoveryCodeService } from './recovery-code.service';
-import { claimTotpStep } from './totp-claim';
-import { TotpService } from './totp.service';
 import { TwoFactorService } from './two-factor.service';
 
 /**
@@ -51,7 +49,6 @@ export class StepUpService {
   constructor(
     private readonly challenges: OtpChallengeService,
     private readonly twoFactor: TwoFactorService,
-    private readonly totp: TotpService,
     private readonly identity: IdentityRepository,
     private readonly login: LoginService,
     private readonly prisma: PrismaService,
@@ -88,10 +85,8 @@ export class StepUpService {
     // and parallel guesses cannot overrun the limit.
     await this.reserveAttempt(challenge.userId);
 
-    const secret = await this.twoFactor.secretFor(challenge.userId);
-    const step = secret === null ? null : this.totp.matchStep(secret, code);
     // #413: a code this account has used already is a wrong code.
-    if (step === null || !(await claimTotpStep(this.prisma, challenge.userId, step))) {
+    if (!(await this.twoFactor.useCode(challenge.userId, code))) {
       await this.refuseWrongCode(challenge.userId, challenge.challengeId);
     }
 

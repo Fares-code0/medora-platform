@@ -207,7 +207,7 @@ export class TwoFactorService {
       });
       const current = credential?.totpSecretEnc ?? null;
       if (current === null || digestOf(current) !== digestOf(pending)) return false;
-      if (!(await claimTotpStep(tx, user.id, step))) throw otpInvalid();
+      if (!(await claimTotpStep(tx, user.id, pending, step))) throw otpInvalid();
       // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
       await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
       return true;
@@ -326,9 +326,7 @@ export class TwoFactorService {
 
     await this.reauthentication.verify(user, password);
 
-    const current = await this.secretFor(user.id);
-    const step = current === null ? null : this.totp.matchStep(current, code);
-    if (step === null || !(await claimTotpStep(this.prisma, user.id, step))) {
+    if (!(await this.useCode(user.id, code))) {
       const locked = await this.lockout.recordFailure(user.id);
       if (locked > 0) {
         await this.sessions.revoke(user.sessionId);
@@ -429,6 +427,19 @@ export class TwoFactorService {
     });
 
     return { recoveryCodes };
+  }
+
+  /**
+   * Accepts a code of the account's stored secret, once (#413): checked and
+   * used up in one call, against one reading of the secret. `false` for a wrong,
+   * expired or used code alike, and for an account without a secret.
+   */
+  async useCode(userId: string, code: string): Promise<boolean> {
+    const sealed = await this.storedSecret(userId);
+    const secret = this.openSecret(sealed);
+    if (sealed === null || secret === null) return false;
+    const step = this.totp.matchStep(secret, code);
+    return step !== null && (await claimTotpStep(this.prisma, userId, sealed, step));
   }
 
   /**

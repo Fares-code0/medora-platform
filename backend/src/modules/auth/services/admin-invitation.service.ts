@@ -325,9 +325,10 @@ export class AdminInvitationService {
     });
     if (credential?.totpSecretEnc == null) throw tokenInvalid();
 
+    const secretEnc = credential.totpSecretEnc;
     let secret: string;
     try {
-      secret = this.envelope.decrypt(credential.totpSecretEnc);
+      secret = this.envelope.decrypt(secretEnc);
     } catch {
       // A ciphertext that no longer authenticates is a corrupt enrolment.
       // The honest answer is that there is no secret, so the code cannot
@@ -352,7 +353,7 @@ export class AdminInvitationService {
       });
       if (claimed.count !== 1) throw tokenInvalid();
       // Used up here, so the same code does not also open the first sign-in.
-      if (!(await claimTotpStep(tx, userId, step))) {
+      if (!(await claimTotpStep(tx, userId, secretEnc, step))) {
         throw AppException.unauthorized('otp_invalid', 'That code is not valid');
       }
 
