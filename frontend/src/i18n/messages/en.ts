@@ -6000,7 +6000,7 @@ export const en = {
   'adminx.capability.patients.insurance.view_full.description':
     'See a patient’s full insurance number. Every reveal is audit-logged.',
   'adminx.capability.patients.insurance.view_full.lock':
-    'This role has not been approved for the full insurance number.',
+    'Which roles may see the full insurance number is not decided yet.',
   'adminx.capability.records.view': 'View medical records',
   'adminx.capability.records.view.description':
     'Open record bodies, diagnoses, and attached clinical documents.',

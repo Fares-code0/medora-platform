@@ -6494,7 +6494,7 @@ export const ar: Messages = {
   'adminx.capability.patients.insurance.view_full.description':
     'الاطلاع على رقم التأمين الكامل للمريض. يُسجَّل كل كشف في سجل التدقيق.',
   'adminx.capability.patients.insurance.view_full.lock':
-    'لم يُعتمد هذا الدور للاطلاع على رقم التأمين كاملًا.',
+    'لم يُحدَّد بعد أيّ الأدوار يمكنه الاطلاع على رقم التأمين كاملًا.',
   'adminx.capability.records.view': 'عرض السجلات الطبية',
   'adminx.capability.records.view.description':
     'فتح محتوى السجلات والتشخيصات والمستندات السريرية المرفقة.',
