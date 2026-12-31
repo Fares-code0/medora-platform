@@ -12,9 +12,11 @@ import { cn } from '@/utils/cn';
 import { ANNOUNCEMENT_PRIORITY_VARIANT } from '../administration.meta';
 import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
 import type { OwnedSectionProps } from '../rooms/rooms';
+import { rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   ANNOUNCEMENT_PRIORITIES,
@@ -36,7 +38,9 @@ import {
  * archive and restore. What differs is only what the server does not carry —
  * there is no author on an announcement, so none is shown — and that the
  * server is the authority on every write: a refusal (403, 409, 422) is
- * reported in its own words and the drawer stays open with what was typed.
+ * reported in its own words and the drawer stays open with what was typed. An
+ * edit of a notice that has changed since it was opened is refused (#534): the
+ * drawer then shows the latest version with what was typed on top.
  *
  * Announcements are hospital-owned (#261, D-02), so the board has two scopes:
  * - `hospital` (the Hospital Admin workspace): the hospital's own notices,
@@ -63,6 +67,22 @@ interface FormState {
 }
 
 const EMPTY_FORM: FormState = { title: '', body: '', priority: 'normal', expiresOn: '' };
+
+function formOf(item: LiveAnnouncement): FormState {
+  return {
+    title: item.title,
+    body: item.body,
+    priority: item.priority,
+    expiresOn: item.expiresAt === null ? '' : localDay(item.expiresAt),
+  };
+}
+
+const FIELD_KEY: Record<keyof FormState, MessageKey> = {
+  title: 'admin.announcements.field.title',
+  body: 'admin.announcements.field.body',
+  priority: 'admin.announcements.field.priority',
+  expiresOn: 'admin.announcements.field.expiry',
+};
 
 type Filter = 'active' | 'pinned' | 'archived' | 'all';
 
@@ -99,8 +119,12 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
     onSuccess: (row) => store(row, false),
   });
   const update = useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: AnnouncementChanges }) =>
-      service.update(id, changes),
+    mutationFn: ({ item, changes }: { item: LiveAnnouncement; changes: AnnouncementChanges }) =>
+      writeOrReread(
+        item.id,
+        () => service.update(item.id, changes, item.updatedAt),
+        () => query.refetch(),
+      ),
     onSuccess: (row) => store(row, true),
   });
 
@@ -109,24 +133,23 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
   const [editing, setEditing] = useState<LiveAnnouncement | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<Record<'title' | 'body' | 'expiresOn', string>>>({});
+  /** Set when a save was refused because the notice had changed since it was opened. */
+  const [stale, setStale] = useState<readonly SavedValue[] | null>(null);
   const drawer = useDisclosure(false);
 
   const openCreate = () => {
     setEditing(null);
     setForm(EMPTY_FORM);
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
   const openEdit = (item: LiveAnnouncement) => {
     setEditing(item);
-    setForm({
-      title: item.title,
-      body: item.body,
-      priority: item.priority,
-      expiresOn: item.expiresAt === null ? '' : localDay(item.expiresAt),
-    });
+    setForm(formOf(item));
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
@@ -138,8 +161,34 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
     });
     // A failure does not prove nothing was stored (a write can land and its
     // answer be lost or unreadable): show the server's list, not a guess, so
-    // a second attempt is not a blind duplicate.
-    void query.refetch();
+    // a second attempt is not a blind duplicate. A stale edit has read it.
+    if (!(error instanceof StaleWriteError)) void query.refetch();
+  };
+
+  const updated = () => {
+    toast({ variant: 'success', title: t('admin.announcements.toast.updated') });
+    drawer.close();
+  };
+
+  /** A stale edit: false when the server already holds what was typed. */
+  const showLatest = (opened: LiveAnnouncement, latest: LiveAnnouncement): boolean => {
+    const saved = formOf(latest);
+    const { both, saved: nothingLeft } = rebase(form, formOf(opened), saved);
+    if (nothingLeft) return false;
+    setEditing(latest);
+    setForm((typed) => rebase(typed, formOf(opened), saved).form);
+    setStale(
+      both.map((field) => ({
+        label: t(FIELD_KEY[field]),
+        value:
+          field === 'priority'
+            ? t(PRIORITY_KEY[saved.priority])
+            : field === 'expiresOn' && latest.expiresAt !== null
+              ? formatDate(latest.expiresAt)
+              : saved[field],
+      })),
+    );
+    return true;
   };
 
   const submit = () => {
@@ -168,9 +217,7 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
     // The drawer closes on success only: a refused write keeps what was
     // typed in front of the administrator.
     if (editing !== null) {
-      // Only what this administrator changed: the API has no If-Match here
-      // (last write wins), so re-sending untouched fields would silently undo
-      // another administrator's concurrent edit to them.
+      // Only what this administrator changed.
       const changes: AnnouncementChanges = {
         ...(title === editing.title ? {} : { title }),
         ...(body === editing.body ? {} : { body }),
@@ -182,13 +229,20 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
         return;
       }
       update.mutate(
-        { id: editing.id, changes },
+        { item: editing, changes },
         {
-          onSuccess: () => {
-            toast({ variant: 'success', title: t('admin.announcements.toast.updated') });
-            drawer.close();
+          onSuccess: updated,
+          onError: (error) => {
+            if (
+              error instanceof StaleWriteError &&
+              error.latest &&
+              !showLatest(editing, error.latest as LiveAnnouncement)
+            ) {
+              updated();
+            } else {
+              failed(error);
+            }
           },
-          onError: failed,
         },
       );
     } else {
@@ -207,7 +261,7 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
 
   const change = (item: LiveAnnouncement, changes: AnnouncementChanges, doneKey: MessageKey) =>
     update.mutate(
-      { id: item.id, changes },
+      { item, changes },
       {
         onSuccess: () => toast({ variant: 'info', title: t(doneKey) }),
         onError: failed,
@@ -389,14 +443,17 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
 
       <Drawer
         open={drawer.isOpen}
-        onClose={drawer.close}
+        onClose={() => {
+          // Not while a save is in flight: its answer still belongs to this drawer.
+          if (!saving) drawer.close();
+        }}
         title={t(
           editing === null ? 'admin.announcements.drawer.new' : 'admin.announcements.drawer.edit',
         )}
         size="md"
         footer={
           <>
-            <Button variant="ghost" onClick={drawer.close}>
+            <Button variant="ghost" onClick={drawer.close} disabled={saving}>
               {t('admin.announcements.cancel')}
             </Button>
             <Button onClick={submit} disabled={saving}>
@@ -406,6 +463,7 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
         }
       >
         <div className="flex flex-col gap-4">
+          {stale === null ? null : <StaleWriteAlert saved={stale} />}
           <Input
             label={t('admin.announcements.field.title')}
             value={form.title}

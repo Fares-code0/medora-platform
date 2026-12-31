@@ -152,6 +152,16 @@ export async function wholeOrPages<T>(
   }
 }
 
+/**
+ * The `If-Match` option for a row, as the server tags it (ADR-055): its
+ * `updatedAt` in epoch milliseconds. None when the server sent no readable
+ * date, which leaves the write unguarded, as it was before.
+ */
+export function ifVersion(updatedAt: string | null): { readonly ifMatch?: string } {
+  const at = updatedAt === null ? Number.NaN : Date.parse(updatedAt);
+  return Number.isNaN(at) ? {} : { ifMatch: `W/"${String(at)}"` };
+}
+
 // ── Field readers for adapter mappers ─────────────────────────────────────
 //
 // Small and strict on purpose: a mapper reads the fields it renders through

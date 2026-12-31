@@ -15,13 +15,15 @@ import {
   Textarea,
 } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
-import { formatDate, useT } from '@/i18n';
+import { formatDate, useT, type MessageKey } from '@/i18n';
 
 import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
 import type { OwnedSectionProps } from '../rooms/rooms';
+import { rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   POLICY_LIMITS,
@@ -37,7 +39,9 @@ import {
  *
  * Publish, revise and retire. The server owns the version (it starts at 1 and
  * moves on every edit) and the last-updated stamp, so neither is a field here
- * and neither is ever sent. A revision sends only what changed.
+ * and neither is ever sent. A revision sends only what changed. One made on a
+ * text that has changed since it was opened is refused (#534): the drawer then
+ * shows the latest version with what was typed on top.
  *
  * Policies are hospital-owned (#261, D-02), so the board has two scopes:
  * - `hospital` (the Hospital Admin workspace): publish, revise and retire the
@@ -54,6 +58,18 @@ interface FormState {
 }
 
 const EMPTY_FORM: FormState = { title: '', category: '', summary: '' };
+
+const formOf = ({ title, category, summary }: LivePolicy): FormState => ({
+  title,
+  category,
+  summary,
+});
+
+const FIELD_KEY: Record<keyof FormState, MessageKey> = {
+  title: 'admin.policies.field.title',
+  category: 'admin.policies.field.category',
+  summary: 'admin.policies.field.summary',
+};
 
 type FieldErrors = Partial<Record<keyof FormState, string>>;
 
@@ -81,8 +97,12 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
       ]),
   });
   const update = useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: PolicyChanges }) =>
-      service.update(id, changes),
+    mutationFn: ({ item, changes }: { item: LivePolicy; changes: PolicyChanges }) =>
+      writeOrReread(
+        item.id,
+        () => service.update(item.id, changes, item.updatedAt),
+        () => query.refetch(),
+      ),
     onSuccess: (row) =>
       queryClient.setQueryData<readonly LivePolicy[]>(listKey, (current) =>
         (current ?? []).map((item) => (item.id === row.id ? row : item)),
@@ -101,6 +121,8 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
   const [editing, setEditing] = useState<LivePolicy | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FieldErrors>({});
+  /** Set when a save was refused because the policy had changed since it was opened. */
+  const [stale, setStale] = useState<readonly SavedValue[] | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LivePolicy | null>(null);
   const drawer = useDisclosure(false);
 
@@ -108,13 +130,15 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
     setEditing(null);
     setForm(EMPTY_FORM);
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
   const openEdit = (item: LivePolicy) => {
     setEditing(item);
-    setForm({ title: item.title, category: item.category, summary: item.summary });
+    setForm(formOf(item));
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
@@ -123,8 +147,25 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
     (error: unknown) => {
       toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
       // A failure does not prove nothing was stored: show the server's list.
-      void query.refetch();
+      // A stale edit has read it already.
+      if (!(error instanceof StaleWriteError)) void query.refetch();
     };
+
+  const updated = () => {
+    toast({ variant: 'success', title: t('admin.policies.toast.revised') });
+    drawer.close();
+  };
+
+  /** A stale edit: false when the server already holds what was typed. */
+  const showLatest = (opened: LivePolicy, latest: LivePolicy): boolean => {
+    const saved = formOf(latest);
+    const { both, saved: nothingLeft } = rebase(form, formOf(opened), saved);
+    if (nothingLeft) return false;
+    setEditing(latest);
+    setForm((typed) => rebase(typed, formOf(opened), saved).form);
+    setStale(both.map((field) => ({ label: t(FIELD_KEY[field]), value: saved[field] })));
+    return true;
+  };
 
   const submit = () => {
     const title = form.title.trim();
@@ -145,7 +186,7 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
 
     // The drawer closes on success only: a refused write keeps what was typed.
     if (editing !== null) {
-      // Only what was changed (last write wins server-side), never `version`.
+      // Only what was changed, never `version`.
       const changes: PolicyChanges = {
         ...(title === editing.title ? {} : { title }),
         ...(categoryValue === editing.category ? {} : { category: categoryValue }),
@@ -156,13 +197,20 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
         return;
       }
       update.mutate(
-        { id: editing.id, changes },
+        { item: editing, changes },
         {
-          onSuccess: () => {
-            toast({ variant: 'success', title: t('admin.policies.toast.revised') });
-            drawer.close();
+          onSuccess: updated,
+          onError: (error) => {
+            if (
+              error instanceof StaleWriteError &&
+              error.latest &&
+              !showLatest(editing, error.latest as LivePolicy)
+            ) {
+              updated();
+            } else {
+              failed('admin.policies.toast.saveFailed')(error);
+            }
           },
-          onError: failed('admin.policies.toast.saveFailed'),
         },
       );
     } else {
@@ -334,6 +382,7 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
         }
       >
         <div className="flex flex-col gap-4">
+          {stale === null ? null : <StaleWriteAlert saved={stale} />}
           <Input
             label={t('admin.policies.field.title')}
             value={form.title}

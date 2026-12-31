@@ -23,6 +23,14 @@ describe('adminRefusal', () => {
     );
   });
 
+  it('says in its own words that a row changed since it was opened (#534)', () => {
+    for (const code of ['precondition_failed', 'stale_write']) {
+      expect(adminRefusal({ kind: 'conflict', code, detail: 'Server English' })).toBe(
+        'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+      );
+    }
+  });
+
   it('names the first field a validation refusal complains about', () => {
     expect(
       adminRefusal(apiError({ kind: 'validation', fieldErrors: { reason: ['Say why'] } })),

@@ -2356,6 +2356,12 @@ export const en = {
   'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',
   'admin.refusal.loadForbidden': 'Your account does not hold the permission this section needs.',
   'admin.refusal.refused': 'The platform refused that change. Nothing was altered.',
+  'admin.refusal.stale':
+    'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+  'admin.stale.title': 'This was changed after you opened it',
+  'admin.stale.body':
+    'Your changes were not saved. This form now shows the latest version with your changes added. Check it, then save again.',
+  'admin.stale.savedValue': '“{field}” was changed in both places. The saved value is now:',
   'errorPage.forbidden.title': "You don't have access to this page",
   'errorPage.forbidden.description':
     "Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator.",

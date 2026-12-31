@@ -1,5 +1,5 @@
 import { apiClient } from '@/api/client';
-import { asRecord, malformedResponse, readData, readString } from '@/api/http';
+import { asRecord, ifVersion, malformedResponse, readData, readString } from '@/api/http';
 
 import type { OperationalListQuery } from '../rooms/rooms';
 
@@ -20,7 +20,8 @@ import type { OperationalListQuery } from '../rooms/rooms';
  * | `remove`    | `DELETE /administration/policies/:id` (204) |
  *
  * The server owns `version` (starts at "1", bumped on every edit) and
- * `updatedAt`; neither is ever sent.
+ * `updatedAt`; neither is ever sent as a field. An edit carries `updatedAt` as
+ * `If-Match` (#534), so one made on an older text is refused (412).
  */
 
 export const POLICY_LIMITS = { title: 200, category: 80, summary: 20_000 } as const;
@@ -47,7 +48,7 @@ export type PolicyChanges = Partial<NewPolicy>;
 export interface PoliciesService {
   list(query?: OperationalListQuery): Promise<readonly LivePolicy[]>;
   create(draft: NewPolicy): Promise<LivePolicy>;
-  update(id: string, changes: PolicyChanges): Promise<LivePolicy>;
+  update(id: string, changes: PolicyChanges, updatedAt: string): Promise<LivePolicy>;
   remove(id: string): Promise<void>;
 }
 
@@ -85,8 +86,10 @@ export const httpPoliciesService: PoliciesService = {
       ),
     ),
   create: async (draft) => toPolicyRow(await apiClient.post(PATH, draft)),
-  update: async (id, changes) =>
-    toPolicyRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
+  update: async (id, changes, updatedAt) =>
+    toPolicyRow(
+      await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes, ifVersion(updatedAt)),
+    ),
   remove: async (id) => {
     await apiClient.delete<unknown>(`${PATH}/${encodeURIComponent(id)}`);
   },
