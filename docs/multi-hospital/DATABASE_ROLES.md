@@ -377,6 +377,22 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    error. The migration grants `SELECT` on the view to every role that may read `lab_orders`. Afterwards run
    `patient-scope-postapply-check.sql` (check 6). Rollback: the application first, then
    `backend/prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql`.
+14. **Migration `20261231090000_lab_order_isolation` (#236).** Applies after step 13, in the same release, and
+   needs no pre-apply check: it touches no row. It makes the view's rule hold for every role, cuts every grant
+   on it back to `SELECT` (none for PUBLIC), and adds the staff-category rule of `lab_orders` and of
+   lab-attachment files.
+   - **`SELECT` only, in both install orders.** The default privileges of `provision-runtime-role.sql` reach a
+     new view with write rights; the migration removes them. Provisioning after the migration, or again, ends
+     at `SELECT` too. A new view needs the same two steps.
+   - **Any role later given access to `lab_orders` or `files` also needs EXECUTE on
+     `app_rls.lab_actor_ctx(text, uuid)`**; without it its statements fail (closed). `provision-runtime-role.sql`
+     grants it to the runtime role.
+   - **The rule is only as strong as the signed context (§6).** Until a key is installed, `context_ok()` accepts
+     an unsigned one. In production and staging the application refuses to start without an installed, matching
+     key.
+   - Afterwards run `patient-scope-postapply-check.sql` (check 6). Rollback:
+     `backend/prisma/rollbacks/20261231090000_lab_order_isolation.down.sql`, before step 13's. It keeps the
+     grants at `SELECT`.
 
 ## Running the e2e suite as the runtime role (#136)
 

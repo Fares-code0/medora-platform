@@ -19,7 +19,7 @@ reach, and who decided that? Without one model, each would invent its own.
 |---|---|
 | Patient reach exists for doctors only; every other role is refused | `src/shared/authz/patient-scope.service.ts` `canReach`, `reachAt` |
 | The laboratory role passes the lab route guard, but the services are doctor-only, so its worklist is empty | `src/modules/labs/services/lab-order.service.ts`; #202 |
-| The database separates hospitals, not staff categories. It limits administrators and reception on clinical content, but not laboratory, pharmacy or nurse | `app_rls.non_clinical_actor_ctx` (`20261206100000`); ADR-053 "Blocked" item 1 |
+| The database separates hospitals, not staff categories. It limits administrators and reception on clinical content, but not laboratory, pharmacy or nurse. Exception: lab orders admit doctor and laboratory accounts only | `app_rls.non_clinical_actor_ctx` (`20261206100000`); `app_rls.lab_actor_ctx` (`20261231090000`); ADR-053 "Blocked" item 1 |
 | `lab_orders` has no assignee. Its `department_id` is the ordering department, not the laboratory | `prisma/schema`; `lab-order.repository.ts` `departmentIdForDoctor` |
 | Pharmacy has no fulfilment table, route or permission. `DISPENSED` exists as a status but nothing sets it | `prescription-status.machine.ts`; #132 |
 | Nurses hold no permission, and the matrix has no nurse column | `prisma/seed/permissions.ts`; RA-027.1 |
