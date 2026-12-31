@@ -35,6 +35,8 @@ export interface AuthContextValue {
    * within `sessionPolicy.idleWarningMs` unless somebody does (#405).
    */
   readonly lockingSoon: boolean;
+  /** Counts as a key press or a click does: the idle limit starts again. */
+  readonly keepWorking: () => void;
   readonly login: (
     email: string,
     password: string,

@@ -169,7 +169,8 @@ export const en = {
   // Lock screen
   'lock.soon.title': 'This session is about to lock',
   'lock.soon.body':
-    'You have not used Medora for almost an hour. Press a key or click to keep working.',
+    'You have not used Medora for almost an hour. Select “Keep working” or press a key to continue.',
+  'lock.soon.keep': 'Keep working',
   'lock.title': 'Session locked',
   'lock.subtitle': 'Enter your password to continue where you left off.',
   'lock.unlock': 'Unlock',
