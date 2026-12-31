@@ -101,6 +101,8 @@
 | 1.10 | `POST /auth/verification/resend` | Resend verification email | — |
 | 1.11 | `GET /auth/session` | Current session user | ✓ |
 
+**1.11 Session user, and custom roles (#134).** Sign-in, refresh and `GET /auth/session` return the same `user`, with `baseRole`: `null` for a system role; for a custom role, the staff role it derives from. A custom role with no valid base has `baseRole: null` and no permissions. `role` stays the custom code. Use `baseRole` only to choose a workspace: what the account may do is `permissions`, and the server decides each request.
+
 **1.1 Register** — Body (mirrors `signupSchema` + `RegisterInput`): `firstName` (1–60), `lastName` (1–60), `email` (RFC), `phone` (`/^\+?[0-9][0-9\s-]{6,18}$/`), `password` (≥8, upper+lower+digit+symbol → else 422 `weak_password`), `confirmPassword` (server ignores; client-checked), `role` (`doctor|admin`), `licenseNumber?` (≤40), `acceptTerms: true`, `acceptPrivacy: true`. Existing email → **409 `email_taken`**. Success **201**: `{ "data": { "nextStep": "verify-email", "email": "…" } }`. Sends verification email (single-use token, TTL 24 h).
 
 **1.2 Login** — Body: `{ "email", "password", "rememberMe": false }`. Rules: unknown email or bad password → 401 `invalid_credentials` (identical timing/shape — no enumeration); verified=false → **403 `email_unverified`**; lockout after `loginAttemptLimit` failures → 429 `rate_limited`; 2FA enabled → **200** `{ "data": { "requiresOtp": true, "otpToken": "<short-lived>" } }` (no session yet); 2FA not enabled, and whether the platform requires it cannot be read → **503 `service_unavailable`** (no session; recorded as `policy_unavailable`, not counted towards the lockout). Otherwise **200**:

@@ -76,6 +76,8 @@ interface SessionUserDto {
   readonly name: string;
   readonly email: string;
   readonly role: string;
+  /** The staff role a custom role derives from, else null. Not used yet (#128). */
+  readonly baseRole?: string | null;
   readonly permissions: readonly string[];
 }
 

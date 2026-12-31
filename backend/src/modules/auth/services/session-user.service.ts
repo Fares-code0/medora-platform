@@ -36,7 +36,7 @@ import type { HospitalContext } from '../../../common/auth/hospital-context';
 import { UserStatus } from '../../../generated/prisma/enums';
 import { HospitalContextService } from '../../../shared/authz';
 import { IdentityRepository } from '../repositories/identity.repository';
-import type { SessionUserPayload } from './login.service';
+import { sessionBaseRole, type SessionUserPayload } from './login.service';
 
 export interface CurrentSessionUserPayload extends SessionUserPayload {
   readonly activeHospital: { readonly id: string; readonly name: string } | null;
@@ -86,6 +86,7 @@ export class SessionUserService {
       // same reason the name is: an administrator who changed it wants
       // the change visible, and the guards read the token's copy anyway.
       role: user.role.code,
+      baseRole: sessionBaseRole(user.role),
       permissions: principal.permissions,
       ...sessionHospitalScope(hospitalContext),
     };
