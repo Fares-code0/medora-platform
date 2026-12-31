@@ -45,7 +45,9 @@ export function IdleWarning() {
   return createPortal(
     <div
       className="fixed inset-x-4 bottom-4 z-toast mx-auto max-w-[480px]"
-      onPointerDown={() => setPressed(true)}
+      onPointerDown={(event) => {
+        if (event.button === 0) setPressed(true);
+      }}
       // The focus stays in the field that was being typed in.
       onMouseDown={(event) => event.preventDefault()}
     >

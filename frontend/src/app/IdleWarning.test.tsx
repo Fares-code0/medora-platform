@@ -52,6 +52,13 @@ function Screen({ drawer = false, modal }: { drawer?: boolean; modal?: boolean }
   );
 }
 
+/** jsdom has no `PointerEvent`, so `fireEvent.pointerDown` would lose the button. */
+const pointerDown = (button: number) =>
+  fireEvent(
+    screen.getByRole('alert'),
+    new MouseEvent('pointerdown', { bubbles: true, button }),
+  );
+
 const dialog = (name: string) => screen.getByRole('dialog', { name });
 
 describe('IdleWarning', () => {
@@ -124,7 +131,7 @@ describe('IdleWarning', () => {
 
   it('stays until the press that takes it away is over, so nothing beneath gets the click', async () => {
     const { rerender } = render(<Screen />);
-    fireEvent.pointerDown(screen.getByRole('alert'));
+    pointerDown(0);
     // `AuthProvider` counts the press itself, before the click.
     auth.lockingSoon = false;
     rerender(<Screen />);
@@ -135,5 +142,14 @@ describe('IdleWarning', () => {
     });
     expect(screen.getByRole('alert')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  // It opens a menu, which can keep the release to itself, and no click follows.
+  it('does not wait for the end of a right click', () => {
+    const { rerender } = render(<Screen />);
+    pointerDown(2);
+    auth.lockingSoon = false;
+    rerender(<Screen />);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
