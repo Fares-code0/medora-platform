@@ -1,5 +1,3 @@
-import type request from 'supertest';
-
 import type { Prisma } from '../../src/generated/prisma/client';
 import type { PrismaService } from '../../src/shared/database';
 
@@ -22,20 +20,22 @@ async function queued(prisma: PrismaService, table: string, ctid: string): Promi
  * Holds the lock on one row of `table`, sends each request once the one before
  * it is queued on the row, runs `meanwhile` in the transaction holding the
  * lock, commits it, and returns the answers. Each request has then read what it
- * is going to read, and they write in the order they queued.
+ * is going to read, and they write in the order they queued. `key` is the column
+ * that `id` is looked up in.
  */
-export async function raceOnRow(
+export async function raceOnRow<T>(
   prisma: PrismaService,
   table: string,
   id: string,
-  sends: (() => Promise<request.Response>)[],
+  sends: (() => Promise<T>)[],
   meanwhile?: (tx: Prisma.TransactionClient) => Promise<unknown>,
-): Promise<request.Response[]> {
-  const answers: Promise<request.Response>[] = [];
+  key = 'id',
+): Promise<T[]> {
+  const answers: Promise<T>[] = [];
   await prisma.$transaction(
     async (tx) => {
       const [row] = await tx.$queryRawUnsafe<{ ctid: string }[]>(
-        `SELECT ctid::text AS ctid FROM ${table} WHERE id = $1::uuid FOR UPDATE`,
+        `SELECT ctid::text AS ctid FROM ${table} WHERE ${key} = $1::uuid FOR UPDATE`,
         id,
       );
       const ctid = row?.ctid ?? '';
