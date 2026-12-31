@@ -422,6 +422,92 @@ describe('a care thread belongs to one hospital and one patient', () => {
     }
   });
 
+  it('stays with its hospital when the doctor moves and treats the patient at the new one', async () => {
+    const [record, employment] = [randomUUID(), randomUUID()];
+    const elsewhere: Context = { ...doctor, hospitalId: id.hospitalB };
+    try {
+      await owner.query('UPDATE patient_doctor_assignments SET revoked_at = now() WHERE doctor_employment_id = $1', [id.employment]);
+      await owner.query('UPDATE doctor_employments SET ended_at = now() WHERE id = $1', [id.employment]);
+      await owner.query('INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())', [
+        employment, id.doctor, id.hospitalB,
+      ]);
+      await owner.query('INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())', [
+        record, id.patient, id.hospitalB,
+      ]);
+      await owner.query(
+        `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
+         VALUES ($1, $2, 'consulting', $3, $4, $5)`,
+        [id.patient, id.doctor, id.hospitalB, record, employment],
+      );
+      expect(await seesThread(elsewhere, id.careThread)).toBe(0);
+      expect(await seesMessages(elsewhere, id.careThread)).toBe(0);
+      expect(await writes(elsewhere, id.careThread)).toBe(DENIED);
+    } finally {
+      await owner.query('DELETE FROM patient_doctor_assignments WHERE doctor_employment_id = $1', [employment]);
+      await owner.query('DELETE FROM hospital_medical_records WHERE id = $1', [record]);
+      await owner.query('DELETE FROM doctor_employments WHERE id = $1', [employment]);
+      await owner.query('UPDATE doctor_employments SET ended_at = NULL WHERE id = $1', [id.employment]);
+      await owner.query('UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE doctor_employment_id = $1', [id.employment]);
+    }
+    expect(await seesMessages(doctor, id.careThread)).toBe(2);
+  });
+
+  it('stays with its patient record when the account is linked to another one', async () => {
+    const link = (patientId: string, user: string | null) =>
+      owner.query('UPDATE patients SET user_id = $2 WHERE id = $1', [patientId, user]);
+    const relinked: Context = { ...patient, patientId: id.otherPatient };
+    await link(id.patient, null);
+    await link(id.otherPatient, id.patientUser);
+    try {
+      expect(await seesThread(relinked, id.careThread)).toBe(0);
+      expect(await seesMessages(relinked, id.careThread)).toBe(0);
+      expect(await writes(relinked, id.careThread)).toBe(DENIED);
+    } finally {
+      await link(id.otherPatient, id.otherPatientUser);
+      await link(id.patient, id.patientUser);
+    }
+    expect(await seesMessages(patient, id.careThread)).toBe(2);
+  });
+
+  it('keeps only their own seat for a doctor whose relationship ended', async () => {
+    const flag = randomUUID();
+    await owner.query(
+      `INSERT INTO message_flags (id, message_id, category, source, excerpt, updated_at) VALUES ($1, $2, 'harassment_abuse', 'user', 'probe', now())`,
+      [flag, id.patientMessage],
+    );
+    const seats = (context: Context) =>
+      attempt(context, 'SELECT 1 FROM conversation_participants WHERE conversation_id = $1', [id.careThread]);
+    const flags = (context: Context) => attempt(context, 'SELECT 1 FROM message_flags WHERE id = $1', [flag]);
+    // No column is read, so that no read policy takes part.
+    const blind = [
+      ['UPDATE conversations SET last_activity_at = now()', 1],
+      ['UPDATE conversation_participants SET unread_count = 0', 2],
+      ['UPDATE messages SET updated_at = now()', 2],
+    ] as const;
+    const touched = async () => {
+      const counts: number[] = [];
+      for (const [sql] of blind) counts.push(Number(await attempt(doctor, sql, [])));
+      return counts;
+    };
+    try {
+      expect(await seats(doctor)).toBe(2);
+      expect(await flags(doctor)).toBe(1);
+      const before = await touched();
+      await whileChanged(
+        'UPDATE patient_doctor_assignments SET revoked_at = now() WHERE doctor_id = $1',
+        'UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE doctor_id = $1',
+        [id.doctor],
+        async () => {
+          expect(await seats(doctor)).toBe(1);
+          expect(await flags(doctor)).toBe(0);
+          expect(await touched()).toEqual(before.map((count, index) => count - blind[index]![1]));
+        },
+      );
+    } finally {
+      await owner.query('DELETE FROM message_flags WHERE id = $1', [flag]);
+    }
+  });
+
   it('is closed to both once the patient record is removed', async () => {
     await whileChanged(
       'UPDATE patients SET deleted_at = now() WHERE id = $1',
@@ -457,6 +543,54 @@ describe('a care thread belongs to one hospital and one patient', () => {
     expect(await granted(id.careThread)).toBe(0);
   });
 
+  it('does not tell platform administration who takes part', async () => {
+    const seats = (thread: string) =>
+      attempt(platform, 'SELECT 1 FROM conversation_participants WHERE conversation_id = $1', [thread]);
+    expect(await seats(id.careThread)).toBe(0);
+    expect(await seats(id.internalThread)).toBeGreaterThan(0);
+  });
+
+  it('does not show platform administration its flags, which carry an excerpt', async () => {
+    const [care, internal] = [randomUUID(), randomUUID()];
+    const insert = `INSERT INTO message_flags (id, message_id, category, source, excerpt, updated_at) VALUES ($1, $2, 'harassment_abuse', 'user', 'probe', now())`;
+    await owner.query(insert, [care, id.patientMessage]);
+    await owner.query(insert, [internal, id.internalMessage]);
+    try {
+      const flag = (flagId: string) => attempt(platform, 'SELECT excerpt FROM message_flags WHERE id = $1', [flagId]);
+      expect(await flag(care)).toBe(0);
+      expect(await flag(internal)).toBe(1);
+      expect(await attempt(platform, insert, [randomUUID(), id.message])).toBe(DENIED);
+    } finally {
+      await owner.query('DELETE FROM message_flags WHERE id = ANY($1::uuid[])', [[care, internal]]);
+    }
+  });
+
+  it('carries no links, for any scope', async () => {
+    const share = (context: Context, thread: string) =>
+      attempt(context, `INSERT INTO conversation_shared_links (conversation_id, label, url) VALUES ($1, 'probe', 'https://probe.test')`, [thread]);
+    for (const context of [doctor, patient, platform, system]) expect(await share(context, id.careThread)).toBe(DENIED);
+    expect(await share(doctor, id.internalThread)).toBe(1);
+
+    const [mine, kept] = [randomUUID(), randomUUID()];
+    await owner.query(
+      `INSERT INTO conversation_shared_links (id, conversation_id, label, url)
+       VALUES ($1, $2, 'probe', 'https://probe.test'), ($3, $4, 'probe', 'https://probe.test')`,
+      [mine, id.internalThread, kept, id.careThread],
+    );
+    try {
+      for (const context of [doctor, system]) {
+        expect(
+          await attempt(context, 'UPDATE conversation_shared_links SET conversation_id = $1 WHERE id = $2', [id.careThread, mine]),
+        ).toBe(DENIED);
+      }
+      for (const context of [doctor, patient, platform, system]) {
+        expect(await attempt(context, 'SELECT 1 FROM conversation_shared_links WHERE id = $1', [kept])).toBe(0);
+      }
+    } finally {
+      await owner.query('DELETE FROM conversation_shared_links WHERE id = ANY($1::uuid[])', [[mine, kept]]);
+    }
+  });
+
   it('carries no files, and keeps no text change after it closed', async () => {
     const attach = (context: Context, message: string) =>
       attempt(
@@ -467,6 +601,7 @@ describe('a care thread belongs to one hospital and one patient', () => {
     expect(await attach(doctor, id.internalMessage)).toBe(1);
     expect(await attach(doctor, id.message)).toBe(DENIED);
     expect(await attach(doctor, id.patientMessage)).toBe(DENIED);
+    expect(await attach(system, id.message)).toBe(DENIED);
     // Nor moved in from a thread that may have them.
     const moved = await probe(doctor, async (query) => {
       await query(
@@ -508,13 +643,15 @@ describe('who treats whom', () => {
       }
     });
 
-  it('is not answered to the runtime role about other accounts', async () => {
+  it('is not read by the runtime role', async () => {
     for (const context of [patient, doctor, foreign, otherPatient, platform, system]) {
+      expect(await attempt(context, 'SELECT 1 FROM app_rls_private.care_team', [])).toBe(DENIED);
       for (const name of ['care_team_member', 'care_thread_party']) {
-        const about = [id.doctorUser, id.patient, id.hospitalA];
-        // No longer in the schema the role may use, and out of its reach where it is.
-        expect(await answer(context, `SELECT app_rls.${name}($1::uuid, $2::uuid, $3::uuid) AS v`, about), name).toBe('42883');
-        expect(await answer(context, `SELECT app_rls_private.${name}($1::uuid, $2::uuid, $3::uuid) AS v`, about), name).toBe(DENIED);
+        // Undefined: these took any account, patient and hospital.
+        expect(
+          await answer(context, `SELECT app_rls.${name}($1::uuid, $2::uuid, $3::uuid) AS v`, [id.doctorUser, id.patient, id.hospitalA]),
+          name,
+        ).toBe('42883');
       }
     }
   });
@@ -530,13 +667,48 @@ describe('who treats whom', () => {
   it('is not answered through a conversation the caller has no part in', async () => {
     const admits = (context: Context) =>
       answer(context, 'SELECT app_rls.care_thread_admits($1::uuid, $2::uuid) AS v', [id.careThread, id.doctorUser]);
-    const takesPart = (context: Context) =>
-      answer(context, 'SELECT app_rls.is_conversation_participant_ctx($1::uuid, $2::uuid) AS v', [id.doctorUser, id.careThread]);
     expect(await admits(patient)).toBe(true);
-    expect(await takesPart(doctor)).toBe(true);
-    for (const context of [colleague, foreign, otherPatient, platform]) {
-      expect(await admits(context)).toBe(false);
-      expect(await takesPart(context)).toBe(false);
+    for (const context of [colleague, foreign, otherPatient, platform]) expect(await admits(context)).toBe(false);
+  });
+
+  it('is not told by the helper of the policies about an account that is not in the conversation', async () => {
+    const party = (about: Context, thread: string) =>
+      answer(system, 'SELECT EXISTS (SELECT 1 FROM app_rls.readable_threads_ctx($1, $2::uuid, $3::uuid, $4::uuid, ARRAY[$5::uuid])) AS v', [
+        about.scope, about.userId ?? null, about.hospitalId ?? null, about.patientId ?? null, thread,
+      ]);
+    expect(await party(doctor, id.careThread)).toBe(true);
+    expect(await party(patient, id.careThread)).toBe(true);
+    // The consultant is on the care team, and still gets the answer of a stranger.
+    for (const about of [consultant, colleague, foreign, otherPatient, platform, system, { scope: 'hospital' } as Context]) {
+      expect(await party(about, id.careThread)).toBe(false);
+    }
+    expect(await party(doctor, randomUUID())).toBe(false);
+  });
+});
+
+describe('a context changed inside a statement', () => {
+  /** Rows per driver row; from row 2 on `setting` holds `forged`. */
+  const flipped = (context: Context, setting: string, genuine: string, forged: string, inner: string) =>
+    probe(context, async (query) => {
+      const result = (await query(
+        `SELECT x.g, count(u.*)::int AS n
+           FROM (SELECT g, set_config($1, CASE g WHEN 1 THEN $2 ELSE $3 END, true) AS s FROM generate_series(1, 2) g) x
+           LEFT JOIN LATERAL (${inner} AND x.g > 0 AND x.s IS NOT NULL OFFSET 0) u ON true GROUP BY x.g ORDER BY x.g`,
+        [setting, genuine, forged, id.careThread],
+      )) as unknown as { rows: { n: number }[] };
+      return result.rows.map((row) => row.n);
+    });
+
+  it('opens no care thread', async () => {
+    const elsewhere: Context = { ...doctor, hospitalId: id.hospitalB };
+    for (const inner of [
+      'SELECT id FROM conversations WHERE id = $4::uuid',
+      'SELECT id FROM messages WHERE conversation_id = $4::uuid',
+      'SELECT user_id FROM conversation_participants WHERE conversation_id = $4::uuid AND user_id <> app_rls.current_user_id()',
+    ]) {
+      expect(await flipped(elsewhere, 'app.hospital_id', id.hospitalB, id.hospitalA, inner)).toEqual([0, 0]);
+      expect(await flipped(colleague, 'app.user_id', id.colleagueUser, id.doctorUser, inner)).toEqual([0, 0]);
+      expect(await flipped(colleague, 'app.scope', 'hospital', 'system', inner)).toEqual([0, 0]);
     }
   });
 });
@@ -661,10 +833,12 @@ describe('the rollback files', () => {
       await owner.query<{ line: string }>(
         `SELECT p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || has_function_privilege($1, p.oid, 'EXECUTE') AS line
            FROM pg_proc p WHERE p.pronamespace IN ('app_rls'::regnamespace, 'app_rls_private'::regnamespace, 'public'::regnamespace)
-            AND (p.proname LIKE '%care_%' OR p.proname LIKE 'is_conversation_participant%')
+            AND (p.proname LIKE '%care_thread%' OR p.proname LIKE '%care_team%' OR p.proname LIKE 'is_conversation_participant%' OR p.proname LIKE 'readable_threads%')
          UNION ALL
          SELECT polrelid::regclass::text || ' ' || polname || ' ' || coalesce(pg_get_expr(polqual, polrelid), '-') || ' '
                 || coalesce(pg_get_expr(polwithcheck, polrelid), '-') FROM pg_policy WHERE polname LIKE '%care_thread%'
+         UNION ALL
+         SELECT tgrelid::regclass::text || ' ' || tgname FROM pg_trigger WHERE tgname LIKE '%care_thread%'
          ORDER BY 1`,
         [ROLE],
       )

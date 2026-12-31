@@ -5,15 +5,25 @@
 -- runs it as the owner with `psql -v ON_ERROR_STOP=1` and then records the
 -- change (see docs/multi-hospital/DATABASE_ROLES.md §5).
 --
--- It puts back the functions and the policy of 20261231060000 and changes no
+-- It puts back the functions and the policies of 20261231060000 and changes no
 -- row. Run it BEFORE the rollback of 20261231060000. The application keeps the
 -- rules of this migration on its own; the database then no longer does.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DROP POLICY IF EXISTS conversation_shared_links_care_thread ON public.conversation_shared_links;
 DROP POLICY IF EXISTS message_attachments_care_thread_update ON public.message_attachments;
 DROP POLICY IF EXISTS message_attachments_care_thread_insert ON public.message_attachments;
-DROP POLICY IF EXISTS messages_care_thread_no_platform ON public.messages;
+DROP POLICY IF EXISTS message_flags_care_thread ON public.message_flags;
+DROP POLICY IF EXISTS messages_care_thread_update ON public.messages;
+DROP POLICY IF EXISTS messages_care_thread_read ON public.messages;
+DROP POLICY IF EXISTS conversation_participants_care_thread_update ON public.conversation_participants;
+DROP POLICY IF EXISTS conversation_participants_care_thread_read ON public.conversation_participants;
+DROP POLICY IF EXISTS conversations_care_thread_update ON public.conversations;
+DROP TRIGGER IF EXISTS conversation_participants_a_care_thread_joined ON public.conversation_participants;
+DROP TRIGGER IF EXISTS conversations_a_care_thread_opened ON public.conversations;
+DROP FUNCTION IF EXISTS public.conversation_participants_care_thread_joined();
+DROP FUNCTION IF EXISTS public.conversations_care_thread_opened();
 
 CREATE OR REPLACE FUNCTION app_rls.care_team_member(p_user uuid, p_patient uuid, p_hospital uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -61,6 +71,13 @@ BEGIN
   END LOOP;
 END
 $grant$;
+
+ALTER POLICY conversations_care_thread_read ON public.conversations
+  USING (CASE
+    WHEN (SELECT app_rls.scope()) IN ('system', 'platform') THEN true
+    WHEN NOT with_patient THEN (SELECT app_rls.scope()) IS DISTINCT FROM 'patient'
+    ELSE app_rls.is_conversation_participant_ctx((SELECT app_rls.current_user_id()), id)
+  END);
 
 ALTER POLICY conversations_care_thread_insert ON public.conversations
   WITH CHECK (CASE
@@ -137,8 +154,20 @@ BEGIN
 END
 $fn$;
 
+ALTER POLICY messages_care_thread_open ON public.messages
+  WITH CHECK (
+    (SELECT app_rls.scope()) = 'system'
+    OR (app_rls.care_thread_open(conversation_id)
+        AND (NOT app_rls.is_care_thread(conversation_id)
+             OR (author_id = (SELECT app_rls.current_user_id()) AND kind = 'text'))));
+
+CREATE POLICY conversation_participants_care_thread ON public.conversation_participants AS RESTRICTIVE
+  FOR INSERT WITH CHECK (
+    (SELECT app_rls.scope()) = 'system' OR app_rls.care_thread_admits(conversation_id, user_id));
+
+DROP FUNCTION IF EXISTS app_rls.message_in_care_thread(uuid);
 DROP FUNCTION IF EXISTS app_rls.may_open_care_thread(uuid, uuid);
-DROP FUNCTION IF EXISTS app_rls_private.care_thread_party(uuid, uuid, uuid);
-DROP FUNCTION IF EXISTS app_rls_private.care_team_member(uuid, uuid, uuid);
+DROP FUNCTION IF EXISTS app_rls.readable_threads_ctx(text, uuid, uuid, uuid, uuid[]);
+DROP VIEW IF EXISTS app_rls_private.care_team;
 
 COMMIT;

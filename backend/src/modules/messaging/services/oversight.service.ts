@@ -115,7 +115,10 @@ export class OversightService {
         // administrator can find a thread, not so they can learn which
         // patient it is about before justifying why they need to.
         patientMrn: row.patient === null ? null : maskMrn(row.patient.publicId),
-        participantCount: row.participants.length,
+        // A conversation with a patient has two parties by design (#203). Row-Level
+        // Security shows platform scope neither of them, so this is not a count:
+        // a seat that went with its account is still included.
+        participantCount: row.withPatient ? 2 : row.participants.length,
         messageCount: row._count.messages,
         readOnly: row.readOnly,
         lastActivityAt: row.lastActivityAt.toISOString(),

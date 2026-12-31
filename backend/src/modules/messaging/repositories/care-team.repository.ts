@@ -18,7 +18,7 @@
  * `PermissionResolver`, the evaluation the guard uses. So a patient never
  * writes to a doctor who cannot open the thread.
  *
- * `app_rls_private.care_team_member` and `app_rls.care_thread_open` are the same rule in
+ * `app_rls_private.care_team` and `app_rls.care_thread_open` are the same rule in
  * SQL, and Row-Level Security applies it on its own; the first leaves the
  * permission to the second. `patient-conversations.e2e-spec.ts` compares them.
  *

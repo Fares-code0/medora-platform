@@ -583,8 +583,8 @@ describe('isolation', () => {
     const response = await get(platformAdmin, '/admin/conversations', { pageSize: '100' });
     expect(response.status).toBe(200);
     expect(JSON.stringify(response.body)).not.toContain('Private topic words');
-    const { items } = dataOf<{ items: { id: string; topic: string | null }[] }>(response);
-    expect(items.find((item) => item.id === id)?.topic).toBeNull();
+    const { items } = dataOf<{ items: { id: string; topic: string | null; participantCount: number }[] }>(response);
+    expect(items.find((item) => item.id === id)).toMatchObject({ topic: null, participantCount: 2 });
     for (const path of ['/admin/conversations', `/admin/conversations/${id}/content`, '/admin/message-flags']) {
       expect((await get(hospitalAdmin, path)).status, path).toBe(403);
     }
@@ -736,7 +736,9 @@ describe('the care team rule', () => {
         (candidate) => candidate.userId === own.userId && candidate.hospitalId === hospitalA,
       );
       const [row] = await prisma.$queryRaw<{ member: boolean; open: boolean }[]>`
-        SELECT app_rls_private.care_team_member(${own.userId}::uuid, ${records[0]!.id}::uuid, ${hospitalA}::uuid) AS member,
+        SELECT EXISTS (SELECT 1 FROM app_rls_private.care_team
+                        WHERE user_id = ${own.userId}::uuid AND patient_id = ${records[0]!.id}::uuid
+                          AND hospital_id = ${hospitalA}::uuid) AS member,
                app_rls.care_thread_open(${threadId}::uuid) AS open`;
       return {
         inService,

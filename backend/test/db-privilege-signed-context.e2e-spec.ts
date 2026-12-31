@@ -406,7 +406,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.break_glass_requester_standing(uuid)',
   // Conversations between a patient and their care team (#203). They read
   // assignments, employments and accounts that neither party may read itself.
-  'app_rls.care_thread_admits(uuid,uuid)', // policy: who may be added to such a thread
+  'app_rls.care_thread_admits(uuid,uuid)', // trigger: who may be added to such a thread
   'app_rls.care_thread_open(uuid)', // policy: may a message still be added
   'app_rls.consume_patient_link_code(uuid,timestamp with time zone)',
   'app_rls.context_ok()',
@@ -443,8 +443,9 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.is_notification_recipient_ctx(uuid,uuid)',
   'app_rls.lab_actor_ctx(text,uuid)', // policies: may this account's staff category handle lab orders (#236)
   'app_rls.lock_patient_link_code(text)',
-  'app_rls.may_open_care_thread(uuid,uuid)', // policy: may the caller start such a thread
+  'app_rls.may_open_care_thread(uuid,uuid)', // trigger: may the caller start such a thread
   'app_rls.message_conversation_participant(uuid)',
+  'app_rls.message_in_care_thread(uuid)', // policy (#203): platform administration sees no flag of such a thread
   'app_rls.non_clinical_actor_ctx(text,uuid)',
   'app_rls.notification_exists(uuid)',
   'app_rls.own_appointment_has_cancel_event(uuid)',
@@ -453,6 +454,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.owner_actor_ctx(text,uuid,uuid,uuid,text)',
   'app_rls.platform_admin_ctx(uuid)',
   'app_rls.platform_operator_ctx(text,uuid)',
+  'app_rls.readable_threads_ctx(text,uuid,uuid,uuid,uuid[])', // policies (#203): which of these threads may the account read in this context
   'app_rls.release_push_token(text)',
   'app_rls.role_grant_violation(uuid,uuid)',
   'app_rls.scheduled_report_owner(uuid)',
