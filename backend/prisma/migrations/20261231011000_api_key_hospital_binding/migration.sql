@@ -14,6 +14,8 @@
 --     scopes, secret and the key it replaces. Its end date can only move
 --     earlier, which is what the overlap of a rotation needs. To give a key
 --     more, issue another.
+--   * A revoked key stays revoked. This holds for every key, also one issued
+--     before this change.
 --   * rotated_from_id is the key a rotation replaces: of the same hospital and
 --     owner, and replaced once.
 --   * The scope names, the longest lifetime, the overlap and the rate limits
@@ -66,6 +68,9 @@ BEGIN
   END IF;
   IF NEW.expires_at IS DISTINCT FROM OLD.expires_at AND (NEW.expires_at < OLD.expires_at) IS NOT TRUE THEN
     RAISE EXCEPTION 'api_keys: the end date of a key can only move earlier' USING ERRCODE = '23514';
+  END IF;
+  IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL THEN
+    RAISE EXCEPTION 'api_keys: a revoked key stays revoked' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
 END

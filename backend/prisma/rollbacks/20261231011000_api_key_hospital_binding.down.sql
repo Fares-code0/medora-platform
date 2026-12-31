@@ -8,13 +8,19 @@
 -- Deploy the application version from before the columns FIRST: the version that
 -- knows them reads them. Refuses while any key is bound to a hospital: without
 -- its binding, a key could no longer be told from one that belongs to nobody.
+-- A binding never changes, so from the first bound key on this file cannot be
+-- used. The way on is then to roll forward: revoke the keys if that is needed
+-- and correct the problem in a new migration. Do not delete rows to get past
+-- the check.
+-- The rule that a revoked key stays revoked goes with the trigger; every
+-- `revoked_at` keeps its value.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DO $check$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.api_keys WHERE hospital_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'api_keys holds keys bound to a hospital: revoke them and decide what happens to their rows first';
+    RAISE EXCEPTION 'api_keys holds keys bound to a hospital: roll forward (revoke keys if needed); do not delete rows to pass this check';
   END IF;
 END
 $check$;

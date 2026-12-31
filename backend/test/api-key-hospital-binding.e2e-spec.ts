@@ -145,6 +145,18 @@ describe('what the database refuses', () => {
     await change(id, { revokedAt: new Date() });
   });
 
+  it('un-revoking a key, with or without a hospital', async () => {
+    for (const { id, key } of [await issue(), await issueUnbound()]) {
+      const revokedAt = new Date(Date.now() - HOUR);
+      await change(id, { revokedAt });
+      await expect(change(id, { revokedAt: null })).rejects.toThrow(/revoked key stays revoked/);
+      expect(await harness.prisma.apiKey.findUniqueOrThrow({ where: { id } })).toMatchObject({ revokedAt });
+      expect(await verify(key)).toBeNull();
+      // Its other columns can still be written.
+      await change(id, { label: 'e2e-binding' });
+    }
+  });
+
   it('a later end date; an earlier one is allowed, for the overlap of a rotation', async () => {
     const { id } = await issue();
     await expect(change(id, { expiresAt: inHours(2) })).rejects.toThrow(/only move earlier/);

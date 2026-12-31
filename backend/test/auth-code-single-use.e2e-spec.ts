@@ -1,6 +1,9 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { claimTotpStep } from '../src/modules/auth/services/totp-claim';
+import { PrismaService, runAsSystem } from '../src/shared/database';
+
 import {
   type AuthHarness,
   createAuthHarness,
@@ -11,6 +14,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { as, PASSWORD } from './support/hospital-admin-fixture';
+import { raceOnRow } from './support/row-race';
 import { forgetUsedCode, totpCode } from './support/totp';
 
 /**
@@ -98,6 +102,25 @@ describe('a code is accepted once', () => {
     const statuses = (await Promise.all(challenges.map((token) => verify(token, code)))).map((r) => r.status);
 
     expect(statuses.sort()).toEqual([200, 401, 401]);
+  });
+
+  it('of claims that all wait for the account, the first one wins', async () => {
+    const { email } = await signedIn('amelia');
+    const { userId } = await harness.prisma.userCredential.findFirstOrThrow({ where: { user: { email } } });
+    const prisma = harness.app.get(PrismaService);
+    const claim = () => runAsSystem(async () => await claimTotpStep(prisma, userId, 1_000));
+
+    // Each claim is queued on the row, so it has read all that it reads before it writes.
+    const won = await raceOnRow(
+      harness.prisma,
+      'user_credentials',
+      userId,
+      [claim, claim, claim, claim],
+      undefined,
+      'user_id',
+    );
+
+    expect(won).toEqual([true, false, false, false]);
   });
 
   it('replacing the authenticator uses up both codes', async () => {

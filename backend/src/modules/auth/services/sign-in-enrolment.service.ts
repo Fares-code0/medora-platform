@@ -156,8 +156,7 @@ export class SignInEnrolmentService {
     await this.assertEligible(user, context);
 
     // The account's one guess budget, reserved first (AUTH-07).
-    // Refusals are in the sign-in history, as wrong passwords are: nothing else
-    // shows the account holder that somebody is guessing here.
+    // Refusals are in the sign-in history, as wrong passwords are.
     const lockedFor = await this.lockout.reserveSecondFactorAttempt(user.id);
     if (lockedFor > 0) {
       await this.login.fail(user.email, user.id, 'rate_limited', context);

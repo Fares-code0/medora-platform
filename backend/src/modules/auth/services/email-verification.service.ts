@@ -84,7 +84,10 @@ export class EmailVerificationService {
     });
   }
 
-  /** Always resolves — see the note above. */
+  /**
+   * The same outcome for every address: it resolves, or, with the mail queue on
+   * and its row not stored, answers 503. See the note above.
+   */
   resend(email: string): Promise<void> {
     // Pre-authentication (D-02): no caller is known yet, so this runs under
     // `system`, as every lookup that decides who the caller is does.

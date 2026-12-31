@@ -15,8 +15,11 @@ mails themselves, as before. It stays off until Security approves the rules belo
 | Notice that a recovery code was used | `POST /auth/otp/recovery` |
 
 The request stores one `domain_events` row (topic `auth.mail_requested`) and answers. The job
-`auth.mail-run` sends it, within about a minute. No response body or status changes. The
-`admin:bootstrap` command still sends its own mail.
+`auth.mail-run` sends it, within about a minute. Response bodies do not change, and the only new
+status is the 503 below. The `admin:bootstrap` command still sends its own mail.
+
+One worker sends one mail at a time for up to 85 seconds of a run, so a relay that needs 3 seconds
+for a mail gets through about 28 in a run (calculated, not measured); the rest waits for the next run.
 
 ## Rules
 
@@ -24,10 +27,21 @@ The request stores one `domain_events` row (topic `auth.mail_requested`) and ans
   text. The worker creates the one-time token when it sends, and only its hash is stored.
 - **Any address, the same work:** resend and forgot-password look the address up and store one row,
   with an empty id when there is no account. The worker deletes that row.
+- **A row that cannot be stored:** both routes answer 503 `service_unavailable` with
+  `Retry-After: 2`, and the error is logged without the address. Every address goes through the same insert, so the answer says nothing
+  about an account; a 202 would promise a mail that nobody will send. A sign-in with a recovery code
+  still succeeds: only its notice is lost, with the same log line.
 - **Saved together:** a registration or invitation and its request are one transaction.
-- **One attempt:** the row is marked `failed` before the send and `delivered` after it. If the process
-  stops in between, the row says so and the mail is not sent again. The user asks for a new one.
-- **Cooldown:** one link per account and kind in 30 seconds, checked when sending.
+- **One send, never two:** the transaction that creates the link also marks the row `failed`; then the
+  relay is contacted, and `delivered` is written after it. A relay that refuses, or cannot be reached,
+  has been contacted. If the process stops after that transaction, the row says so and the mail is not
+  sent again. The user asks for a new one.
+- **An error before that loses nothing:** the link and the mark are undone together and the row stays
+  `pending`. The same holds for a worker that stops there. A later run tries again, at the earliest 50
+  seconds after the attempt began, so one or two minutes later. After 5 attempts in all the row is
+  `failed`. A worker that wakes up after another one took its request sends nothing.
+- **Cooldown:** one link per account and kind in 30 seconds, checked when sending, one worker at a time
+  for each account.
 - **Lifetime:** unchanged (verification 24 hours, reset 1 hour, invitation 7 days). The first two are
   counted from the send; the invitation's end date is set when it is created. A request that waited
   longer than its link would have lasted is not sent.
@@ -36,9 +50,12 @@ The request stores one `domain_events` row (topic `auth.mail_requested`) and ans
 
 ## For Security to approve
 
-1. One attempt and no automatic second one.
+1. One send and no automatic second one.
 2. The lifetimes above, counted from the send.
 3. An older link stays valid when a new one is sent.
+4. **Pending approval:** up to 5 attempts, at least 50 seconds apart, while nothing has reached the
+   relay. These are technical values (`AUTH_MAIL_MAX_ATTEMPTS`, `RETRY_DELAY_SECONDS`), not a decision
+   of Security.
 
 ## Turning it on
 
