@@ -5479,6 +5479,61 @@ not triage.
 - The personal context is always current and never persisted on the thread; each turn costs three
   indexed reads plus an audit row.
 
+### Amendment note — `unified` mode: PROPOSED, not accepted (#358)
+
+**Status:** **PROPOSED — awaiting the owner.** Recorded 2026-12-30. It does not change the accepted text above.
+The code and migration `20261222090000_patient_ai_unified_mode` cite an "ADR-050 amendment (2026-12-12)". No such
+amendment was accepted or recorded here. The code was merged on 2026-12-22 (#357). This note says what `main` does and
+what is still to be decided; the merge is not an acceptance.
+
+#### What `main` does today
+
+- **A third mode.** `POST /me/ai/conversations` accepts `general`, `personal` or `unified`. When `mode` is omitted it
+  creates a `unified` thread. The mode is still fixed at creation. Existing threads keep their mode, and the server
+  still accepts the two older modes.
+- **Database.** The migration only adds `unified` to the CHECK on `ai_conversations.patient_mode`. Such a thread still
+  cannot hold a patient, hospital, chart or reference. The rollback file refuses to run while any `unified` thread exists.
+- **Data per message.** Fixed rules on the server (`patient-ai-intent.ts`, English, Arabic and transliterated Arabic; no
+  model) decide which of three categories a message asks about: appointments, lab-test status, insurance on file. Only
+  those are read. The fields are the ones §3 allows.
+  - A general question, or one about another person, reads nothing.
+  - An unclear question about the patient's own data reads nothing; the prompt tells the model to ask which category.
+  - A short follow-up can reuse the categories of the question just before it.
+  - The rules can choose wrongly. The patient is always resolved from the session, so a wrong choice can only add or
+    miss one of these categories of the caller's own data.
+- **Account not linked.** A `unified` thread can be created and used. The prompt says that nothing can be looked up. It
+  does not answer 409 `patient_not_linked` as `personal` does.
+- **Audit.** `patient_ai.context.read` is written only when something is read. It holds counts and category names, no
+  message text.
+- **Earlier turns.** Up to 20 stored messages of the thread are sent with each new question. In a `unified` thread an
+  earlier answer that quotes the patient's data is therefore sent again with a later general question. The thread does
+  not store which answers do, so the transcript log marks such a turn as patient-bound.
+- **Unlinking.** Unlinking an account permanently deletes its `personal` **and** `unified` threads, including general
+  questions in a `unified` thread. `general` threads stay.
+- **Prompts.** All three modes now introduce the assistant as "Medora AI".
+- **Unchanged.** Patient-only and owner-only access, the red-flag check before anything else, the refusal of results and
+  records, and 503 while no provider is configured.
+- **Patient app.** It sends only `general` or `personal`, so it creates no `unified` thread today.
+
+#### Where this differs from the accepted text
+
+§1 accepts two separate experiences, and a chat that uses patient data only when it was opened as `personal`. `unified`
+combines them and lets the server choose per message.
+
+#### Decisions still open
+
+| # | Decision | Who |
+|---|---|---|
+| 1 | Accept, change or reject this amendment | Owner |
+| 2 | Should `unified` be the default when `mode` is omitted, and in what order do the server and the patient app roll out? | Product, patient-app owner |
+| 3 | Approve the prompt wording | Product |
+| 4 | Should unlinking delete whole `unified` threads, general questions included? | Privacy, product |
+| 5 | May earlier answers that hold patient data be sent to the provider again with later general questions? | Privacy |
+| 6 | Security review of the category rules, the data block and the audit metadata, together with #143 | Security |
+
+The release gates in #73, #143 and #269 still apply. No text reaches a model while no provider is configured, so these
+decisions can be taken before any release.
+
 ## ADR-051 — Dead Letters Are Durable in PostgreSQL
 
 **Status:** Proposed (Backend, 2026-12-04); accepted when its pull request is approved. **Issue:** #137. **Milestone:** M30.1 (closes the dead-letter half of RA-M30.1).
