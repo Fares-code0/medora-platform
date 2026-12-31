@@ -109,3 +109,14 @@ export function checkUpload(
 
   return null;
 }
+
+/** `files.original_name`, a `VARCHAR(255)`. */
+const MAX_NAME_LENGTH = 255;
+
+/** The name rule, checked before storage like the rules above. */
+export function checkFileName(name: string, field = 'file'): PolicyViolation | null {
+  // Spread, so a character outside the BMP counts once, as Postgres counts it.
+  return [...name].length <= MAX_NAME_LENGTH
+    ? null
+    : { field, message: `Keep the file name to ${String(MAX_NAME_LENGTH)} characters` };
+}
