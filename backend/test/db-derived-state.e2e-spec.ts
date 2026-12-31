@@ -7,6 +7,8 @@
  *  - erasing the account that last edited a platform-settings slice does not
  *    move the slice's revision (#389).
  *
+ * The outbox columns (20261231030000, #335) on rows written before them.
+ *
  * And the rollback of 20261231061000 (#410), which refuses while a role or an
  * account still holds the permission it takes out of the ceiling.
  *
@@ -77,6 +79,15 @@ describe('lab_orders.has_critical_result with overlapping result writes', () => 
       [order, analyte, flag],
     );
 
+  const waitForLock = (pid: number) =>
+    waitUntil(async () => {
+      const activity = await db.query(
+        `SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'`,
+        [pid],
+      );
+      return activity.rowCount === 1 ? true : undefined;
+    }, 'the second result write to wait for the first');
+
   /** The first transaction writes and stays open; the second waits for it, then both commit. */
   async function overlap(order: string, firstFlag: string, secondFlag: string): Promise<boolean> {
     const first = await connect();
@@ -86,13 +97,7 @@ describe('lab_orders.has_critical_result with overlapping result writes', () => 
       await first.query('BEGIN');
       await addResult(first, order, 'Potassium', firstFlag);
       const waiting = addResult(second, order, 'Sodium', secondFlag);
-      await waitUntil(async () => {
-        const activity = await db.query(
-          `SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'`,
-          [pid],
-        );
-        return activity.rowCount === 1 ? true : undefined;
-      }, 'the second result write to wait for the first');
+      await waitForLock(pid);
       await first.query('COMMIT');
       await waiting;
     } finally {
@@ -122,6 +127,77 @@ describe('lab_orders.has_critical_result with overlapping result writes', () => 
     await db.query('UPDATE lab_results SET deleted_at = now() WHERE lab_order_id = $1', [order]);
     const stored = await db.query('SELECT has_critical_result AS flag FROM lab_orders WHERE id = $1', [order]);
     expect(stored.rows).toEqual([{ flag: false }]);
+  });
+
+  const flagOf = async (order: string) =>
+    (await db.query<{ flag: boolean }>('SELECT has_critical_result AS flag FROM lab_orders WHERE id = $1', [order]))
+      .rows[0]!.flag;
+  const amend = (client: Client, order: string, analyte: string, set: string) =>
+    client.query(`UPDATE lab_results SET ${set}, updated_at = now() WHERE lab_order_id = $1 AND analyte = $2`, [
+      order,
+      analyte,
+    ]);
+
+  it('follows an amended, a removed, a restored and a deleted result', async () => {
+    const order = await newOrder();
+    await addResult(db, order, 'Potassium', 'normal');
+    await addResult(db, order, 'Sodium', 'normal');
+    expect(await flagOf(order)).toBe(false);
+    await amend(db, order, 'Potassium', "flag = 'critical-high'");
+    expect(await flagOf(order)).toBe(true);
+    await amend(db, order, 'Sodium', "flag = 'critical-low'");
+    await amend(db, order, 'Potassium', "flag = 'normal'");
+    expect(await flagOf(order), 'another critical result is left').toBe(true);
+    await amend(db, order, 'Sodium', 'deleted_at = now()');
+    expect(await flagOf(order)).toBe(false);
+    await amend(db, order, 'Sodium', 'deleted_at = NULL');
+    expect(await flagOf(order)).toBe(true);
+    await db.query(`DELETE FROM lab_results WHERE lab_order_id = $1 AND analyte = 'Sodium'`, [order]);
+    expect(await flagOf(order)).toBe(false);
+  });
+
+  it.each([
+    ['both critical results corrected at once: false', "flag = 'normal'", "flag = 'normal'", false],
+    ['one corrected while the other becomes critical: true', "flag = 'normal'", "flag = 'critical-low'", true],
+  ])('%s', async (_case, firstChange, secondChange, expected) => {
+    const order = await newOrder();
+    await addResult(db, order, 'Potassium', 'critical-high');
+    await addResult(db, order, 'Sodium', firstChange === secondChange ? 'critical-low' : 'normal');
+    const [first, second] = [await connect(), await connect()];
+    try {
+      await first.query('BEGIN');
+      await second.query('BEGIN');
+      const pid = (await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+      await amend(first, order, 'Potassium', firstChange);
+      const waiting = amend(second, order, 'Sodium', secondChange);
+      await waitForLock(pid);
+      // The holder writes a second result of the order: it has the lock already, so the two do not deadlock.
+      await addResult(first, order, 'Chloride', 'normal');
+      await first.query('COMMIT');
+      await waiting;
+      await second.query('COMMIT');
+    } finally {
+      await first.end();
+      await second.end();
+    }
+    expect(await flagOf(order)).toBe(expected);
+  });
+
+  it('at REPEATABLE READ the later writer fails and can retry, instead of storing a wrong flag', async () => {
+    const order = await newOrder();
+    const [first, second] = [await connect(), await connect()];
+    try {
+      await second.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      await second.query('SELECT count(*) FROM lab_results');
+      await addResult(first, order, 'Potassium', 'critical-high');
+      expect(await sqlState(addResult(second, order, 'Sodium', 'normal'))).toBe('40001');
+      await second.query('ROLLBACK');
+      await addResult(second, order, 'Sodium', 'normal');
+    } finally {
+      await first.end();
+      await second.end();
+    }
+    expect(await flagOf(order)).toBe(true);
   });
 
   it('is what the rollback restores: without the lock the flag is lost', async () => {
@@ -215,6 +291,63 @@ describe('platform_settings revision when the last editor is erased (#389)', () 
     const user = await editedBy();
     await db.query('DELETE FROM users WHERE id = $1', [user]);
     expect((await slice()).revision).not.toBe(OLD_REVISION);
+    await db.query(migration(name));
+  });
+});
+
+describe('the outbox migration on existing rows (#335)', () => {
+  const name = '20261231030000_outbox_source_event_next_attempt';
+
+  it('changes no stored event or notification, can be rolled back, and then refuses a second notice', async () => {
+    const [pending, delivered] = [randomUUID(), randomUUID()];
+    const { id: account } = (await db.query<{ id: string }>('SELECT id FROM users ORDER BY created_at LIMIT 1')).rows[0]!;
+    const notify = (event: string | null) =>
+      sqlState(
+        event === null
+          ? db.query(
+              `INSERT INTO notifications (recipient_id, title, body, category, kind, sender)
+               VALUES ($1, 'Before', 'Before', 'system', 'update', 'Medora')`,
+              [account],
+            )
+          : db.query(
+              `INSERT INTO notifications (recipient_id, title, body, category, kind, sender, source_event_id)
+               VALUES ($1, 'After', 'After', 'system', 'update', 'Medora', $2)`,
+              [account, event],
+            ),
+      );
+    const events = async (extra = '') =>
+      (
+        await db.query<Record<string, unknown>>(
+          `SELECT id, topic, payload, status, attempts, last_error ${extra} FROM domain_events
+            WHERE id = ANY($1::uuid[]) ORDER BY attempts`,
+          [[pending, delivered]],
+        )
+      ).rows;
+
+    await db.query(rollback(name));
+    await db.query(
+      `INSERT INTO domain_events (id, topic, payload, status, attempts, last_error, delivered_at)
+       VALUES ($1, 'appointment.confirmed', '{"appointmentId":"APT-OLD"}', 'pending', 3, 'earlier failure', NULL),
+              ($2, 'appointment.confirmed', '{"appointmentId":"APT-OLD"}', 'delivered', 4, NULL, now())`,
+      [pending, delivered],
+    );
+    expect(await notify(null)).toBe('ok');
+    const before = await events();
+    const count = async () =>
+      (await db.query<{ n: number }>('SELECT count(*)::int AS n FROM notifications')).rows[0]!.n;
+    const notices = await count();
+
+    await db.query(migration(name));
+    expect(await events()).toEqual(before);
+    // Due at once, as an old event always was; and nothing is guessed about an old notification.
+    expect((await events(', next_attempt_at')).map((row) => row['next_attempt_at'])).toEqual([null, null]);
+    expect(await count()).toBe(notices);
+    expect((await db.query('SELECT 1 FROM notifications WHERE source_event_id IS NOT NULL')).rowCount).toBe(0);
+
+    expect(await notify(delivered)).toBe('ok');
+    expect(await notify(delivered)).toBe('23505');
+    await db.query(rollback(name));
+    expect(await count()).toBe(notices + 1);
     await db.query(migration(name));
   });
 });

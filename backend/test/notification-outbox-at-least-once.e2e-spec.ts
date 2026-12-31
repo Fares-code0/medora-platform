@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -281,6 +283,35 @@ describe('a fan-out that dies part-way is retried and delivered exactly once per
     expect(await countFor(patientUserId)).toBe(1);
   });
 
+  it('survives the loss of the database connection inside the fan-out', async () => {
+    const eventId = await twoRecipientEvent('connection-lost');
+    const target = raw as unknown as { write: Write };
+    const original = target.write.bind(raw);
+    let lost = 0;
+    // A real loss, not a thrown error: the first row is written, then the
+    // server ends the session the transaction runs on.
+    vi.spyOn(target, 'write').mockImplementation(async (...args: WriteArgs) => {
+      const written = await original(...args);
+      if (args[2].id === eventId && lost === 0) {
+        lost += 1;
+        await (args[0] as { $executeRaw: (sql: TemplateStringsArray) => Promise<number> })
+          .$executeRaw`SELECT pg_terminate_backend(pg_backend_pid())`;
+      }
+      return written;
+    });
+    await drainUntil(eventId, (row) => row.attempts >= 1);
+
+    expect(lost).toBe(1);
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 1, deliveredAt: null });
+    expect(await countFor(doctorUserId)).toBe(0);
+    expect(await countFor(patientUserId)).toBe(0);
+
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect(await eventRow(eventId)).toMatchObject({ status: 'delivered', attempts: 2 });
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+  });
+
   it('dead-letters an event whose attempts all ended in a crash, without a further attempt', async () => {
     const eventId = await twoRecipientEvent('exhausted-by-crashes');
     // Every allowed attempt was claimed and none recorded an outcome.
@@ -298,6 +329,33 @@ describe('a fan-out that dies part-way is retried and delivered exactly once per
     expect(write.mock.calls.filter((call) => call[2].id === eventId)).toHaveLength(0);
     expect(results.reduce((sum, result) => sum + result.deadLettered, 0)).toBeGreaterThanOrEqual(1);
     expect(await countFor(doctorUserId)).toBe(0);
+  });
+});
+
+describe('a dead letter that an operator puts back', () => {
+  it('is delivered once by the statement of the runbook', async () => {
+    const eventId = await twoRecipientEvent('runbook-requeue');
+    await harness.prisma.domainEvent.update({ where: { id: eventId }, data: { attempts: OUTBOX_MAX_ATTEMPTS } });
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect((await eventRow(eventId)).status).toBe('failed');
+
+    // The document's own words, so the two cannot drift apart.
+    const runbook = readFileSync('docs/NOTIFICATION_OUTBOX.md', 'utf8');
+    const statement = /^UPDATE domain_events SET status = 'pending'[^;]*;/m.exec(runbook)?.[0] ?? '';
+    expect(statement).toMatch(/'<[^>]*>'/);
+    const requeue = statement.replace(/'<[^>]*>'/, `'${eventId}'`);
+    expect(await harness.prisma.$executeRawUnsafe(requeue)).toBe(1);
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 0, lastError: null });
+
+    // `endWait` is not used: the statement itself must make the event due.
+    for (let round = 0; round < 60 && (await eventRow(eventId)).status === 'pending'; round += 1) {
+      await dispatch.drain();
+    }
+    expect(await eventRow(eventId)).toMatchObject({ status: 'delivered', attempts: 1 });
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+    // Used twice by mistake, it changes nothing: the row is no longer `failed`.
+    expect(await harness.prisma.$executeRawUnsafe(requeue)).toBe(0);
   });
 });
 
