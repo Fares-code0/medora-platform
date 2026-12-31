@@ -2127,7 +2127,7 @@ export const ar: Messages = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'كيف يصل إليك ميدورا. تُطبَّق التغييرات فورًا.',
-  'settings.notifications.quietHours.enableHint': 'تصل تنبيهات المرضى الحرجة وتنبيهات الأمان دائمًا.',
+  'settings.notifications.quietHours.enableHint': 'لا تؤخّر ساعات الهدوء أي تنبيه حرج.',
   'settings.notifications.categories.title': 'فئات التنبيهات',
   'settings.notifications.categories.description': 'اختر أنواع التنبيهات التي تصلك.',
   'settings.notifications.securityAlwaysOn': 'مفعّلة دائمًا لحماية الحساب.',

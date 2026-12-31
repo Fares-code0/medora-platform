@@ -1971,7 +1971,7 @@ export const en = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'Where Medora reaches you. Changes apply immediately.',
-  'settings.notifications.quietHours.enableHint': 'Critical patient and security alerts always come through.',
+  'settings.notifications.quietHours.enableHint': 'Quiet hours never hold back a critical alert.',
   'settings.notifications.categories.title': 'Alert categories',
   'settings.notifications.categories.description': 'Choose which kinds of alerts you receive.',
   'settings.notifications.securityAlwaysOn': 'Always on for account safety.',
