@@ -52,6 +52,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   // Unmasking a patient's identity (M7.3) is reaching past the masking
   // boundary — the same kind of act as reading message content.
   patient_identity: 'security',
+  // #410 (OD-001): the full insurance number, by staff or by the patient.
+  patient_insurance: 'security',
   // AZ-06 / checklist B5: a refused patient reach — another hospital's
   // chart, no care relationship, or an unknown id — is a boundary event.
   patient_scope: 'security',
@@ -145,6 +147,7 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'communication_access.view': 'warning',
   'communication_access.revoke': 'warning',
   'patient_identity.reveal': 'warning',
+  'patient_insurance.reveal': 'warning',
   'patient_scope.denied': 'warning',
   'roles.user_overrides': 'warning',
   'roles.create': 'warning',

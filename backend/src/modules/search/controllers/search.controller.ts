@@ -13,7 +13,7 @@ import { SearchService } from '../services/search.service';
  * `@Authenticated()`, which is what §16.1's `✓` means, and the whole of
  * the authorization is *what* the caller can see rather than whether
  * they may ask. A capability would be the wrong instrument: there is no
- * `search.*` in the 22-capability catalogue, and the answer differs per
+ * `search.*` in the 23-capability catalogue, and the answer differs per
  * caller even among doctors — each one's own panel.
  */
 @Authenticated()

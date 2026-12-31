@@ -427,6 +427,30 @@ export class PatientAccountLinkRepository {
     });
   }
 
+  /**
+   * The whole policy number of the insurance `insuranceOf` shows, with `record`
+   * writing the audit row in the same transaction (#410). `record` throwing
+   * rolls back, so the number is never returned unrecorded. `null` when there
+   * is none on file, and then nothing is recorded.
+   */
+  revealInsuranceWithin(
+    patientId: string,
+    record: (tx: Prisma.TransactionClient, patientPublicId: string) => Promise<void>,
+  ): Promise<string | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.patientInsurance.findFirst({
+        where: { patientId, deletedAt: null, patient: { is: { deletedAt: null } } },
+        orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
+        select: { policyNumber: true, patient: { select: { publicId: true } } },
+      });
+      if (row === null) return null;
+
+      await record(tx, row.patient.publicId);
+
+      return row.policyNumber;
+    });
+  }
+
   /** The caller's insurance on file: the active policy, else the latest one. */
   insuranceOf(patientId: string): Promise<{
     policyNumber: string;

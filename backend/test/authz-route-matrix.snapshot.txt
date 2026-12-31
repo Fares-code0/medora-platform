@@ -342,6 +342,7 @@ POST /api/v1/me/conversations/:conversationId/read                        ADRLPT
 POST /api/v1/me/data-export                                               ADRLPTN  authenticated
 POST /api/v1/me/devices                                                   ADRLPTN  authenticated
 POST /api/v1/me/incident-bookmarks                                        A......  can:logs.view
+POST /api/v1/me/insurance/reveal                                          ADRLPTN  authenticated
 POST /api/v1/me/integrations/:integrationId/connect                       ADRLPTN  authenticated
 POST /api/v1/me/integrations/:integrationId/disconnect                    ADRLPTN  authenticated
 POST /api/v1/me/password                                                  ADRLPTN  authenticated
@@ -375,6 +376,7 @@ POST /api/v1/patients/:patientId/conversations                            ADRLP.
 POST /api/v1/patients/:patientId/documents                                ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/emergency-contacts                       ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/history                                  ADRLP..  can:patients.view
+POST /api/v1/patients/:patientId/insurance/reveal                         .......  can:patients.insurance.view_full
 POST /api/v1/patients/:patientId/notes                                    ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/notes/:noteId/sign                       ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/reveal                                   .D.....  can:patients.revealIdentity

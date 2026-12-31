@@ -28,3 +28,8 @@ export const accountLinkSchema = z.object({
 });
 
 export type AccountLinkInput = z.infer<typeof accountLinkSchema>;
+
+/** `POST /me/insurance/reveal` (#410): the password again, in this request. */
+export const insuranceRevealSchema = z.object({ password: z.string().min(1).max(200) }).strict();
+
+export type InsuranceRevealInput = z.infer<typeof insuranceRevealSchema>;

@@ -11,7 +11,7 @@ import { LabTestService, type PaginatedLabTests } from '../services/lab-test.ser
  *
  * ## `labs.review` guards a read route, and it is the only lab capability
  *
- * The contract marks §8.1 `doctor`. The 22-permission union
+ * The contract marks §8.1 `doctor`. The 23-permission union
  * (`permission-catalogue.ts`) has exactly one laboratory capability —
  * `labs.review` — held by the `doctor` and `laboratory` bundles and by
  * neither `admin`, `reception` nor `pharmacy`. Guarding the catalogue

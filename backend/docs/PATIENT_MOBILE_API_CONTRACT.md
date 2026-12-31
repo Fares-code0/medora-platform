@@ -225,6 +225,26 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 
 **Until those are answered the route stays absent.** Build the profile screen read-only; the edit affordance is one form behind a flag.
 
+### P2.3 — `POST /me/insurance/reveal` — the patient's own full insurance number (#410, OD-001)
+
+`GET /me/insurance` shows the last four digits only. For the whole number the patient enters their password again:
+
+```json
+{ "password": "…" }
+```
+
+→ **200** `{ "data": { "policyNumber": "…", "revealedAt": "…" } }`, with `Cache-Control: no-store`. The step-up covers this
+request only. Do not store the number on the device.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `invalid_credentials` | The password is wrong; counted towards the lockout |
+| 403 | `patient_only` | Not a patient account |
+| 404 | | No insurance on file |
+| 409 | `patient_not_linked` | The account has no patient record yet |
+| 429 | `rate_limited` | Too many wrong passwords |
+| 503 | `audit_unavailable` | The request could not be recorded, so the number is not returned |
+
 ---
 
 ## 3. Doctor discovery — the patient-safe projection

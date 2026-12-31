@@ -642,7 +642,8 @@ describe('M34.2 — route × role through the real guard', () => {
     const unreachable = guarded
       .filter((route) => ROLES.every((role) => !admits(route.rule, role)))
       .map((route) => route.key);
-    expect(unreachable).toEqual([]);
+    // One route waits for a decision on who may hold its permission (#410).
+    expect(unreachable).toEqual(['POST /api/v1/patients/:patientId/insurance/reveal']);
 
     for (const role of ROLES) {
       expect(

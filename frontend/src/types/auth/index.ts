@@ -26,6 +26,7 @@ export type Permission =
   // Clinical data
   | 'patients.view'
   | 'patients.revealIdentity'
+  | 'patients.insurance.view_full'
   | 'records.view'
   | 'records.edit'
   | 'prescriptions.create'

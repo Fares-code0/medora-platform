@@ -46,7 +46,7 @@ export type InvitableRole = (typeof INVITABLE_ROLES)[number];
  * that grants nothing extra is not a degenerate invitation, it is the
  * normal one.
  *
- * Validated against the real 22-code union rather than accepting any
+ * Validated against the real 23-code union rather than accepting any
  * string: an unknown code would be stored, applied at acceptance, resolve
  * to no `permissions` row, and read in the matrix editor as a granted
  * capability that silently does nothing. The seed makes the same check
