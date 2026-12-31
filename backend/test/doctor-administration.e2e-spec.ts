@@ -16,6 +16,7 @@ import {
   patientRegistrationBody,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The administrator's doctor surface (RM M9.3, M9.5 — API §3.4–3.7).
@@ -144,7 +145,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }

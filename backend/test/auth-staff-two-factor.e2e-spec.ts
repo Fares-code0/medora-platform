@@ -22,6 +22,7 @@ import {
 } from './support/auth-app';
 import { createGate, waitUntil } from './support/barrier';
 import { as, PASSWORD, seedAdminToken } from './support/hospital-admin-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * OD-004 / #404: two-factor is mandatory for every non-patient role, 14 days
@@ -334,7 +335,9 @@ describe('enrolling after the deadline', () => {
     expect(answer(await setup(email))).toEqual([409, 'conflict']);
 
     const challenge = async () => dataOf<{ otpToken: string }>(await signIn(email).expect(200)).otpToken;
-    const session = await post('/auth/otp/verify', { otpToken: await challenge(), code: codeFor(enrolment.secret) }).expect(200);
+    // The code that enrolled the account is used up (#413).
+    expect(answer(await post('/auth/otp/verify', { otpToken: await challenge(), code: enable.code }))).toEqual([401, 'otp_invalid']);
+    const session = await post('/auth/otp/verify', { otpToken: await challenge(), code: nextCode(enrolment.secret) }).expect(200);
     await refresh(cookieOf(session)).expect(200);
     await post('/auth/otp/recovery', { otpToken: await challenge(), recoveryCode: enrolment.recoveryCodes[0] }).expect(200);
 

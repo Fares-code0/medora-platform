@@ -15,6 +15,7 @@ import {
   OTP_CHALLENGE_TTL_SECONDS,
 } from './otp-challenge.service';
 import { RecoveryCodeService } from './recovery-code.service';
+import { claimTotpStep } from './totp-claim';
 import { TotpService } from './totp.service';
 import { TwoFactorService } from './two-factor.service';
 
@@ -86,7 +87,9 @@ export class StepUpService {
     await this.reserveAttempt(challenge.userId);
 
     const secret = await this.twoFactor.secretFor(challenge.userId);
-    if (secret === null || !this.totp.verify(secret, code)) {
+    const step = secret === null ? null : this.totp.matchStep(secret, code);
+    // #413: a code this account has used already is a wrong code.
+    if (step === null || !(await claimTotpStep(this.prisma, challenge.userId, step))) {
       await this.refuseWrongCode(challenge.userId, challenge.challengeId);
     }
 

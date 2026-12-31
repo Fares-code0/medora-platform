@@ -14,6 +14,7 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * The audit pivot across pages (RM M28.3, corrected at M32.3).
@@ -133,7 +134,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

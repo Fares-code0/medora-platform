@@ -17,6 +17,7 @@ import { ReauthenticationService } from './reauthentication.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SessionService } from './session.service';
 import { StaffTwoFactorPolicy, type TwoFactorEnrolmentWindow } from './staff-two-factor.policy';
+import { claimTotpStep } from './totp-claim';
 import { TotpService, type TotpEnrolment } from './totp.service';
 
 /**
@@ -163,6 +164,7 @@ export class TwoFactorService {
         where: { userId: user.id },
         data: {
           totpSecretEnc: this.envelope.encrypt(enrolment.secret),
+          totpLastStep: null,
           recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
         },
       });
@@ -192,9 +194,8 @@ export class TwoFactorService {
       );
     }
 
-    if (!this.totp.verify(secret, code)) {
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
-    }
+    const step = this.totp.matchStep(secret, code);
+    if (step === null) throw otpInvalid();
 
     // The secret again, under the same lock: a setup that ran since would have
     // replaced it, and the flag must only ever cover the secret just proved.
@@ -206,6 +207,7 @@ export class TwoFactorService {
       });
       const current = credential?.totpSecretEnc ?? null;
       if (current === null || digestOf(current) !== digestOf(pending)) return false;
+      if (!(await claimTotpStep(tx, user.id, step))) throw otpInvalid();
       // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
       await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
       return true;
@@ -272,7 +274,7 @@ export class TwoFactorService {
       // they removed. First, because `enable` locks the rows in this order.
       this.prisma.userCredential.update({
         where: { userId: user.id },
-        data: { totpSecretEnc: null, recoveryCodesEnc: null },
+        data: { totpSecretEnc: null, totpLastStep: null, recoveryCodesEnc: null },
       }),
       // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
       this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
@@ -325,13 +327,14 @@ export class TwoFactorService {
     await this.reauthentication.verify(user, password);
 
     const current = await this.secretFor(user.id);
-    if (current === null || !this.totp.verify(current, code)) {
+    const step = current === null ? null : this.totp.matchStep(current, code);
+    if (step === null || !(await claimTotpStep(this.prisma, user.id, step))) {
       const locked = await this.lockout.recordFailure(user.id);
       if (locked > 0) {
         await this.sessions.revoke(user.sessionId);
         throw AppException.rateLimited(locked, 'Too many failed attempts');
       }
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
+      throw otpInvalid();
     }
 
     const enrolment = this.totp.enrol(account.email);
@@ -377,9 +380,8 @@ export class TwoFactorService {
     const secret = this.decryptOrNull(claims.sec);
     if (secret === null) throw AppException.unauthorized('token_invalid', 'Enrollment is not valid');
 
-    if (!this.totp.verify(secret, code)) {
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
-    }
+    const step = this.totp.matchStep(secret, code);
+    if (step === null) throw otpInvalid();
 
     const recoveryCodes = this.totp.newRecoveryCodes();
 
@@ -404,6 +406,8 @@ export class TwoFactorService {
         where: { userId: user.id },
         data: {
           totpSecretEnc: this.envelope.encrypt(secret),
+          // The code that proved the new secret is used up with it.
+          totpLastStep: step,
           recoveryCodesEnc: this.recoveryCodes.seal(recoveryCodes),
         },
       });
@@ -505,6 +509,10 @@ export class TwoFactorService {
 /** A stable fingerprint of a stored secret's ciphertext. Not secret itself. */
 function digestOf(ciphertext: Uint8Array): string {
   return createHash('sha256').update(ciphertext).digest('hex');
+}
+
+function otpInvalid(): AppException {
+  return AppException.unauthorized('otp_invalid', 'That code is not valid');
 }
 
 function alreadyEnabled(): AppException {

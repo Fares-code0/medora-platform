@@ -17,6 +17,7 @@ import { EnvelopeService } from '../../../shared/crypto';
 import { PasswordService } from './password.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SecretService } from './secret.service';
+import { claimTotpStep } from './totp-claim';
 import { TotpService, type TotpEnrolment } from './totp.service';
 
 /**
@@ -325,7 +326,8 @@ export class AdminInvitationService {
       throw tokenInvalid();
     }
 
-    if (!this.totp.verify(secret, input.code)) {
+    const step = this.totp.matchStep(secret, input.code);
+    if (step === null) {
       throw AppException.unauthorized('otp_invalid', 'That code is not valid');
     }
 
@@ -340,6 +342,10 @@ export class AdminInvitationService {
         data: { completedAt: now },
       });
       if (claimed.count !== 1) throw tokenInvalid();
+      // Used up here, so the same code does not also open the first sign-in.
+      if (!(await claimTotpStep(tx, userId, step))) {
+        throw AppException.unauthorized('otp_invalid', 'That code is not valid');
+      }
 
       // eslint-disable-next-line local/soft-delete-write-where -- activates the invitee claimed in this transaction; users.deleted_at is never written by the application
       await tx.user.update({

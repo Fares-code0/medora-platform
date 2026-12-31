@@ -18,6 +18,7 @@ import {
   recordPatientAt,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * Global search — API §16.1, RM M26.
@@ -155,7 +156,7 @@ async function signUpAdmin(
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

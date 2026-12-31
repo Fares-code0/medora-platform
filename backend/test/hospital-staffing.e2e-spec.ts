@@ -24,6 +24,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 const REGISTER = '/api/v1/auth/register';
 const LOGIN = '/api/v1/auth/login';
@@ -107,7 +108,7 @@ async function seedAdmin(
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
   return { email, token: dataOf<{ accessToken: string }>(verified).accessToken, publicId: user.publicId };
 }
 

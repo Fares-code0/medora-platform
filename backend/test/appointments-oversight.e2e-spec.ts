@@ -28,6 +28,7 @@ import {
   type DeliveryWorkerLock,
 } from './support/delivery-worker-lock';
 import { FUTURE_MONDAY } from './support/future-dates';
+import { nextCode } from './support/totp';
 
 /**
  * Appointment oversight and the time-off resolution (RM M11.5, M11.6 —
@@ -207,7 +208,7 @@ async function seedAdmin(local: string, hospital?: string): Promise<string> {
   return dataOf<SessionPayload>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -247,7 +248,7 @@ async function seedPlatformAdmin(local: string): Promise<string> {
   return dataOf<SessionPayload>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

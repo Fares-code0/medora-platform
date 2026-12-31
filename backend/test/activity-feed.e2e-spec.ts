@@ -13,6 +13,7 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * The per-user activity feed — API §2.8, DB §A12, RM M29.
@@ -137,7 +138,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

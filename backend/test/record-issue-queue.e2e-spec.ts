@@ -21,6 +21,7 @@ import {
   type DeliveryWorkerLock,
 } from './support/delivery-worker-lock';
 import { destroyLabFixtures } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The record-issue queue — API §6.9 "flag data error → admin queue",
@@ -135,7 +136,7 @@ async function seedAdmin(local: string): Promise<{ token: string; userId: string
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   const user = await harness.prisma.user.findUniqueOrThrow({ where: { email } });
 

@@ -44,7 +44,8 @@ Patients and administrators get the same answers as before. With no start date, 
      The password check is sign-in's own: same lockout, history and refusals.
   2. `POST /auth/2fa/enable` `{ enrolmentToken, code }` → 204. The token lasts 10 minutes and ends
      when setup is run again or the password changes.
-  3. Sign in normally, with the password and a code.
+  3. Sign in normally, with the password and a code. Each code works once (#413), so this must be
+     the next code the app shows, not the one from step 2.
 
   The account holder gets a mail that two-factor was turned on. It carries no link and no secret,
   and a mail failure does not affect the enrolment.

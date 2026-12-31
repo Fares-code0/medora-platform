@@ -21,6 +21,7 @@ import {
   PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
   type PlatformSettingsLock,
 } from './support/platform-settings-lock';
+import { nextCode } from './support/totp';
 
 /**
  * Platform Settings — API §19, RM M24.
@@ -142,7 +143,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

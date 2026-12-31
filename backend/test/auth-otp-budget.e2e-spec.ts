@@ -11,6 +11,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { forgetUsedCode } from './support/totp';
 
 /**
  * AUTH-07 (audit B-09): the second-factor guess budget is the account's,
@@ -81,6 +82,8 @@ async function seedTwoFactorAccount(local: string): Promise<{ email: string } & 
     .set('Authorization', `Bearer ${accessToken}`)
     .send({ code: currentCode(enrolment.secret) });
   expect(enabled.status).toBeLessThan(300);
+  // The code just used would be refused at the sign-ins these tests are about (#413).
+  await forgetUsedCode(harness, email);
   await harness.prisma.session.deleteMany({ where: { user: { email } } });
 
   return { email, ...enrolment };

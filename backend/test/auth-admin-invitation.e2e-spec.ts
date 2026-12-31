@@ -15,6 +15,7 @@ import {
   grantPlatformAdmin,
 } from './support/auth-app';
 import { body as mailBody, header } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 
 /**
  * Administrator provisioning (ADR-035 §5).
@@ -150,7 +151,7 @@ async function adminToken(email: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken, code: currentCode(secret) });
+    .send({ otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -414,7 +415,7 @@ describe('accepting and activating', () => {
     const otpToken = dataOf<{ otpToken: string }>(login).otpToken;
     const session = await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) });
+      .send({ otpToken, code: nextCode(secret) });
 
     expect(session.status).toBe(200);
     expect(dataOf<SessionPayload>(session).user.role).toBe('admin');

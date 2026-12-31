@@ -19,6 +19,7 @@ import { OTP_CHALLENGE_TTL_SECONDS } from './otp-challenge.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SessionService } from './session.service';
 import { StaffTwoFactorPolicy } from './staff-two-factor.policy';
+import { claimTotpStep } from './totp-claim';
 import { type TotpEnrolment, TotpService } from './totp.service';
 import { TwoFactorService } from './two-factor.service';
 
@@ -114,6 +115,7 @@ export class SignInEnrolmentService {
         where: { userId: user.id },
         data: {
           totpSecretEnc: secretEnc,
+          totpLastStep: null,
           recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
         },
       });
@@ -163,7 +165,8 @@ export class SignInEnrolmentService {
     }
 
     const secret = await this.twoFactor.secretFor(user.id);
-    if (secret === null || !this.totp.verify(secret, code)) {
+    const step = secret === null ? null : this.totp.matchStep(secret, code);
+    if (step === null) {
       const locked = await this.lockout.lockedForSeconds(user.id);
       await this.login.fail(user.email, user.id, locked > 0 ? 'rate_limited' : 'otp_invalid', context);
       if (locked > 0) throw AppException.rateLimited(locked, 'Too many failed attempts');
@@ -184,6 +187,8 @@ export class SignInEnrolmentService {
       if (credential === null || credential.user.twoFactorEnabled || !isCurrent(credential, claims)) {
         return false;
       }
+      // Used up here, so the same code does not also open the first sign-in.
+      if (!(await claimTotpStep(tx, user.id, step))) return false;
       // eslint-disable-next-line local/soft-delete-write-where -- the account was resolved by a filtered read in this request, and no application path writes users.deleted_at
       await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
       // A session opened by the password alone must not become refreshable
