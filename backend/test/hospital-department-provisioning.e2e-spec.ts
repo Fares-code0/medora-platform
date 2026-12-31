@@ -10,6 +10,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TransactionalAuditWriter } from '../src/shared/audit';
+import { IdempotencyStore } from '../src/shared/idempotency';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
 import {
@@ -211,6 +212,41 @@ describe('creating a hospital provisions the standard departments', () => {
     expect(retried.status, JSON.stringify(retried.body)).toBe(201);
     expect(retried.headers['idempotency-replayed']).toBeUndefined();
     hospitals.push(dataOf<HospitalBody>(retried).id);
+  });
+});
+
+describe('the key and the hospital commit together (D-06)', () => {
+  it('replays the hospital when the server stopped right after the commit', async () => {
+    const key = randomUUID();
+    // What the interceptor stores after the handler is lost: only what the
+    // creation's own transaction stored is left.
+    vi.spyOn(harness.app.get(IdempotencyStore), 'complete').mockRejectedValue(new Error('stopped'));
+    const first = await create('stopped', { key });
+    expect(first.status).toBe(201);
+    hospitals.push(dataOf<HospitalBody>(first).id);
+
+    const again = await create('stopped', { key });
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.headers['idempotency-replayed']).toBe('true');
+    expect(dataOf<HospitalBody>(again)).toEqual(dataOf<HospitalBody>(first));
+    expect(await harness.prisma.hospital.count({ where: { name: `${TAG} stopped` } })).toBe(1);
+  });
+
+  it('leaves no hospital when the result can no longer be stored', async () => {
+    const key = randomUUID();
+    const writer = harness.app.get(TransactionalAuditWriter);
+    const write = writer.recordWithin.bind(writer);
+    // The key is lost while the creation is still open.
+    vi.spyOn(writer, 'recordWithin').mockImplementationOnce(async (...args) => {
+      await harness.prisma.idempotencyRecord.deleteMany({ where: { userId: platform.userId, key } });
+      return write(...args);
+    });
+
+    const response = await create('lost key', { key });
+    const made = await harness.prisma.hospital.findMany({ where: { name: `${TAG} lost key` } });
+    hospitals.push(...made.map((row) => row.id));
+    expect(made).toEqual([]);
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
   });
 });
 

@@ -17,6 +17,7 @@ export {
   isDatabaseBusy,
   isPoolExhausted,
   isUniqueViolation,
+  isUnknownTimezoneRefusal,
 } from './prisma-errors';
 export { PrismaService } from './prisma.service';
 export { DATABASE_BUSY_RETRY_AFTER_SECONDS } from './database-busy.interceptor';
