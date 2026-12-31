@@ -108,6 +108,8 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'a four-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves context reads sharing few connections never mix (#175)',
   'pgbouncer-context.e2e-spec.ts':
     'opt-in (PGBOUNCER_URL): an owner fixture client plus the runtime role through PgBouncer, whose role and signed-context probe run at boot (onModuleInit); asserts context isolation across pooled backends',
+  'lab-order-isolation.e2e-spec.ts':
+    "PrismaService on the spec's own isolated database: as a runtime role it provisions there (tenant context on; one boot must be REFUSED for want of a signing key), and once as the owner with the context off, which is the development set-up under test (#236)",
 };
 
 export function runtimeRoleRequired(): boolean {

@@ -49,6 +49,7 @@ const ids = {
   appointment: '',
   appointmentOther: '',
   lab: '',
+  labOther: '',
   record: '',
   prescription: '',
 };
@@ -58,6 +59,7 @@ const rows = {
   appointment: '',
   appointmentOther: '',
   lab: '',
+  labOther: '',
   record: '',
   prescription: '',
 };
@@ -177,6 +179,15 @@ beforeAll(async () => {
   rows.lab = (
     await harness.prisma.labOrder.findUniqueOrThrow({
       where: { publicId: order.id },
+      select: { id: true },
+    })
+  ).id;
+
+  const orderOther = await orderTest(harness, tokenA, ptOther);
+  ids.labOther = orderOther.id;
+  rows.labOther = (
+    await harness.prisma.labOrder.findUniqueOrThrow({
+      where: { publicId: orderOther.id },
       select: { id: true },
     })
   ).id;
@@ -366,13 +377,18 @@ describe('notification related ids are public ids', () => {
   });
 
   itRls(
-    "returns null, not a UUID, for a related row the patient cannot see (another patient's appointment)",
+    "returns null, not a UUID, for a related row the patient cannot see (another patient's appointment or lab order)",
     async () => {
       // The database requires a notification's targets to share its patient, so
       // the "other" scope is the other patient's whole chart.
-      await notifyFor(patientUserId, rows.otherPatient, { appointmentId: rows.appointmentOther });
+      await notifyFor(patientUserId, rows.otherPatient, {
+        appointmentId: rows.appointmentOther,
+        labOrderId: rows.labOther,
+      });
       const page = await feedOf(patientToken);
       expect(page.items[0]!.related['appointmentId']).toBeNull();
+      expect(page.items[0]!.related['labOrderId']).toBeNull();
+      expect(JSON.stringify(page)).not.toContain(ids.labOther);
       expect(page.items[0]!.related['patientId']).toBeNull();
       expect(JSON.stringify(page.items[0]!.related)).not.toMatch(UUID);
       expect(JSON.stringify(page)).not.toContain(ids.appointmentOther);
