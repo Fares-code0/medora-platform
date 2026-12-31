@@ -171,6 +171,7 @@ model User {
   updatedPermissionMatrix PermissionMatrixState[] @relation("MatrixUpdatedBy")
   updatedIntegrations     PlatformIntegration[] @relation("IntegrationUpdatedBy")
   createdApiKeys          ApiKey[]              @relation("ApiKeyCreatedBy")
+  ownedApiKeys            ApiKey[]              @relation("ApiKeyOwner")
   replayedDeadLetters     JobDeadLetter[]       @relation("DeadLetterReplayedBy")
   createdBackups          Backup[]              @relation("BackupCreatedBy")
 

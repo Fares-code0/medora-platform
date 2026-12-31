@@ -45,6 +45,7 @@ model Hospital {
   ownershipAssignments OwnershipAssignment[]
   announcements Announcement[]
   policies Policy[]
+  apiKeys ApiKey[]
 
   @@map("hospitals")
 }

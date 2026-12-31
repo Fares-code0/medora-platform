@@ -558,19 +558,12 @@ describe('M24.3 — API keys are shown once and stored hashed', () => {
     expect(row.keyHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('authenticates a live key and nothing once it is revoked', async () => {
-    const issued = dataOf<{ key: string; id: string }>(
-      await post('/api-keys', { label: 'M24 revocation' }),
-    );
-    const keys = harness.app.get(ApiKeyService);
+  it('issues no key that is accepted: it has no hospital (OD-003, #411)', async () => {
+    const issued = dataOf<{ key: string; id: string }>(await post('/api-keys', { label: 'M24 unbound' }));
 
-    expect(await keys.verify(issued.key)).toMatchObject({ id: issued.id });
-
+    expect(await harness.app.get(ApiKeyService).verify(issued.key)).toBeNull();
+    // Bound keys, and their refusal once revoked: `api-key-hospital-binding.e2e-spec.ts`.
     expect((await post(`/api-keys/${issued.id}/revoke`, {})).status).toBe(200);
-
-    // The verify step's second half, asserted against the service that
-    // decides it rather than against a route that does not exist yet.
-    expect(await keys.verify(issued.key)).toBeNull();
   });
 
   it('refuses a forged or truncated key without saying which part was wrong', async () => {
