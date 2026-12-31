@@ -19,8 +19,8 @@
 --
 -- One transaction. It makes a new role, or renews the one it made. It stops with
 -- an error and changes nothing when the name belongs to any other role: one that
--- does not have both backup rights yet (BYPASSRLS and pg_read_all_data), is a
--- superuser, owns anything, may write anything or is a member of another role.
+-- does not have both backup rights yet (BYPASSRLS and pg_read_all_data), has
+-- REPLICATION, is a superuser, owns anything, may write anything or is a member of another role.
 -- Choose another name then; do not change that role only to pass, because
 -- somebody uses it.
 --
@@ -63,6 +63,10 @@ BEGIN
   IF NOT (SELECT rolbypassrls FROM pg_roles WHERE oid = v_role)
      OR NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = v_role AND m.roleid = 'pg_read_all_data'::regrole) THEN
     v_problem := v_problem || 'it exists already and was not made by this script'::text;
+  END IF;
+  -- Another tool's login: a replica or a base backup may depend on it.
+  IF (SELECT rolreplication FROM pg_roles WHERE oid = v_role) THEN
+    v_problem := v_problem || 'it has REPLICATION, so something else uses it'::text;
   END IF;
 
   -- In every database of the server.

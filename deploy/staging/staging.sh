@@ -264,7 +264,7 @@ health() {
 
 restore_check_cleanup() {
   compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
-  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check'
+  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check WITH (FORCE)'
 }
 
 # Restores the newest backup into a second database, compares every table, drops it.

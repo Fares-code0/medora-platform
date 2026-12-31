@@ -68,7 +68,9 @@
   `POST /conversations` and `POST /conversations/{id}/messages`; since then also on `POST /hospitals`,
   `POST /patients`, `POST /patients/{id}/alerts`, `/history`, `/notes` and `/vitals`,
   `POST /medical-records`, `POST /medical-records/{id}/notes`, `POST /me/appointments`,
-  `POST /me/appointments/{id}/reschedule-requests` and `POST /me/published-slots`; ignored elsewhere. The key is
+  `POST /me/appointments/{id}/reschedule-requests`, `POST /me/published-slots`,
+  `POST /patients/{id}/conversations`, `POST /me/conversations` and `POST /me/conversations/{id}/messages`
+  (the last two require it); ignored elsewhere. The key is
   1–128 visible ASCII characters (else 422 `validation_failed` on `Idempotency-Key`), scoped to the
   authenticated user, kept 24 h. A replay — same key, same `METHOD /path`, same body (canonical
   JSON) — returns the stored result with the original status and `Idempotency-Replayed: true`, and

@@ -71,6 +71,9 @@ export function IdleWarning() {
             onFocus={(event) => {
               cameFrom.current = event.relatedTarget;
             }}
+            onBlur={() => {
+              cameFrom.current = null;
+            }}
           >
             {t('lock.soon.keep')}
           </Button>
