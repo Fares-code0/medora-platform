@@ -9,6 +9,7 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { TokenKind } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { PasswordService } from './password.service';
 import { RESEND_COOLDOWN_SECONDS } from './otp-challenge.service';
@@ -48,6 +49,7 @@ export class PasswordRecoveryService {
     private readonly identity: IdentityRepository,
     private readonly tokens: VerificationTokenService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly reauthentication: ReauthenticationService,
@@ -65,6 +67,8 @@ export class PasswordRecoveryService {
 
   private async forgotAsSystem(email: string): Promise<void> {
     const user = await this.identity.findByEmail(email.trim());
+    // The same work for every address (#537); the worker decides what is sent.
+    if (this.mailQueue.enabled) return this.mailQueue.request('password_reset', user?.id ?? null);
     if (user === null) return;
 
     const lastIssued = await this.tokens.lastIssuedAt(user.id, TokenKind.PASSWORD_RESET);

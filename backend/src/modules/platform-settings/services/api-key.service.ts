@@ -27,11 +27,11 @@
  *
  * `verify()` answers whether a presented key is a live credential. It
  * does **not** grant anything: no guard consumes it, and no route accepts
- * an API key today. What an API key is *allowed to do* — its capability
- * set, its rate limit, whether it acts as a user or as the platform — is
- * specified nowhere in the contract, the roadmap or UX. Inventing an
- * authorization model for a credential that can reach a PHI API is
- * exactly the kind of guess rule 4 forbids. See **RA-M24.1**.
+ * an API key today. OD-003 (#411) decided that a key belongs to one hospital
+ * and has an owner, scopes and an end date. The database keeps that, and
+ * `verify()` refuses a key without them, so every key `create()` issues today.
+ * The scope names, the longest lifetime, the rate limits and who may issue a
+ * key are still open, and with them the route that will. See **RA-M24.1**.
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -40,6 +40,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import { UserStatus } from '../../../generated/prisma/client';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { runAsSystem } from '../../../shared/database';
 import type { ApiKeyBody } from '../dto/platform-settings.schema';
@@ -55,6 +56,14 @@ import { PlatformSettingsRepository } from '../repositories/platform-settings.re
 const PREFIX_NAMESPACE = 'mdra_live_';
 const PREFIX_BYTES = 3;
 const SECRET_BYTES = 32;
+
+/** What an accepted key is bound to (OD-003). A guard must hold a request to all of it. */
+export interface VerifiedApiKey {
+  readonly id: string;
+  readonly hospitalId: string;
+  readonly ownerId: string;
+  readonly scopes: readonly string[];
+}
 
 @Injectable()
 export class ApiKeyService {
@@ -159,11 +168,12 @@ export class ApiKeyService {
    * Is this presented string a live credential? `null` when it is not.
    *
    * Every rejection path answers the same way — unknown prefix, wrong
-   * secret, revoked key — so a caller cannot learn which of the three it
-   * was, and an attacker cannot enumerate valid prefixes by the shape of
-   * the failure.
+   * secret, revoked, expired, no hospital, closed hospital or owner — so a
+   * caller cannot learn which it was, and an attacker cannot enumerate valid
+   * prefixes by the shape of the failure. Read from the database each time:
+   * a revoked key stops at the next request.
    */
-  async verify(presented: string): Promise<{ id: string } | null> {
+  async verify(presented: string): Promise<VerifiedApiKey | null> {
     const separator = presented.indexOf('.');
     if (separator <= 0) return null;
 
@@ -183,8 +193,15 @@ export class ApiKeyService {
     // key cannot authenticate, not so the caller learns it existed.
     if (credential.revokedAt !== null) return null;
 
+    const { hospital, owner, scopes, expiresAt } = credential;
+    // OD-003: there are no platform-level keys. One without a hospital is refused, whatever its age.
+    if (hospital === null || owner === null || expiresAt === null || scopes.length === 0) return null;
+    if (expiresAt.getTime() <= Date.now()) return null;
+    if (hospital.deletedAt !== null || hospital.status !== 'ACTIVE') return null;
+    if (owner.deletedAt !== null || owner.status !== UserStatus.ACTIVE) return null;
+
     return constantTimeEquals(hashSecret(secret), credential.keyHash)
-      ? { id: credential.id }
+      ? { id: credential.id, hospitalId: hospital.id, ownerId: owner.id, scopes }
       : null;
   }
 }

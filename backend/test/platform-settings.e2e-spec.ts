@@ -21,6 +21,7 @@ import {
   PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
   type PlatformSettingsLock,
 } from './support/platform-settings-lock';
+import { nextCode } from './support/totp';
 
 /**
  * Platform Settings — API §19, RM M24.
@@ -142,7 +143,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -497,6 +498,33 @@ describe('M24.2 — a slice write, per slice', () => {
     expect(conflict.fields).toContain('tagline');
   });
 
+  it('keeps the revision when the same value is saved again (#389)', async () => {
+    const value = {
+      productName: 'Medora',
+      tagline: `Same value ${String(Date.now())}`,
+      loginWelcome: '',
+      showPoweredBy: true,
+    };
+    await patchSlice('branding', value);
+    const before = (await document()).revisions['branding'];
+
+    // Another key order: the stored document has its own.
+    const again = await patch('/branding', {
+      updatedAt: before,
+      value: Object.fromEntries(Object.entries(value).reverse()),
+    });
+    expect(again.status).toBe(200);
+    expect((await document()).revisions['branding']).toBe(before);
+
+    // So an editor who opened the page before that save is not refused.
+    const other = await patch('/branding', {
+      updatedAt: before,
+      value: { ...value, tagline: 'A real change' },
+    });
+    expect(other.status).toBe(200);
+    expect((await document()).revisions['branding']).not.toBe(before);
+  });
+
   it('lets exactly one of two simultaneous saves win', async () => {
     // The staleness check cannot decide this on its own — both requests
     // read the same revision and both pass it. What separates them is
@@ -557,19 +585,12 @@ describe('M24.3 — API keys are shown once and stored hashed', () => {
     expect(row.keyHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('authenticates a live key and nothing once it is revoked', async () => {
-    const issued = dataOf<{ key: string; id: string }>(
-      await post('/api-keys', { label: 'M24 revocation' }),
-    );
-    const keys = harness.app.get(ApiKeyService);
+  it('issues no key that is accepted: it has no hospital (OD-003, #411)', async () => {
+    const issued = dataOf<{ key: string; id: string }>(await post('/api-keys', { label: 'M24 unbound' }));
 
-    expect(await keys.verify(issued.key)).toMatchObject({ id: issued.id });
-
+    expect(await harness.app.get(ApiKeyService).verify(issued.key)).toBeNull();
+    // Bound keys, and their refusal once revoked: `api-key-hospital-binding.e2e-spec.ts`.
     expect((await post(`/api-keys/${issued.id}/revoke`, {})).status).toBe(200);
-
-    // The verify step's second half, asserted against the service that
-    // decides it rather than against a route that does not exist yet.
-    expect(await keys.verify(issued.key)).toBeNull();
   });
 
   it('refuses a forged or truncated key without saying which part was wrong', async () => {

@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { waitUntil } from './support/barrier';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -240,6 +241,35 @@ describe('folder semantics — one test per folder (M20.1 verify)', () => {
     expect(dataOf<{ totalItems: number }>(await listFolder(bob, 'sent')).totalItems).toBe(1);
   });
 
+  it('sent pages and counts only the threads it lists', async () => {
+    const older = await newThread(alice, [bob], 'older');
+    await send(alice, older, 'from alice');
+    const newer = await newThread(alice, [bob], 'newer');
+    await send(alice, newer, 'from alice');
+    // Most recently active of the three, and not Alice's last word.
+    const answered = await newThread(alice, [bob], 'answered');
+    await send(alice, answered, 'from alice');
+    await send(bob, answered, 'from bob');
+
+    const page = async (query: string) =>
+      dataOf<{ items: { id: string }[]; totalItems: number; totalPages: number }>(
+        await request(harness.server).get(`${CONV}?folder=sent&${query}`).set(as(alice)).expect(200),
+      );
+
+    const first = await page('page=1&pageSize=1');
+    const second = await page('page=2&pageSize=1');
+    expect([first, second].map((p) => p.items.map((item) => item.id))).toEqual([[newer], [older]]);
+    expect([first, second].map((p) => [p.totalItems, p.totalPages])).toEqual([
+      [2, 2],
+      [2, 2],
+    ]);
+
+    // The search term narrows the same set, and the total follows it.
+    const found = await page('page=1&pageSize=1&q=older');
+    expect(found.items.map((item) => item.id)).toEqual([older]);
+    expect(found.totalItems).toBe(1);
+  });
+
   it('drafts holds threads with a non-empty draft, per viewer', async () => {
     const id = await newThread(alice, [bob]);
     await request(harness.server)
@@ -324,6 +354,71 @@ describe('delivery-state progression — M20.2', () => {
     });
     // Recomputed, not zeroed: a blanket zero would mark the newer two seen.
     expect(participant.unreadCount).toBe(2);
+  });
+
+  it('keeps the badge of a message sent while a receipt is being recorded', async () => {
+    const id = await newThread(alice, [bob]);
+    const first = await send(alice, id, 'one');
+    const reader = { conversationId: id, userId: bob.userId };
+
+    // The other half of a send, held open: the message is inserted and the
+    // reader's badge incremented, and neither is committed yet.
+    let receipt: Promise<request.Response> | undefined;
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.message.create({
+          data: { conversationId: id, authorId: alice.userId, body: 'two', sentAt: new Date(), status: 'SENT' },
+        });
+        await tx.conversationParticipant.updateMany({
+          where: reader,
+          data: { unreadCount: { increment: 1 } },
+        });
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+
+        // `.then` sends it: a supertest request is lazy.
+        receipt = request(harness.server)
+          .post(`${CONV}/${id}/read`)
+          .set(as(bob))
+          .send({ messageId: first })
+          .then((response) => response);
+
+        await waitUntil(async () => {
+          const waiting = await harness.prisma.$queryRaw<{ pid: number }[]>`
+            SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          return waiting.length > 0 ? true : undefined;
+        }, 'the receipt to wait for the open send');
+      },
+      { timeout: 20_000 },
+    );
+    expect((await receipt!).status).toBe(200);
+
+    const participant = await harness.prisma.db.conversationParticipant.findUniqueOrThrow({
+      where: { conversationId_userId: reader },
+    });
+    expect(participant.unreadCount).toBe(1);
+  });
+
+  it('ignores a receipt older than the last one', async () => {
+    const id = await newThread(alice, [bob]);
+    const first = await send(alice, id, 'one');
+    await send(alice, id, 'two');
+    const third = await send(alice, id, 'three');
+    const read = (messageId: string) =>
+      request(harness.server).post(`${CONV}/${id}/read`).set(as(bob)).send({ messageId }).expect(200);
+    const participant = () =>
+      harness.prisma.db.conversationParticipant.findUniqueOrThrow({
+        where: { conversationId_userId: { conversationId: id, userId: bob.userId } },
+      });
+
+    await read(third);
+    const before = await participant();
+    expect(before.unreadCount).toBe(0);
+
+    const late = await read(first);
+    expect(dataOf<{ receipted: number }>(late).receipted).toBe(0);
+    const after = await participant();
+    expect(after.unreadCount).toBe(0);
+    expect(after.lastReadAt).toEqual(before.lastReadAt);
   });
 
   it('never gives a read receipt for the reader’s own message', async () => {
@@ -560,6 +655,75 @@ describe('the edit window and the delete refusal — M20.3', () => {
       .set(as(alice))
       .send({ body: 'announcement reply' })
       .expect(409);
+  });
+});
+
+describe('which messages and participants are the caller’s own', () => {
+  interface Mine {
+    id: string;
+    mine: boolean;
+  }
+
+  it('marks a message `mine` for its author only, on every route that returns one', async () => {
+    const id = await newThread(alice, [bob]);
+    const sent = await request(harness.server)
+      .post(`${CONV}/${id}/messages`)
+      .set(as(alice))
+      .send({ body: 'potassium from alice' })
+      .expect(201);
+    expect(dataOf<Mine>(sent).mine).toBe(true);
+    const alices = dataOf<Mine>(sent).id;
+    const bobs = await send(bob, id, 'potassium from bob');
+
+    const edited = await request(harness.server)
+      .patch(`${CONV}/${id}/messages/${alices}`)
+      .set(as(alice))
+      .send({ body: 'potassium, from alice' })
+      .expect(200);
+    expect(dataOf<Mine>(edited).mine).toBe(true);
+
+    for (const [viewer, own] of [
+      [alice, alices],
+      [bob, bobs],
+    ] as const) {
+      const thread = await request(harness.server)
+        .get(`${CONV}/${id}/messages`)
+        .set(as(viewer))
+        .expect(200);
+      const messages = dataOf<{ items: Mine[] }>(thread).items;
+      expect(messages).toHaveLength(2);
+      for (const message of messages) expect(message.mine).toBe(message.id === own);
+
+      const found = await request(harness.server)
+        .get(`${SEARCH}?q=potassium`)
+        .set(as(viewer))
+        .expect(200);
+      const hits = dataOf<{ items: { messageId: string; mine: boolean }[] }>(found).items;
+      expect(hits).toHaveLength(2);
+      for (const hit of hits) expect(hit.mine).toBe(hit.messageId === own);
+    }
+  });
+
+  it('marks the last message and the caller’s own participant in the list', async () => {
+    const id = await newThread(alice, [bob]);
+    await send(alice, id, 'hello');
+
+    for (const [viewer, wrote] of [
+      [alice, true],
+      [bob, false],
+    ] as const) {
+      const [thread] = dataOf<{
+        items: {
+          participantIds: string[];
+          participants: { userId: string; self: boolean }[];
+          lastMessage: Mine;
+        }[];
+      }>(await listFolder(viewer, 'inbox')).items;
+
+      expect(thread!.lastMessage.mine).toBe(wrote);
+      expect(thread!.participants.map((p) => p.userId)).toEqual(thread!.participantIds);
+      expect(thread!.participants.filter((p) => p.self).map((p) => p.userId)).toEqual([viewer.userId]);
+    }
   });
 });
 

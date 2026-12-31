@@ -62,7 +62,11 @@ export function PatientSummarySidebar({
       </Card>
 
       <AllergiesCard allergies={profile.allergies} />
-      <CurrentMedicationsCard medications={profile.medications} onViewAll={onViewMedications} />
+      <CurrentMedicationsCard
+        medications={profile.medications}
+        activeCount={profile.activeMedicationCount}
+        onViewAll={onViewMedications}
+      />
       <UpcomingAppointmentCard appointments={profile.appointments} />
       <EmergencyContactCard contact={primaryEmergencyContact(profile.emergencyContacts)} />
     </Stack>

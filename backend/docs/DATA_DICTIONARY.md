@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 126 (latest `20261223100000_audit_actor_role_width`).
+Migrations: 138 (latest `20261231080300_platform_settings_revision_on_erasure`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1630 |
+| Columns | 1639 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -411,23 +411,40 @@ Tenant class: **Internal/system** · Sensitivity: **Secret** · RLS: on, 2 polic
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `last_used_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `revoked_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `expires_at` | timestamp(3) with time zone | null |  |  | Can only move earlier. |
+| `hospital_id` | uuid | null |  | FK → hospitals | OD-003 (#411): the one hospital this key belongs to. NULL only on a key issued before that rule, which is never accepted. A CHECK makes hospital, owner, scopes and end date all present or all absent, and the trigger `api_keys_binding_guard` keeps them as they were issued. |
+| `owner_id` | uuid | null |  | FK → users | The account the key acts for (`created_by` is only who issued it). |
+| `rotated_from_id` | uuid | null |  | FK → api_keys, UNIQUE | The key this one replaces. |
+| `scopes` | text[] | null |  |  | What the key may do. The names are not decided yet (#411). |
 
 Constraints:
 
+- CHECK `api_keys_binding_complete`: `CHECK ((num_nulls(hospital_id, owner_id, scopes, expires_at) = ANY (ARRAY[0, 4])) AND (rotated_from_id IS NULL OR hospital_id IS NOT NULL))`
+- CHECK `api_keys_scopes_not_empty`: `CHECK (cardinality(scopes) > 0)`
 - FK `api_keys_created_by_fkey`: `FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `api_keys_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- FK `api_keys_owner_id_fkey`: `FOREIGN KEY (owner_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- FK `api_keys_rotated_from_id_fkey`: `FOREIGN KEY (rotated_from_id) REFERENCES api_keys(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `api_keys_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
+- `CREATE INDEX api_keys_hospital_id_idx ON public.api_keys USING btree (hospital_id)`
 - `CREATE INDEX api_keys_live_idx ON public.api_keys USING btree (prefix) WHERE (revoked_at IS NULL)`
+- `CREATE INDEX api_keys_owner_id_idx ON public.api_keys USING btree (owner_id)`
 - `CREATE UNIQUE INDEX api_keys_pkey ON public.api_keys USING btree (id)`
 - `CREATE UNIQUE INDEX api_keys_prefix_key ON public.api_keys USING btree (prefix)`
+- `CREATE UNIQUE INDEX api_keys_rotated_from_id_key ON public.api_keys USING btree (rotated_from_id)`
+
+Triggers:
+
+- `api_keys_binding_guard`: `CREATE TRIGGER api_keys_binding_guard BEFORE INSERT OR UPDATE ON api_keys FOR EACH ROW EXECUTE FUNCTION api_keys_binding_guard()`
 
 ### `appointment_events`
 
 Every appointment transition, with actor and timestamp (DB §C2).  UX §2.4's detail drawer and §3.5's admin drawer both render this, and it is what makes an accept/reject/reschedule reviewable after the fact. Insert-only in practice: an event that can be edited is not a history.  `actor_id` is SET NULL and `actor_name` is a snapshot written at insert time. ADR-003 §4 classes this as a **historical fact**: the FK may go null when an account is removed, and the snapshot keeps the trail readable. Serving the snapshot rather than resolving the FK is also what stops a later rename rewriting history.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 9 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 10 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -901,7 +918,7 @@ Triggers:
 
 Membership, and all per-viewer thread state (DB §G2).  Unread count, pinned, starred, archived, muted and the composer draft live here rather than on `conversations`, and DB §14.5 flags exactly why: they are per-viewer, not thread-global. A draft on the thread row would be visible to everyone in it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 3 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 4 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -959,7 +976,7 @@ Indexes:
 
 A messaging thread (DB §G1).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 7 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -974,11 +991,13 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `with_patient` | boolean | NOT NULL | `false` |  | The patient takes part in this thread (#203). `patientId` alone does not say so: it is also the subject of a thread between colleagues. Set at creation, never changed; a CHECK requires the patient and the hospital. |
 
 Constraints:
 
 - CHECK `conversations_group_needs_topic`: `CHECK (kind <> 'group'::conversation_kind OR topic IS NOT NULL)`
 - CHECK `conversations_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL) AND (hospital_id IS NULL OR patient_id IS NOT NULL))`
+- CHECK `conversations_with_patient_scope_check`: `CHECK (NOT with_patient OR patient_id IS NOT NULL AND hospital_id IS NOT NULL AND kind = 'direct'::conversation_kind)`
 - FK `conversations_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `conversations_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - PK `conversations_pkey`: `PRIMARY KEY (id)`
@@ -994,6 +1013,7 @@ Indexes:
 Triggers:
 
 - `conversations_set_updated_at`: `CREATE TRIGGER conversations_set_updated_at BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `conversations_with_patient_immutable_trg`: `CREATE TRIGGER conversations_with_patient_immutable_trg BEFORE UPDATE OF with_patient ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_with_patient_immutable()`
 - `hospitalscope_conversations_trg`: `CREATE TRIGGER hospitalscope_conversations_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
 
 ### `departments`
@@ -1365,6 +1385,7 @@ Tenant class: **Internal/system** · Sensitivity: **Audit** · RLS: on, 5 polici
 | `last_error` | text | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `hospital_id` | uuid | null |  | FK → hospitals | ⚑ definition needed (owner) |
+| `next_attempt_at` | timestamp(3) with time zone | null |  |  | The earliest time of the next attempt; NULL means now (#335). |
 
 Constraints:
 
@@ -1376,6 +1397,7 @@ Indexes:
 
 - `CREATE UNIQUE INDEX domain_events_dedupe_key_key ON public.domain_events USING btree (dedupe_key)`
 - `CREATE INDEX domain_events_hospital_created_idx ON public.domain_events USING btree (hospital_id, created_at)`
+- `CREATE INDEX domain_events_pending_claim_idx ON public.domain_events USING btree (attempts, created_at) WHERE ((status)::text = 'pending'::text)`
 - `CREATE UNIQUE INDEX domain_events_pkey ON public.domain_events USING btree (id)`
 - `CREATE INDEX domain_events_status_created_at_idx ON public.domain_events USING btree (status, created_at)`
 
@@ -2219,7 +2241,7 @@ Triggers:
 
 A lab order (DB §E3).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2801,7 +2823,7 @@ Triggers:
 
 A message (DB §G3).  `edited_at` within five minutes of `sent_at` is UX 2.8's edit window. It is *not* a CHECK: the window is a policy the platform settings can change, and a constraint would make yesterday's messages illegal the moment an administrator widened it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2915,12 +2937,12 @@ Triggers:
 
 The bell feed and notifications centre (DB §G6).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `recipient_id` | uuid | NOT NULL |  | FK → users | ⚑ definition needed (owner) |
+| `recipient_id` | uuid | NOT NULL |  | FK → users, part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `title` | character varying(200) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `body` | text | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `category` | notification_category | NOT NULL |  |  | ⚑ definition needed (owner) |
@@ -2939,6 +2961,7 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `source_event_id` | uuid | null |  | FK → domain_events, part of a UNIQUE key (partial) | The outbox event this was made from (#335). NULL for rows written before the column existed. Set by the relay only, and never changed. |
 
 Constraints:
 
@@ -2950,6 +2973,7 @@ Constraints:
 - FK `notifications_prescription_id_fkey`: `FOREIGN KEY (prescription_id) REFERENCES prescriptions(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - FK `notifications_recipient_id_fkey`: `FOREIGN KEY (recipient_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - FK `notifications_record_id_fkey`: `FOREIGN KEY (record_id) REFERENCES medical_records(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `notifications_source_event_id_fkey`: `FOREIGN KEY (source_event_id) REFERENCES domain_events(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - PK `notifications_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
@@ -2957,11 +2981,13 @@ Indexes:
 - `CREATE INDEX notifications_hospital_scope_idx ON public.notifications USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
 - `CREATE UNIQUE INDEX notifications_pkey ON public.notifications USING btree (id)`
 - `CREATE INDEX notifications_recipient_id_created_at_idx ON public.notifications USING btree (recipient_id, created_at DESC)`
+- `CREATE UNIQUE INDEX notifications_source_event_recipient_key ON public.notifications USING btree (source_event_id, recipient_id) WHERE (source_event_id IS NOT NULL)`
 - `CREATE INDEX notifications_unread_idx ON public.notifications USING btree (recipient_id, created_at DESC) WHERE ((read_at IS NULL) AND (NOT archived))`
 
 Triggers:
 
 - `hospitalscope_notifications_trg`: `CREATE TRIGGER hospitalscope_notifications_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON notifications FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
+- `notifications_keep_source_event_trg`: `CREATE TRIGGER notifications_keep_source_event_trg BEFORE UPDATE OF source_event_id ON notifications FOR EACH ROW EXECUTE FUNCTION notifications_keep_source_event()`
 - `notifications_scoped_link_trg`: `CREATE TRIGGER notifications_scoped_link_trg BEFORE INSERT OR UPDATE OF record_id, lab_order_id, prescription_id, appointment_id, hospital_id, hospital_medical_record_id ON notifications FOR EACH ROW EXECUTE FUNCTION validate_scoped_clinical_links()`
 
 ### `otp_codes`
@@ -3617,7 +3643,7 @@ Constraints:
 - CHECK `patient_vital_signs_oxygen_saturation_range`: `CHECK (oxygen_saturation >= 0 AND oxygen_saturation <= 100)`
 - CHECK `patient_vital_signs_respiratory_rate_range`: `CHECK (respiratory_rate >= 4 AND respiratory_rate <= 80)`
 - CHECK `patient_vital_signs_systolic_range`: `CHECK (blood_pressure_systolic >= 40 AND blood_pressure_systolic <= 300)`
-- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 30::numeric AND temperature_c <= 45::numeric)`
+- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 25::numeric AND temperature_c <= 45::numeric)`
 - CHECK `patient_vital_signs_weight_positive`: `CHECK (weight_kg > 0::numeric)`
 - FK `patient_vital_signs_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `patient_vital_signs_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE CASCADE`
@@ -3722,7 +3748,7 @@ Indexes:
 
 ### `permissions`
 
-Fine-grained capability (DB §A2).  The 22 codes of the `Permission` union in `frontend/src/types/auth`, which states the rule this table has to keep true: "a capability that is not listed here cannot be referenced anywhere". The seed asserts the count, so a 23rd row cannot appear without the union growing too.
+Fine-grained capability (DB §A2).  The 23 codes of the `Permission` union in `frontend/src/types/auth`, which states the rule this table has to keep true: "a capability that is not listed here cannot be referenced anywhere". The seed asserts the count, so a 23rd row cannot appear without the union growing too.
 
 Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 3 policies
 
@@ -3847,7 +3873,7 @@ Indexes:
 
 Triggers:
 
-- `platform_settings_set_updated_at`: `CREATE TRIGGER platform_settings_set_updated_at BEFORE UPDATE ON platform_settings FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `platform_settings_set_updated_at`: `CREATE TRIGGER platform_settings_set_updated_at BEFORE UPDATE ON platform_settings FOR EACH ROW WHEN (NOT (old.updated_by IS NOT NULL AND new.updated_by IS NULL AND NOT new.value IS DISTINCT FROM old.value)) EXECUTE FUNCTION set_updated_at()`
 
 ### `policies`
 
@@ -4380,6 +4406,8 @@ Constraints:
 
 Indexes:
 
+- `CREATE INDEX record_notes_author_id_signed_at_idx ON public.record_notes USING btree (author_id, signed_at)`
+- `CREATE INDEX record_notes_author_unsigned_idx ON public.record_notes USING btree (author_id, authored_at) WHERE ((signed = false) AND (deleted_at IS NULL))`
 - `CREATE UNIQUE INDEX record_notes_pkey ON public.record_notes USING btree (id)`
 - `CREATE INDEX record_notes_record_id_authored_at_idx ON public.record_notes USING btree (record_id, authored_at DESC)`
 
@@ -5178,10 +5206,12 @@ Tenant class: **Internal/system** · Sensitivity: **Secret** · RLS: on, 5 polic
 | `recovery_codes_enc` | bytea | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `totp_last_step` | integer | null |  |  | The 30-second time step of the last authenticator code this account used (#413): a code is accepted only for a later one. NULL until a code is used with the current secret. `totp-claim.ts` is the one writer. |
 
 Constraints:
 
 - CHECK `user_credentials_failed_attempts_non_negative`: `CHECK (failed_attempts >= 0)`
+- CHECK `user_credentials_totp_last_step_non_negative`: `CHECK (totp_last_step >= 0)`
 - FK `user_credentials_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - PK `user_credentials_pkey`: `PRIMARY KEY (user_id)`
 

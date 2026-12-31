@@ -6,6 +6,9 @@
 **Governing decisions (FINAL):** DR-08, DR-09, DR-10, DR-11, OD-08, OD-10, OD-14, DR-13
 **Status:** PROPOSED. No tool is implemented. The names below are **logical tool names**, not
 endpoints. Each maps to a real API or is marked missing.
+**State of the code, 2026-12-31.** Still no tool, registry or agent orchestration. The routes that §2.4
+and §2.5 call "not built" exist (`GET /patient/hospitals`, `GET /patient/doctors/:doctorId/slots`), and
+so does `POST /me/appointments`. A tool still waits for ADR-064 D1 and D2.
 **Authoritative contract:** [`API_CONTRACT_CHANGES.md`](API_CONTRACT_CHANGES.md) §10 (Backend). This
 file adds the AI-side rules and tests. Where it describes a route, §10 wins; changes this plan needs in
 §10 are the pending amendments CA-1…CA-13 in [`AI_INTEGRATION_CONTRACTS.md`](AI_INTEGRATION_CONTRACTS.md).

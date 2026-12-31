@@ -26,7 +26,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { AdminScopeService, HospitalOperationalAccess } from '../../../shared/authz';
-import { isUniqueViolation } from '../../../shared/database';
+import { isUniqueViolation, isUnknownTimezoneRefusal } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import type {
   CreateClinicInput,
@@ -74,12 +74,19 @@ export function pageView<T, R>(
   };
 }
 
-/** A unique-index violation is a 409, never a 500 (also covers a lost race). */
+/**
+ * A unique-index violation is a 409, never a 500 (also covers a lost race).
+ * A time zone that only the database refuses is a 422 on its field: `Intl`,
+ * which the request schema asks, accepts spellings such as `US/PACIFIC`.
+ */
 export async function orConflict<T>(write: () => Promise<T>, message: string): Promise<T> {
   try {
     return await write();
   } catch (error) {
     if (isUniqueViolation(error)) throw AppException.conflict(message);
+    if (isUnknownTimezoneRefusal(error)) {
+      throw AppException.validation({ timezone: ['Unknown IANA time zone'] });
+    }
     throw error;
   }
 }

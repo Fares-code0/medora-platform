@@ -26,10 +26,18 @@ import { AppException } from '../../../common/errors/app.exception';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 
 /**
- * How long creating time off waits for the doctor's schedule lock — the
- * same bound appointments' `withDoctorScheduleLock` uses (5 s).
+ * How long creating time off or saving the grid waits for the doctor's
+ * schedule lock — the same bound appointments' `withDoctorScheduleLock`
+ * uses (5 s).
  */
-const TIME_OFF_LOCK_TIMEOUT_MS = 5_000;
+const SCHEDULE_LOCK_TIMEOUT_MS = 5_000;
+const SCHEDULE_TRANSACTION = { maxWait: 5_000, timeout: 15_000 } as const;
+
+/** The doctor's schedule lock: the `doctors` row, held until the transaction ends. */
+async function lockDoctorSchedule(tx: Prisma.TransactionClient, doctorId: string): Promise<void> {
+  await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(SCHEDULE_LOCK_TIMEOUT_MS)}, true)`;
+  await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR NO KEY UPDATE`;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -64,11 +72,17 @@ export interface ImpactedAppointmentRow {
   readonly patient: { readonly publicId: string };
 }
 
-/** The statuses a time-off block can actually disturb. */
+/**
+ * The statuses a time-off block can actually disturb: the same set as
+ * `LIVE_STATUSES` in the appointments module, which counts the block's
+ * appointments again when the doctor confirms. A status in only one of the
+ * two makes that confirmation impossible (409 `blast_radius_changed`).
+ */
 const LIVE_APPOINTMENT_STATUSES = [
   'SCHEDULED',
   'CONFIRMED',
   'PENDING',
+  'RESCHEDULED',
   'AWAITING_PATIENT',
 ] as const;
 
@@ -114,6 +128,10 @@ export class AvailabilityRepository {
    * Both halves together, because they are saved together by one screen:
    * a slot duration that landed while the windows did not would produce
    * a grid nobody chose.
+   *
+   * Under the doctor's schedule lock, as `createTimeOff` is: without it two
+   * overlapping saves each delete only the rows they can see and then both
+   * insert, which leaves the two grids merged or fails on the unique index.
    */
   async replaceGrid(input: {
     readonly doctorId: string;
@@ -128,6 +146,7 @@ export class AvailabilityRepository {
     readonly bufferMin: number;
   }): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      await lockDoctorSchedule(tx, input.doctorId);
       await tx.doctorAvailability.deleteMany({ where: { doctorId: input.doctorId } });
       const employment = await currentEmployment(tx, input.doctorId);
 
@@ -155,7 +174,7 @@ export class AvailabilityRepository {
       });
       // Soft-deleted mid-request: the grid written above rolls back with it.
       if (count === 0) throw AppException.notFound('No doctor profile for this account');
-    });
+    }, SCHEDULE_TRANSACTION);
   }
 
   /** Time-off blocks that have not finished yet, soonest first. */
@@ -189,15 +208,14 @@ export class AvailabilityRepository {
     // for it and then refuses the slot. Without it a booking racing a new
     // block could land inside it.
     // L1: bounded like the booking side — a lock wait gives up after
-    // `TIME_OFF_LOCK_TIMEOUT_MS` (lock_not_available) instead of hanging;
+    // `SCHEDULE_LOCK_TIMEOUT_MS` (lock_not_available) instead of hanging;
     // the service answers it 503.
     return this.prisma.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(TIME_OFF_LOCK_TIMEOUT_MS)}, true)`;
-        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
+        await lockDoctorSchedule(tx, input.doctorId);
         return this.insertTimeOff(tx, input);
       },
-      { maxWait: 5_000, timeout: 15_000 },
+      SCHEDULE_TRANSACTION,
     );
   }
 

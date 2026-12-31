@@ -6,6 +6,7 @@ import { TransactionalAuditWriter } from '../../../shared/audit';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { CredentialLockoutService } from './credential-lockout.service';
 import { LoginService, type LoginSuccess, type RequestContext } from './login.service';
@@ -15,6 +16,7 @@ import {
   OTP_CHALLENGE_TTL_SECONDS,
 } from './otp-challenge.service';
 import { RecoveryCodeService } from './recovery-code.service';
+import { claimTotpStep } from './totp-claim';
 import { TotpService } from './totp.service';
 import { TwoFactorService } from './two-factor.service';
 
@@ -56,6 +58,7 @@ export class StepUpService {
     private readonly recoveryCodes: RecoveryCodeService,
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly lockout: CredentialLockoutService,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -86,7 +89,9 @@ export class StepUpService {
     await this.reserveAttempt(challenge.userId);
 
     const secret = await this.twoFactor.secretFor(challenge.userId);
-    if (secret === null || !this.totp.verify(secret, code)) {
+    const step = secret === null ? null : this.totp.matchStep(secret, code);
+    // #413: a code this account has used already is a wrong code.
+    if (step === null || !(await claimTotpStep(this.prisma, challenge.userId, step))) {
       await this.refuseWrongCode(challenge.userId, challenge.challengeId);
     }
 
@@ -227,7 +232,8 @@ export class StepUpService {
     });
 
     try {
-      await this.mail.sendRecoveryCodeUsed(user.email, user.displayName, new Date());
+      if (this.mailQueue.enabled) await this.mailQueue.request('recovery_code_used', user.id);
+      else await this.mail.sendRecoveryCodeUsed(user.email, user.displayName, new Date());
     } catch (error) {
       // The mailer port does not throw; this guard keeps that a property of
       // this method rather than of whichever adapter is bound.

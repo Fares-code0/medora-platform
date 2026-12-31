@@ -20,8 +20,8 @@ import { type AuthHarness, createAuthHarness } from './support/auth-app';
  *
  * `domain_events` has no owning user and therefore no cascade, so this
  * suite deletes its own rows by topic prefix. Every topic it publishes
- * starts with `test.` for exactly that reason, and no production
- * publisher uses that prefix.
+ * starts with `test.outbox` for exactly that reason. `test.` alone is not
+ * its own: `db-events-isolation` keeps rows under it at the same time (#565).
  */
 let harness: AuthHarness;
 let outbox: OutboxPort;
@@ -34,12 +34,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await harness.prisma.domainEvent.deleteMany({ where: { topic: { startsWith: 'test.' } } });
+  await harness.prisma.domainEvent.deleteMany({ where: { topic: { startsWith: TOPIC } } });
   await harness.close();
 });
 
 beforeEach(async () => {
-  await harness.prisma.domainEvent.deleteMany({ where: { topic: { startsWith: 'test.' } } });
+  await harness.prisma.domainEvent.deleteMany({ where: { topic: { startsWith: TOPIC } } });
 });
 
 function rows(topic: string) {

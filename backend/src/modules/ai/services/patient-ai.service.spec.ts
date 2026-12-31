@@ -7,6 +7,7 @@ import type { PatientAiMode } from '../repositories/patient-ai-conversation.repo
 
 import type { PatientDataCategory } from './patient-ai-intent';
 import type { PatientFacingContext } from './patient-ai-prompt.builder';
+import { ESCALATION_MESSAGE } from './patient-ai-red-flags';
 import { PatientAiService } from './patient-ai.service';
 
 /**
@@ -65,6 +66,7 @@ const CONTEXT: PatientFacingContext = {
 
 interface Harness {
   readonly service: PatientAiService;
+  readonly conversations: Readonly<Record<'header' | 'beginTurn' | 'appendMessage', ReturnType<typeof vi.fn>>>;
   readonly calls: AiGenerationRequest[];
   readonly loads: (readonly PatientDataCategory[] | undefined)[];
   readonly creates: PatientAiMode[];
@@ -155,7 +157,7 @@ function harness(options: {
     gateway,
   );
 
-  return { service, calls, loads, creates, requireLinked, transcript };
+  return { service, conversations, calls, loads, creates, requireLinked, transcript };
 }
 
 async function ask(h: Harness, content: string): Promise<string> {
@@ -242,6 +244,41 @@ describe('a unified thread reads only what the message asks for', () => {
     expect(system).toMatch(/not linked to a clinic patient record/);
     expect(system).not.toContain('patient_facing_data');
   });
+});
+
+describe('a send past the rate limit (#269)', () => {
+  const LIMITED = AppException.rateLimited(30, 'Too many requests. Try again shortly.');
+
+  async function frames(h: Harness, content: string) {
+    const out = [];
+    for await (const frame of h.service.send(PATIENT, THREAD_ID, { content }, new AbortController().signal, LIMITED)) {
+      out.push(frame);
+    }
+    return out;
+  }
+
+  it('is refused before anything is read, stored or generated', async () => {
+    const h = harness({});
+    await expect(frames(h, 'When is my next appointment?')).rejects.toBe(LIMITED);
+    expect(h.conversations.header).not.toHaveBeenCalled();
+    expect(h.conversations.beginTurn).not.toHaveBeenCalled();
+    expect(h.conversations.appendMessage).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it.each([['I have severe chest pain', 'en'], ['عندي ألم في الصدر', 'ar']])(
+    'still answers an emergency (%s) with the fixed text, storing nothing and calling no model',
+    async (content) => {
+      const h = harness({});
+      const [delta, done] = await frames(h, content);
+      expect(delta).toEqual({ type: 'delta', text: ESCALATION_MESSAGE.en });
+      expect(done).toEqual({ type: 'done', messageId: null, status: 'complete', error: null, escalated: true });
+      expect(h.conversations.header).toHaveBeenCalled();
+      expect(h.conversations.beginTurn).not.toHaveBeenCalled();
+      expect(h.conversations.appendMessage).not.toHaveBeenCalled();
+      expect(h.calls).toEqual([]);
+    },
+  );
 });
 
 describe('legacy threads are unchanged', () => {

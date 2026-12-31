@@ -56,7 +56,7 @@
 
 ### 0.4 Authorization shorthand
 
-- **Auth** column: `—` public · `✓` any authenticated user · `doctor` / `admin` role · `can:<permission>` capability (from the 22-permission union).
+- **Auth** column: `—` public · `✓` any authenticated user · `doctor` / `admin` role · `can:<permission>` capability (from the 23-permission union).
 - All clinical-data routes are additionally **care-scoped**: doctors access only patients assigned to them (403/404 otherwise). ⚠ *Superseded in part by the Multi-Hospital decisions (2026-10-07):* the target rule is **active hospital + role + permissions**, with hospital context resolved server-side and foreign-hospital ids answering 404; assignment is hospital-scoped workflow only (DR-05, DR-07, DR-08). Cross-hospital access goes only through a category-scoped grant or Break-Glass. Proposed contracts: [`docs/multi-hospital/API_CONTRACT_CHANGES.md`](../../docs/multi-hospital/API_CONTRACT_CHANGES.md). Admin patient projections are **masked** unless revealed (module 4.9).
 - Every P4 action (reason-required destructive operation) stores the reason and writes an audit event (module 14) — noted as *“P4/audited”*.
 
@@ -100,6 +100,8 @@
 | 1.9 | `POST /auth/verify-email` | Consume verification token | — |
 | 1.10 | `POST /auth/verification/resend` | Resend verification email | — |
 | 1.11 | `GET /auth/session` | Current session user | ✓ |
+
+**1.11 Session user, and custom roles (#134).** Sign-in, refresh and `GET /auth/session` return the same `user`, with `baseRole`: `null` for a system role; for a custom role, the staff role it derives from. A custom role with no valid base has `baseRole: null` and no permissions. `role` stays the custom code. Use `baseRole` only to choose a workspace: what the account may do is `permissions`, and the server decides each request.
 
 **1.1 Register** — Body (mirrors `signupSchema` + `RegisterInput`): `firstName` (1–60), `lastName` (1–60), `email` (RFC), `phone` (`/^\+?[0-9][0-9\s-]{6,18}$/`), `password` (≥8, upper+lower+digit+symbol → else 422 `weak_password`), `confirmPassword` (server ignores; client-checked), `role` (`doctor|admin`), `licenseNumber?` (≤40), `acceptTerms: true`, `acceptPrivacy: true`. Existing email → **409 `email_taken`**. Success **201**: `{ "data": { "nextStep": "verify-email", "email": "…" } }`. Sends verification email (single-use token, TTL 24 h).
 
@@ -189,6 +191,7 @@ The stored value (`doctors.photo_url`) is the photo's `files.id`; it never reach
 | 4.7 | `POST /patients/{patientId}/documents` · `GET /patients/{patientId}/documents/{documentId}/download` | **[D-04 / D-04b]** Link an uploaded file to the Documents tab, and sign a download URL for one document. JSON, not multipart: the bytes go through `POST /files` (17.1) with kind `patient_document`. Body `{ fileId, category }`, category ∈ referral/consent/external-record/insurance/report → **201** `PatientDocumentView`; not linkable → 422 on `fileId`; already linked → 409 `document_already_linked`. Download → `{ url, expiresInSeconds: 60 }`; out of care scope → 404 **before** the scan gate; 403 `scan_pending` until clean. Full rules in **§4.7 detail** below | can:`patients.view` + care scope |
 | 4.8 | `PATCH /patients/{patientId}` | Update status/riskLevel/contacts (audited) | doctor |
 | 4.9 | `POST /patients/{patientId}/reveal` | **Unmask identity for admins — atomically audit-logged**; returns full name/MRN. Body `{ category: clinical-review\|patient-request\|safety-investigation\|billing-dispute\|legal-request, reason (≥12 chars trimmed, ≤500) }` (ADM-10's vocabulary) → **200** `{ patientId, fullName, mrn, email?, phone, dateOfBirth, revealed: true, revealedAt }`. Ledger unable to take the row → **503 `audit_unavailable`**, nothing disclosed. A doctor is care-scoped (out of scope → 404). The ledger keeps `category`, not `reason` **[M7.3]** | can:`patients.revealIdentity` |
+| 4.9b | `POST /patients/{patientId}/insurance/reveal` | **The full insurance number (#410, OD-001).** Everywhere else it is the last four digits. Body as 4.9 → **200** `{ policyNumber, revealedAt }`, `Cache-Control: no-store`. Another hospital's patient and an unknown one → the same 404; nothing on file → 404. Audited as `patient_insurance.reveal` with the category, never the number or the reason; ledger unable to take the row → **503 `audit_unavailable`**, number not returned. No `Idempotency-Key`: a stored replay would keep the number | can:`patients.insurance.view_full` (in no seeded role; which roles hold it is not decided) |
 | 4.10 | `GET /patients/export` | CSV respecting current filters (async job → file → notification if large). **[Implemented 2026-11-05 — synchronous]** §4.1's filters and `sort`, no paging; same scope as the list (a doctor's own patients in the clear, anyone else the masked `MaskedIdentity` columns, with the masked directory's search rules, §4.1). `text/csv` attachment, `Cache-Control: no-store`, RFC 4180 quoting, formula-leading text prefixed with `'`. More than 5,000 rows → **409 `export_too_large`** (the async path waits on M25.3, as RA-M21.2). Audited `patient.export` (warning) with the row count and filter *names* | can:`patients.view` |
 | 4.11 | Admin governance [SPEC UX §3.4]: `GET /admin/patients` (masked columns) · `GET /admin/patients/{id}` (profile/activity/permissions tabs) · `POST …/unlock` · `/reset-credentials` (sends secure reset — admin never sets a password) · `/deactivate` (P4) · access-grant list/revoke/approve | can:`patients.manageAccounts` |
 
@@ -217,7 +220,8 @@ New clients should page. The web app still reads the unpaged arrays.
 `fieldErrors` names each long list and the route that pages it: `GET /patients/{id}/emergency-contacts`,
 `…/allergies` or `…/alerts`. The refused read is audited like a served one.
 
-`medications` is a summary, the ten newest active ones; `GET /patients/{id}/medications` is the full list.
+`medications` is a summary, the ten newest active ones, and `activeMedicationCount` says how many are
+active in all. `GET /patients/{id}/medications` is the full list.
 `chronicConditions` has no limit: a patient has at most one row per catalogue condition.
 
 ### 4.7 detail — patient documents: link and download
@@ -433,8 +437,8 @@ POST /api/v1/prescriptions/RX-200003/sign
 | 8.3 | `GET /lab-orders/{id}` | Full order: test info, orderedBy, clinicalIndication, specimen (type/container/site/collector/collectedAt/receivedAt/condition/volume), `results[]` (analyte, value, numericValue, unit, referenceRange{low,high,text}, flag), interpretation, attachments, timeline (7 kinds) | doctor |
 | 8.4 | `POST /lab-orders` | Order: `{ patientId, testCode, priority, clinicalIndication, department }` → 201 `ordered` [DERIVED — ordering UI referenced from profile/records] | doctor |
 | 8.5 | `POST /lab-orders/{id}/transition` | `{ to: collected\|processing\|completed\|cancelled, detail? }` — pipeline-guarded; specimen condition ∈ {Hemolyzed, Clotted, Insufficient volume} blocks `processing` (409) | doctor/lab role |
-| 8.6 | `POST /lab-orders/{id}/results` | Enter/verify results: snapshots reference ranges, computes flags + `hasCriticalResult`; timeline `resulted`/`verified` | lab role [DERIVED] |
-| 8.7 | `POST /lab-orders/{id}/review` | Mark reviewed. **Critical results: individual review only** (`bulk:false`); bulk allowed only when all flags normal; write failure must surface (no optimistic success) | can:`labs.review` |
+| 8.6 | `POST /lab-orders/{id}/results` | Enter/verify results: snapshots reference ranges, computes flags + `hasCriticalResult`; timeline `resulted`/`verified`. **409 `order_not_resultable`** when the order was released or cancelled meanwhile; nothing is stored | lab role [DERIVED] |
+| 8.7 | `POST /lab-orders/{id}/review` | Mark reviewed. **Critical results: individual review only** (`bulk:false`); bulk allowed only when all flags normal; write failure must surface (no optimistic success). **409** when the order was reviewed or changed while the request ran | can:`labs.review` |
 | 8.8 | `GET /patients/{patientId}/lab-trends?analytes=a,b,c&from=&to=` | Time series per analyte (max 3), reference band included | doctor |
 | 8.9 | `POST /lab-orders/{id}/attach-to-record` | `{ recordId, confirmedPatient: { name, mrn } }` — identity check must match (else 422) | doctor |
 | 8.10 | `GET /lab-orders/summary` | Cards incl. **`criticalUnreviewed` count** (header chip; poll-friendly) | doctor |
@@ -448,9 +452,9 @@ POST /api/v1/prescriptions/RX-200003/sign
 
 | # | Method & Route | Description | Auth |
 |---|---|---|---|
-| 9.1 | `GET /conversations` | Params: `folder=inbox|unread|starred|sent|drafts|archived`, `q`; items: participants, topic, lastActivityAt, unreadCount, pinned/starred/archived/muted, draft | can:`messages.send` |
+| 9.1 | `GET /conversations` | Params: `folder=inbox|unread|starred|sent|drafts|archived`, `q`; items: `participantIds`, `participants[{ userId, self }]` (`self`: the caller), topic, lastActivityAt, `lastMessage` (with `mine`), unreadCount, pinned/starred/archived/muted, draft | can:`messages.send` |
 | 9.2 | `POST /conversations` | `{ participantIds, topic? }` (doctor picker limited to own patients + colleagues) | can:`messages.send` |
-| 9.3 | `GET /conversations/{id}/messages` | Paginated (cursor) messages: authorId, kind text/system, body (markdown-lite), sentAt, status, attachments | participant |
+| 9.3 | `GET /conversations/{id}/messages` | Paginated (cursor) messages: authorId, `mine` (the caller wrote it), kind text/system, body (markdown-lite), sentAt, status, attachments | participant |
 | 9.4 | `POST /conversations/{id}/messages` | Send `{ body, attachmentIds? }` → 201 `sent`; delivery/read progress via read receipts. **[M20.4, 2026-11-05]** `attachmentIds` are **file ids** from `POST /files` (kind `message_attachment`): the sender's own, live, never-attached uploads, ≤ 10, no repeats; anything else → **422 `validation_failed` on `attachmentIds`** and nothing is sent | participant |
 | 9.5 | `PATCH /conversations/{id}/messages/{msgId}` | Edit — **≤5 min after send, patient threads**; sets `editedAt` (visible mark); delete not supported in patient threads (405) | author |
 | 9.6 | `POST /conversations/{id}/read` | Mark read up to `{ messageId }` (drives unreadCount + read ✓✓) | participant |
@@ -459,6 +463,7 @@ POST /api/v1/prescriptions/RX-200003/sign
 | 9.9 | `GET /contacts` | Directory (role, department, presence, lastActiveAt, favorite) | ✓ |
 | 9.10 | Attachments: `POST /conversations/{id}/attachments` (scan-gated) · `GET /attachments/{id}/download` (403 until `scan=clean`) | Files service. **[M20.4]** The upload is `POST /files` + `attachmentIds` (one upload path, as §6.7): no second upload route is served | participant |
 | 9.11 | Admin oversight [SPEC UX §3.6]: `GET /admin/conversations` (metadata only, patient masked) · `POST /admin/conversations/{id}/access-request` `{ justificationCategory ∈ complaint\|safety\|legal\|audit, reason }` → grant per policy (optional second-admin `POST …/access-requests/{id}/approve`) · `GET /admin/conversations/{id}/content` (read-only, watermarked, requires active grant; **every access audit-logged with ref**) · flags queue: `GET /admin/message-flags` · `POST …/{flagId}/resolve` `{ resolution, note }` (P4) | can:`communications.viewMetadata` / `viewContent` / `resolveFlags` |
+| 9.12 | `POST /patients/{patientId}/conversations` **[#203]** | A care team doctor writes to their patient: `{ topic?, body }` → 201 `{ id }`; accepts `Idempotency-Key`. 404 for a patient out of reach; 403 `care_relationship_required` without a live care assignment; 409 `patient_account_unavailable` when the patient has no active linked account. The thread then appears on 9.1–9.7 with **`withPatient: true`** (a client must show that the patient reads it). `patientId` alone does not mean this: it is also set on a thread between colleagues. Such a thread needs a live care relationship on every call, else 404; 409 `conversation_closed` when the patient's account link has ended; no attachments (422 `attachments_not_supported`). 9.11 lists it to platform oversight only, with `topic: null`. The patient's side is `PATIENT_MOBILE_API_CONTRACT.md` §7 | can:`messages.send` |
 
 ---
 
@@ -489,7 +494,7 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 |---|---|---|
 | 11.1 | `GET /ai/conversations` (`q`, `favorite`) · `POST /ai/conversations` `{ context }` · `PATCH …/{id}` (title, favorite) · `DELETE …/{id}` (soft) |
 | 11.2 | `GET /ai/conversations/{id}` — messages (role user/assistant, content, status complete/stopped/error) |
-| 11.3 | `POST /ai/conversations/{id}/messages` — send user message; **response streams via SSE** (`text/event-stream`: token deltas, final `done` with message id/status); cancellable → status `stopped`. **429 `rate_limited`** + `Retry-After` before anything is written when the account is past the `ai_doctor` bucket or already has `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` streams open (M-8, `docs/RATE_LIMITING.md`) |
+| 11.3 | `POST /ai/conversations/{id}/messages` — send user message; **response streams via SSE** (`text/event-stream`: token deltas, final `done` with message id/status); cancellable → status `stopped`. **429 `rate_limited`** + `Retry-After` before anything is written when the account is past the `ai_doctor` bucket or already has `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` streams open (M-8, `docs/RATE_LIMITING.md`); **503 `rate_limit_unavailable`** when nothing can count the send (#269). Creating and deleting a thread answer the same two codes (`ai_doctor_thread`) |
 | 11.4 | Context binding: `context = { mode: general\|patient\|record\|labs\|pharmacy, patientId?, refId? }`. Server resolves bound entities under the doctor's care scope; **partial/failed context ⇒ 409 (fail closed, no generation)**; one patient max per conversation |
 | 11.5 | `GET /ai/prompts` — prompt templates (favorites via settings) |
 | 11.6 | `GET/PUT /me/ai-settings` — temperature 0–1 (0.1 steps), responseLength concise/balanced/detailed, language en/ar, autoContext, streaming, favoritePromptIds |
@@ -560,7 +565,7 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 
 | # | Method & Route | Description | Auth |
 |---|---|---|---|
-| 15.1 | `GET /roles` | Roles + member counts; `GET /permissions` — the 22-capability catalogue grouped by domain | can:`roles.manage` |
+| 15.1 | `GET /roles` | Roles + member counts; `GET /permissions` — the 23-capability catalogue grouped by domain | can:`roles.manage` |
 | 15.2 | `GET /roles/matrix` | capabilities × roles grid + `updatedAt` | can:`roles.manage` |
 | 15.3 | `PUT /roles/matrix` | Full-grid update: body `{ grid, updatedAt, confirm: true }` — response to a dry run first: `POST /roles/matrix/preview` → `{ affectedUsers }`; concurrent edit → 409 with both change sets (merge dialog) — all changes audited | can:`roles.manage` |
 | 15.4 | `POST /roles` | Custom role from base template `{ code, label, baseRoleId }`; the code `system` is reserved → **422** on `code` | can:`roles.manage` |
@@ -595,7 +600,7 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 
 | # | Resource | Endpoints & notes |
 |---|---|---|
-| 18.1 | Overview | `GET /administration/overview` → `ClinicOverview` (todaysPatients/Appointments, waiting, completed, cancelled, doctorUtilization %, averageWaitingMinutes, clinicOccupancy %, hourlyActivity[]) |
+| 18.1 | Overview | `GET /administration/overview` → `ClinicOverview` (todaysPatients/Appointments, waiting, completed, cancelled, doctorUtilization %, averageWaitingMinutes, clinicOccupancy %, hourlyActivity[]). Platform Admin only: totals over every hospital for the current UTC day, no row and no hospital named (#536) |
 | 18.2 | Staff | `GET/POST /administration/staff` · `PATCH/DELETE …/{id}` — role ∈ doctor/nurse/receptionist/laboratory/pharmacy, presence on-duty/on-break/off-duty/on-leave, permissions[]; an email a member has, or a removed member had → **409** `conflict` (#271) |
 | 18.3 | Departments | CRUD — name, description, status active/inactive, headStaffId; `staffCount` derived. Platform Admin only. A **Hospital Admin** finds the `catalogueDepartmentId` for its own department in `GET /patient/departments` (any signed-in user: active entries, `id` and `name` only) and cannot read or change anything else of the catalogue (owner decision 2026-12-23) |
 | 18.4 | Rooms | CRUD — kind consultation/lab/procedure/pharmacy/waiting × status available/occupied/cleaning/maintenance, capacity>0. Department (#287): send `hospitalDepartmentId`, a department of the caller's own hospital (`GET /hospitals/{id}/departments`); the catalogue `departmentId` is derived from its link and follows it when the department is linked elsewhere, and the row returns both (`hospitalDepartmentId` is null when unset; omit it from a request rather than sending null). **422** on `hospitalDepartmentId` for an unknown, removed or other hospital's department (one answer), or one with no live catalogue link; **422** on `departmentId` when both are sent and disagree, or on create when neither is. `departmentId` alone is still accepted: the room has no hospital department, and a PATCH that changes the catalogue department this way clears it. An inactive department is accepted |

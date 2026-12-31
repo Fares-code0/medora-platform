@@ -508,6 +508,13 @@ export const envSchema = z.object({
    */
   REFRESH_SUCCESSOR_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(60).default(30),
 
+  /**
+   * Sends verification, password-reset, invitation and recovery-code mails from
+   * the `auth.mail-run` job instead of inside the request (#537). Off until
+   * Security approves it. Needs an instance with JOBS_ENABLED=true.
+   */
+  AUTH_MAIL_QUEUE_ENABLED: booleanish.default(false),
+
   // ── Client address and rate limiting (M37.2) ───────────────────────
   /**
    * Which proxy hops' `X-Forwarded-For` to believe. Empty trusts none, and
@@ -535,7 +542,8 @@ export const envSchema = z.object({
    * do not depend on it and are always on.
    *
    * Production and staging refuse to start without it once an AI provider is
-   * configured (#269, `productionRules`).
+   * named (#269, `productionRules`). The assistants' own per-account limits do
+   * not wait for it: they are always counted there.
    *
    * The numbers are guardrails, not product rules — the same footing as
    * the upload limits (`file-policy.ts`): no source states them.
@@ -578,20 +586,30 @@ export const envSchema = z.object({
   RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
   RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
   /**
-   * Per-**user** limit on the doctor assistant's send route (`ai_doctor`,
-   * M-8): every send can reach a paid provider, so one clinician account
-   * cannot fan out unbounded generations. Counted while `RATE_LIMIT_ENABLED`
-   * is on (not forced in production — it is not a protected bucket: when no
-   * counter can answer it fails open, like `patient_ai`).
+   * Per-**user** limits on the assistants' send routes (#269): `ai_doctor`
+   * (M-8) and `patient_ai`. Every send can reach a paid provider, so one
+   * account cannot fan out unbounded generations. Protected: always counted
+   * in `APP_ENV=production` and `staging`, 503 `rate_limit_unavailable` when
+   * no counter can answer. The values are guardrails (the numbers both routes
+   * had before), **pending Security/owner confirmation** (ADR-064 D16).
    */
+  RATE_LIMIT_PATIENT_AI_MAX: positiveInt.default(20),
+  RATE_LIMIT_PATIENT_AI_WINDOW_SECONDS: positiveInt.default(60),
   RATE_LIMIT_AI_DOCTOR_MAX: positiveInt.default(20),
   RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Per-**user** limit on the clinician assistant's thread create and delete
+   * (`ai_doctor_thread`, #269). Protected like the sends. The values are
+   * **pending Security/owner confirmation**.
+   */
+  RATE_LIMIT_AI_DOCTOR_THREAD_MAX: positiveInt.default(20),
+  RATE_LIMIT_AI_DOCTOR_THREAD_WINDOW_SECONDS: positiveInt.default(60),
   /**
    * Per-**user** limit on the patient assistant's thread create and delete
    * (`patient_ai_thread`, #269), a bucket of its own so creating threads does
    * not spend the send allowance. Protected like the patient booking buckets: counted
-   * always in `APP_ENV=production`, 503 `rate_limit_unavailable` when no
-   * counter can answer. An engineering guardrail, **pending Security/owner
+   * always in `APP_ENV=production` and `staging`, 503 `rate_limit_unavailable`
+   * when no counter can answer. An engineering guardrail, **pending Security/owner
    * confirmation** of the values.
    */
   RATE_LIMIT_PATIENT_AI_THREAD_MAX: positiveInt.default(10),
@@ -604,6 +622,14 @@ export const envSchema = z.object({
    */
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: positiveInt.default(100),
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: positiveInt.default(3600),
+  /**
+   * Per-**user** limit on a patient's messages to their care team
+   * (`patient_message`, #203): starting a conversation and sending share one
+   * allowance. Protected like the buckets above. An engineering guardrail,
+   * **pending Security confirmation** of the values.
+   */
+  RATE_LIMIT_PATIENT_MESSAGE_MAX: positiveInt.default(20),
+  RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -873,16 +899,18 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     });
   }
 
-  // #269 (owner decision): with a provider every AI send can be billed, and the
-  // send buckets are counted only while the limiter is on. "Configured" means
-  // what `ConfigService.isAiConfigured` means. Without a provider nothing is
-  // asked, so a deployment whose proxy is not verified yet still starts.
-  if ((env.AI_PROVIDER ?? '').length > 0 && (env.AI_API_KEY ?? '').length > 0 && !env.RATE_LIMIT_ENABLED) {
+  // #269 (owner decision): a deployment that names an AI provider runs with the
+  // whole limiter on. The assistants' own buckets are counted here whatever the
+  // flag says (`rate-limit.guard.ts`); this rule keeps the sign-in routes in
+  // front of them limited too. The provider's name alone decides: some providers
+  // sign in without an API key. With no provider nothing is asked, so a
+  // deployment whose proxy is not verified yet still starts.
+  if ((env.AI_PROVIDER ?? '').trim().length > 0 && !env.RATE_LIMIT_ENABLED) {
     ctx.addIssue({
       code: 'custom',
       path: ['RATE_LIMIT_ENABLED'],
       message:
-        'must be true in ' + where + ' when an AI provider is configured — the AI send routes are not limited without it. ' +
+        'must be true in ' + where + ' when an AI provider is configured — the rate limiter is required with one. ' +
         'Verify TRUST_PROXY first (docs/RATE_LIMITING.md)',
     });
   }
@@ -1116,8 +1144,12 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
     'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_AI_DOCTOR_MAX',
+    'RATE_LIMIT_AI_DOCTOR_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ] as const) {
     if (instances > env[variable]) {
       ctx.addIssue({

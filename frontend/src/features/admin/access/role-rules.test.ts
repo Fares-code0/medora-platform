@@ -55,6 +55,13 @@ describe('validateRoleDraft', () => {
     ).toBe('Choose a base role');
   });
 
+  it('refuses the reserved code in any case, as the server does', () => {
+    expect(
+      validateRoleDraft({ code: ' System ', label: 'System role', baseRole: 'doctor' }, EXISTING)
+        .code,
+    ).toBe('This code is reserved; choose another');
+  });
+
   it('refuses a code already in use, ignoring case as the server does', () => {
     expect(
       validateRoleDraft(

@@ -47,6 +47,7 @@ import {
   type PatientRecord,
 } from './support/patient-fixture';
 import { body as mailBody } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 
 const PREFIX = '/api/v1';
 const ME_AI = `${PREFIX}/me/ai/conversations`;
@@ -138,7 +139,7 @@ async function hospitalAdmin(local: string, hospitalId: string): Promise<string>
     await request(harness.server).post(`${PREFIX}/auth/login`).send({ email, password: PASSWORD }),
   ).otpToken;
   return dataOf<{ accessToken: string }>(
-    await request(harness.server).post(`${PREFIX}/auth/otp/verify`).send({ otpToken: otp, code: currentCode(secret) }),
+    await request(harness.server).post(`${PREFIX}/auth/otp/verify`).send({ otpToken: otp, code: nextCode(secret) }),
   ).accessToken;
 }
 

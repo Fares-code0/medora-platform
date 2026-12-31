@@ -31,7 +31,9 @@ import {
   CAN_METADATA,
   ROLES_METADATA,
 } from '../shared/authz/authz.decorators';
+import { IDEMPOTENT, type IdempotentMetadata } from '../shared/idempotency';
 import {
+  AI_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
   RATE_LIMIT_BUCKET,
@@ -68,6 +70,7 @@ import {
 const ROUTE_PARAM_BODY: number = RouteParamtypes.BODY;
 const ROUTE_PARAM_QUERY: number = RouteParamtypes.QUERY;
 const ROUTE_PARAM_FILE: number = RouteParamtypes.FILE;
+const ROUTE_PARAM_HEADERS: number = RouteParamtypes.HEADERS;
 
 export const GLOBAL_PREFIX = '/api/v1';
 
@@ -222,6 +225,8 @@ export function discoverRoutes(controllers: readonly Type[]): DiscoveredRoute[] 
 
 interface ArgumentRecord {
   readonly index: number;
+  /** The name given to the decorator: `@Headers('idempotency-key')`. */
+  readonly data?: unknown;
   readonly pipes?: readonly unknown[];
 }
 
@@ -458,13 +463,45 @@ function successStatus(route: DiscoveredRoute): number {
   return route.method === 'POST' ? 201 : 200;
 }
 
+/**
+ * The `Idempotency-Key` header of an `@Idempotent()` route (ADR-014), or none.
+ * It is required where the decorator says so, and where the handler reads the
+ * header itself: the patient's booking routes do, to refuse its absence.
+ */
+function idempotencyKeyParameter(route: DiscoveredRoute): Json[] {
+  const marked = reflector.getAllAndOverride<IdempotentMetadata | undefined>(IDEMPOTENT, [
+    route.handler,
+    route.controller,
+  ]);
+  if (marked === undefined) return [];
+  const metadata = (Reflect.getMetadata(ROUTE_ARGS_METADATA, route.controller, route.handlerName) ??
+    {}) as Record<string, ArgumentRecord>;
+  const readByHandler = Object.entries(metadata).some(
+    ([key, { data }]) =>
+      Number(key.split(':')[0]) === ROUTE_PARAM_HEADERS &&
+      typeof data === 'string' &&
+      data.toLowerCase() === 'idempotency-key',
+  );
+  return [
+    {
+      name: 'Idempotency-Key',
+      in: 'header',
+      required: (marked !== true && marked.required === true) || readByHandler,
+      description:
+        'ADR-014. A key of the client\'s choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.',
+      schema: { type: 'string', pattern: '^[\\x21-\\x7e]{1,128}$' },
+    },
+  ];
+}
+
 /** What one bucket counts, and when, as `rate-limit.guard.ts` applies it. */
 function describeBucket(bucket: RateLimitBucket): string {
   const key = PRINCIPAL_KEYED_BUCKETS.includes(bucket) ? 'per signed-in account' : 'per client address';
   const only =
     bucket === 'patient_directory_search' ? '; only a request with `q` from a role other than doctor' : '';
+  const forced = (AI_BUCKETS as readonly RateLimitBucket[]).includes(bucket) ? 'production and staging' : 'production';
   const when = PROTECTED_BUCKETS.includes(bucket)
-    ? 'always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on'
+    ? `always counted in ${forced}, elsewhere only while \`RATE_LIMIT_ENABLED\` is on`
     : 'counted only while `RATE_LIMIT_ENABLED` is on';
   return `\`${bucket}\` (${key}${only}; ${when})`;
 }
@@ -589,6 +626,8 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
         schema: { type: 'string' },
       });
     }
+
+    parameters.push(...idempotencyKeyParameter(route));
 
     const conflicts = Reflect.getMetadata(DOCUMENTED_CONFLICT_METADATA, route.handler) as
       | readonly DocumentedConflict[]

@@ -31,6 +31,7 @@ import {
 } from './support/delivery-worker-lock';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 import { body as mailBody, header } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 
 /**
  * #449: what a patient really receives when staff act on their appointment,
@@ -79,7 +80,7 @@ async function hospitalAdmin(local: string): Promise<string> {
 
   const { otpToken } = dataOf<{ otpToken: string }>(await login());
   return dataOf<{ accessToken: string }>(
-    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken, code: code() }),
+    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

@@ -6,6 +6,7 @@ import { useT } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
 import { inline } from '../../model/localize';
+import { isOwnNote } from '../../model/record-lifecycle';
 import type { MedicalRecord, RecordClinicalNote } from '../../model/types';
 
 import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
@@ -61,7 +62,7 @@ export function RecordNotesSection({
               {!note.signed &&
               onSign !== undefined &&
               signedBy !== undefined &&
-              note.author === signedBy &&
+              isOwnNote(note, signedBy) &&
               record.status !== 'archived' ? (
                 <div className="mt-3">
                   <Button

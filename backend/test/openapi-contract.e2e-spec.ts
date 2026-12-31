@@ -17,6 +17,7 @@ import {
   loadResponseCatalog,
   renderDocument,
 } from '../src/openapi/openapi.generator';
+import { IDEMPOTENT } from '../src/shared/idempotency';
 import { PROTECTED_BUCKETS, RATE_LIMIT_BUCKET, RateLimited, type RateLimitBucket } from '../src/shared/rate-limit';
 
 import { buildResponseCatalog, renderCatalog } from '../tools/openapi-responses';
@@ -219,6 +220,36 @@ describe('contract module coverage', () => {
       .flatMap((row) => row.unmatched)
       .sort();
     expect(unserved).toEqual([...KNOWN_UNSERVED].sort());
+  });
+});
+
+describe('Idempotency-Key is documented (ADR-014)', () => {
+  it('on the routes that take one, required where its absence is refused, and nowhere else', () => {
+    const documented = new Map<string, unknown>();
+    const paths = generated['paths'] as Record<
+      string,
+      Record<string, { parameters?: { name: string; in: string; required: boolean }[] }>
+    >;
+    for (const [path, item] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(item)) {
+        const header = operation.parameters?.find((parameter) => parameter.name === 'Idempotency-Key');
+        if (header === undefined) continue;
+        expect(header.in).toBe('header');
+        documented.set(`${method.toUpperCase()} ${path}`, header.required);
+      }
+    }
+
+    const marked = discoverRoutes(collectControllers(AppModule))
+      .filter((route) => Reflect.getMetadata(IDEMPOTENT, route.handler) !== undefined)
+      .map((route) => `${route.method} ${route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')}`);
+    expect([...documented.keys()].sort()).toEqual(marked.sort());
+    expect(documented.get('POST /api/v1/hospitals')).toBe(false);
+    expect([...documented].filter(([, required]) => required).map(([key]) => key).sort()).toEqual([
+      'POST /api/v1/me/appointments',
+      'POST /api/v1/me/appointments/{appointmentId}/reschedule-requests',
+      'POST /api/v1/me/conversations',
+      'POST /api/v1/me/conversations/{conversationId}/messages',
+    ]);
   });
 });
 

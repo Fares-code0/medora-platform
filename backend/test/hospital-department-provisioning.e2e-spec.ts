@@ -10,8 +10,10 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TransactionalAuditWriter } from '../src/shared/audit';
+import { IdempotencyStore } from '../src/shared/idempotency';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
+import { waitUntil } from './support/barrier';
 import {
   as,
   cleanupAdmins,
@@ -214,6 +216,41 @@ describe('creating a hospital provisions the standard departments', () => {
   });
 });
 
+describe('the key and the hospital commit together (D-06)', () => {
+  it('replays the hospital when the server stopped right after the commit', async () => {
+    const key = randomUUID();
+    // What the interceptor stores after the handler is lost: only what the
+    // creation's own transaction stored is left.
+    vi.spyOn(harness.app.get(IdempotencyStore), 'complete').mockRejectedValue(new Error('stopped'));
+    const first = await create('stopped', { key });
+    expect(first.status).toBe(201);
+    hospitals.push(dataOf<HospitalBody>(first).id);
+
+    const again = await create('stopped', { key });
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.headers['idempotency-replayed']).toBe('true');
+    expect(dataOf<HospitalBody>(again)).toEqual(dataOf<HospitalBody>(first));
+    expect(await harness.prisma.hospital.count({ where: { name: `${TAG} stopped` } })).toBe(1);
+  });
+
+  it('leaves no hospital when the result can no longer be stored', async () => {
+    const key = randomUUID();
+    const writer = harness.app.get(TransactionalAuditWriter);
+    const write = writer.recordWithin.bind(writer);
+    // The key is lost while the creation is still open.
+    vi.spyOn(writer, 'recordWithin').mockImplementationOnce(async (...args) => {
+      await harness.prisma.idempotencyRecord.deleteMany({ where: { userId: platform.userId, key } });
+      return write(...args);
+    });
+
+    const response = await create('lost key', { key });
+    const made = await harness.prisma.hospital.findMany({ where: { name: `${TAG} lost key` } });
+    hospitals.push(...made.map((row) => row.id));
+    expect(made).toEqual([]);
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
+  });
+});
+
 describe('who manages the provisioned departments', () => {
   it('only the hospital’s own Hospital Admin, before and after one is assigned (4, 5)', async () => {
     const hospital = await onboard('managed');
@@ -358,5 +395,49 @@ describe('P4: nobody is assigned to an inactive department', () => {
     expect(errorBody(refused).fieldErrors).toEqual(inactive);
     await harness.prisma.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'ACTIVE' } });
     expect((await affiliate()).status).toBe(201);
+  });
+
+  it('refuses an affiliation when the department is being deactivated at that moment', async () => {
+    const hospital = await onboard('races');
+    const row = await ownRow(hospital.id);
+    await harness.prisma.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'ACTIVE' } });
+    const staff = await harness.prisma.staffMember.create({
+      data: {
+        name: `${TAG} Racing staff`,
+        email: `${TAG}-race@staff.test`,
+        role: 'RECEPTIONIST',
+        title: 'Reception',
+        workingHours: '09:00-17:00',
+        phone: '+20 100 000 0001',
+        departmentId: catalogue.active,
+      },
+      select: { id: true },
+    });
+
+    const affiliated = await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'INACTIVE' } });
+        const response = request(harness.server)
+          .post(`${API}/hospitals/${hospital.id}/staff-affiliations`)
+          .set(as(platform.token))
+          .send({ staffId: staff.id, departmentId: row.id, reason: REASON })
+          .then((answer) => answer);
+        // Commit only once the request waits for this row, so the order is certain.
+        await waitUntil(async () => {
+          const [waiting] = await harness.prisma.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND query ILIKE '%hospital_departments%FOR SHARE%'`;
+          return (waiting?.n ?? 0) > 0 ? true : undefined;
+        }, 'the affiliation to wait for the department');
+        return { response };
+      },
+      { timeout: 20_000 },
+    );
+
+    const refused = await affiliated.response;
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(errorBody(refused).fieldErrors).toEqual(inactive);
+    expect(await harness.prisma.hospitalStaffAffiliation.count({ where: { staffId: staff.id } })).toBe(0);
   });
 });

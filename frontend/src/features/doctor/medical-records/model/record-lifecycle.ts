@@ -143,6 +143,16 @@ export type NoteSignabilityResult =
   | { readonly signable: null; readonly blockedBy: NoteSignBlockedReason };
 
 /**
+ * Whether the reader wrote the note. The server's `mine` compares accounts, so
+ * it decides; the names are compared only when it is absent, because one
+ * doctor's name can be stored two ways ("Amelia Chen", "Dr. Amelia Chen") and
+ * two doctors can share one.
+ */
+export function isOwnNote(note: RecordClinicalNote, reader: string): boolean {
+  return note.mine ?? note.author === reader;
+}
+
+/**
  * The only producer of `SignableNote`.
  *
  * The author check is the one rule here that is clinical rather than
@@ -160,7 +170,7 @@ export function assessNoteSignability(input: NoteSignabilityInput): NoteSignabil
   if (note === undefined) return { signable: null, blockedBy: 'not-found' };
   if (note.signed) return { signable: null, blockedBy: 'already-signed' };
   if (note.body.trim() === '') return { signable: null, blockedBy: 'empty-body' };
-  if (note.author !== signedBy) return { signable: null, blockedBy: 'not-the-author' };
+  if (!isOwnNote(note, signedBy)) return { signable: null, blockedBy: 'not-the-author' };
 
   return {
     signable: { [SIGNABLE]: true, recordId: record.id, noteId: note.id, signedBy },

@@ -138,6 +138,7 @@ const DETAIL_SELECT = {
       signedAt: true,
       aiAssisted: true,
       authoredAt: true,
+      authorId: true,
       author: { select: { displayName: true } },
     },
     orderBy: { authoredAt: 'desc' },

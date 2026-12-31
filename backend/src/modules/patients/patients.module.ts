@@ -4,12 +4,14 @@ import { DatabaseModule } from '../../shared/database';
 
 import { PatientController } from './controllers/patient.controller';
 import { PatientAccountLinkController } from './controllers/patient-account-link.controller';
+import { PatientInsuranceController } from './controllers/patient-insurance.controller';
 import { PatientSelfLinkController } from './controllers/patient-self-link.controller';
 import { PatientTabsController } from './controllers/patient-tabs.controller';
 import { PatientRepository } from './repositories/patient.repository';
 import { PatientAccountLinkRepository } from './repositories/patient-account-link.repository';
 import { PatientTabsRepository } from './repositories/patient-tabs.repository';
 import { PatientService } from './services/patient.service';
+import { InsuranceRevealService } from './services/insurance-reveal.service';
 import { PatientAccountLinkService } from './services/patient-account-link.service';
 import { PatientTabsService } from './services/patient-tabs.service';
 import { PatientsJobs } from './services/patients.jobs';
@@ -59,6 +61,7 @@ import { PatientsJobs } from './services/patients.jobs';
     PatientTabsController,
     PatientAccountLinkController,
     PatientSelfLinkController,
+    PatientInsuranceController,
   ],
   providers: [
     PatientService,
@@ -67,6 +70,7 @@ import { PatientsJobs } from './services/patients.jobs';
     PatientTabsRepository,
     PatientAccountLinkService,
     PatientAccountLinkRepository,
+    InsuranceRevealService,
     PatientsJobs,
   ],
 })

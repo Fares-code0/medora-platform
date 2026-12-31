@@ -40,7 +40,6 @@ export const PROFILE_SELECT = {
       fullName: true,
       dateOfBirth: true,
       gender: true,
-      bloodType: true,
       phone: true,
       email: true,
       address: true,

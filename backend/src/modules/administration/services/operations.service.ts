@@ -346,15 +346,14 @@ export class OperationsService {
    */
   async advance(user: AuthenticatedUser, id: string): Promise<void> {
     const hospitalId = await this.hospitalOf(user);
-    const entry = await this.operations.queueEntry(id, hospitalId);
-
-    if (entry === null) throw AppException.notFound('Queue entry not found');
-
-    await this.operations.removeFromQueue(
+    const advanced = await this.operations.removeFromQueue(
       id,
       hospitalId,
       this.recordMove(user, 'hospital.queue_entry_advanced', hospitalId, 'queue_entry', id),
     );
+
+    // Also the answer when someone else took the entry a moment earlier.
+    if (advanced === 0) throw AppException.notFound('Queue entry not found');
   }
 
   /**

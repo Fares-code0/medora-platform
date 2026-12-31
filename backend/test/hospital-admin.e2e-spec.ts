@@ -191,6 +191,20 @@ describe('hospitals (platform tier)', () => {
       select: { timezone: true },
     });
     expect(kept.timezone).toBe('Africa/Cairo');
+    // Spellings `Intl` accepts for an older name and the database does not: only
+    // the write can tell, and it must still be a 422 on the field.
+    for (const zone of ['ASIA/KOLKATA', 'Asia/KOLKATA', 'US/PACIFIC', 'Europe/KYIV']) {
+      for (const response of [
+        await request(harness.server).post(`${API}/hospitals`).set(as(admin.token)).send({ name: `Zone ${tag()}`, timezone: zone }),
+        await request(harness.server)
+          .patch(`${API}/hospitals/${createdHospitalIds[0]}`)
+          .set(as(admin.token))
+          .send({ timezone: zone }),
+      ]) {
+        expect(response.status, zone).toBe(422);
+        expect(errorBody(response).fieldErrors, zone).toHaveProperty('timezone');
+      }
+    }
     const badStatus = await request(harness.server)
       .post(`${API}/hospitals/${createdHospitalIds[0]}/status`)
       .set(as(admin.token))
@@ -389,6 +403,7 @@ describe('clinics, locations and departments', () => {
       { ...payload, name: 'Lat only', latitude: 10 },
       { ...payload, name: 'Out of range', latitude: 91, longitude: 0 },
       { ...payload, name: 'Out of range lng', latitude: 0, longitude: 181 },
+      { ...payload, name: 'Zone', timezone: 'US/PACIFIC' }, // only the database refuses this spelling
     ]) {
       expect((await request(harness.server).post(base).set(as(admin.token)).send(bad)).status).toBe(422);
     }

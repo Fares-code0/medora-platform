@@ -17,6 +17,7 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 
 /**
@@ -120,7 +121,7 @@ async function signUpAdmin(local: string, h: AuthHarness = harness): Promise<Ses
   const token = dataOf<{ accessToken: string }>(
     await request(h.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   const row = await h.prisma.db.user.findUniqueOrThrow({

@@ -16,6 +16,7 @@ import {
   testEmail,
   tokenFromLink,
 } from './support/auth-app';
+import { as, cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
 import { body as mailBody } from './support/smtp-sink';
 
 /**
@@ -34,6 +35,7 @@ const PASSWORD = 'Medora123!';
 const OWN_COUNTERS = [
   `${RATE_LIMIT_KEY_PREFIX}patient_booking_*`,
   `${RATE_LIMIT_KEY_PREFIX}patient_reschedule_*`,
+  `${RATE_LIMIT_KEY_PREFIX}account_link:*`,
 ];
 const LIMITS = { create: 5, cancel: 10, request: 5, withdraw: 10 } as const;
 
@@ -184,6 +186,29 @@ describe('the patient booking routes, per route and per authenticated user (#78)
     }
     // Nothing was spent on any account's behalf.
     expect((await create(alice)).status).not.toBe(429);
+  });
+});
+
+describe('linking a patient account, per staff account (#78)', () => {
+  // Another address, so the sign-ins above and these calls do not share the
+  // per-address `auth` counter, which this route also spends.
+  const link = (token: string) =>
+    request(harness.server)
+      .post(`${PREFIX}/patients/PT-NOSUCH/account-link`)
+      .set({ ...as(token), 'X-Forwarded-For': '198.51.100.78' })
+      .send({});
+
+  it('answers 429 + Retry-After past 10 a minute, and another administrator is not affected', async () => {
+    try {
+      const one = await seedAdminToken(harness, 'rl-link-one', { platform: true });
+      const two = await seedAdminToken(harness, 'rl-link-two', { platform: true });
+      // Refused for its role before it is counted.
+      expect((await link(alice)).status).toBe(403);
+      await exhaust(link, one.token, 10);
+      expect((await link(two.token)).status).not.toBe(429);
+    } finally {
+      await cleanupAdmins(harness);
+    }
   });
 });
 

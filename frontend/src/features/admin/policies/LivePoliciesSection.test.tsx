@@ -333,3 +333,48 @@ describe('LivePoliciesSection on the platform tier', () => {
     expect(await screen.findByText('Visiting hours')).toBeInTheDocument();
   });
 });
+
+/** #534: a revision names the version it was made on, and a stale one is refused. */
+describe('LivePoliciesSection when the policy changed after it was opened', () => {
+  it('shows the latest text with the typed change on top, then saves it', async () => {
+    const LATER = '2026-12-01T09:00:00.000Z';
+    const tag = (iso: string) => `W/"${String(Date.parse(iso))}"`;
+    let current = row();
+    const api = stubApi({
+      'GET /administration/policies': () => envelope([current]),
+      'PATCH /administration/policies/p1': ({ headers, body }) => {
+        if (headers['If-Match'] === tag(LATER)) return envelope({ ...current, ...(body as object) });
+        current = row({ category: 'Nursing', summary: 'Wash for 20 s.', version: '4', updatedAt: LATER });
+        return json({ code: 'precondition_failed' }, 412);
+      },
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Revise|Edit/ }, LOAD),
+    );
+    const drawer = await screen.findByRole('dialog', { name: /policy/i });
+    const summary = within(drawer).getByLabelText(/Summary/);
+    await userEvent.clear(summary);
+    await userEvent.type(summary, 'Use gel.');
+    const save = within(drawer).getByRole('button', { name: /Save/ });
+    await userEvent.click(save);
+
+    const alert = await within(drawer).findByRole('alert', {}, LOAD);
+    expect(within(alert).getByText('Wash for 20 s.')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText(/Category/)).toHaveValue('Nursing');
+    expect(within(drawer).getByLabelText(/Summary/)).toHaveValue('Use gel.');
+
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' })),
+    );
+    expect(
+      api.requests
+        .filter((request) => request.method === 'PATCH')
+        .map(({ headers, body }) => [headers['If-Match'], body]),
+    ).toEqual([
+      [tag('2026-12-01T08:00:00.000Z'), { summary: 'Use gel.' }],
+      [tag(LATER), { summary: 'Use gel.' }],
+    ]);
+  });
+});

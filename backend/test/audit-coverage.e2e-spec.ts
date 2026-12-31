@@ -23,6 +23,7 @@ import {
   acquirePlatformSettingsLock,
   PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
 } from './support/platform-settings-lock';
+import { nextCode } from './support/totp';
 
 /**
  * Audit coverage — RM M28.2.
@@ -159,7 +160,7 @@ async function signUpAdmin(local: string): Promise<{ token: string; userId: stri
   const token = dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   const user = await harness.prisma.user.findUniqueOrThrow({

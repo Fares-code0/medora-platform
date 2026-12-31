@@ -8,23 +8,30 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import type { HospitalOperationalAccess } from '../../../shared/authz';
-import type { OperationsRepository } from '../repositories/operations.repository';
+import type { AdminScopeService, HospitalOperationalAccess } from '../../../shared/authz';
+import type { OverviewRepository } from '../repositories/overview.repository';
 import { OverviewService } from './overview.service';
 
 const actor = { id: 'u-1', role: 'admin', sessionId: 's-1' } as unknown as AuthenticatedUser;
 
-function setup(readFilter: ReturnType<typeof vi.fn>) {
+function setup(
+  readFilter: ReturnType<typeof vi.fn>,
+  requirePlatform: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(undefined),
+) {
   const repo = {
-    overviewCounts: vi.fn().mockResolvedValue([3, 1, 0, 2, 4, 5, 6, 2]),
-    todaysPatients: vi.fn().mockResolvedValue(3),
-    todaysStarts: vi.fn().mockResolvedValue([]),
-    busyDoctors: vi.fn().mockResolvedValue(1),
-    waitingSince: vi.fn().mockResolvedValue([]),
+    counts: vi.fn().mockResolvedValue({
+      appointments: { total: 3, completed: 1, cancelled: 0, patients: 3, doctors: 1 },
+      byHour: [{ hour: 9, n: 3 }],
+      waiting: { n: 2, averageMinutes: 12.4 },
+      queueLength: 4,
+      doctors: 5,
+      rooms: { total: 6, occupied: 2 },
+    }),
   };
   const service = new OverviewService(
-    repo as unknown as OperationsRepository,
+    repo as unknown as OverviewRepository,
     { readFilter } as unknown as HospitalOperationalAccess,
+    { requirePlatform } as unknown as AdminScopeService,
   );
   return { service, repo };
 }
@@ -38,14 +45,29 @@ describe('OverviewService.build audit', () => {
 
     expect(readFilter).toHaveBeenCalledTimes(1);
     expect(readFilter).toHaveBeenCalledWith(actor, undefined, 'operations_overview');
-    expect(repo.overviewCounts).toHaveBeenCalledTimes(1);
-    expect(readFilter.mock.invocationCallOrder[0]).toBeLessThan(repo.overviewCounts.mock.invocationCallOrder[0]!);
-    expect(result).toMatchObject({ todaysAppointments: 3, clinicOccupancy: 33.3, queueLength: 4 });
+    expect(repo.counts).toHaveBeenCalledTimes(1);
+    expect(readFilter.mock.invocationCallOrder[0]).toBeLessThan(repo.counts.mock.invocationCallOrder[0]!);
+    expect(result).toMatchObject({
+      todaysAppointments: 3,
+      clinicOccupancy: 33.3,
+      doctorUtilization: 20,
+      averageWaitingMinutes: 12,
+      queueLength: 4,
+      hourlyActivity: Array.from({ length: 24 }, (_, hour) => (hour === 9 ? 3 : 0)),
+    });
+  });
+
+  it('refuses an administrator who is not a Platform Admin before it audits or counts', async () => {
+    const readFilter = vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: 'h-1' });
+    const { service, repo } = setup(readFilter, vi.fn().mockRejectedValue(AppException.forbidden()));
+    await expect(service.build(actor)).rejects.toBeInstanceOf(AppException);
+    expect(readFilter).not.toHaveBeenCalled();
+    expect(repo.counts).not.toHaveBeenCalled();
   });
 
   it('runs no count when the caller is refused', async () => {
     const { service, repo } = setup(vi.fn().mockRejectedValue(AppException.forbidden()));
     await expect(service.build(actor)).rejects.toBeInstanceOf(AppException);
-    expect(repo.overviewCounts).not.toHaveBeenCalled();
+    expect(repo.counts).not.toHaveBeenCalled();
   });
 });

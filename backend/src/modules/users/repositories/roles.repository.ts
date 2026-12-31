@@ -228,7 +228,7 @@ export class RolesRepository {
    * matches (API §15.3).
    *
    * The rows are deleted and re-inserted rather than diffed. The grid is
-   * five roles by twenty-two capabilities — at most 110 rows — and a diff
+   * five roles by twenty-three capabilities — at most 115 rows — and a diff
    * would be three statements' worth of extra logic on a table small
    * enough to rewrite. `grantedBy` is stamped on every row, so the join
    * table itself records who last set each cell.

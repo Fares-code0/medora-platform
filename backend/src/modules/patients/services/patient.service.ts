@@ -397,6 +397,7 @@ export class PatientService {
         endDate: medication.endDate?.toISOString().slice(0, 10) ?? null,
         prescriptionId: medication.prescription?.publicId ?? null,
       })),
+      activeMedicationCount: bundle.activeMedications,
       chronicConditions: bundle.conditions,
       emergencyContacts: bundle.emergencyContacts.map((contact) => ({
         id: contact.id,

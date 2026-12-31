@@ -5798,7 +5798,8 @@ This section refines decision 2 above and records the explicit owner answers in 
 
 **Source.** On 2026-12-30 the owner (Fares) wrote: "I have reviewed all 22 requested decisions. All 22 items are APPROVED."
 
-**How it was mapped.** The original list of 22 is **not in this repository** and was not available when this was written.
+**How it was mapped.** (Superseded 2026-12-31: the owner's own list is now in the [reconciliation](#reconciliation-with-the-owners-own-list-of-22-2026-12-31) below, and it wins where this record differs.)
+The original list of 22 was not available when this was written.
 The approval was mapped onto section E, "Decisions for Fares", of the backend issue report the owner had been given (a working
 file, not in Git). This record is by topic and is **not** a numbered copy of the 22. If the owner's own list says something else
 on a topic, correct the row here with a new dated note.
@@ -5813,20 +5814,20 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 |---|---|---|---|
 | `If-Match` on administration edits (ADR-055, decision 3) | For hospital policies, announcements **and** document templates. The header is optional. An old version answers 412 with the current version, and nothing is saved. Without the header nothing changes | Making the header mandatory (ADR-055, decision 1). Every other route in ADR-055 "Outside the initial rollout". The web forms need Frontend work | #534 |
 | Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: Shamail (#335) | #491, follow-up to #523 |
-| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off | #537 |
+| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off. Built on 2026-12-31 and off (`AUTH_MAIL_QUEUE_ENABLED=false`) | #537 |
 | Slot publishing horizon | Enforce the 90-day limit (ADR-061 §2 item 3), together with a small web change | Publishing by reception, generated slots and withdrawal by a Hospital Admin: ADR-063 (D5, D9, D13), still Proposed | #72 |
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
 | Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
 | New-hospital departments, P1 to P4 | [The written proposal](multi-hospital/DEPARTMENT_PROVISIONING_AT_ONBOARDING.md) | P5, the unique index: Shamail | #265 |
-| AI send limits | The rate limiter is required in production and staging once an AI provider is configured; enforced at boot | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
+| AI send limits | The rate limiter is required in production. (Corrected 2026-12-31: commit `bb0a975b` had narrowed this to "once an AI provider is configured". That was never the owner's decision). Today it covers the AI routes only: without an AI provider, production still starts with the general limiter off and logs a warning, until the proxy is verified (#316) | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
 | Role code `system` | Reserve it: no role may be created with this code | An existing role that already uses it, if any. Found with #414 | none yet |
 | Dependency deferral | Extend it, with a date and an owner. See the [risk register](../backend/docs/DEPENDENCY_RISK_REGISTER.md) | No date was given; the implementer proposed one. No major upgrade is approved | #373 |
 | `database/` folder | Remove it. This replaces "may remain" in ADR-061 item 15. Prisma stays the only source | Nothing else is removed | #108, #109, #117 |
 
 **Built on 2026-12-30**, waiting for human review: #534, one email at a time, the slot limit (#72), `Retry-After` (#281), departments P1 to P4
 (#265), the AI limiter rule (#269), the role code `system`, the dependency date (#373), and removing `database/`. Two-factor for all staff
-(#404) is built and **stays off** until the owner's date is set ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). **Not built:** stored
-sign-up and password emails (#537).
+(#404) is built and **stays off** until the owner's date is set ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). Stored
+sign-up and password emails (#537) are built and **stay off** until Security approves the rules.
 
 ### Approved as direction
 
@@ -5843,6 +5844,7 @@ sign-up and password emails (#537).
 ### Decide after staging
 
 The owner approved **deciding these after staging**. That is a postponement: none of them is approved or refused, and nothing is to be built.
+(Changed on 2026-12-31: these last words were not the owner's. See [item 13](#reconciliation-with-the-owners-own-list-of-22-2026-12-31).)
 
 | Topic | Issue |
 |---|---|
@@ -5861,3 +5863,78 @@ Earlier decisions on these topics (for example OD-001 for #410 and OD-003 for #4
 - **ADR-063: not accepted.** Clinical, Pharmacy, Security and Database must still approve it.
 - **ADR-064:** owner's part accepted; still Proposed as a whole.
 - No new ADR was needed, so the next number does not change.
+
+### Reconciliation with the owner's own list of 22 (2026-12-31)
+
+**Source.** On 2026-12-31 the original list was supplied, together with the owner's answer to it: "All 22 items are APPROVED", "Do not leave backend work pending
+additional product decisions from me", "Keep #554 blocked until its performance issue is resolved" and "No unauthorized merges or deployments".
+Where this table and the record above differ, this table wins. **Approving a topic does not approve details that nobody wrote down**: those are listed as open.
+
+| # | The owner's item | Row above | Still open, and who decides |
+|---:|---|---|---|
+| 1 | One item is handled privately and is not described here | none; it was missing | Security and the owner |
+| 2 | Private repository, branch protection, independent reviews | Repository settings | The owner does this in GitHub. The repository was still public on 2026-12-31 (#315) |
+| 3 | Assign Clinical, Security and technical reviewers | Clinical lead and independent reviewers | Names: owner |
+| 4 | Optional `If-Match` for policies, announcements and templates, 412 for an old version | `If-Match` on administration edits | nothing |
+| 5 | Unsent emails keep their delivery attempts | Notification emails that were never tried | Retry time of critical emails: #491 |
+| 6 | Background processing for sign-up and password emails, **subject to Security** | Sign-up and password emails | Security: attempts, expiry, older links (#537) |
+| 7 | 90-day slot limit | Slot publishing horizon | Publishing by reception: ADR-063 |
+| 8 | Staff two-factor rollout | Two-factor for all staff | Start date and staff without a phone: owner. Recovery route and enrolment protection: Security. It stays off. "Authenticator app first" describes what is built; it does not cancel the SMS part of OD-004, which is not built |
+| 9 | Concurrent bookings and `Retry-After` | Many bookings of one slot at once | nothing |
+| 10 | New-hospital proposals P1 to P4 | New-hospital departments | P5, the unique index: Database Lead. Whether P4 also covers the staff directory and rooms: owner (#265) |
+| 11 | Reuse of deleted account emails and licence numbers | Removed email addresses and licence numbers | nothing in the backend |
+| 12 | Reserve the role code `system` | Role code `system` | nothing |
+| 13 | "Decide the remaining" messaging, reception booking, export, insurance, API key and push requirements | Decide after staging | See the note below |
+| 14 | ADR-064: AI architecture, provider evaluation, **production rate limiting** | AI architecture; AI send limits | D1: backend lead and AI engineer. D2: Security. The other D items: ADR-064 |
+| 15 | PostgreSQL 19, with the Database Lead | Production PostgreSQL version | The Database Lead's agreement is not recorded (#267) |
+| 16 | Remove the old database export | `database/` folder | nothing |
+| 17 | Owner and review date for deferred dependency risks | Dependency deferral | The date 2027-01-29 is the implementer's proposal: owner |
+| 18 | Staging with made-up data, after the required pull requests | Staging | Each deployment needs its own go-ahead |
+| 19 | Staging provider, region, domain, budget, Redis, mail and storage | Staging | One server at Hetzner in Germany is written in [deploy/staging](../deploy/staging/README.md). Domain, budget, mail and storage accounts: owner and DevOps |
+| 20 | Draft pull requests may become ready for review | none; it was missing | nothing |
+| 21 | Keep #554 blocked | Performance check | #175 |
+| 22 | Close eight issues already fixed on `main`, once their criteria are confirmed | none; it was missing | The eight were not named. Each issue is judged by its own criteria |
+
+**Why 24 rows for 22 items.** The record above split some items (13 became six rows, 14 became two) and left out items 1, 20 and 22. No row was invented, but two went
+further than the owner's words, and are corrected here:
+
+- **Item 13.** The words "after staging" and "nothing is to be built" were not the owner's. The approval says to decide the *remaining* requirements. So a feature may be
+  built as far as an earlier decision fixes it (for example OD-001 for #410 and OD-003 for #411). Missing values and rules are still missing and are not invented.
+- **Item 14.** The rate limiter is required in production. A later commit had narrowed that to "once an AI provider is configured"; the row is restored.
+  As built on 2026-12-31 (#269): every assistant route is counted per account in production and staging, whatever `RATE_LIMIT_ENABLED` says, and answers 503 when nothing
+  can count. The API does not start with an `AI_PROVIDER` and the general limiter off. The numbers are proposals until Security confirms them.
+
+**AI group 1.** ADR-064 asks for a separate go-ahead for each work group. Item 14 and the owner's "proceed with the authorized ... architecture work" are read here as that go-ahead,
+for group 1 only. This is a reading, not a quotation: the owner should correct it if it is wrong. No provider, live call or patient data is authorized.
+
+### Patient-facing fields, completing the matrix of 2026-12-10 (#79)
+
+The first three fields were decided on 2026-12-10. The other four were answered by the owner on 2026-12-09 and were only in the comments of #79 and in ADR-054.
+
+| Field | Rule |
+|---|---|
+| Appointment `notes` | Only what the patient wrote. Hidden when the author is not known |
+| Event `reason` | No free text (the owner's words: "hide free text"; omit the field unless a closed category is approved). The only value returned is the code the patient chose when cancelling. No other category is approved |
+| `bloodType` | Only when verified. Nothing records a verification yet, so the patient gets `null` |
+| Lab `testName` | Allowed as part of the status view, never with a result. The patient assistant's context carries the same status view (ADR-050) |
+
+### What was built in the batch of 2026-12-31
+
+These are implementation records. They decide nothing new, and all of it waits for human review.
+
+- **Patient messages (#203, ADR-061 item 39).** The care team of a patient is the doctors with a live assignment, under an active employment at an active hospital,
+  verified, in practice, with an active account. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
+  assignment, the employment or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
+  not its topic. The limit is 20 in 60 seconds per account, pending Security confirmation.
+- **Full insurance number (#410, OD-001).** The permission `patients.insurance.view_full` is in no role. Its ceiling is the doctor; that is the implementer's reading.
+  An administrator who manages roles can grant it, so the Product Owner and the privacy owner should name the roles first.
+- **Custom roles (#134).** The session names a custom role's base role in `baseRole`. It selects a workspace and grants nothing.
+- **API keys (#411, OD-003).** A key is bound to one hospital in the database, and a verifier exists. No route accepts a key. Scope names, longest lifetime, limits, who
+  may issue one and how long both keys work in a rotation: Security and Product.
+- **Two-factor codes (#413).** Each code works once. The reuse of a refresh token is not covered; it needs its own ADR.
+- **Doctors and patients API (#328).** `hospitalDepartmentId` is the name; the old name `departmentId` stays and means the same.
+- **Cancel events written by a patient (#174).** They have exactly the documented detail keys, a listed reason code and the patient's own account name. The database
+  refuses anything else.
+- **Lab orders for patients (#236).** Patients read them through the view `patient_lab_order_status`, never the row. The appointments half is undecided.
+- **One notification per event and person (#335).** Built as D-A2 describes. It waits for the Database Lead's acceptance.
+- **Deleted account emails and licence numbers (#271)** stay taken; tests hold this. Other names are undecided.

@@ -38,6 +38,8 @@ function prismaStub(updateCount = 1) {
   // `authz_version` bump, and availability is stamped with the employment.
   const user = { update: vi.fn().mockResolvedValue({}) };
   const tx = {
+    // The doctor's schedule lock.
+    $queryRaw: vi.fn().mockResolvedValue([]),
     doctorAvailability: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),

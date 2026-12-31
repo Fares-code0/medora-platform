@@ -5,16 +5,22 @@ import { DatabaseModule } from '../../shared/database';
 import { FileStorageKernelModule } from '../../shared/files';
 
 import { AttachmentController } from './controllers/attachment.controller';
+import { CareConversationController } from './controllers/care-conversation.controller';
 import { ConversationController } from './controllers/conversation.controller';
 import { MessageSearchController } from './controllers/message-search.controller';
 import { OversightController } from './controllers/oversight.controller';
+import { PatientConversationController } from './controllers/patient-conversation.controller';
+import { CareTeamRepository } from './repositories/care-team.repository';
 import { ConversationRepository } from './repositories/conversation.repository';
 import { OversightRepository } from './repositories/oversight.repository';
 import { MessageRepository } from './repositories/message.repository';
+import { PatientConversationRepository } from './repositories/patient-conversation.repository';
 import { AttachmentService } from './services/attachment.service';
+import { CareConversationService } from './services/care-conversation.service';
 import { ConversationService } from './services/conversation.service';
 import { MessageService } from './services/message.service';
 import { OversightService } from './services/oversight.service';
+import { PatientConversationService } from './services/patient-conversation.service';
 
 /**
  * Messaging — API §9. M20.
@@ -27,6 +33,11 @@ import { OversightService } from './services/oversight.service';
  * `conversation_participants` join decides which threads. A doctor with
  * the capability still gets 404 on a colleague's thread, and a thread
  * the caller is not in is never loaded rather than loaded and rejected.
+ *
+ * **Care threads (#203)** are the threads a patient takes part in:
+ * `/me/conversations` for the patient, `POST /patients/:id/conversations`
+ * for the doctor. Both sides need a live care relationship; see
+ * `CareTeamRepository`.
  *
  * **Per-viewer state lives on the participant row** — unread count,
  * pinned, starred, archived, muted and the draft. DB §14.5 says why, and
@@ -55,6 +66,8 @@ import { OversightService } from './services/oversight.service';
     MessageSearchController,
     AttachmentController,
     OversightController,
+    PatientConversationController,
+    CareConversationController,
   ],
   providers: [
     ConversationService,
@@ -64,6 +77,10 @@ import { OversightService } from './services/oversight.service';
     AttachmentService,
     OversightService,
     OversightRepository,
+    CareTeamRepository,
+    PatientConversationRepository,
+    PatientConversationService,
+    CareConversationService,
   ],
 })
 export class MessagingModule {}

@@ -144,7 +144,7 @@ nothing on the day keys start authenticating.
 ### 3.8 Suspected misuse of patient data by a signed-in user
 
 1. Contain the account if the misuse is ongoing (§3.1).
-2. Reads of a patient's chart write audit rows: `patient_identity.reveal` for unmasking an
+2. Reads of a patient's chart write audit rows: `patient_insurance.reveal` for a full insurance number, `patient_identity.reveal` for unmasking an
    identity (`audit-coverage.e2e-spec.ts`) and `patient.profile_view` for the profile bundle
    (`patient.service.ts`). Query
    by actor and window: `GET /api/v1/audit-events?actorId=…&from=…&to=…`. Narrow it further

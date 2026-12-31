@@ -56,7 +56,7 @@ function fixture() {
 describe('ConversationRepository.list — last message', () => {
   it('does not ask Prisma for the messages relation', async () => {
     const { repo, findMany } = fixture();
-    await repo.list(USER, { folder: 'inbox', page: 1, pageSize: 20 });
+    await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
     const args = findMany.mock.calls[0]?.[0] as { select: { conversation: { select: Record<string, unknown> } } };
     const select = args.select;
     expect(select.conversation.select).not.toHaveProperty('messages');
@@ -64,7 +64,7 @@ describe('ConversationRepository.list — last message', () => {
 
   it('reads one LIMIT 1 probe per listed thread and attaches it as messages[0]', async () => {
     const { repo, queryRaw, sentAt } = fixture();
-    const { rows } = await repo.list(USER, { folder: 'inbox', page: 1, pageSize: 20 });
+    const { rows } = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
 
     expect(queryRaw).toHaveBeenCalledTimes(1);
     const [strings, ids] = queryRaw.mock.calls[0] as [TemplateStringsArray, string[]];
@@ -81,7 +81,7 @@ describe('ConversationRepository.list — last message', () => {
   it('skips the probe for an empty page', async () => {
     const { repo, findMany, queryRaw } = fixture();
     findMany.mockResolvedValueOnce([]);
-    await repo.list(USER, { folder: 'inbox', page: 1, pageSize: 20 });
+    await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
     expect(queryRaw).not.toHaveBeenCalled();
   });
 });

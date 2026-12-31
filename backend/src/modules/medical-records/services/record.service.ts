@@ -215,7 +215,7 @@ export class RecordService {
   async exportOne(user: AuthenticatedUser, publicId: string): Promise<CsvFile> {
     const row = await this.require(user, publicId);
     const now = new Date();
-    const record = toDetailView(row, now);
+    const record = toDetailView(row, now, user.id);
 
     const body = toCsv(FIELD_VALUE_COLUMNS, recordFields(record));
 
@@ -240,7 +240,7 @@ export class RecordService {
 
     await this.recordPhiRead(user, row.publicId, 'medical_record.view');
 
-    return toDetailView(row, new Date());
+    return toDetailView(row, new Date(), user.id);
   }
 
   /**
@@ -277,6 +277,8 @@ export class RecordService {
         'The appointment could not be linked',
       );
     }
+
+    assertFollowUpAfterVisit(input.visitDate, input.followUpDate ?? null, 'followUpDate');
 
     const children = await this.resolveChildren(input);
     const actorName = await this.actorName(user);
@@ -354,6 +356,16 @@ export class RecordService {
 
     assertEditable(current.status);
 
+    // Against the stored half when only one date was sent. The version check
+    // under the row lock (D-04) is what keeps that half current.
+    if (input.visitDate !== undefined || input.followUpDate !== undefined) {
+      assertFollowUpAfterVisit(
+        input.visitDate ?? current.visitDate,
+        input.followUpDate === undefined ? current.followUpDate : input.followUpDate,
+        input.followUpDate === undefined ? 'visitDate' : 'followUpDate',
+      );
+    }
+
     const children = await this.resolveChildren(input);
     const changes = diffOf(current, input);
 
@@ -411,7 +423,7 @@ export class RecordService {
       },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /** API §6.5 — the guarded lifecycle. */
@@ -445,7 +457,7 @@ export class RecordService {
       metadata: { from: recordStatusToWire(current.status), to: recordStatusToWire(target) },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -485,7 +497,7 @@ export class RecordService {
       metadata: { aiAssisted: input.aiAssisted },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -529,7 +541,7 @@ export class RecordService {
       summary: 'Signed a clinical note',
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -597,7 +609,7 @@ export class RecordService {
       metadata: { attachmentId, kind: input.kind },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -995,6 +1007,26 @@ function plainChildren(input: CreateRecordInput | UpdateRecordInput): RecordChil
           })),
         }),
   };
+}
+
+/**
+ * `medical_records_follow_up_after_visit`, as a field error. By UTC calendar
+ * day, as the CHECK compares them, so a follow-up on the visit's day passes.
+ */
+function assertFollowUpAfterVisit(
+  visitDate: Date,
+  followUpDate: Date | null,
+  field: 'visitDate' | 'followUpDate',
+): void {
+  if (followUpDate === null) return;
+
+  const day = (value: Date): number => Math.floor(value.getTime() / 86_400_000);
+  if (day(followUpDate) >= day(visitDate)) return;
+
+  throw AppException.validation(
+    { [field]: ['The follow-up date must not be before the visit date'] },
+    'The follow-up is before the visit',
+  );
 }
 
 /** The scalar columns an update writes, in Prisma's shape. */

@@ -63,7 +63,11 @@ export interface PatientRecordView {
   /** Derived from `dateOfBirth`, never stored. */
   readonly age: number;
   readonly gender: string;
-  readonly bloodType: string;
+  /**
+   * Always `null` today. A patient sees a verified blood type only, and no
+   * record says that one was verified (#79, owner decision 2026-12-09).
+   */
+  readonly bloodType: string | null;
   readonly phone: string;
   /** `patients.email` — a **contact** field, not the login. */
   readonly email: string | null;

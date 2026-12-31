@@ -65,6 +65,7 @@ import { toLabOrderDetailView } from './lab-order-projection';
 import { LabOrderService } from './lab-order.service';
 import { assertResultable } from './lab-status.machine';
 import {
+  fitsStoredValue,
   flagForNumeric,
   flagForQualitative,
   formatValue,
@@ -99,7 +100,7 @@ export class LabResultService {
     const graded = this.gradeAll(input, specs);
 
     const resultedAt = new Date();
-    const { hasCriticalResult } = await this.results.enterResults({
+    const entered = await this.results.enterResults({
       orderId: current.id,
       results: graded,
       actorId: user.id,
@@ -135,6 +136,13 @@ export class LabResultService {
       },
     });
 
+    // Released or cancelled between the check above and the write: the same
+    // refusal, worded for the status the order has now.
+    if (entered === null) {
+      assertResultable((await this.context.require(user, publicId)).status);
+      throw AppException.conflict('This order can no longer take results', 'order_not_resultable');
+    }
+
     await this.audit.record({
       action: 'lab_result.enter',
       actor: { userId: user.id, role: user.role },
@@ -149,7 +157,7 @@ export class LabResultService {
         analytes: graded.map((result) => result.analyte).join(', '),
         entered: graded.length,
         critical: graded.filter((result) => isCriticalFlag(result.flag)).length,
-        hasCriticalResult,
+        hasCriticalResult: entered.hasCriticalResult,
       },
     });
 
@@ -247,6 +255,9 @@ export class LabResultService {
     const numeric = Number(value);
     if (value.trim() === '' || !Number.isFinite(numeric)) {
       return `${spec.analyte} is a numeric analyte; "${value}" is not a number.`;
+    }
+    if (!fitsStoredValue(numeric)) {
+      return `"${value}" is outside the range a ${spec.analyte} result can be stored in.`;
     }
 
     return {

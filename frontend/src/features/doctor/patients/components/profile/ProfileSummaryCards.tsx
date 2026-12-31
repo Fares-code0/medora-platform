@@ -53,9 +53,12 @@ export function AllergiesCard({ allergies }: { allergies: readonly AllergyRecord
 
 export function CurrentMedicationsCard({
   medications,
+  activeCount,
   onViewAll,
 }: {
   medications: readonly MedicationRecord[];
+  /** The whole number of active medications; `medications` can hold fewer. */
+  activeCount: number;
   onViewAll?: (() => void) | undefined;
 }) {
   const t = useT();
@@ -65,9 +68,9 @@ export function CurrentMedicationsCard({
     <Card
       padding="compact"
       title={t('patients.medications.current')}
-      subtitle={t('patients.medications.activeCount', { count: active.length })}
+      subtitle={t('patients.medications.activeCount', { count: activeCount })}
       headerAction={
-        onViewAll && active.length > 0 ? (
+        onViewAll && activeCount > 0 ? (
           <Button variant="ghost" size="sm" onClick={onViewAll}>
             {t('doctorDashboard.viewAll')}
           </Button>

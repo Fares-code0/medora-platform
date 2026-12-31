@@ -24,28 +24,13 @@
  * `AB_NEGATIVE` to a client that only understands `AB-`.
  */
 
-import type { BloodType, Gender } from '../../../generated/prisma/enums';
+import type { Gender } from '../../../generated/prisma/enums';
 
 const GENDER_WIRE: Record<Gender, string> = {
   FEMALE: 'female',
   MALE: 'male',
 };
 
-const BLOOD_TYPE_WIRE: Record<BloodType, string> = {
-  A_POSITIVE: 'A+',
-  A_NEGATIVE: 'A-',
-  B_POSITIVE: 'B+',
-  B_NEGATIVE: 'B-',
-  AB_POSITIVE: 'AB+',
-  AB_NEGATIVE: 'AB-',
-  O_POSITIVE: 'O+',
-  O_NEGATIVE: 'O-',
-};
-
 export function genderToWire(value: Gender): string {
   return GENDER_WIRE[value];
-}
-
-export function bloodTypeToWire(value: BloodType): string {
-  return BLOOD_TYPE_WIRE[value];
 }

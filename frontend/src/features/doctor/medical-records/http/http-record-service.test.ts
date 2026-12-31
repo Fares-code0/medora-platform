@@ -133,6 +133,16 @@ describe('toRecord', () => {
     });
   });
 
+  it('reads whether a note is the caller’s, and leaves it open on an API that does not say', () => {
+    const mine = (value?: unknown) =>
+      toRecord(detail({ notes: [value === undefined ? NOTE : { ...NOTE, mine: value }] })).notes[0]
+        ?.mine;
+    expect(mine(true)).toBe(true);
+    expect(mine(false)).toBe(false);
+    expect(mine()).toBeUndefined();
+    expect(() => mine('yes')).toThrow();
+  });
+
   it('shows a missing department as a dash rather than guessing one', () => {
     expect(toRecord(detail({ department: null })).department).toBe('—');
   });
@@ -671,5 +681,35 @@ describe('editing a draft (DEC-004)', () => {
     expect(versions[1]?.changes).toEqual({
       chiefComplaint: { before: 'Headache', after: 'Headache for four days' },
     });
+  });
+
+  it('reads a very long version history by page, still newest first (#282)', async () => {
+    const versions = Array.from({ length: 1_001 }, (_, index) => ({
+      version: index + 1,
+      changedAt: '2026-10-04T17:10:00.000Z',
+      actor: 'Dr. Amelia Chen',
+      summary: null,
+      changes: {},
+    }));
+    stubApi({
+      'GET /medical-records/MR-10001/versions': ({ query }) => {
+        const page = Number(query.get('page'));
+        const pageSize = Number(query.get('pageSize'));
+        if (page === 0) return json({ code: 'page_required' }, 422);
+        return envelope({
+          items: versions.slice((page - 1) * pageSize, page * pageSize),
+          page,
+          pageSize,
+          totalItems: versions.length,
+          totalPages: Math.ceil(versions.length / pageSize),
+        });
+      },
+    });
+
+    const read = await httpRecordService.listVersions('MR-10001');
+
+    expect(read).toHaveLength(1_001);
+    expect(read[0]?.version).toBe(1_001);
+    expect(read[1_000]?.version).toBe(1);
   });
 });

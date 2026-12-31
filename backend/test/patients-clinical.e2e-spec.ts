@@ -16,6 +16,7 @@ import {
   testEmail,
   clinicalStampFor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 import { SafetyRepository } from '../src/modules/pharmacy/repositories/safety.repository';
 
 /**
@@ -185,7 +186,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -317,6 +318,32 @@ describe('POST /patients (§4.2)', () => {
 
     expect(response.status).toBe(422);
     expect(errorBody(response).fieldErrors?.['dateOfBirth']).toBeDefined();
+  });
+
+  it('rejects a date of birth that is not on the calendar', async () => {
+    const token = await seedDoctor('noday');
+
+    const response = await request(harness.server)
+      .post(PATIENTS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(registration({ dateOfBirth: '1990-02-31' }));
+
+    // JavaScript reads it as 3 March, a birthday nobody has.
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['dateOfBirth']).toEqual(['Not a real date']);
+  });
+
+  it('rejects the same allergen listed twice', async () => {
+    const token = await seedDoctor('twiceallergic');
+    const allergy = { allergen: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis' };
+
+    const response = await request(harness.server)
+      .post(PATIENTS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(registration({ allergies: [allergy, { ...allergy, allergen: ' Penicillin ', severity: 'mild' }] }));
+
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['allergies']?.[0]).toContain('once');
   });
 
   it('rejects a chronic condition outside the canonical vocabulary', async () => {

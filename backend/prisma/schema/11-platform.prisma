@@ -63,8 +63,28 @@ model ApiKey {
   lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
 
-  creator User? @relation("ApiKeyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  /// OD-003 (#411): the one hospital this key belongs to. NULL only on a key
+  /// issued before that rule, which is never accepted. A CHECK makes hospital,
+  /// owner, scopes and end date all present or all absent, and the trigger
+  /// `api_keys_binding_guard` keeps them as they were issued.
+  hospitalId    String?   @map("hospital_id") @db.Uuid
+  /// The account the key acts for (`created_by` is only who issued it).
+  ownerId       String?   @map("owner_id") @db.Uuid
+  /// What the key may do. The names are not decided yet (#411).
+  scopes        String[]
+  /// Can only move earlier.
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(3)
+  /// The key this one replaces.
+  rotatedFromId String?   @unique @map("rotated_from_id") @db.Uuid
 
+  creator     User?     @relation("ApiKeyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  hospital    Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  owner       User?     @relation("ApiKeyOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  rotatedFrom ApiKey?   @relation("ApiKeyRotation", fields: [rotatedFromId], references: [id], onDelete: Restrict)
+  rotatedTo   ApiKey?   @relation("ApiKeyRotation")
+
+  @@index([hospitalId])
+  @@index([ownerId])
   @@index([prefix], where: raw("revoked_at IS NULL"), map: "api_keys_live_idx")
   @@map("api_keys")
 }

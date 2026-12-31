@@ -172,6 +172,8 @@ export interface PatientProfileBundle {
   readonly latestVitals: PatientVitalsView | null;
   /** Active medications, most recent first, capped for the summary card. */
   readonly medications: readonly PatientMedicationView[];
+  /** How many active medications there are, on the shortened list above or not. */
+  readonly activeMedicationCount: number;
   readonly chronicConditions: readonly string[];
   readonly emergencyContacts: readonly EmergencyContactView[];
   /** Active alerts only — a resolved alert is history, not a warning. */

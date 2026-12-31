@@ -44,6 +44,26 @@ export const ar: Messages = {
     'تم تسجيل خروجك من هذا الجهاز، لكن الخادم لم يؤكد بعد انتهاء جلستك لديه. ستستمر المحاولة ما دامت هذه الصفحة مفتوحة. إذا كان الجهاز مشتركًا فابقَ حتى تختفي هذه الرسالة.',
   'login.error.inactive': 'هذا الحساب غير نشط. تواصل مع المسؤول.',
   'login.error.twoFactorRequired': 'يتطلب هذا الحساب المصادقة الثنائية. تواصل مع المسؤول.',
+  'login.twoFactor.required':
+    'يتطلب هذا الحساب المصادقة الثنائية. أعدّها لتسجيل الدخول. ستحتاج إلى تطبيق مصادقة.',
+  'login.twoFactor.notNeeded':
+    'لا حاجة إلى إعداد المصادقة الثنائية هنا. سجّل الدخول بكلمة المرور.',
+  'login.twoFactor.expired':
+    'لم يعد هذا الإعداد صالحًا. أدخل كلمة المرور وسجّل الدخول للبدء من جديد.',
+  'login.twoFactor.unconfirmed':
+    'لم يؤكد الخادم هذا الرمز. حاول مرة أخرى، أو سجّل الدخول لمعرفة ما إذا كانت المصادقة الثنائية مفعّلة.',
+  'login.twoFactor.done': 'سجّل الدخول بكلمة المرور والرمز من تطبيق المصادقة.',
+  'twoFactorDeadline.title': {
+    zero: 'انتهت مهلة إعداد المصادقة الثنائية',
+    one: 'تبقّى يوم واحد لإعداد المصادقة الثنائية',
+    two: 'تبقّى يومان لإعداد المصادقة الثنائية',
+    few: 'تبقّت {count} أيام لإعداد المصادقة الثنائية',
+    many: 'تبقّى {count} يومًا لإعداد المصادقة الثنائية',
+    other: 'تبقّى {count} يوم لإعداد المصادقة الثنائية',
+  },
+  'twoFactorDeadline.body':
+    'اعتبارًا من {date} لن تتمكن من تسجيل الدخول قبل إعدادها. ستحتاج إلى تطبيق مصادقة.',
+  'twoFactorDeadline.action': 'إعدادها الآن',
   'login.error.rateLimited': 'محاولات تسجيل دخول كثيرة جدًا. انتظر بضع دقائق ثم حاول مرة أخرى.',
   'login.error.unsupportedRole':
     'لا تتوفر بعد مساحة عمل لدور هذا الحساب في تطبيق ميدورا على الويب. اطلب من المسؤول تعيين دور مدعوم.',
@@ -136,6 +156,9 @@ export const ar: Messages = {
   'otp.recovery.error.generic': 'تعذّر التحقّق من رمز الاسترداد. حاول مرة أخرى.',
 
   // Lock screen
+  'lock.soon.title': 'ستُقفل هذه الجلسة بعد قليل',
+  'lock.soon.body':
+    'لم تستخدم ميدورا منذ ساعة تقريبًا. اضغط أي مفتاح أو انقر لمتابعة العمل.',
   'lock.title': 'الجلسة مقفلة',
   'lock.subtitle': 'أدخل كلمة المرور لمتابعة ما كنت تعمل عليه.',
   'lock.unlock': 'إلغاء القفل',
@@ -2107,7 +2130,7 @@ export const ar: Messages = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'كيف يصل إليك ميدورا. تُطبَّق التغييرات فورًا.',
-  'settings.notifications.quietHours.enableHint': 'تصل تنبيهات المرضى الحرجة وتنبيهات الأمان دائمًا.',
+  'settings.notifications.quietHours.enableHint': 'لا تؤخّر ساعات الهدوء أي تنبيه حرج.',
   'settings.notifications.categories.title': 'فئات التنبيهات',
   'settings.notifications.categories.description': 'اختر أنواع التنبيهات التي تصلك.',
   'settings.notifications.securityAlwaysOn': 'مفعّلة دائمًا لحماية الحساب.',
@@ -2531,6 +2554,12 @@ export const ar: Messages = {
   'admin.refusal.server': 'تعذّر على الخادم إكمال هذا ({ref}). لم يتغيّر شيء.',
   'admin.refusal.loadForbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا القسم.',
   'admin.refusal.refused': 'رفضت المنصة هذا التغيير. لم يتغيّر شيء.',
+  'admin.refusal.stale':
+    'تغيّر هذا بعد أن فتحته، لذلك لم يُحفظ تغييرك. راجع أحدث نسخة ثم حاول مرة أخرى.',
+  'admin.stale.title': 'تغيّر هذا بعد أن فتحته',
+  'admin.stale.body':
+    'لم تُحفظ تغييراتك. يعرض هذا النموذج الآن أحدث نسخة مضافًا إليها تغييراتك. راجعها ثم احفظ مرة أخرى.',
+  'admin.stale.savedValue': 'تغيّر الحقل «{field}» من جهتين. القيمة المحفوظة الآن هي:',
   'errorPage.forbidden.title': 'لا يمكنك الوصول إلى هذه الصفحة',
   'errorPage.forbidden.description':
     'لا يتضمن حسابك صلاحية عرض هذا القسم. إن كنت تعتقد أن هذا خطأ، فتواصل مع المسؤول.',
@@ -3645,6 +3674,8 @@ export const ar: Messages = {
     other: '{count} مرض موثَّق',
   },
   'patients.overview.noChronic': 'لا توجد أمراض مزمنة موثَّقة.',
+  'patients.overview.chronicUnavailable':
+    'تعذّر تحميل الأمراض المزمنة لهذا الملف. لا يعني ذلك أنه لا توجد أمراض مزمنة.',
   'patients.overview.recentVisits': 'الزيارات الأخيرة',
   'patients.overview.recentVisitsHint': 'أحدث المواعيد المكتملة',
   'patients.overview.noVisits': 'لا زيارات مكتملة بعد.',
@@ -6258,6 +6289,7 @@ export const ar: Messages = {
   'adminx.roles.error.codeShort': 'استخدم حرفين على الأقل',
   'adminx.roles.error.codeLong': 'اجعله أقل من 30 حرفًا',
   'adminx.roles.error.codePattern': 'أحرف لاتينية وأرقام وشرطة سفلية وشرطة؛ ابدأ بحرف',
+  'adminx.roles.error.codeReserved': 'هذا الرمز محجوز؛ اختر رمزًا آخر',
   'adminx.roles.error.codeTaken': 'يوجد بالفعل دور بالرمز "{code}"',
   'adminx.roles.error.labelShort': 'أدخل اسم الدور',
   'adminx.roles.error.labelLong': 'اجعله أقل من 60 حرفًا',
@@ -6458,6 +6490,11 @@ export const ar: Messages = {
   'adminx.capability.patients.revealIdentity': 'كشف هوية المريض',
   'adminx.capability.patients.revealIdentity.description':
     'كشف اسم المريض أو رقم الملف الطبي. يُسجَّل كل كشف في سجل التدقيق.',
+  'adminx.capability.patients.insurance.view_full': 'كشف رقم التأمين كاملًا',
+  'adminx.capability.patients.insurance.view_full.description':
+    'الاطلاع على رقم التأمين الكامل للمريض. يُسجَّل كل كشف في سجل التدقيق.',
+  'adminx.capability.patients.insurance.view_full.lock':
+    'لم يُعتمد هذا الدور للاطلاع على رقم التأمين كاملًا.',
   'adminx.capability.records.view': 'عرض السجلات الطبية',
   'adminx.capability.records.view.description':
     'فتح محتوى السجلات والتشخيصات والمستندات السريرية المرفقة.',
@@ -7255,7 +7292,7 @@ export const ar: Messages = {
   'admin.rooms.department.unlinkedHelp':
     'يجب ربط القسم بقسم من الدليل قبل أن تُضاف إليه غرف. اربطه من صفحة الأقسام.',
   'admin.rooms.department.noneYet':
-    'لا توجد أقسام نشطة في هذا المستشفى بعد. أضف قسمًا من صفحة الأقسام أولًا.',
+    'لا توجد أقسام نشطة في هذا المستشفى بعد. فعّل قسمًا من صفحة الأقسام أولًا، أو أضفه منها إذا لم يكن في القائمة.',
   'admin.rooms.platformReadOnly': 'للعرض فقط. الغرف تابعة لمستشفى، ولا يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الغرف مستشفاها؛ صفِّ حسب المستشفى لعرض غرف مستشفى واحد.',
   'admin.rooms.new': 'إضافة غرفة',
   'admin.rooms.search.placeholder': 'ابحث في الغرف…',

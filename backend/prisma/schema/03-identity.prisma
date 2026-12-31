@@ -171,6 +171,7 @@ model User {
   updatedPermissionMatrix PermissionMatrixState[] @relation("MatrixUpdatedBy")
   updatedIntegrations     PlatformIntegration[] @relation("IntegrationUpdatedBy")
   createdApiKeys          ApiKey[]              @relation("ApiKeyCreatedBy")
+  ownedApiKeys            ApiKey[]              @relation("ApiKeyOwner")
   replayedDeadLetters     JobDeadLetter[]       @relation("DeadLetterReplayedBy")
   createdBackups          Backup[]              @relation("BackupCreatedBy")
 
@@ -257,6 +258,10 @@ model UserCredential {
   /// someone to log it.
   totpSecretEnc    Bytes? @map("totp_secret_enc")
   recoveryCodesEnc Bytes? @map("recovery_codes_enc")
+  /// The 30-second time step of the last authenticator code this account used
+  /// (#413): a code is accepted only for a later one. NULL until a code is
+  /// used with the current secret. `totp-claim.ts` is the one writer.
+  totpLastStep     Int?   @map("totp_last_step")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

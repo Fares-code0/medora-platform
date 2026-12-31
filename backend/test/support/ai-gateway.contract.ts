@@ -55,6 +55,11 @@ import {
  * - `malformed`: the provider answers with a body the adapter cannot use.
  * - `timeout`: the adapter's own transport timeout fires before any output.
  * - `hang`: the provider accepts the request and never answers (abort test).
+ * - `hang_midway`: it sends some text and then nothing more (abort test).
+ * - `cut_off`: it sends some text and stops because the output limit was reached.
+ * - `refused`: it ends without an answer, reporting that it declined or blocked it.
+ * - `empty`: it ends normally having sent no text.
+ * - `broken_stream`: it sends some text and the connection drops.
  */
 export type AiAdapterScenario =
   | { readonly kind: 'text'; readonly chunks: readonly string[] }
@@ -62,7 +67,12 @@ export type AiAdapterScenario =
   | { readonly kind: 'server_error' }
   | { readonly kind: 'malformed' }
   | { readonly kind: 'timeout' }
-  | { readonly kind: 'hang' };
+  | { readonly kind: 'hang' }
+  | { readonly kind: 'hang_midway' }
+  | { readonly kind: 'cut_off' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'broken_stream' };
 
 export interface AiAdapterHarness {
   /** An adapter whose transport plays `scenario`. Fixtures only; never a live provider. */
@@ -90,6 +100,21 @@ export const EXPECTED_FAILURES: Readonly<
   server_error: { kind: 'unavailable', retryable: true },
   malformed: { kind: 'invalid_response', retryable: false },
   timeout: { kind: 'timeout', retryable: true },
+};
+
+/**
+ * How an answer that did not finish must surface. The port yields text and
+ * nothing else, so a caller stores a stream that simply ends as a **complete**
+ * answer: an adapter must throw whenever the provider says otherwise. `partial`
+ * says whether text may come first; the caller keeps it and marks it failed.
+ */
+export const EXPECTED_INCOMPLETE: Readonly<
+  Record<'cut_off' | 'refused' | 'empty' | 'broken_stream', { kind: AiGatewayErrorKind; partial: boolean }>
+> = {
+  cut_off: { kind: 'invalid_response', partial: true },
+  refused: { kind: 'invalid_response', partial: true },
+  empty: { kind: 'invalid_response', partial: false },
+  broken_stream: { kind: 'unavailable', partial: true },
 };
 
 /** A neutral request: no PHI, frozen so an adapter that mutates it fails. */
@@ -162,19 +187,32 @@ export async function checkFailure(
   return checkRejection(adapter, expected.kind, expected.retryable, secrets);
 }
 
+/** An answer that did not finish rejects, as a typed error that carries no secret. */
+export async function checkIncomplete(
+  adapter: AiGatewayPort,
+  scenario: keyof typeof EXPECTED_INCOMPLETE,
+  secrets: readonly string[],
+): Promise<string[]> {
+  const { kind, partial } = EXPECTED_INCOMPLETE[scenario];
+  // Whether it is worth asking again is the adapter's to say here: once text
+  // has been sent nobody retries, and before that the default applies.
+  return checkRejection(adapter, kind, null, secrets, partial);
+}
+
 /** An unconfigured adapter says so in `describe()` and rejects every generation `unconfigured`. */
 export async function checkUnconfigured(adapter: AiGatewayPort): Promise<string[]> {
   return [...checkDescription(adapter, false), ...(await checkRejection(adapter, 'unconfigured', false, []))];
 }
 
 /**
- * Aborting a generation that has produced nothing settles it promptly and
- * yields nothing afterwards. Rejecting or ending are both acceptable; hanging
+ * Aborting a generation settles it promptly and yields nothing afterwards,
+ * whether or not text had started (`afterFirstDelta`). Rejecting or ending are both acceptable; hanging
  * is not, because the client that disconnected is waiting on it.
  */
-export async function checkAbort(adapter: AiGatewayPort, settleMs = 1_000): Promise<string[]> {
+export async function checkAbort(adapter: AiGatewayPort, settleMs = 1_000, afterFirstDelta = false): Promise<string[]> {
   const controller = new AbortController();
   const iterator = adapter.generate(contractRequest(), controller.signal)[Symbol.asyncIterator]();
+  if (afterFirstDelta && (await iterator.next()).done === true) return ['generate() ended instead of yielding text'];
   const pending = iterator.next().then(
     (result) => ({ settled: 'resolved' as const, result }),
     () => ({ settled: 'rejected' as const }),
@@ -220,8 +258,15 @@ export function describeAiGatewayAdapterContract(name: string, harness: AiAdapte
       });
     }
 
-    it('settles promptly when the caller aborts', async () => {
+    for (const scenario of Object.keys(EXPECTED_INCOMPLETE) as (keyof typeof EXPECTED_INCOMPLETE)[]) {
+      it(`never lets a ${scenario} answer end as a complete one: throws '${EXPECTED_INCOMPLETE[scenario].kind}'`, async () => {
+        expect(await checkIncomplete(harness.create({ kind: scenario }), scenario, harness.secrets)).toEqual([]);
+      });
+    }
+
+    it('settles promptly when the caller aborts, before and after the first text', async () => {
       expect(await checkAbort(harness.create({ kind: 'hang' }), harness.abortSettleMs)).toEqual([]);
+      expect(await checkAbort(harness.create({ kind: 'hang_midway' }), harness.abortSettleMs, true)).toEqual([]);
     });
   });
 }
@@ -240,8 +285,10 @@ export function describeUnconfiguredAiGatewayContract(name: string, create: () =
 async function checkRejection(
   adapter: AiGatewayPort,
   kind: AiGatewayErrorKind,
-  retryable: boolean,
+  /** `null` when the port does not fix it. */
+  retryable: boolean | null,
   secrets: readonly string[],
+  partialAllowed = false,
 ): Promise<string[]> {
   let yielded = 0;
   let caught: unknown;
@@ -253,13 +300,13 @@ async function checkRejection(
   if (caught === undefined) return [`generate() completed instead of failing '${kind}'`];
 
   const violations: string[] = [];
-  if (yielded > 0) violations.push(`generate() yielded ${String(yielded)} delta(s) before failing (must reject before the first)`);
+  if (yielded > 0 && !partialAllowed) violations.push(`generate() yielded ${String(yielded)} delta(s) before failing (must reject before the first)`);
   if (!(caught instanceof AiGatewayError)) {
     violations.push(`generate() threw ${errorName(caught)}, not an AiGatewayError`);
     return violations;
   }
   if (caught.kind !== kind) violations.push(`error kind is '${caught.kind}', expected '${kind}'`);
-  if (caught.retryable !== retryable) violations.push(`error retryable is ${String(caught.retryable)}, expected ${String(retryable)}`);
+  if (retryable !== null && caught.retryable !== retryable) violations.push(`error retryable is ${String(caught.retryable)}, expected ${String(retryable)}`);
   const surfaces = [caught.message, caught.detail ?? '', JSON.stringify(caught.getResponse())];
   for (const secret of secrets) {
     if (secret.length > 0 && surfaces.some((surface) => surface.includes(secret))) {

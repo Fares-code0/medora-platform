@@ -8,6 +8,7 @@
 | | |
 |---|---|
 | Status | **DRAFT** (unreviewed, unsigned) |
+| Later changes | Section 9 lists what differed at `604032df` (2026-12-31) |
 | Issue | #148 (data inventory and end-to-end data-flow map; the first acceptance criterion) |
 | Generated from | commit `3a7f22a7` (`main`), 2026-12-09 |
 | Scope | `backend/prisma/schema/*.prisma`, the migrated database catalog, and the code paths named in each section |
@@ -136,7 +137,7 @@ Source: `backend/prisma/schema/03-identity.prisma`
 |---|---|---|---|---|---|
 | `users` | Login account of every human user, staff and patient-app alike | user (patient or staff account) | identifiers; contact | `first_name`, `last_name`, `display_name`, `username`, `license_number`, `avatar_url`, `email`, `phone`, `terms_accepted_at`, `privacy_accepted_at` | PII |
 | `user_permissions` | Per-user permission overrides on top of the role | staff | operational | — | PII |
-| `user_credentials` | Password hash, lockout counters, encrypted TOTP secret and encrypted recovery codes | user (patient or staff account) | credentials/secrets; operational | `password_hash`, `totp_secret_enc`, `recovery_codes_enc` | Secret |
+| `user_credentials` | Password hash, lockout counters, encrypted TOTP secret, the time step of the last code used and encrypted recovery codes | user (patient or staff account) | credentials/secrets; operational | `password_hash`, `totp_secret_enc`, `recovery_codes_enc` | Secret |
 | `sessions` | Refresh-token sessions with device, browser, IP and approximate location | user (patient or staff account) | credentials/secrets; location/device/network; operational | `refresh_token_hash`, `previous_token_hash`, `successor_token_ct`, `device`, `browser`, `ip_address`, `location` | Secret |
 | `trusted_devices` | Devices a user registered, with the optional push-provider token | user (patient or staff account) | credentials/secrets; operational | `push_token` | Secret |
 | `login_events` | Log-in attempt history (attempted email, IP, device, result, anomaly flag). Note: `attempted_email` is recorded even when no such account exists | user (patient or staff account) | identifiers; location/device/network | `attempted_email`, `device`, `ip_address`, `location` | Operational |
@@ -398,7 +399,7 @@ Source: `backend/prisma/schema/11-platform.prisma`
 |---|---|---|---|---|---|
 | `platform_settings` | Key/value platform configuration slices | platform | credentials/secrets; operational | `key` | Operational |
 | `platform_integrations` | Platform integration registry with an encrypted config blob | platform | credentials/secrets; free text (may hold health data); operational | `config_enc`, `description` | Secret |
-| `api_keys` | Platform API keys (label, prefix, key digest) | platform | credentials/secrets; operational | `key_hash` | Secret |
+| `api_keys` | API keys (label, prefix, key digest; hospital, owner, scopes and end date on a key bound to a hospital, #411) | platform | credentials/secrets; operational | `key_hash` | Secret |
 | `backups` | Catalogue of backup artefacts (label, size, storage reference). Note: the application takes no backup today (job `platform-settings.backup-run` is registered but blocked); the table is a catalogue only | platform | credentials/secrets; operational | `storage_ref` | Secret |
 | `audit_events` | Append-only audit ledger (monthly partitions): who did what, to which target, from which IP and device. Note: access trail: records that a person's data was read or changed, not the content; `payload` is free JSON | patient and staff | location/device/network; free text (may hold health data); operational | `ip_address`, `device`, `summary`, `payload`, `actor_id`, `session_id`, `target` | Audit |
 | `domain_events` | Transactional outbox: events that drive notifications and other effects. Note: payload is by contract identifiers only (MG §11.6); not enforced by a schema check | patient and staff | free text (may hold health data); operational | `topic`, `payload` | Audit |
@@ -410,7 +411,7 @@ Source: `backend/prisma/schema/11-platform.prisma`
 |---|---|---|---|---|---|
 | `platform_settings` | system/platform (no hospital) | On, 5 policies; restrictive signed-context gate; permissive: split read/insert/update/delete | none at application level | none — kept indefinitely | Not personal data of a data subject; FK: `updated_by`→users (set null) |
 | `platform_integrations` | system/platform (no hospital) | On, 2 policies; restrictive signed-context gate; permissive: system/platform | `config_enc`: AES-256-GCM envelope under `DATA_ENCRYPTION_KEY` | none — kept indefinitely | Not personal data of a data subject; FK: `updated_by`→users (set null) |
-| `api_keys` | system/platform (no hospital) | On, 2 policies; restrictive signed-context gate; permissive: system/platform | none; `key_hash` holds a digest, not reversible values | none — kept indefinitely | Not personal data of a data subject; FK: `created_by`→users (set null) |
+| `api_keys` | system/platform; `hospital_id` (direct, NULL on keys issued before #411) | On, 2 policies; restrictive signed-context gate; permissive: system/platform | none; `key_hash` holds a digest, not reversible values | none — kept indefinitely | Not personal data of a data subject; FK: `created_by`→users (set null), `owner_id`→users and `hospital_id`→hospitals (restrict) |
 | `backups` | system/platform (no hospital) | On, 2 policies; restrictive signed-context gate; permissive: system/platform | none at application level | none — catalogue only; no artefact is produced by the application (see the backup note in the data-flow section) | Not personal data of a data subject; FK: `created_by`→users (set null) |
 | `audit_events` | `hospital_id` (direct) | On, 3 policies; restrictive signed-context gate; permissive: split read/insert/update/delete | none at application level | Whole monthly partitions older than `RETENTION_AUDIT_LOG_DAYS` are dropped only by the audit maintenance role, **paused by default** (`AUDIT_PARTITION_DROP_ENABLED`, ADR-058) and requires an approved `audit_logs` delete policy; each drop is logged in `app_rls_private.privileged_operations` | Export: in scope for the person(s) concerned (#139). Erasure: no application path |
 | `domain_events` | `hospital_id` (direct) | On, 5 policies; restrictive signed-context gate; permissive: access/write rules | none at application level | none — kept indefinitely; registered in `retention_sources` as category `domain_events` (policy action unset) | Export: in scope for the person(s) concerned (#139). Erasure: no application path |
@@ -704,3 +705,21 @@ Each item is something the inventory found that needs a decision or evidence. No
 - **Hospital ownership:** 44 tables have a `hospital_id` column in the catalog.
 - **Sensitivity labels:** the "Data categories" column was derived independently of Appendix A's sensitivity label; where they differ (for example a table Appendix A calls PHI that this document lists as operational), the stricter reading was kept and the table was flagged health-adjacent. The owner should treat Appendix A as the controlling label until reviewed.
 - **Not performed:** any query that reads row values; any run against a production or shared database.
+
+## 9. What changed since this was generated (checked at `604032df`, 2026-12-31)
+
+The queries of section 2 were run again on a clean installation. Sections 1 to 8 above still describe `3a7f22a7`; where they
+differ, this table is right.
+
+| Item | Sections 1 to 8 | At `604032df` |
+|---|---|---|
+| Tables in `public` | 139 | 139, the same tables |
+| Tables in `app_rls_private` | 2 | 3. New: `iana_timezone_cache` (`name`, `verified_at`), a list of valid time zone names. No personal data |
+| Tables with RLS on | 118 | 134 |
+| Tables without RLS | 21 | 5: `_conventions_reference`, `_prisma_migrations`, `departments`, `document_templates`, `insurance_providers`. None is about a person |
+| Tables with a direct `hospital_id` | 44 | 48 |
+| Columns encrypted by the application | 5 | 5, the same columns |
+| `retention_policies` with an action or a period | 0 of 21 | 0 of 21 |
+
+So **G-11 no longer applies**: `doctor_specialties` has RLS now. The other gaps were not reviewed again here. The draft requirements
+matrix is [REQUIREMENTS_MATRIX.md](REQUIREMENTS_MATRIX.md).

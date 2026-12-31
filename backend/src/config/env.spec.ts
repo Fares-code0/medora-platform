@@ -478,7 +478,13 @@ describe('production hardening (RM M3.1)', () => {
     });
 
     // Today's deployments: no provider, and the limiter waits for a verified proxy.
-    it.each([{}, { AI_PROVIDER: '', AI_API_KEY: '' }, { AI_PROVIDER: 'some-provider' }, { AI_API_KEY: 'k' }])(
+    // Some providers sign in without an API key, so the name alone decides.
+    it('refuses a provider that is named without a key', () => {
+      setEnv({ ...READY, AI_PROVIDER: 'some-provider' });
+      expect(captureError().issues.map((issue) => issue.variable)).toEqual(['RATE_LIMIT_ENABLED']);
+    });
+
+    it.each([{}, { AI_PROVIDER: '', AI_API_KEY: '' }, { AI_PROVIDER: ' ' }, { AI_API_KEY: 'k' }])(
       'asks nothing of a deployment without a configured provider (%#)',
       (ai) => {
         setEnv({ ...READY, ...ai });
@@ -699,6 +705,17 @@ describe('the patient_directory_search limit', () => {
   });
 });
 
+describe('the patient_message limit (#203)', () => {
+  it('defaults to 20 per 60 s, and refuses a non-positive max', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_MAX).toBe(20);
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS).toBe(60);
+    setEnv({ RATE_LIMIT_PATIENT_MESSAGE_MAX: '0' });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_MESSAGE_MAX');
+  });
+});
+
 describe('the patient_ai_thread limit (#269)', () => {
   it('defaults to 10 per 60 s without any variable set', () => {
     setEnv({});
@@ -715,6 +732,18 @@ describe('the patient_ai_thread limit (#269)', () => {
     setEnv({ RATE_LIMIT_PATIENT_AI_THREAD_MAX: '0' });
     expect(captureError().message).toContain('RATE_LIMIT_PATIENT_AI_THREAD_MAX');
   });
+
+  it.each(['PATIENT_AI', 'AI_DOCTOR', 'AI_DOCTOR_THREAD'] as const)(
+    'RATE_LIMIT_%s_* defaults to 20 per 60 s and refuses a non-positive max',
+    (name) => {
+      setEnv({});
+      const env = loadEnv();
+      expect(env[`RATE_LIMIT_${name}_MAX`]).toBe(20);
+      expect(env[`RATE_LIMIT_${name}_WINDOW_SECONDS`]).toBe(60);
+      setEnv({ [`RATE_LIMIT_${name}_MAX`]: '0' });
+      expect(captureError().message).toContain(`RATE_LIMIT_${name}_MAX`);
+    },
+  );
 
   it('RATE_LIMIT_ENABLED unset is false: the boot contract needs no new variable', () => {
     setEnv({});
@@ -788,8 +817,12 @@ describe('the protected fallback partition (#100)', () => {
     'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_AI_DOCTOR_MAX',
+    'RATE_LIMIT_AI_DOCTOR_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ])(
     'refuses more instances than %s',
     (variable) => {

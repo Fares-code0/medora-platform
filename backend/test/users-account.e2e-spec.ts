@@ -12,6 +12,7 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * `/me/account`, `/me/activity` and `/admin/users`
@@ -151,7 +152,7 @@ async function adminToken(local: string): Promise<{ email: string; token: string
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken, code: currentCode(secret) });
+    .send({ otpToken, code: nextCode(secret) });
 
   return { email, token: dataOf<SessionPayload>(verified).accessToken };
 }

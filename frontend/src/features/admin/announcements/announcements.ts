@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
+  ifVersion,
   malformedResponse,
   readBoolean,
   readData,
@@ -36,6 +37,8 @@ import type { OperationalListQuery } from '../rooms/rooms';
  * - `expiresAt` is an ISO instant or `null`, and must be in the future when
  *   given (422 otherwise). `priority` is lowercase `low | normal | high`.
  * - A PATCH changes only the fields it names; an absent field stays as it was.
+ *   It carries `If-Match` from the row's `updatedAt` (#534), so an edit of a
+ *   notice that has changed since is refused (412), not stored over it.
  */
 
 export const ANNOUNCEMENT_PRIORITIES = ['low', 'normal', 'high'] as const;
@@ -52,6 +55,8 @@ export interface LiveAnnouncement {
   readonly createdAt: string;
   /** ISO instant, or `null` when the notice never expires. */
   readonly expiresAt: string | null;
+  /** The row's version (ISO instant); `null` from a server that does not send it. */
+  readonly updatedAt: string | null;
 }
 
 export interface NewAnnouncement {
@@ -68,7 +73,11 @@ export type AnnouncementChanges = Partial<NewAnnouncement & { readonly archived:
 export interface AnnouncementsService {
   list(query?: OperationalListQuery): Promise<readonly LiveAnnouncement[]>;
   create(draft: NewAnnouncement): Promise<LiveAnnouncement>;
-  update(id: string, changes: AnnouncementChanges): Promise<LiveAnnouncement>;
+  update(
+    id: string,
+    changes: AnnouncementChanges,
+    updatedAt: string | null,
+  ): Promise<LiveAnnouncement>;
 }
 
 function toAnnouncement(value: unknown): LiveAnnouncement {
@@ -83,6 +92,7 @@ function toAnnouncement(value: unknown): LiveAnnouncement {
     archived: readBoolean(record, 'archived', what),
     createdAt: readString(record, 'createdAt', what),
     expiresAt: readOptionalString(record, 'expiresAt', what),
+    updatedAt: readOptionalString(record, 'updatedAt', what),
   };
 }
 
@@ -107,8 +117,10 @@ export const httpAnnouncementsService: AnnouncementsService = {
       }),
     ),
   create: async (draft) => toAnnouncementRow(await apiClient.post(PATH, draft)),
-  update: async (id, changes) =>
-    toAnnouncementRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
+  update: async (id, changes, updatedAt) =>
+    toAnnouncementRow(
+      await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes, ifVersion(updatedAt)),
+    ),
 };
 
 export const announcementKeys = {

@@ -121,7 +121,7 @@ export class S3FileStorage implements FileStoragePort {
    */
   signedDownloadUrl(key: string, ttlSeconds: number, options?: DownloadOptions): Promise<string> {
     const disposition = options?.disposition ?? 'attachment';
-    const fileName = sanitizeFileName(options?.fileName);
+    const fileName = dispositionFileName(options?.fileName);
 
     return this.call('sign', key, () =>
       getSignedUrl(
@@ -130,7 +130,7 @@ export class S3FileStorage implements FileStoragePort {
           Bucket: this.bucket,
           Key: key,
           ResponseContentDisposition:
-            fileName === null ? disposition : `${disposition}; filename="${fileName}"`,
+            fileName === null ? disposition : `${disposition}; ${fileName}`,
         }),
         { expiresIn: ttlSeconds },
       ),
@@ -224,16 +224,28 @@ function extensionOf(name: string): string {
 }
 
 /**
- * A filename safe to place inside a quoted header parameter.
+ * The filename parameters of the header, or null when there is no name.
  *
- * Quotes, backslashes, CR and LF are removed rather than escaped —
- * escaping is store-specific and this value has one job, which is to
- * suggest a name to a save dialog.
+ * Quotes, backslashes and control characters are removed rather than escaped —
+ * escaping is store-specific and this value has one job, which is to suggest a
+ * name to a save dialog.
+ *
+ * A header carries ASCII, so a name written in Arabic goes in `filename*`
+ * (RFC 6266), percent-encoded, beside a plain fallback that keeps the
+ * extension. An ASCII name needs only the plain form.
  */
-function sanitizeFileName(name: string | undefined): string | null {
+function dispositionFileName(name: string | undefined): string | null {
   if (name === undefined) return null;
 
-  const cleaned = name.replace(/[\r\n"\\]/g, '').trim().slice(0, 120);
+  // Cut by whole characters: half of a surrogate pair cannot be encoded.
+  const cleaned = [...name.replace(/[\p{Cc}\p{Cs}"\\]/gu, '').trim()].slice(0, 120).join('');
+  if (cleaned === '') return null;
+  if (/^[\x20-\x7e]+$/.test(cleaned)) return `filename="${cleaned}"`;
 
-  return cleaned === '' ? null : cleaned;
+  // `encodeURIComponent` leaves these four, which the header's grammar does not allow.
+  const encoded = encodeURIComponent(cleaned).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `filename="download${extensionOf(name.trim())}"; filename*=UTF-8''${encoded}`;
 }

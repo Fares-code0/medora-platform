@@ -116,7 +116,11 @@ export class AnalyticsService {
       throw notImplemented('Revenue reporting is not implemented yet.');
     }
 
-    const { from, to } = rangeFor(query.range, new Date());
+    const custom = customWindow(query);
+    const { from, to } =
+      query.range === 'custom' && custom !== undefined
+        ? resolveRange('custom', new Date(), custom).current
+        : rangeFor(query.range, new Date());
     const doctor = await this.scope.clinicalEmployment(principalOf(user));
 
     return {
@@ -141,11 +145,7 @@ export class AnalyticsService {
     query: Partial<AnalyticsQuery>,
   ): Promise<readonly InsightView[]> {
     const now = new Date();
-    const custom =
-      query.from === undefined || query.to === undefined
-        ? undefined
-        : { from: new Date(`${query.from}T00:00:00Z`), to: new Date(`${query.to}T00:00:00Z`) };
-    const { current, previous } = resolveRange(query.range ?? 'month', now, custom);
+    const { current, previous } = resolveRange(query.range ?? 'month', now, customWindow(query));
     const doctor = await this.scope.clinicalEmployment(principalOf(user));
 
     return this.insightService.build(user.id, doctor ?? EMPTY_SCOPE, current, previous, now);
@@ -177,6 +177,15 @@ export class AnalyticsService {
 
     return this.exports.toCsv(snapshot);
   }
+}
+
+/** The two picked dates, when both were sent. */
+function customWindow(
+  query: Pick<Partial<AnalyticsQuery>, 'from' | 'to'>,
+): { readonly from: Date; readonly to: Date } | undefined {
+  return query.from === undefined || query.to === undefined
+    ? undefined
+    : { from: new Date(`${query.from}T00:00:00Z`), to: new Date(`${query.to}T00:00:00Z`) };
 }
 
 /**

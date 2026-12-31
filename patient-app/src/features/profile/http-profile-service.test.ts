@@ -85,6 +85,17 @@ describe('a linked account', () => {
     expect(field(profile, 'bloodType')?.value).not.toBe('O_POSITIVE');
   });
 
+  it('accepts a blood type the clinic has not verified, and shows none (#79)', async () => {
+    stubFetch([
+      json(200, { data: { account: ACCOUNT, patient: { ...PATIENT, bloodType: null } } }),
+    ]);
+
+    const profile = await httpProfileService.get();
+
+    expect(field(profile, 'bloodType')?.value).toBeNull();
+    expect(field(profile, 'dateOfBirth')?.value).toBe('1994-03-11');
+  });
+
   it('calls /me/profile and takes the subject from the token', async () => {
     const { calls } = stubFetch([json(200, { data: { account: ACCOUNT, patient: PATIENT } })]);
 

@@ -79,13 +79,13 @@ describe('ResilientRateLimiter protected memory pool (M1)', () => {
     const limiter = new ResilientRateLimiter(down, new MemoryRateLimiter(2), undefined, new MemoryRateLimiter(2));
 
     expect((await limiter.hit('auth', 'ip-1', 60)).source).toBe('memory');
-    expect((await limiter.hit('patient_ai', 'ip-2', 60)).source).toBe('memory');
+    expect((await limiter.hit('auth', 'ip-2', 60)).source).toBe('memory');
     // The address pool is full of live counters: a new address cannot be counted.
     expect((await limiter.hit('auth', 'ip-3', 60)).source).toBe('unavailable');
 
     // Protected buckets have their own capacity.
     expect((await limiter.hit('patient_booking_create', 'u:1', 60)).source).toBe('memory');
-    expect((await limiter.hit('account_link', 'u:2', 60)).source).toBe('memory');
+    expect((await limiter.hit('patient_ai', 'u:2', 60)).source).toBe('memory');
     // And are only refused when their own store is full.
     expect((await limiter.hit('patient_booking_create', 'u:3', 60)).source).toBe('unavailable');
   });

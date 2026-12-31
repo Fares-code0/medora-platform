@@ -562,6 +562,7 @@ the replica that got a row back runs. Rules:
 | No late catch-up | A claim is refused for a slot older than one already claimed for that job. |
 | Crash detection | The owner renews `expires_at` every 10 s (TTL 30 s, database clock) and sets `finished_at` at the end. A crashed owner's lease stops blocking at most 30 s after its last renewal; the first slot after that runs. |
 | Missed slots | A slot nobody claimed (every scheduler down, or refused by the rules above) is **skipped, not caught up**. Every registered sweep selects its work by predicate, so the next run picks it up; for a daily job that is the next day. |
+| Lost lease | No renewal succeeded for a whole TTL (30 s), so another replica may start the next slot. The run ends as it does at a timeout (§3.2): `signal` aborts, further database statements are refused, no retry, and a dead letter `JobLeaseLostError job_lease_lost` if the database can be reached. An expired lease cannot be renewed. |
 | Database unreachable | The claim throws and the replica runs nothing (fail closed). |
 | Manual runs and replays | No slot, no lease; unchanged (per-process guard only). |
 
@@ -579,7 +580,8 @@ documentation, and what is unknown):
 | Missed interval (outage) | **Tested**: slots during a gap are skipped; a late fire for one is refused | **Tested**: one overdue occurrence runs on recovery (worker gap and broker SIGKILL); the rest are skipped |
 | Long run past its interval | **Tested**: lease renewed past 3 TTLs; the next slot is skipped on every replica (no overlap); the slot after runs once | Documented: different replicas can run consecutive occurrences concurrently; not tested |
 | Broker or database down at boot | Documented, not tested here: `PrismaService` connects eagerly at boot, so with the database down the API does not boot (unchanged). Database down later: claims throw and nothing runs | **Tested**: boot continues after 10 s; schedules register when Redis returns |
-| Handler timeout | Documented: `withTimeout` ends the handler's database access, not the handler (§3.2); the lease is marked finished when the run (with retries) settles, so a timed-out handler still running is not covered by the lease after that | Same; not tested |
+| Handler timeout | **Tested** (`job-runner.spec.ts`, `tenant-context.spec.ts`): the run ends at `timeoutMs`, `signal` aborts and further database statements are refused. Work outside the database can go on, and the lease no longer covers it | The same code runs the attempt |
+| Lease lost (renewals fail for a TTL) | **Tested**: the run is ended; the other replica starts the next slot only after that | Not applicable; see "Lock expiry" in §3.2 |
 
 **Retention.** `jobs.schedule-lease-retention-sweep` (hourly) deletes finished or expired leases
 whose slot is older than 7 days, in batches of 1000 (at most 100 per run). A live lease is never
@@ -611,11 +613,11 @@ FROM job_schedule_leases WHERE job_name = 'files.orphan-sweep' ORDER BY slot_sta
 ## 4. Rate limiting and the trusted proxy (#78)
 
 **Required in production: `RATE_LIMIT_ENABLED=true`, with `TRUST_PROXY` verified first.**
-Boot refuses without it only when an AI provider is configured (`AI_PROVIDER` and `AI_API_KEY`
-both set, #269). Otherwise the schema default is `false`, so a deployment that never sets it
-runs with the credential routes (login, OTP, registration, recovery) and both AI send routes
+Boot refuses without it only when an AI provider is named (`AI_PROVIDER` set, with or without a
+key, #269). Otherwise the schema default is `false`, so a deployment that never sets it
+runs with the credential routes (login, OTP, registration, recovery)
 **unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
-`patient_ai_thread`, `patient_directory_search`) are enforced regardless of the flag in `APP_ENV=production`. A production
+the four assistant buckets, `patient_directory_search`, `patient_message`) are enforced regardless of the flag in `APP_ENV=production`. A production
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.
 
@@ -627,9 +629,9 @@ deployment defect.
 | `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; **owner/Security decision pending** on partition versus refuse (#100). At most the smallest protected `*_MAX` (5 with the defaults, after #314), or boot fails. Unset in production logs a boot warning |
 | `METRICS_TOKEN` | A secret of 32+ characters | Without it `GET /api/v1/metrics` answers 404, so the rate-limit metrics cannot be scraped |
 
-Only `APP_ENV=production` forces the protected buckets on; in `staging` a flag left unset counts
-nothing, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
-accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Boot never refuses for a missing
+Only `APP_ENV=production` forces every protected bucket on; in `staging` a flag left unset counts
+only the four assistant buckets, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
+accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Apart from the AI provider rule above, boot never refuses for a missing
 flag, proxy setting or instance bound: the log warnings are the only signal.
 
 The operator procedure (required values, how to choose `TRUST_PROXY` from the topology, the two
@@ -685,7 +687,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     - the CA file is set and readable;
     - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
 
-    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none), and `NODE_ENV=production` alone does not count.
+    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none). `NODE_ENV=production` with no `APP_ENV` counts as production once there is a database URL (#398).
   - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
 
     ```bash
@@ -693,7 +695,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
 - **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
-  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The application refuses to start in that case (#398), and the Prisma CLI does not count it.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The Prisma CLI does the same, and the application refuses to start in that case (#398).
   - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
   - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
 

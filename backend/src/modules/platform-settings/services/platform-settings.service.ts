@@ -28,6 +28,8 @@
  * security policy.
  */
 
+import { isDeepStrictEqual } from 'node:util';
+
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
@@ -157,6 +159,10 @@ export class PlatformSettingsService {
     if (current.updatedAt.getTime() !== Date.parse(body.updatedAt)) {
       throw this.staleConflict(slice, current.value, parsed.data as Record<string, unknown>);
     }
+
+    // Nothing to change, so nothing is written: a new revision would refuse
+    // every other open editor for no reason (#389).
+    if (isDeepStrictEqual(current.value, parsed.data)) return this.read();
 
     const won = await this.settings.writeSliceIfUnchanged(
       slice,

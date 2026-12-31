@@ -20,6 +20,7 @@ import { PasswordService } from './password.service';
 import { PermissionService } from './permission.service';
 import { SessionService } from './session.service';
 import { StaffTwoFactorPolicy } from './staff-two-factor.policy';
+import { categoryOf } from '../../../shared/authz';
 import { runAsSystem } from '../../../shared/database';
 
 /**
@@ -75,7 +76,22 @@ export interface SessionUserPayload {
   readonly name: string;
   readonly email: string;
   readonly role: string;
+  /**
+   * The staff role a custom role derives from, else `null` (#134). It says
+   * which workspace to draw; it grants nothing.
+   */
+  readonly baseRole: string | null;
   readonly permissions: readonly string[];
+}
+
+/** `baseRole` as the server itself reads it: no valid base, no category, `null`. */
+export function sessionBaseRole(role: {
+  readonly code: string;
+  readonly baseRole: { readonly code: string } | null;
+}): string | null {
+  if (role.baseRole === null) return null;
+  const category = categoryOf(role.code, role.baseRole.code);
+  return category === role.code ? null : category;
 }
 
 export interface AuthenticatedPayload {
@@ -412,6 +428,7 @@ export class LoginService {
           name: user.displayName,
           email: user.email,
           role: user.role.code,
+          baseRole: sessionBaseRole(user.role),
           permissions,
         },
         accessToken,

@@ -84,6 +84,6 @@ export {
   type ScheduleLeaseOptions,
 } from './schedule-lease';
 export { DEAD_LETTER_ERROR_MAX_CHARS, classifyFailure, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
-export { JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
+export { JobLeaseLostError, JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
 export { InlineJobQueue } from './inline-job-queue';
 export { JobsKernelModule } from './jobs-kernel.module';

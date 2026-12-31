@@ -2,7 +2,11 @@
  * Synthetic hospital dataset for performance work (RM M32).
  *
  *   PERF_PASSWORD=… DATABASE_URL=postgresql://…/medora_perf_… \
- *     npx tsx perf/dataset/generate.ts --scale small|medium|large
+ *     npx tsx perf/dataset/generate.ts --scale small|medium|large [--hospitals N]
+ *
+ * `--hospitals` (default 1) spreads the same doctors and patients over N
+ * hospitals (#119). With 1 every count and its spread over the doctors is
+ * what it was before the option existed (`compare/fingerprint.sql`).
  *
  * ## It refuses every database that is not a disposable benchmark one
  *
@@ -210,6 +214,14 @@ function main(): Promise<void> {
   const scale = (process.argv[process.argv.indexOf('--scale') + 1] ?? 'small') as Scale;
   if (!(scale in SCALES)) throw new Error(`Unknown scale "${scale}" — small, medium or large`);
 
+  const hospitalsAt = process.argv.indexOf('--hospitals');
+  const hospitals = hospitalsAt === -1 ? 1 : Number(process.argv[hospitalsAt + 1]);
+  if (!Number.isInteger(hospitals) || hospitals < 1 || hospitals > SCALES[scale].doctors) {
+    throw new Error(
+      `--hospitals must be a whole number from 1 to the number of doctors (${String(SCALES[scale].doctors)})`,
+    );
+  }
+
   const url = process.env['DATABASE_URL'];
   if (url === undefined) throw new Error('DATABASE_URL is not set');
   const password = process.env['PERF_PASSWORD'];
@@ -224,10 +236,15 @@ function main(): Promise<void> {
   if (process.env['APP_ENV'] === 'production') throw new Error('Refusing APP_ENV=production');
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-  return generate(prisma, scale, password).finally(() => prisma.$disconnect());
+  return generate(prisma, scale, hospitals, password).finally(() => prisma.$disconnect());
 }
 
-async function generate(prisma: PrismaClient, scale: Scale, password: string): Promise<void> {
+async function generate(
+  prisma: PrismaClient,
+  scale: Scale,
+  hospitalCount: number,
+  password: string,
+): Promise<void> {
   const real = await prisma.user.count({
     where: { NOT: { email: { endsWith: `@${EMAIL_DOMAIN}` } } },
   });
@@ -352,30 +369,42 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   });
   log('platform admin', 1);
 
-  // ── Hospital and employments (multi-hospital model) ────────────────
+  // ── Hospitals and employments (multi-hospital model) ────────────────
   // A doctor reaches clinical routes only with clinical standing: verified,
   // actively practising, and an active employment at a hospital (owner
   // decision #18; L6). Without it every route the k6 suite reads answers
   // 403 `clinical_standing_required`. The data below is attributed to that
   // hospital, through each patient's Hospital Medical Record (DR-05), as the
   // application itself writes it.
-  const hospital = await prisma.hospital.create({
-    data: { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' },
-    select: { id: true },
-  });
+  // Doctor number i works at hospital i mod N, and only there.
+  const hospitals: { id: string }[] = [];
+  for (let i = 1; i <= hospitalCount; i += 1) {
+    hospitals.push(
+      await prisma.hospital.create({
+        data:
+          i === 1
+            ? { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' }
+            : { publicId: `hsp_perf_${String(i)}`, name: `Perf Synthetic Hospital ${String(i)}` },
+        select: { id: true },
+      }),
+    );
+  }
+  const hospitalOf = new Map(
+    doctors.map((doctor, index) => [doctor.id, (hospitals[index % hospitals.length] as { id: string }).id]),
+  );
   await prisma.doctor.updateMany({
     where: { id: { in: doctors.map((doctor) => doctor.id) } },
     data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
   });
   await prisma.doctorEmployment.createMany({
-    data: doctors.map((doctor) => ({ doctorId: doctor.id, hospitalId: hospital.id })),
+    data: doctors.map((doctor) => ({
+      doctorId: doctor.id,
+      hospitalId: hospitalOf.get(doctor.id) as string,
+    })),
   });
   const employmentOf = new Map(
     (
-      await prisma.doctorEmployment.findMany({
-        where: { hospitalId: hospital.id },
-        select: { id: true, doctorId: true },
-      })
+      await prisma.doctorEmployment.findMany({ select: { id: true, doctorId: true } })
     ).map((employment) => [employment.doctorId, employment.id]),
   );
 
@@ -426,51 +455,54 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
     orderBy: { publicId: 'asc' },
   });
   log('patients', patients.length);
-  for (let i = 0; i < patients.length; i += BATCH) {
-    await prisma.hospitalMedicalRecord.createMany({
-      data: patients
-        .slice(i, i + BATCH)
-        .map((patient) => ({ patientId: patient.id, hospitalId: hospital.id })),
-    });
-  }
-  const recordOf = new Map(
-    (
-      await prisma.hospitalMedicalRecord.findMany({
-        where: { hospitalId: hospital.id },
-        select: { id: true, patientId: true },
-      })
-    ).map((record) => [record.patientId, record.id]),
-  );
-  /** The hospital columns of a clinical row: the patient's record there, the doctor's employment. */
-  const at = (patientId: string, doctorId: string) => ({
-    hospitalId: hospital.id,
-    hospitalMedicalRecordId: recordOf.get(patientId) as string,
-    doctorEmploymentId: employmentOf.get(doctorId) as string,
-  });
-
   // A patient's primary doctor is skewed: a few doctors carry large lists.
   const primaryOf = patients.map(
     () => doctors[skewed(doctors.length)] as { id: string; userId: string },
   );
-  const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = [];
+  const care: { patientId: string; doctorId: string; role?: string }[] = [];
   patients.forEach((patient, index) => {
     const primary = primaryOf[index] as { id: string };
-    assignments.push({
-      patientId: patient.id,
-      doctorId: primary.id,
-      role: 'primary',
-      ...at(patient.id, primary.id),
-    });
+    care.push({ patientId: patient.id, doctorId: primary.id, role: 'primary' });
     if (random() < 0.15) {
       const other = pick(doctors);
-      if (other.id !== primary.id)
-        assignments.push({
-          patientId: patient.id,
-          doctorId: other.id,
-          ...at(patient.id, other.id),
-        });
+      if (other.id !== primary.id) care.push({ patientId: patient.id, doctorId: other.id });
     }
   });
+  // One record per patient and hospital. A second doctor at another hospital
+  // gives the patient a second record, which is what the hospital policies
+  // have to keep apart.
+  const recordKey = (patientId: string, hospitalId: string) => `${patientId}|${hospitalId}`;
+  const records = new Map(
+    care.map(({ patientId, doctorId }) => {
+      const hospitalId = hospitalOf.get(doctorId) as string;
+      return [recordKey(patientId, hospitalId), { patientId, hospitalId }];
+    }),
+  );
+  const hospitalRecords = [...records.values()];
+  for (let i = 0; i < hospitalRecords.length; i += BATCH) {
+    await prisma.hospitalMedicalRecord.createMany({ data: hospitalRecords.slice(i, i + BATCH) });
+  }
+  log('hospital records', hospitalRecords.length);
+  const recordOf = new Map(
+    (
+      await prisma.hospitalMedicalRecord.findMany({
+        select: { id: true, patientId: true, hospitalId: true },
+      })
+    ).map((record) => [recordKey(record.patientId, record.hospitalId), record.id]),
+  );
+  /** The hospital columns of a clinical row: the patient's record there, the doctor's employment. */
+  const at = (patientId: string, doctorId: string) => {
+    const hospitalId = hospitalOf.get(doctorId) as string;
+    return {
+      hospitalId,
+      hospitalMedicalRecordId: recordOf.get(recordKey(patientId, hospitalId)) as string,
+      doctorEmploymentId: employmentOf.get(doctorId) as string,
+    };
+  };
+  const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = care.map((row) => ({
+    ...row,
+    ...at(row.patientId, row.doctorId),
+  }));
   for (let i = 0; i < assignments.length; i += BATCH) {
     await prisma.patientDoctorAssignment.createMany({ data: assignments.slice(i, i + BATCH) });
   }

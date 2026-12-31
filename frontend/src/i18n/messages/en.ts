@@ -51,6 +51,23 @@ export const en = {
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',
+  'login.twoFactor.required':
+    'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
+  'login.twoFactor.notNeeded':
+    'Two-factor authentication does not need to be set up here. Sign in with your password.',
+  'login.twoFactor.expired':
+    'This setup is no longer valid. Enter your password and sign in to start again.',
+  'login.twoFactor.unconfirmed':
+    'The server did not confirm this code. Try again, or sign in to check whether two-factor authentication is on.',
+  'login.twoFactor.done':
+    'Sign in with your password and the code from your authenticator app.',
+  'twoFactorDeadline.title': {
+    one: '{count} day left to set up two-factor authentication',
+    other: '{count} days left to set up two-factor authentication',
+  },
+  'twoFactorDeadline.body':
+    'From {date} you cannot sign in until it is set up. You need an authenticator app.',
+  'twoFactorDeadline.action': 'Set it up now',
   'login.error.rateLimited': 'Too many sign-in attempts. Wait a few minutes, then try again.',
   'login.error.unsupportedRole':
     "This account's role has no workspace in the Medora web app yet. Ask your administrator to assign a supported role.",
@@ -150,6 +167,9 @@ export const en = {
   'otp.recovery.error.generic': 'We could not verify the recovery code. Please try again.',
 
   // Lock screen
+  'lock.soon.title': 'This session is about to lock',
+  'lock.soon.body':
+    'You have not used Medora for almost an hour. Press a key or click to keep working.',
   'lock.title': 'Session locked',
   'lock.subtitle': 'Enter your password to continue where you left off.',
   'lock.unlock': 'Unlock',
@@ -1954,7 +1974,7 @@ export const en = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'Where Medora reaches you. Changes apply immediately.',
-  'settings.notifications.quietHours.enableHint': 'Critical patient and security alerts always come through.',
+  'settings.notifications.quietHours.enableHint': 'Quiet hours never hold back a critical alert.',
   'settings.notifications.categories.title': 'Alert categories',
   'settings.notifications.categories.description': 'Choose which kinds of alerts you receive.',
   'settings.notifications.securityAlwaysOn': 'Always on for account safety.',
@@ -2356,6 +2376,12 @@ export const en = {
   'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',
   'admin.refusal.loadForbidden': 'Your account does not hold the permission this section needs.',
   'admin.refusal.refused': 'The platform refused that change. Nothing was altered.',
+  'admin.refusal.stale':
+    'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+  'admin.stale.title': 'This was changed after you opened it',
+  'admin.stale.body':
+    'Your changes were not saved. This form now shows the latest version with your changes added. Check it, then save again.',
+  'admin.stale.savedValue': '“{field}” was changed in both places. The saved value is now:',
   'errorPage.forbidden.title': "You don't have access to this page",
   'errorPage.forbidden.description':
     "Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator.",
@@ -3448,6 +3474,8 @@ export const en = {
     other: '{count} documented',
   },
   'patients.overview.noChronic': 'No documented chronic conditions.',
+  'patients.overview.chronicUnavailable':
+    'Chronic conditions could not be loaded for this chart. This does not mean there are none.',
   'patients.overview.recentVisits': 'Recent visits',
   'patients.overview.recentVisitsHint': 'Latest completed appointments',
   'patients.overview.noVisits': 'No completed visits yet.',
@@ -5808,6 +5836,7 @@ export const en = {
   'adminx.roles.error.codeShort': 'Use at least 2 characters',
   'adminx.roles.error.codeLong': 'Keep it under 30 characters',
   'adminx.roles.error.codePattern': 'Letters, digits, underscore and hyphen; start with a letter',
+  'adminx.roles.error.codeReserved': 'This code is reserved; choose another',
   'adminx.roles.error.codeTaken': 'A role with the code "{code}" already exists',
   'adminx.roles.error.labelShort': 'Name the role',
   'adminx.roles.error.labelLong': 'Keep it under 60 characters',
@@ -5967,6 +5996,11 @@ export const en = {
   'adminx.capability.patients.revealIdentity': 'Reveal patient identity',
   'adminx.capability.patients.revealIdentity.description':
     'Unmask a patient name or MRN. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full': 'Reveal full insurance number',
+  'adminx.capability.patients.insurance.view_full.description':
+    'See a patient’s full insurance number. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full.lock':
+    'This role has not been approved for the full insurance number.',
   'adminx.capability.records.view': 'View medical records',
   'adminx.capability.records.view.description':
     'Open record bodies, diagnoses, and attached clinical documents.',
@@ -6704,7 +6738,7 @@ export const en = {
   'admin.rooms.department.unlinkedHelp':
     'A department must be linked to a catalogue department before it can have rooms. Link it on the Departments page.',
   'admin.rooms.department.noneYet':
-    'This hospital has no active departments yet. Add one on the Departments page first.',
+    'This hospital has no active departments yet. Activate one on the Departments page first, or add it there if it is not listed.',
   'admin.rooms.platformReadOnly': 'Read-only. Rooms belong to a hospital, and only that hospital’s administrator can change them. Rooms do not show their hospital; filter by hospital to see one hospital’s rooms.',
   'admin.rooms.new': 'Add room',
   'admin.rooms.search.placeholder': 'Search rooms…',

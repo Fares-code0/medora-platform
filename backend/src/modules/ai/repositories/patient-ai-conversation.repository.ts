@@ -22,6 +22,7 @@ import type { AiChatRole, AiMessageStatus, Prisma } from '../../../generated/pri
 import { PrismaService } from '../../../shared/database';
 
 import { messageCounts, withLoadedCount } from './ai-message-counts';
+import { turnsForModel } from './ai-turns';
 
 export type PatientAiMode = 'general' | 'personal' | 'unified';
 
@@ -372,8 +373,7 @@ export class PatientAiConversationRepository {
    * The newest `limit` turns, oldest first, as the provider should see them:
    * only turns that were answered. An assistant row that is not `COMPLETE`
    * (or is empty) is dropped, and so is the USER question it was meant to
-   * answer — dropping only the answer would leave an orphaned question the
-   * retry then repeats. `excludeMessageId` is the in-flight placeholder of the
+   * answer (`turnsForModel`). `excludeMessageId` is the in-flight placeholder of the
    * current turn: it is left out, and the current question (now without a
    * following answer) is kept. Escalation turns are included as said.
    */
@@ -391,14 +391,8 @@ export class PatientAiConversationRepository {
       orderBy: [{ createdAt: 'desc' }, { role: 'desc' }],
       take: limit,
     });
-    const ordered = [...rows].reverse();
 
-    return ordered.filter((row, index) => {
-      if (row.role === 'ASSISTANT') return isAnswered(row);
-      const next = ordered[index + 1];
-
-      return next === undefined || next.role !== 'ASSISTANT' || isAnswered(next);
-    });
+    return turnsForModel([...rows].reverse(), isAnswered);
   }
 }
 

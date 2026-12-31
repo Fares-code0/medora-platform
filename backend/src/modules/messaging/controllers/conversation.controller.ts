@@ -70,7 +70,7 @@ export class ConversationController {
     @CurrentUser() user: AuthenticatedUser,
     @Query(zodQuery(conversationQuerySchema)) query: ConversationQuery,
   ): Promise<PaginatedConversations> {
-    return this.conversations.list(user.id, query);
+    return this.conversations.list(user, query);
   }
 
   @Post()
@@ -91,7 +91,7 @@ export class ConversationController {
     @Param('conversationId') conversationId: string,
     @Query(zodQuery(threadQuerySchema)) query: ThreadQuery,
   ): Promise<{ items: readonly MessageView[]; nextCursor: string | null }> {
-    return this.messages.thread(user.id, conversationId, query);
+    return this.messages.thread(user, conversationId, query);
   }
 
   @Post(':conversationId/messages')
@@ -102,7 +102,7 @@ export class ConversationController {
     @Param('conversationId') conversationId: string,
     @Body(zodBody(sendMessageSchema)) body: SendMessageBody,
   ): Promise<MessageView> {
-    return this.messages.send(user.id, conversationId, body);
+    return this.messages.send(user, conversationId, body);
   }
 
   @Patch(':conversationId/messages/:messageId')
@@ -112,7 +112,7 @@ export class ConversationController {
     @Param('messageId') messageId: string,
     @Body(zodBody(editMessageSchema)) body: EditMessageBody,
   ): Promise<MessageView> {
-    return this.messages.edit(user.id, conversationId, messageId, body);
+    return this.messages.edit(user, conversationId, messageId, body);
   }
 
   /**
@@ -127,7 +127,7 @@ export class ConversationController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId') conversationId: string,
   ): Promise<never> {
-    return this.messages.refuseDelete(user.id, conversationId);
+    return this.messages.refuseDelete(user, conversationId);
   }
 
   @Post(':conversationId/read')
@@ -137,7 +137,7 @@ export class ConversationController {
     @Param('conversationId') conversationId: string,
     @Body(zodBody(markReadSchema)) body: MarkReadBody,
   ): Promise<{ receipted: number }> {
-    return this.messages.markRead(user.id, conversationId, body.messageId);
+    return this.messages.markRead(user, conversationId, body.messageId);
   }
 
   @Patch(':conversationId')
@@ -147,6 +147,6 @@ export class ConversationController {
     @Param('conversationId') conversationId: string,
     @Body(zodBody(patchConversationSchema)) body: PatchConversationBody,
   ): Promise<void> {
-    return this.conversations.patch(user.id, conversationId, body);
+    return this.conversations.patch(user, conversationId, body);
   }
 }

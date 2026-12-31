@@ -27,6 +27,7 @@ import {
 } from './support/auth-app';
 import { createGate, scheduleLockWaiters, waitUntil } from './support/barrier';
 import { FUTURE_MONDAY } from './support/future-dates';
+import { nextCode } from './support/totp';
 
 /**
  * BE-1 — booking is atomic per doctor.
@@ -780,7 +781,7 @@ async function seedAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

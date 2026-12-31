@@ -344,7 +344,8 @@ export interface HospitalsService {
   readonly writable: boolean;
   list(query: HospitalListQuery): Promise<HospitalPage>;
   get(hospitalId: string): Promise<Hospital>;
-  create(body: HospitalChanges): Promise<Hospital>;
+  /** `idempotencyKey`: one per form entry (`createEntryKeys`), so a repeat adds nothing. */
+  create(body: HospitalChanges, idempotencyKey: string): Promise<Hospital>;
   update(hospitalId: string, changes: HospitalChanges): Promise<Hospital>;
   changeStatus(hospitalId: string, status: HospitalStatus, reason: string): Promise<Hospital>;
   listAdmins(
@@ -369,7 +370,8 @@ export const httpHospitalsService: HospitalsService = {
   },
   get: async (hospitalId) =>
     toHospital(readData(await apiClient.get(hospitalPath(hospitalId)), 'hospital')),
-  create: async (body) => toHospital(readData(await apiClient.post('/hospitals', body), 'hospital')),
+  create: async (body, idempotencyKey) =>
+    toHospital(readData(await apiClient.post('/hospitals', body, { idempotencyKey }), 'hospital')),
   update: async (hospitalId, changes) =>
     toHospital(readData(await apiClient.patch(hospitalPath(hospitalId), changes), 'hospital')),
   changeStatus: async (hospitalId, status, reason) =>

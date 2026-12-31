@@ -183,6 +183,27 @@ describe('ApiClient', () => {
     expect(headerOf(lastRequest().init, 'Idempotency-Key')).toBe('intent-1');
   });
 
+  it('sends If-Match only when the caller gives a version (ADR-055)', async () => {
+    const client = new ApiClient(BASE);
+    fetchMock.mockImplementation(alwaysJson({}));
+
+    await client.patch('/policies/p1', { title: 'A' });
+    expect(headerOf(lastRequest().init, 'If-Match')).toBeUndefined();
+
+    await client.patch('/policies/p1', { title: 'A' }, { ifMatch: 'W/"1"' });
+    expect(headerOf(lastRequest().init, 'If-Match')).toBe('W/"1"');
+  });
+
+  it('reads a failed precondition as a conflict, not as a server fault', async () => {
+    const client = new ApiClient(BASE);
+    fetchMock.mockImplementation(alwaysJson({ code: 'precondition_failed' }, { status: 412 }));
+
+    await expect(client.patch('/policies/p1', {})).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'precondition_failed',
+    });
+  });
+
   it('keeps the Idempotency-Key on the replay after a refresh, so a retried write cannot run twice', async () => {
     fetchMock
       .mockImplementationOnce(alwaysJson({ code: 'unauthorized' }, { status: 401 }))

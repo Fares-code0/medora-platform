@@ -22,6 +22,7 @@ const OVERSIGHT_SELECT = {
   id: true,
   kind: true,
   topic: true,
+  withPatient: true,
   readOnly: true,
   lastActivityAt: true,
   createdAt: true,
@@ -65,15 +66,18 @@ export class OversightRepository {
   async listConversations(
     page: number,
     pageSize: number,
+    withCareThreads: boolean,
   ): Promise<{ rows: readonly OversightRow[]; totalItems: number }> {
+    const where = withCareThreads ? {} : { withPatient: false };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.conversation.findMany({
+        where,
         select: OVERSIGHT_SELECT,
         orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      this.prisma.db.conversation.count(),
+      this.prisma.db.conversation.count({ where }),
     ]);
 
     return { rows, totalItems };

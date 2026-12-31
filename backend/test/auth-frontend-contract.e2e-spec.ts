@@ -239,13 +239,16 @@ describe('the frontend conversation', () => {
     // `frontend/src/types/auth/index.ts` — "the authenticated user as
     // exposed by the AuthProvider — nothing more". An extra field here is
     // a PHI-adjacent leak waiting to be rendered.
+    // `baseRole` is a role code, null for a system role (#134).
     expect(Object.keys(login.data.user).sort()).toEqual([
+      'baseRole',
       'email',
       'id',
       'name',
       'permissions',
       'role',
     ]);
+    expect(login.data.user).toMatchObject({ role: 'doctor', baseRole: null });
   });
 
   it('echoes the correlation id as the error ref (API §0.1)', async () => {

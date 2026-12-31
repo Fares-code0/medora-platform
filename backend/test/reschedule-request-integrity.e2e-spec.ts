@@ -28,6 +28,7 @@ import {
 } from './support/patient-fixture';
 import { retireOpenAppointments } from './support/open-appointments';
 import { body as mailBody } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 
 /**
  * Reschedule-request integrity and booking guards (#71, #72, #74, #76, #81).
@@ -205,7 +206,7 @@ async function seedAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

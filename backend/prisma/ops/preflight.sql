@@ -327,6 +327,30 @@ BEGIN
     v_fail := v_fail || ('INVALID index(es) (failed concurrent build): ' || v_list);
   END IF;
 
+  -- ── 8c. Collation version ───────────────────────────────────────────────
+  -- Text indexes sorted by another version of the C library or ICU miss rows and
+  -- accept duplicates (runbook §11.1). Both versions are NULL where the library
+  -- reports none (musl), and this check then says nothing.
+  SELECT string_agg(format('%s recorded %s, in use %s', what, coalesce(recorded, 'none'), coalesce(actual, 'none')), '; ' ORDER BY what)
+    INTO v_list
+    FROM (SELECT 'database ' || datname AS what, datcollversion AS recorded,
+                 pg_catalog.pg_database_collation_actual_version(oid) AS actual
+            FROM pg_catalog.pg_database WHERE datname = current_database()
+          UNION ALL
+          SELECT DISTINCT 'collation ' || c.oid::regcollation::text, c.collversion, pg_catalog.pg_collation_actual_version(c.oid)
+            FROM pg_catalog.pg_collation c JOIN pg_catalog.pg_attribute a ON a.attcollation = c.oid
+            JOIN pg_catalog.pg_class t ON t.oid = a.attrelid
+           WHERE t.relnamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('public', 'app_rls', 'app_rls_private'))
+             -- `default` is the database's own collation, checked above.
+             AND c.collprovider <> 'd') v
+   WHERE recorded IS DISTINCT FROM actual;
+  IF v_list IS NOT NULL THEN
+    v_fail := v_fail || ('collation version changed: text indexes may be wrong, REINDEX first (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_list);
+  ELSE
+    RAISE NOTICE 'INFO collation version: %', coalesce(pg_catalog.pg_database_collation_actual_version(
+      (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())), 'not reported by the C library');
+  END IF;
+
   -- ── 9. Signed tenant context key (WS-A, 2026120519xxxx) ─────────────────
   IF to_regclass('app_rls_private.context_key') IS NULL THEN
     RAISE NOTICE 'SKIP signed tenant context not installed (app_rls_private.context_key absent)';

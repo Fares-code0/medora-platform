@@ -1,14 +1,6 @@
 /**
  * Conversations — API §9.1, §9.2, §9.7.
  *
- * ## `sent` is the one folder the database cannot answer alone
- *
- * `messaging/model/selectors.ts` defines it as "the **last** message is
- * mine". A participant predicate can narrow to threads the caller has
- * written in, but "last" is a property of the page that was read, so the
- * final filter is applied here — over the thread rows already loaded,
- * never by loading more than the page.
- *
  * ## A thread the caller is not in is a 404, not a 403
  *
  * A 403 confirms the thread exists. Messaging threads are between named
@@ -33,6 +25,7 @@ import {
   ConversationRepository,
   type MembershipRow,
   type ParticipantRow,
+  type Viewer,
   STAFF_ROLE_CODES,
 } from '../repositories/conversation.repository';
 
@@ -52,22 +45,16 @@ export class ConversationService {
     private readonly admins: AdminScopeService,
   ) {}
 
-  async list(userId: string, query: ConversationQuery): Promise<PaginatedConversations> {
-    const { rows, totalItems } = await this.conversations.list(userId, query);
-
-    const items = rows
-      .filter((row) => (query.folder === 'sent' ? lastAuthorIs(row, userId) : true))
-      .map((row) => toView(row));
+  async list(user: AuthenticatedUser, query: ConversationQuery): Promise<PaginatedConversations> {
+    const userId = user.id;
+    const { rows, totalItems } = await this.conversations.list(await this.viewerOf(user), query);
 
     return {
-      items,
+      items: rows.map((row) => toView(row, userId)),
       page: query.page,
       pageSize: query.pageSize,
-      // `sent`'s final predicate is applied after the page is read, so
-      // the total is the narrowed one for that folder. Reporting the
-      // pre-filter count would promise pages that render empty.
-      totalItems: query.folder === 'sent' ? items.length : totalItems,
-      totalPages: Math.ceil((query.folder === 'sent' ? items.length : totalItems) / query.pageSize),
+      totalItems,
+      totalPages: Math.ceil(totalItems / query.pageSize),
     };
   }
 
@@ -143,9 +130,14 @@ export class ConversationService {
     return null;
   }
 
+  /** Only a doctor can be in a care thread, so only a doctor needs the hospital read. */
+  async viewerOf(user: AuthenticatedUser): Promise<Viewer> {
+    return { userId: user.id, careHospitalId: await this.scope.clinicalHospitalOf(principalOf(user)) };
+  }
+
   /** The membership row, or 404 — every thread route starts here. */
-  async requireMembership(userId: string, conversationId: string): Promise<MembershipRow> {
-    const membership = await this.conversations.membership(userId, conversationId);
+  async requireMembership(user: AuthenticatedUser, conversationId: string): Promise<MembershipRow> {
+    const membership = await this.conversations.membership(await this.viewerOf(user), conversationId);
 
     if (membership === null) throw AppException.notFound('Conversation not found');
 
@@ -153,11 +145,12 @@ export class ConversationService {
   }
 
   async patch(
-    userId: string,
+    user: AuthenticatedUser,
     conversationId: string,
     body: PatchConversationBody,
   ): Promise<void> {
-    await this.requireMembership(userId, conversationId);
+    const userId = user.id;
+    await this.requireMembership(user, conversationId);
 
     // Spread rather than passed through: `exactOptionalPropertyTypes`
     // makes an explicitly-undefined field a different thing from an
@@ -183,11 +176,7 @@ function participantsNotFound(): AppException {
   );
 }
 
-function lastAuthorIs(row: ParticipantRow, userId: string): boolean {
-  return row.conversation.messages[0]?.authorId === userId;
-}
-
-function toView(row: ParticipantRow): ConversationView {
+function toView(row: ParticipantRow, userId: string): ConversationView {
   const conversation = row.conversation;
   const last = conversation.messages[0];
 
@@ -196,7 +185,12 @@ function toView(row: ParticipantRow): ConversationView {
     kind: CONVERSATION_KIND_TO_WIRE[conversation.kind],
     topic: conversation.topic,
     participantIds: conversation.participants.map((participant) => participant.userId),
+    participants: conversation.participants.map((participant) => ({
+      userId: participant.userId,
+      self: participant.userId === userId,
+    })),
     patientId: conversation.patientId,
+    withPatient: conversation.withPatient,
     readOnly: conversation.readOnly,
     lastActivityAt: conversation.lastActivityAt.toISOString(),
     unreadCount: row.unreadCount,
@@ -211,6 +205,7 @@ function toView(row: ParticipantRow): ConversationView {
         : {
             id: last.id,
             authorId: last.authorId,
+            mine: last.authorId === userId,
             body: last.body,
             sentAt: last.sentAt.toISOString(),
           },

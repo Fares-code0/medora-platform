@@ -387,6 +387,11 @@ describe('M21.2 — insights', () => {
     expect(insights.find((i) => i.kind === 'revenue')?.detail).toContain('not enabled');
   });
 
+  it('refuses a custom range without its dates, with 422 rather than 500', async () => {
+    const response = await get(busyToken, `${INSIGHTS}?range=custom`).expect(422);
+    expect(errorBody(response).fieldErrors).toHaveProperty(['from']);
+  });
+
   it('is scoped to the caller', async () => {
     const insights = dataOf<{ kind: string; detail: string }[]>(
       await get(idleToken, INSIGHTS).expect(200),

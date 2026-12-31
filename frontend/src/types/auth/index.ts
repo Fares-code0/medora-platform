@@ -26,6 +26,7 @@ export type Permission =
   // Clinical data
   | 'patients.view'
   | 'patients.revealIdentity'
+  | 'patients.insurance.view_full'
   | 'records.view'
   | 'records.edit'
   | 'prescriptions.create'
@@ -116,3 +117,6 @@ export type {
   InvitationEnrolment,
   InvitationService,
 } from './invitation-service';
+
+/** Two-factor enrolment for a sign-in refused for want of it (#404). */
+export type { SignInEnrolment, SignInEnrolmentService } from './sign-in-enrolment-service';

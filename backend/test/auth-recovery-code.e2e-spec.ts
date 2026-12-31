@@ -12,6 +12,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { body as mailBody, header } from './support/smtp-sink';
+import { forgetUsedCode, nextCode } from './support/totp';
 
 /**
  * Recovery codes: redemption, the remaining count, and re-enrollment
@@ -81,6 +82,8 @@ async function enrol(email: string): Promise<{
     .post(ENABLE)
     .set('Authorization', `Bearer ${accessToken}`)
     .send({ code: currentCode(enrolment.secret) });
+  // The code just used would be refused at the sign-ins these tests are about (#413).
+  await forgetUsedCode(harness, email);
 
   return { secret: enrolment.secret, codes: enrolment.recoveryCodes, accessToken };
 }
@@ -99,7 +102,7 @@ function redeem(otpToken: string, recoveryCode: string) {
 async function signInWithTotp(email: string, secret: string) {
   return request(harness.server)
     .post(OTP_VERIFY)
-    .send({ otpToken: await challengeFor(email), code: currentCode(secret) });
+    .send({ otpToken: await challengeFor(email), code: nextCode(secret) });
 }
 
 function bearer(token: string): Record<string, string> {

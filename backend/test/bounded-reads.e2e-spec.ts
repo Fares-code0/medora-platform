@@ -494,7 +494,18 @@ describe('critical alerts', () => {
     expect(crossed.alerts.map((alert) => alert.id)).toEqual(labIds(['zz']));
   });
 
-  it.each(['pageSize=0', 'pageSize=101', 'pageSize=x', 'cursor=', 'cursor=garbage', 'cursor=lab%7Cx%7Cy'])(
+  it.each([
+    'pageSize=0',
+    'pageSize=101',
+    'pageSize=x',
+    'cursor=',
+    'cursor=garbage',
+    'cursor=lab%7Cx%7Cy',
+    // Instants `Date` reads and the database does not.
+    'cursor=lab%7C-000001-01-01T00%3A00%3A00.000Z%7CL',
+    'cursor=apt%7C0000-01-01T00%3A00%3A00.000Z%7CA',
+    'cursor=lab%7C%2B010000-01-01T00%3A00%3A00.000Z%7CL',
+  ])(
     'refuses %s rather than answering a different page',
     async (query) => {
       expect((await get(`${ALERTS}?${query}`)).status).toBe(REFUSED);

@@ -127,23 +127,32 @@ export class DirectoryService {
   }
 
   async createDepartment(body: DepartmentBody) {
+    await this.requireHeadStaff(body.headStaffId);
+
     return toDepartmentView(
-      await this.directory.createDepartment({
-        name: body.name,
-        ...(body.description === undefined ? {} : { description: body.description }),
-        status: ACTIVE_STATUS_FROM_WIRE[body.status]!,
-        ...(body.headStaffId === null ? {} : { headStaffId: body.headStaffId }),
-      }),
+      await uniqueOr409(DEPARTMENT_NAME_TAKEN, () =>
+        this.directory.createDepartment({
+          name: body.name,
+          ...(body.description === undefined ? {} : { description: body.description }),
+          status: ACTIVE_STATUS_FROM_WIRE[body.status]!,
+          ...(body.headStaffId === null ? {} : { headStaffId: body.headStaffId }),
+        }),
+      ),
     );
   }
 
   async updateDepartment(id: string, body: DepartmentPatchBody) {
-    const row = await this.directory.updateDepartment(id, {
+    await this.requireHeadStaff(body.headStaffId);
+
+    const data = {
       ...(body.name === undefined ? {} : { name: body.name }),
       ...(body.description === undefined ? {} : { description: body.description }),
       ...(body.status === undefined ? {} : { status: ACTIVE_STATUS_FROM_WIRE[body.status]! }),
       ...(body.headStaffId === undefined ? {} : { headStaffId: body.headStaffId }),
-    });
+    };
+    const row = await uniqueOr409(DEPARTMENT_NAME_TAKEN, () =>
+      this.directory.updateDepartment(id, data),
+    );
 
     if (row === null) throw AppException.notFound('Department not found');
 
@@ -293,20 +302,22 @@ export class DirectoryService {
 
   async updateResource(actor: AuthenticatedUser, id: string, body: ResourcePatchBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    const existing = await this.directory.resourceById(id, hospitalId);
 
-    if (existing === null) throw AppException.notFound('Resource not found');
+    // The counts are completed from the row as it is locked, not from an
+    // earlier read: a rename must not write back a quantity that someone
+    // else changed meanwhile.
+    const row = await this.directory.updateResource(id, hospitalId, (current) => {
+      const quantity = body.quantity ?? current.quantity;
+      const reorderLevel = body.reorderLevel ?? current.reorderLevel;
 
-    const quantity = body.quantity ?? existing.quantity;
-    const reorderLevel = body.reorderLevel ?? existing.reorderLevel;
-
-    const row = await this.directory.updateResource(id, hospitalId, {
-      ...(body.name === undefined ? {} : { name: body.name }),
-      ...(body.category === undefined ? {} : { category: body.category }),
-      ...(body.location === undefined ? {} : { location: body.location }),
-      quantity,
-      reorderLevel,
-      status: storedStatus(quantity, reorderLevel),
+      return {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.category === undefined ? {} : { category: body.category }),
+        ...(body.location === undefined ? {} : { location: body.location }),
+        quantity,
+        reorderLevel,
+        status: storedStatus(quantity, reorderLevel),
+      };
     });
 
     if (row === null) throw AppException.notFound('Resource not found');
@@ -375,6 +386,14 @@ export class DirectoryService {
     return { departmentId: catalogue.id, hospitalDepartmentId: department.id };
   }
 
+  /** `undefined` leaves the head as it is and `null` clears it; an id must be a live staff member. */
+  private async requireHeadStaff(id: string | null | undefined): Promise<void> {
+    if (id === undefined || id === null) return;
+    if ((await this.directory.staffById(id)) === null) {
+      throw AppException.validation({ headStaffId: ['No such staff member'] });
+    }
+  }
+
   private async requireDepartment(id: string, tx?: RoomTx): Promise<void> {
     if ((await this.directory.departmentExists(id, tx)) === 0) {
       throw AppException.validation(
@@ -411,12 +430,18 @@ async function staffEmailConflict<T>(write: () => Promise<T>): Promise<T> {
  * is free.
  */
 async function roomNameConflict<T>(write: () => Promise<T>): Promise<T> {
+  return uniqueOr409('A room with that name already exists at this hospital', write);
+}
+
+/** A removed department still holds its name, so it conflicts too. */
+const DEPARTMENT_NAME_TAKEN = 'A department with that name already exists';
+
+/** The write, with a unique-index violation answered as a 409 that says `message`. */
+async function uniqueOr409<T>(message: string, write: () => Promise<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      throw AppException.conflict('A room with that name already exists at this hospital');
-    }
+    if (isUniqueViolation(error)) throw AppException.conflict(message);
     throw error;
   }
 }

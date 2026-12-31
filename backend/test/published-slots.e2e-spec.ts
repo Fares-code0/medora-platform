@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
 import {
@@ -22,6 +22,7 @@ import { AppException } from '../src/common/errors/app.exception';
 import { addCivilDays, startOfCivilDate } from '../src/modules/appointments/services/civil-day';
 import { civilDate } from '../src/modules/appointments/services/clinic-calendar';
 import { translatePublishError } from '../src/modules/appointments/services/published-slot.service';
+import { TransactionalAuditWriter } from '../src/shared/audit';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 /**
@@ -608,3 +609,126 @@ describe('DELETE /me/published-slots/:id', () => {
   });
 });
 
+describe('GET /me/published-slots?status= (#72)', () => {
+  it('returns exactly the slots shown with that status, and counts only those', async () => {
+    const [free, booked, gone] = await Promise.all(
+      ['09:00', '10:00', '11:00'].map((time) => publishOne(doctor, futureAt(45, time))),
+    );
+    expect((await bookSlot(patient, { slotId: booked!, reason: 'Check-up' })).status).toBe(201);
+    expect((await withdraw(doctor, gone!)).status).toBe(200);
+    const past = await harness.prisma.publishedSlot.create({
+      data: {
+        hospitalId: doctor.hospitalId,
+        doctorEmploymentId: (
+          await harness.prisma.publishedSlot.findUniqueOrThrow({ where: { id: free! } })
+        ).doctorEmploymentId,
+        startsAt: new Date(Date.now() - 3 * 86_400_000),
+        durationMinutes: 30,
+      },
+      select: { id: true },
+    });
+
+    const expected = { published: free, booked, withdrawn: gone, past: past.id };
+    const all = Object.values(expected);
+    for (const [status, id] of Object.entries(expected)) {
+      const page = dataOf<{ items: SlotView[]; totalItems: number }>(
+        await list(doctor, `${PUBLISHED_SLOTS}?status=${status}&pageSize=100`),
+      );
+      expect(page.items.map((item) => item.id).filter((item) => all.includes(item)), status).toEqual([id]);
+      expect(new Set(page.items.map((item) => item.status)), status).toEqual(new Set([status]));
+      expect(page.totalItems, status).toBe(page.items.length);
+    }
+
+    // The window still applies beside the status.
+    const window = `from=${futureAt(45, '00:00')}&to=${futureAt(46, '00:00')}`;
+    expect(
+      dataOf<{ items: SlotView[] }>(await list(doctor, `${PUBLISHED_SLOTS}?status=past&${window}`)).items,
+    ).toEqual([]);
+  });
+
+  it('refuses an unknown status (422)', async () => {
+    expect((await list(doctor, `${PUBLISHED_SLOTS}?status=open`)).status).toBe(422);
+  });
+});
+
+describe('a doctor of another hospital (#72)', () => {
+  it('cannot see or withdraw this hospital’s slot, and publishes only at their own', async () => {
+    expect(other.hospitalId).not.toBe(doctor.hospitalId);
+    const ours = await publishOne(doctor, futureAt(46, '09:00'));
+
+    const refused = await withdraw(other, ours);
+    expect(refused.status).toBe(404);
+    expect(errorBody(refused).message).toBe(errorBody(await withdraw(other, randomUUID())).message);
+    const page = dataOf<{ items: SlotView[] }>(await list(other, `${PUBLISHED_SLOTS}?pageSize=100`));
+    expect(page.items.map((item) => item.id)).not.toContain(ours);
+
+    const theirs = await publishOne(other, futureAt(46, '09:00'));
+    const row = await harness.prisma.publishedSlot.findUniqueOrThrow({
+      where: { id: theirs },
+      include: { employment: true },
+    });
+    expect(row).toMatchObject({ hospitalId: other.hospitalId, employment: { doctorId: other.doctorId } });
+    expect(
+      (await harness.prisma.publishedSlot.findUniqueOrThrow({ where: { id: ours } })).withdrawnAt,
+    ).toBeNull();
+  });
+});
+
+describe('the audit event commits with the change (#72)', () => {
+  const eventsOf = (id: string): Promise<{ eventType: string; actorId: string | null; hospitalId: string | null }[]> =>
+    harness.prisma.auditEvent.findMany({
+      where: { target: { contains: id } },
+      select: { eventType: true, actorId: true, hospitalId: true },
+      orderBy: { occurredAt: 'asc' },
+    });
+
+  it('writes one event per slot published, and one for a withdrawal sent twice', async () => {
+    const response = await publish(doctor, [
+      { startsAt: futureAt(47, '09:00'), durationMin: 30 },
+      { startsAt: futureAt(47, '10:00'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(201);
+    const [first, second] = dataOf<SlotView[]>(response);
+    await withdraw(doctor, first!.id);
+    await withdraw(doctor, first!.id);
+
+    const { userId } = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: doctor.doctorId },
+      select: { userId: true },
+    });
+    const at = { actorId: userId, hospitalId: doctor.hospitalId };
+    expect(await eventsOf(first!.id)).toEqual([
+      { eventType: 'published_slot.publish', ...at },
+      { eventType: 'published_slot.withdraw', ...at },
+    ]);
+    expect(await eventsOf(second!.id)).toEqual([{ eventType: 'published_slot.publish', ...at }]);
+  });
+
+  it('publishes and withdraws nothing when the event cannot be written (503)', async () => {
+    const kept = await publishOne(doctor, futureAt(48, '09:00'));
+    const count = (): Promise<number> =>
+      harness.prisma.publishedSlot.count({ where: { employment: { doctorId: doctor.doctorId } } });
+    const before = await count();
+
+    const writer = harness.app.get(TransactionalAuditWriter);
+    const original = writer.recordWithin.bind(writer);
+    // Not a UUID: PostgreSQL itself refuses the row.
+    const spy = vi
+      .spyOn(writer, 'recordWithin')
+      .mockImplementation((tx, event) =>
+        original(tx, { ...event, actor: { ...event.actor, userId: 'not-a-uuid' } }),
+      );
+    try {
+      const refused = await publish(doctor, { startsAt: futureAt(48, '10:00'), durationMin: 30 });
+      expect(refused.status).toBe(503);
+      expect((await withdraw(doctor, kept)).status).toBe(503);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(await count()).toBe(before);
+    expect(
+      (await harness.prisma.publishedSlot.findUniqueOrThrow({ where: { id: kept } })).withdrawnAt,
+    ).toBeNull();
+  });
+});

@@ -2024,6 +2024,54 @@
       ],
       "type": "object"
     },
+    "CareTeamMemberView": {
+      "additionalProperties": false,
+      "properties": {
+        "doctorId": {
+          "type": "string"
+        },
+        "hospital": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "specialty": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "doctorId",
+        "hospital",
+        "name",
+        "role",
+        "specialty",
+        "title"
+      ],
+      "type": "object"
+    },
     "ClinicView": {
       "additionalProperties": false,
       "properties": {
@@ -2060,6 +2108,22 @@
       ],
       "type": "object"
     },
+    "ConversationParticipantView": {
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "boolean"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "self",
+        "userId"
+      ],
+      "type": "object"
+    },
     "ConversationView": {
       "additionalProperties": false,
       "properties": {
@@ -2093,6 +2157,9 @@
             "id": {
               "type": "string"
             },
+            "mine": {
+              "type": "boolean"
+            },
             "sentAt": {
               "type": "string"
             }
@@ -2101,6 +2168,7 @@
             "authorId",
             "body",
             "id",
+            "mine",
             "sentAt"
           ],
           "type": [
@@ -2114,6 +2182,12 @@
         "participantIds": {
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/ConversationParticipantView"
           },
           "type": "array"
         },
@@ -2140,6 +2214,9 @@
         },
         "unreadCount": {
           "type": "number"
+        },
+        "withPatient": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2151,12 +2228,14 @@
         "lastMessage",
         "muted",
         "participantIds",
+        "participants",
         "patientId",
         "pinned",
         "readOnly",
         "starred",
         "topic",
-        "unreadCount"
+        "unreadCount",
+        "withPatient"
       ],
       "type": "object"
     },
@@ -2374,6 +2453,12 @@
             }
           ]
         },
+        "baseRole": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "email": {
           "type": "string"
         },
@@ -2396,6 +2481,7 @@
       "required": [
         "activeHospital",
         "adminScope",
+        "baseRole",
         "email",
         "id",
         "name",
@@ -3700,6 +3786,22 @@
       ],
       "type": "object"
     },
+    "InsuranceNumberView": {
+      "additionalProperties": false,
+      "properties": {
+        "policyNumber": {
+          "type": "string"
+        },
+        "revealedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "policyNumber",
+        "revealedAt"
+      ],
+      "type": "object"
+    },
     "JobMetricsView": {
       "additionalProperties": false,
       "properties": {
@@ -3904,10 +4006,10 @@
     "JsonArray": {
       "additionalProperties": false,
       "properties": {
-        "__@unscopables@41": {
+        "__@unscopables@79": {
           "additionalProperties": false,
           "properties": {
-            "__@unscopables@41": {
+            "__@unscopables@79": {
               "type": "boolean"
             },
             "length": {
@@ -3921,7 +4023,7 @@
         }
       },
       "required": [
-        "__@unscopables@41",
+        "__@unscopables@79",
         "length"
       ],
       "type": "object"
@@ -4848,6 +4950,7 @@
             "logs.export",
             "logs.view",
             "messages.send",
+            "patients.insurance.view_full",
             "patients.manageAccounts",
             "patients.revealIdentity",
             "patients.view",
@@ -4928,7 +5031,7 @@
       "additionalProperties": false,
       "properties": {
         "matrix": {
-          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre"
+          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull"
         },
         "revision": {
           "type": "number"
@@ -5387,6 +5490,9 @@
         "kind": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -5402,6 +5508,7 @@
         "editedAt",
         "id",
         "kind",
+        "mine",
         "sentAt",
         "status"
       ],
@@ -7408,6 +7515,156 @@
       ],
       "type": "object"
     },
+    "PatientConversationPage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientConversationView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        },
+        "unreadCount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages",
+        "unreadCount"
+      ],
+      "type": "object"
+    },
+    "PatientConversationView": {
+      "additionalProperties": false,
+      "properties": {
+        "canReply": {
+          "type": "boolean"
+        },
+        "doctor": {
+          "additionalProperties": false,
+          "properties": {
+            "doctorId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "specialty": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "doctorId",
+            "name",
+            "specialty",
+            "title"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "hospital": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastActivityAt": {
+          "type": "string"
+        },
+        "lastMessage": {
+          "additionalProperties": false,
+          "properties": {
+            "author": {
+              "enum": [
+                "care_team",
+                "me",
+                "system"
+              ],
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "sentAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "author",
+            "body",
+            "id",
+            "sentAt"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unreadCount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "canReply",
+        "doctor",
+        "hospital",
+        "id",
+        "lastActivityAt",
+        "lastMessage",
+        "topic",
+        "unreadCount"
+      ],
+      "type": "object"
+    },
     "PatientDepartment": {
       "additionalProperties": false,
       "properties": {
@@ -8259,6 +8516,50 @@
       ],
       "type": "object"
     },
+    "PatientMessageView": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "enum": [
+            "care_team",
+            "me",
+            "system"
+          ],
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "conversationId": {
+          "type": "string"
+        },
+        "editedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "body",
+        "conversationId",
+        "editedAt",
+        "id",
+        "sentAt",
+        "status"
+      ],
+      "type": "object"
+    },
     "PatientNoteView": {
       "additionalProperties": false,
       "properties": {
@@ -8305,6 +8606,9 @@
     "PatientProfileBundle": {
       "additionalProperties": false,
       "properties": {
+        "activeMedicationCount": {
+          "type": "number"
+        },
         "chronicConditions": {
           "items": {
             "type": "string"
@@ -8344,6 +8648,7 @@
         }
       },
       "required": [
+        "activeMedicationCount",
         "chronicConditions",
         "clinicalAlerts",
         "emergencyContacts",
@@ -8366,7 +8671,10 @@
           "type": "number"
         },
         "bloodType": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "dateOfBirth": {
           "type": "string"
@@ -9580,7 +9888,7 @@
       ],
       "type": "object"
     },
-    "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre": {
+    "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull": {
       "additionalProperties": false,
       "properties": {
         "admin": {
@@ -9600,6 +9908,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9630,6 +9939,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9660,6 +9970,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9690,6 +10001,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9720,6 +10032,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -10162,6 +10475,9 @@
         "id": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "signed": {
           "type": "boolean"
         },
@@ -10181,6 +10497,7 @@
         "authoredAt",
         "body",
         "id",
+        "mine",
         "signed",
         "signedAt",
         "title"
@@ -10766,6 +11083,9 @@
         "messageId": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -10781,6 +11101,7 @@
         "body",
         "conversationId",
         "messageId",
+        "mine",
         "sentAt",
         "topic"
       ],
@@ -10894,6 +11215,12 @@
     "SessionUserPayload": {
       "additionalProperties": false,
       "properties": {
+        "baseRole": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "email": {
           "type": "string"
         },
@@ -10914,6 +11241,7 @@
         }
       },
       "required": [
+        "baseRole",
         "email",
         "id",
         "name",
@@ -14459,6 +14787,21 @@
         "type": "array"
       }
     },
+    "CareConversation_start": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
     "ControlledAccess_approve": {
       "kind": "json",
       "schema": {
@@ -17094,6 +17437,103 @@
         "$ref": "#/components/schemas/RescheduleRequestView"
       }
     },
+    "PatientConversation_careTeam": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CareTeamMemberView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_edit": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientMessageView"
+      }
+    },
+    "PatientConversation_list": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientConversationPage"
+      }
+    },
+    "PatientConversation_markRead": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "receipted": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "receipted"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_refuseDelete": {
+      "kind": "json",
+      "schema": {
+        "not": {}
+      }
+    },
+    "PatientConversation_send": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientMessageView"
+      }
+    },
+    "PatientConversation_start": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_thread": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientMessageView"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      }
+    },
     "PatientDepartment_list": {
       "kind": "json",
       "schema": {
@@ -17156,6 +17596,12 @@
         "$ref": "#/components/schemas/PatientHospitalPage"
       }
     },
+    "PatientInsurance_reveal": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/InsuranceNumberView"
+      }
+    },
     "PatientLab_labs": {
       "kind": "json",
       "schema": {
@@ -17178,6 +17624,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/PatientLinkCodeView"
+      }
+    },
+    "PatientSelfLink_revealInsurance": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/InsuranceNumberView"
       }
     },
     "PatientSelfLink_status": {

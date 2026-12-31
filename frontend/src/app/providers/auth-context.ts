@@ -30,6 +30,11 @@ export interface AuthContextValue {
    * while the page is open, and cleared once it succeeds or by the next sign-in.
    */
   readonly signOutUnconfirmed: boolean;
+  /**
+   * Nobody has used the browser for almost the idle limit: the session locks
+   * within `sessionPolicy.idleWarningMs` unless somebody does (#405).
+   */
+  readonly lockingSoon: boolean;
   readonly login: (
     email: string,
     password: string,

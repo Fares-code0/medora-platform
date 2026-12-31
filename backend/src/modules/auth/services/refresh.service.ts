@@ -7,7 +7,7 @@ import { UserStatus } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
 import { AccessTokenService } from './access-token.service';
-import { type AuthenticatedPayload, type RequestContext, twoFactorOverdue } from './login.service';
+import { type AuthenticatedPayload, type RequestContext, sessionBaseRole, twoFactorOverdue } from './login.service';
 import { PermissionService } from './permission.service';
 import { type RefreshOutcome, SessionService } from './session.service';
 import { StaffTwoFactorPolicy } from './staff-two-factor.policy';
@@ -204,6 +204,7 @@ export class RefreshService {
           name: user.displayName,
           email: user.email,
           role: user.role.code,
+          baseRole: sessionBaseRole(user.role),
           permissions,
         },
         accessToken,

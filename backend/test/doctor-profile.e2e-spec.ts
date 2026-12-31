@@ -14,6 +14,7 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * `GET/PATCH /me/profile` and `PUT /me/profile/photo`
@@ -136,7 +137,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -360,6 +361,8 @@ describe('PATCH /me/profile (§3.2)', () => {
       { contactPhone: '12' },
       { linkedinUrl: 'linkedin.com/in/someone' },
       { licenseExpiresOn: '30-06-2030' },
+      { licenseExpiresOn: '2030-13-45' },
+      { licenseExpiresOn: '2030-02-30' },
     ]) {
       const response = await patch(token, body);
       expect(response.status).toBe(422);

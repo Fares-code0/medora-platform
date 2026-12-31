@@ -85,14 +85,18 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/doctors/repositories/admin-doctor.repository.ts': 'per-doctor counts only (patients, appointments) for the doctor directory',
   'modules/reports/repositories/admin-report.repository.ts':
     "#289 (ADR-061 §9 D8, D9): the platform report's counts across hospitals, for a Platform Admin already authorized and audited by the service; takes only a validated date range, returns numbers and catalogue department names, and groups by neither hospital, doctor nor patient",
+  'modules/administration/repositories/overview.repository.ts':
+    "#536: the overview's counts across hospitals, for a Platform Admin already authorized and audited by the service; takes only the server's own day and clock, returns numbers only, and groups by neither hospital, doctor nor patient",
   'modules/controlled-access/services/controlled-access.service.ts':
     'whether the target hospital holds the record a grant or request names (ids only), and its admins to notify',
   'modules/doctors/discovery/discovery.repository.ts':
     "authenticated patient discovery across hospitals: public columns only, and a published slot's occupancy as existence only (DSC-01)",
   'modules/messaging/repositories/conversation.repository.ts':
     "the caller's own staff affiliation, deciding which hospital a new thread belongs to (MSG-01)",
+  'modules/messaging/repositories/care-team.repository.ts':
+    'the live care team of a patient the caller was already resolved to or reached, and whether a care thread still has both parties; ids and public profile names only (#203)',
   'modules/hospitals/repositories/hospital-staffing.repository.ts':
-    "revoking a departing user's own grants and requests inside the authorized staffing transaction; narrows access only (XH-03)",
+    "revoking a departing user's own grants and requests inside the authorized staffing transaction; and clearing their unread counts; narrows access only (XH-03, #203)",
 };
 
 function sources(directory: string): string[] {

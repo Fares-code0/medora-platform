@@ -265,26 +265,23 @@ export class NotificationRepository {
    * API §10.4 — "must be O(1)-cheap", because this is the 10–15 s
    * foreground poll.
    *
-   * Two indexed aggregates, run concurrently, returning integers. No row
+   * Two indexed aggregates in one statement, returning integers. No row
    * is loaded and nothing is serialized beyond two numbers.
    */
   async badgeCounts(recipientId: string): Promise<{ notifications: number; messages: number }> {
     if (!UUID.test(recipientId)) return { notifications: 0, messages: 0 };
 
-    const [notifications, messages] = await Promise.all([
-      this.prisma.db.notification.count({
-        where: { recipientId, readAt: null, archived: false },
-      }),
-      // Unread messages live on the participant row, per viewer — the
-      // same table the messaging module will use. Counting it here is a
-      // read of an existing column, not a second messaging model.
-      this.prisma.db.conversationParticipant.aggregate({
-        where: { userId: recipientId, archived: false },
-        _sum: { unreadCount: true },
-      }),
-    ]);
+    // One statement, not two: outside a transaction each read carries its own
+    // tenant context, and that costs more than the counting (#175). Unread
+    // messages live on the participant row, per viewer.
+    const [counts] = await this.prisma.db.$queryRaw<{ notifications: number; messages: number }[]>`
+      SELECT
+        (SELECT count(*) FROM notifications
+          WHERE recipient_id = ${recipientId}::uuid AND read_at IS NULL AND NOT archived)::int AS notifications,
+        (SELECT coalesce(sum(unread_count), 0) FROM conversation_participants
+          WHERE user_id = ${recipientId}::uuid AND NOT archived)::int AS messages`;
 
-    return { notifications, messages: messages._sum.unreadCount ?? 0 };
+    return counts ?? { notifications: 0, messages: 0 };
   }
 }
 

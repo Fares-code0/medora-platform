@@ -32,6 +32,7 @@ import { type Permission } from './permission-catalogue';
 /** Clinical content and clear identity: never standing capabilities of `admin`. */
 export const ADMIN_DENIED_PHI: readonly Permission[] = [
   'patients.revealIdentity',
+  'patients.insurance.view_full',
   'records.view',
   'records.edit',
   'prescriptions.create',
@@ -115,6 +116,7 @@ const CEILING: Readonly<Record<RoleCategory, ReadonlySet<Permission>>> = {
   doctor: only(
     'patients.view',
     'patients.revealIdentity',
+    'patients.insurance.view_full',
     'records.view',
     'records.edit',
     'prescriptions.create',

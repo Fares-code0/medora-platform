@@ -80,6 +80,17 @@ describe('httpAuthService.restore', () => {
     await expect(httpAuthService.restore()).resolves.toBeNull();
   });
 
+  it('reports "no session" when the time to set up two-factor has run out (#404)', async () => {
+    // The server has ended the session with this answer.
+    fetchMock.mockResolvedValue(jsonOnce({ code: 'two_factor_required' }, 403));
+    await expect(httpAuthService.restore()).resolves.toBeNull();
+  });
+
+  it('keeps the session on any other 403', async () => {
+    fetchMock.mockResolvedValue(jsonOnce({ code: 'forbidden' }, 403));
+    await expect(httpAuthService.restore()).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
   it('rejects on a network failure instead of reporting "no session" (Phase 3 QA H2)', async () => {
     fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
 

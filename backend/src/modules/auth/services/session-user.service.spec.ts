@@ -21,7 +21,7 @@ const identityUser = {
   displayName: 'Avery Example',
   email: 'avery@example.test',
   status: UserStatus.ACTIVE,
-  role: { code: 'doctor' },
+  role: { code: 'doctor', baseRole: null },
 };
 
 function service(context: HospitalContext, user: unknown = identityUser) {
@@ -101,7 +101,7 @@ describe('SessionUserService hospital context', () => {
     it('resolves the context for the database role when a doctor token meets an admin row', async () => {
       const { current, forRequest } = service(
         { kind: 'unresolved', reason: 'admin_scope_not_mapped' },
-        { ...identityUser, role: { code: 'admin' } },
+        { ...identityUser, role: { code: 'admin', baseRole: null } },
       );
 
       const result = await current({ ...principal, role: 'doctor' });
@@ -120,7 +120,7 @@ describe('SessionUserService hospital context', () => {
           hospitalName: 'North Hospital',
           source: 'doctor_employment',
         },
-        { ...identityUser, role: { code: 'doctor' } },
+        { ...identityUser, role: { code: 'doctor', baseRole: null } },
       );
 
       const result = await current({ ...principal, role: 'admin' });

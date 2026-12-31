@@ -221,52 +221,64 @@ export class ActionQueueRepository {
    * saying "this is done with"; a queue that kept surfacing an archived
    * thread would make the control meaningless.
    *
-   * The two-step — candidates by `last_activity_at`, then the newest
-   * message of each — rides `conversations (last_activity_at DESC)` and
-   * `messages (conversation_id, sent_at DESC)`, both of which DB §8
-   * already creates. A correlated "last author" predicate in one
-   * statement would use neither.
+   * The last-author condition is applied **before** the limit: taking the
+   * oldest threads first and filtering afterwards let fifty answered ones
+   * hide every unanswered one behind them. The lateral join reads one
+   * message per thread of this doctor through `messages (conversation_id,
+   * sent_at DESC)`.
+   *
+   * A conversation with a patient (#203) counts only while the doctor may
+   * still answer it: on the patient's care team, at the hospital where they
+   * practise now. The same rule as the messaging module's `visibleTo`.
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
-
-    const candidates = await this.prisma.db.conversation.findMany({
-      where: {
-        deletedAt: null,
-        lastActivityAt: { lt: threshold },
-        participants: { some: { userId, archived: false } },
-      },
-      select: {
-        id: true,
-        topic: true,
-        lastActivityAt: true,
-        patient: QUEUE_PATIENT,
-        messages: {
-          where: { deletedAt: null },
-          select: { authorId: true },
-          orderBy: { sentAt: 'desc' },
-          take: 1,
-        },
-      },
-      orderBy: { lastActivityAt: 'asc' },
-      take: PER_SOURCE_LIMIT,
+    const employment = await this.prisma.db.doctorEmployment.findFirst({
+      where: { endedAt: null, doctor: { is: { userId } } },
+      select: { id: true, hospitalId: true },
     });
 
-    return candidates
-      .filter((row) => {
-        const newest = row.messages[0];
+    // A thread with no messages is not unanswered — nobody has said
+    // anything to answer — and the inner join drops it. A system message
+    // (`author_id` null) is not a question either; `<>` is not true for it.
+    const unanswered = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT c.id
+        FROM conversation_participants p
+        JOIN conversations c ON c.id = p.conversation_id
+        JOIN LATERAL (
+          SELECT m.author_id
+            FROM messages m
+           WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+           ORDER BY m.sent_at DESC, m.id DESC
+           LIMIT 1
+        ) newest ON true
+       WHERE p.user_id = ${userId}::uuid
+         AND NOT p.archived
+         AND c.deleted_at IS NULL
+         AND c.last_activity_at < ${threshold}
+         AND newest.author_id <> ${userId}::uuid
+         AND (NOT c.with_patient
+              OR (c.hospital_id = ${employment?.hospitalId ?? null}::uuid
+                  AND EXISTS (
+                    SELECT 1 FROM patient_doctor_assignments a
+                     WHERE a.patient_id = c.patient_id
+                       AND a.doctor_employment_id = ${employment?.id ?? null}::uuid
+                       AND a.revoked_at IS NULL)))
+       ORDER BY c.last_activity_at ASC, c.id ASC
+       LIMIT ${PER_SOURCE_LIMIT}`;
 
-        // A thread with no messages is not unanswered — nobody has said
-        // anything to answer. A system message (`author_id` null) is not
-        // a question either.
-        return newest !== undefined && newest.authorId !== null && newest.authorId !== userId;
-      })
-      .map((row) => ({
-        conversationId: row.id,
-        topic: row.topic,
-        lastActivityAt: row.lastActivityAt,
-        patient: row.patient,
-      }));
+    const rows = await this.prisma.db.conversation.findMany({
+      where: { id: { in: unanswered.map((row) => row.id) }, deletedAt: null },
+      select: { id: true, topic: true, lastActivityAt: true, patient: QUEUE_PATIENT },
+      orderBy: [{ lastActivityAt: 'asc' }, { id: 'asc' }],
+    });
+
+    return rows.map((row) => ({
+      conversationId: row.id,
+      topic: row.topic,
+      lastActivityAt: row.lastActivityAt,
+      patient: row.patient,
+    }));
   }
 
   /** The `doctors` row behind an account, or null for a non-clinician. */

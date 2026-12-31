@@ -1,6 +1,6 @@
 # Medora — Patient Mobile API Contract
 
-**Status:** **§1 Authentication, §2.1 Profile, §3 Doctor discovery, §4 Appointment reads and §5 Notifications are LIVE.** ADR-030 (patient identity) and ADR-034 (the token-in-body auth variant) are accepted and implemented, and all of the above are tested against a real database. **Appointment writes (§4.4–4.6), §6 clinical data, §7 messaging and §8 AI are not built** — each is blocked on a decision or a milestone named in place. §6 remains blocked on **ADR-031**, which is still open.
+**Status:** **§1 Authentication, §2.1 Profile, §3 Doctor discovery, §4 Appointment reads, §5 Notifications and §7 Messaging are LIVE.** ADR-030 (patient identity) and ADR-034 (the token-in-body auth variant) are accepted and implemented, and all of the above are tested against a real database. **Appointment writes (§4.4–4.6), §6 clinical data and §8 AI are not built** — each is blocked on a decision or a milestone named in place. §6 remains blocked on **ADR-031**, which is still open.
 **Companion to:** [`BACKEND_API_CONTRACT.md`](BACKEND_API_CONTRACT.md) — this is an addendum, not a replacement. Every convention in that document's §0 applies here unchanged and is **not** repeated.
 **Derived from:** `patient-app/PATIENT_APP_AUDIT.md` §14 (56 mapped capabilities), the existing API contract, and ADR-030 / ADR-031.
 **Audience:** the Patient Mobile frontend developer. You should be able to implement every screen against this document without reading backend source.
@@ -183,7 +183,7 @@ Three rules the client must honour:
                "phone": "+966501234567", "emailVerified": true,
                "twoFactorEnabled": false, "avatarUrl": null },
   "patient": { "id": "PT-1042", "fullName": "Sara Al-Amin", "dateOfBirth": "1994-03-11",
-               "age": 31, "gender": "female", "bloodType": "O+",
+               "age": 31, "gender": "female", "bloodType": null,
                "phone": "+966501234567", "email": "sara@example.com",
                "address": "…", "photoUrl": null,
                "registeredAt": "2026-01-08T09:12:00.000Z", "lastVisitAt": "2026-08-02T10:00:00.000Z" }
@@ -200,6 +200,8 @@ Three rules the client must honour:
 The route is `@Authenticated()`, not patient-only: a doctor or admin calling it gets their own `account` with `patient: null`, because no clinical record links to their user row. That is correct for a self-service route and discloses nothing.
 
 `gender` and `bloodType` arrive as the **wire vocabulary** — `female`/`male`, `A+`…`O-` — not as the Prisma member names (`FEMALE`, `O_POSITIVE`). ADR-023 §2 makes that mapping the API layer's job, and it is done server-side.
+
+**`bloodType` is `null` (#79).** A patient is shown a blood type only when it is verified, and no record of a verification exists yet. A client must accept `null` and show the field as empty, never a value of its own.
 
 **Deliberately absent from this projection, and they will not be added:** `mrn`, `status`, `riskLevel`, `medicalNotes`, `assignedDoctorId`, `createdBy`/`updatedBy`. `medicalNotes` is a clinician's free-text working note about the patient and is not a patient-facing field; `riskLevel` and `status` are clinical triage classifications whose disclosure without clinical context is a patient-safety question, not a UI decision. `age` is **derived server-side**, never stored (DB §14.5-6) — do not compute it on the client from `dateOfBirth`, so the two cannot disagree.
 
@@ -224,6 +226,26 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 4. **Does it apply to an unlinked account?** There is no record to patch, so it is a 404 — but that needs stating rather than inferring.
 
 **Until those are answered the route stays absent.** Build the profile screen read-only; the edit affordance is one form behind a flag.
+
+### P2.3 — `POST /me/insurance/reveal` — the patient's own full insurance number (#410, OD-001)
+
+`GET /me/insurance` shows the last four digits only. For the whole number the patient enters their password again:
+
+```json
+{ "password": "…" }
+```
+
+→ **200** `{ "data": { "policyNumber": "…", "revealedAt": "…" } }`, with `Cache-Control: no-store`. The step-up covers this
+request only. Do not store the number on the device.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `invalid_credentials` | The password is wrong; counted towards the lockout |
+| 403 | `patient_only` | Not a patient account |
+| 404 | | No insurance on file |
+| 409 | `patient_not_linked` | The account has no patient record yet |
+| 429 | `rate_limited` | Too many wrong passwords |
+| 503 | `audit_unavailable` | The request could not be recorded, so the number is not returned |
 
 ---
 
@@ -250,7 +272,7 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 - An unknown, inactive or soft-deleted department, or one whose hospital is inactive, also returns **200 with an empty page**. It is not a 404 or 422, so the answer never confirms whether an id exists.
 - A malformed uuid is **422** with `fieldErrors`.
 - The filter combines (AND) with `q`, `specialtyId`, `departmentId` and `hospitalId`.
-- **`GET /patient/discovery/search` names it differently (#328).** There `departmentId` is the **hospital's own** department, the one called `hospitalDepartmentId` here. A catalogue department id sent to it returns **200 with an empty page**.
+- **`GET /patient/discovery/search` takes `hospitalDepartmentId` too (#328)**, with the same meaning. It also still takes the old name `departmentId` for it, which is deprecated: there it is the **hospital's own** department, not the catalogue one. Send only `hospitalDepartmentId`; two different ids are a **422**. A catalogue department id sent to either returns **200 with an empty page**.
 
 ⚠ **`doctors` has no public `doc_…` handle.** Unlike `patients` (`PT-…`), `users` (`usr_…`) and `appointments` (`APT-…`), the `doctors` table carries no `public_id` column — so `id` here is the raw uuid, and that is what `GET /patient/doctors/{doctorId}` expects. A malformed id answers **404**, not 500.
 
@@ -353,8 +375,10 @@ The embedded `doctor` is §3's patient-safe projection and is covered by the sam
 ```json
 { "events": [ { "action": "approve", "fromStatus": "pending", "toStatus": "confirmed",
                 "occurredAt": "2026-09-01T12:00:00.000Z", "actor": "clinic",
-                "reason": "Approved" } ] }
+                "reason": null } ] }
 ```
+
+**Free text (#79, ADR-061 decisions 33–35).** `reason` and `notes` are returned only when the patient wrote them, by booking. `cancelledReason` and an event's `reason` are the closed code the patient chose, `patient:<code>`, without the note they added; they are `null` for everything the clinic did. The clinic still reads the note.
 
 `actor` is a **coarse category** — `patient` · `clinic` · `system` — and never a staff member's name, id or email. The database stores `actor_name`; it is deliberately not projected. An appointment history is not a route into the clinic's staff directory.
 
@@ -481,13 +505,32 @@ Unread, unarchived counts for the caller. This is the **foreground poll target**
 
 ---
 
-## 7. Messaging — ⬜ NOT MVP
+## 7. Messaging with the care team — ✅ LIVE (#203)
 
-`GET /me/conversations` · `GET`/`POST /me/conversations/{id}/messages` · `POST /me/conversations/{id}/read`.
+Rules from ADR-061 item 39. These REST routes are the authoritative interface; live delivery is #133. A client polls until then.
 
-**Structurally unblocked by ADR-030** — `conversation_participants.user_id` and `messages.author_id` already point at `users.id`, so a patient becomes a full participant with real per-viewer state (unread, pinned, archived, `last_read_at`) with **no schema change**. It is excluded from the first slice on sequencing grounds only: M20 is unbuilt, and appointments plus identity are the critical path.
+**Care team** = the doctors with a live assignment to the patient (`patient_doctor_assignments`), under an employment that has not ended, at an active hospital, verified and in practice, with an active account. Working at the patient's hospital, or having a booking with the patient, does not make a doctor part of the care team (ADR-054 O5; the wider sources in `docs/multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md` are still proposals).
 
-Existing rules that will apply unchanged when it lands: **delete is not supported in patient threads → 405** (archive only, DB §7); the edit window is **≤5 minutes** and sets a visible `editedAt`; attachments return **403 `scan_pending`** until scanned clean. The composer must surface an emergency affordance — `MessageFlag.emergency_language` exists precisely because patients describe urgent symptoms into threads a clinician reads tomorrow.
+| Route | What it does |
+|---|---|
+| `GET /me/care-team` | `{ items: [{ doctorId, name, title, specialty, role: primary\|consulting, hospital: { id, name } }] }`. Empty for an account that is not linked yet. |
+| `GET /me/conversations` | `page` (1), `pageSize` (20, max 50). Newest activity first. Each item: `id, topic, hospital, doctor, canReply, unreadCount, lastActivityAt, lastMessage`. The page also carries `unreadCount` over all threads. |
+| `POST /me/conversations` | `{ doctorId, topic?, body }` → 201 `{ id }`. The thread and its first message are created together. **`Idempotency-Key` required.** A doctor who is not on the care team is 404, like an unknown id. An account that is not linked is 409 `patient_not_linked`. |
+| `GET /me/conversations/{id}/messages` | `before` (cursor), `pageSize`. Newest first, `{ items, nextCursor }`. Item: `id, conversationId, author: me\|care_team\|system, body, sentAt, status: sent\|delivered\|read, editedAt`. |
+| `POST /me/conversations/{id}/messages` | `{ body }` → 201, the message. **`Idempotency-Key` required.** |
+| `PATCH /me/conversations/{id}/messages/{messageId}` | `{ body }`. Own messages, up to 5 minutes after sending; sets `editedAt`. |
+| `DELETE /me/conversations/{id}/messages/{messageId}` | Always **405** in the patient's own thread. |
+| `POST /me/conversations/{id}/read` | `{ messageId }` → `{ receipted }`. Marks everything up to that message as read. |
+
+- **Ownership:** a thread that is not the caller's, an unknown id and a malformed id are the same 404. A thread between staff about the patient is never listed or opened here. An account linked to another record later does not see the earlier record's threads.
+- **Other roles** get 403 `patient_only`.
+- **Closed threads.** `canReply` is false once the relationship, the doctor's employment or the account link has ended, or the thread is read-only. Sending and editing are then 409 `conversation_closed`; the patient still reads the history.
+- **No account ids.** The patient is `me`; the doctor is `doctor` / `care_team`.
+- **Attachments:** none, from either side, and an `attachmentIds` field is refused with 422. Files that carry results wait for the release decision (ADR-031).
+- **Rate limit:** starting and sending share the `patient_message` allowance, 20 per 60 s per account (`docs/RATE_LIMITING.md`; pending Security confirmation).
+- **The doctor's side** is `POST /patients/{patientId}/conversations` to start, then the staff routes (`BACKEND_API_CONTRACT.md` §9). A doctor whose relationship ends, or who moves to another hospital, no longer finds the thread.
+
+The composer must surface an emergency affordance: patients describe urgent symptoms in threads a clinician may read tomorrow. The API does not read messages for urgency.
 
 ---
 

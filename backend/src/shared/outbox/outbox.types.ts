@@ -69,5 +69,12 @@ export interface OutboxPort {
   publishWithin(tx: OutboxTransaction, message: OutboxMessage): Promise<void>;
 }
 
+/**
+ * A request for an account mail (#537). Its worker is `auth.mail-run`, not the
+ * notification drain: the drain marks a topic it has no rule for as delivered,
+ * which would lose the mail.
+ */
+export const AUTH_MAIL_TOPIC = 'auth.mail_requested';
+
 /** DI token — inject the interface, never a concrete class. */
 export const OUTBOX = Symbol('OUTBOX');

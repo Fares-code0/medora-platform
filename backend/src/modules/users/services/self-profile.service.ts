@@ -44,6 +44,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
+  checkFileName,
   checkSignature,
   FILE_STORAGE,
   type FileStoragePort,
@@ -51,7 +52,7 @@ import {
 } from '../../../shared/files';
 import { OUTBOX, type OutboxPort, type OutboxTransaction } from '../../../shared/outbox';
 import { isUniqueViolation } from '../../../shared/database';
-import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
+import { genderToWire } from '../dto/clinical-enums';
 import {
   ageOn,
   type DoctorProfileView,
@@ -201,6 +202,11 @@ export class SelfProfileService {
     const mismatch = checkSignature(file.mimetype, file.buffer, 'photo');
     if (mismatch !== null) {
       throw AppException.validation({ photo: [mismatch.message] }, 'Unsupported image type');
+    }
+
+    const tooLong = checkFileName(file.originalname, 'photo');
+    if (tooLong !== null) {
+      throw AppException.validation({ photo: [tooLong.message] }, 'This file cannot be uploaded');
     }
 
     const stored = await this.storage.put({
@@ -363,7 +369,8 @@ function toView(row: SelfProfileRow, now: Date, doctorPhotoUrl: string | null): 
             dateOfBirth: row.patient.dateOfBirth.toISOString().slice(0, 10),
             age: ageOn(row.patient.dateOfBirth, now),
             gender: genderToWire(row.patient.gender),
-            bloodType: bloodTypeToWire(row.patient.bloodType),
+            // Verified only, and nothing records a verification (#79).
+            bloodType: null,
             phone: row.patient.phone,
             email: row.patient.email,
             address: row.patient.address,

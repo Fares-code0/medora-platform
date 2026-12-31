@@ -156,6 +156,8 @@ export interface CandidateDoctor {
 export interface CandidateFilters {
   readonly q?: string | undefined;
   readonly specialtyId?: string | undefined;
+  readonly hospitalDepartmentId?: string | undefined;
+  /** The old name of `hospitalDepartmentId` (#328). */
   readonly departmentId?: string | undefined;
   readonly hospitalId?: string | undefined;
   readonly clinicId?: string | undefined;
@@ -319,6 +321,7 @@ export class DiscoveryRepository {
   }
 
   async candidateDoctors(filters: CandidateFilters): Promise<readonly CandidateDoctor[]> {
+    const hospitalDepartmentId = filters.hospitalDepartmentId ?? filters.departmentId;
     const employmentWhere = {
       endedAt: null,
       hospital: {
@@ -337,7 +340,7 @@ export class DiscoveryRepository {
               }),
         },
       },
-      ...(filters.departmentId === undefined ? {} : { hospitalDepartmentId: filters.departmentId }),
+      ...(hospitalDepartmentId === undefined ? {} : { hospitalDepartmentId }),
     } as const;
 
     const q = filters.q;
