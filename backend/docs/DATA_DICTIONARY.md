@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 138 (latest `20261231080300_platform_settings_revision_on_erasure`).
+Migrations: 139 (latest `20261231080300_platform_settings_revision_on_erasure`).
 
 | | Count |
 |---|---|
@@ -918,7 +918,7 @@ Triggers:
 
 Membership, and all per-viewer thread state (DB §G2).  Unread count, pinned, starred, archived, muted and the composer draft live here rather than on `conversations`, and DB §14.5 flags exactly why: they are per-viewer, not thread-global. A draft on the thread row would be visible to everyone in it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 4 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -945,6 +945,10 @@ Indexes:
 
 - `CREATE UNIQUE INDEX conversation_participants_pkey ON public.conversation_participants USING btree (conversation_id, user_id)`
 - `CREATE INDEX conversation_participants_user_id_archived_idx ON public.conversation_participants USING btree (user_id, archived)`
+
+Triggers:
+
+- `conversation_participants_a_care_thread_guard`: `CREATE TRIGGER conversation_participants_a_care_thread_guard BEFORE UPDATE ON conversation_participants FOR EACH ROW EXECUTE FUNCTION conversation_participants_care_thread_guard()`
 
 ### `conversation_shared_links`
 
@@ -1012,6 +1016,7 @@ Indexes:
 
 Triggers:
 
+- `conversations_a_care_thread_guard`: `CREATE TRIGGER conversations_a_care_thread_guard BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_care_thread_guard()`
 - `conversations_set_updated_at`: `CREATE TRIGGER conversations_set_updated_at BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 - `conversations_with_patient_immutable_trg`: `CREATE TRIGGER conversations_with_patient_immutable_trg BEFORE UPDATE OF with_patient ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_with_patient_immutable()`
 - `hospitalscope_conversations_trg`: `CREATE TRIGGER hospitalscope_conversations_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
@@ -2855,6 +2860,7 @@ Indexes:
 
 Triggers:
 
+- `messages_a_care_thread_guard`: `CREATE TRIGGER messages_a_care_thread_guard BEFORE UPDATE ON messages FOR EACH ROW EXECUTE FUNCTION messages_care_thread_guard()`
 - `messages_set_updated_at`: `CREATE TRIGGER messages_set_updated_at BEFORE UPDATE ON messages FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `notification_deliveries`

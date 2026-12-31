@@ -5923,9 +5923,9 @@ The first three fields were decided on 2026-12-10. The other four were answered 
 These are implementation records. They decide nothing new, and all of it waits for human review.
 
 - **Patient messages (#203, ADR-061 item 39).** The care team of a patient is the doctors with a live assignment, under an active employment at an active hospital,
-  verified, in practice, with an active account. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
-  assignment, the employment or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
-  not its topic. The limit is 20 in 60 seconds per account, pending Security confirmation.
+  verified, in practice, with an active `doctor` account that holds `messages.send`. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
+  assignment, the employment, the permission or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
+  not its topic, and no content grant (ADR-006) covers it until the privacy owner and Security decide. The limit is 20 in 60 seconds per account, pending Security confirmation.
 - **Full insurance number (#410, OD-001).** The permission `patients.insurance.view_full` is in no role. Its ceiling is the doctor; that is the implementer's reading.
   An administrator who manages roles can grant it, so the Product Owner and the privacy owner should name the roles first.
 - **Custom roles (#134).** The session names a custom role's base role in `baseRole`. It selects a workspace and grants nothing.
