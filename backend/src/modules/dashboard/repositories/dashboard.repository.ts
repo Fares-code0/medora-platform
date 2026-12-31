@@ -221,16 +221,7 @@ export class DashboardRepository {
    */
   async recentActivity(doctorId: string, userId: string, limit: number): Promise<ActivityRow[]> {
     const [notes, prescriptions, labs] = await Promise.all([
-      this.prisma.db.recordNote.findMany({
-        where: { authorId: userId, signed: true, signedAt: { not: null }, record: atPractice(doctorId) },
-        select: {
-          id: true,
-          signedAt: true,
-          record: { select: { patient: { select: { fullName: true } } } },
-        },
-        orderBy: { signedAt: 'desc' },
-        take: limit,
-      }),
+      this.lastSignedNotes(doctorId, userId, limit),
       this.prisma.db.prescription.findMany({
         where: { prescribingDoctorId: doctorId, signedAt: { not: null }, ...atPractice(doctorId) },
         select: {
@@ -283,7 +274,39 @@ export class DashboardRepository {
     // work across all three rather than the most recent of each.
     return rows.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
   }
+
+  /**
+   * The author's last signed notes, newest first.
+   *
+   * The last `RECENT_NOTES_DAYS` are read first. When they fill the list, the
+   * answer is complete: every older note comes after them. Only otherwise are
+   * all of the author's notes read. For an author with thousands of notes,
+   * PostgreSQL expects to check them all, and then checks every medical record
+   * of the hospital first (row policies); the index on (author_id, signed_at)
+   * did not help until the query had a start date. Seconds became milliseconds
+   * with 400,000 synthetic notes.
+   */
+  private async lastSignedNotes(doctorId: string, userId: string, limit: number) {
+    const read = (signedAt: { gte: Date } | { not: null }) =>
+      this.prisma.db.recordNote.findMany({
+        where: { authorId: userId, signed: true, signedAt, record: atPractice(doctorId) },
+        select: {
+          id: true,
+          signedAt: true,
+          record: { select: { patient: { select: { fullName: true } } } },
+        },
+        orderBy: { signedAt: 'desc' },
+        take: limit,
+      });
+
+    const recent = await read({ gte: new Date(Date.now() - RECENT_NOTES_DAYS * 86_400_000) });
+
+    return recent.length === limit ? recent : read({ not: null });
+  }
 }
+
+/** The first look back of `lastSignedNotes`. It changes its speed, never its answer. */
+const RECENT_NOTES_DAYS = 30;
 
 /** Kept for the raw trend query's parameter typing. */
 export type { Prisma };
