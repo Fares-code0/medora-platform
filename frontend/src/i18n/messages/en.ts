@@ -675,7 +675,7 @@ export const en = {
   'admin.operations.unavailable.appointments':
     'The appointment book belongs to a single hospital, and the API refuses a Platform Admin here (hospital_scope_required), so there is no platform-wide book to show. Reception and each hospital’s administrator see it in their workspace.',
   'admin.operations.unavailable.clinic':
-    'This snapshot is counted from a hospital’s appointments, queue and waiting room. The database hides those rows from platform scope, so every figure would read as zero. It needs a hospital-scoped session, or a platform-wide summary from the API.',
+    'This snapshot is counted from a hospital’s appointments, queue and waiting room, and the API gives no figures across hospitals. It needs a hospital-scoped session, or an approved platform-wide summary from the API.',
   'admin.operations.now': 'Just now',
   'admin.board.updatedAt': 'Updated at {time}',
   'admin.board.refresh': 'Refresh',
@@ -762,9 +762,9 @@ export const en = {
   'admin.overviewLive.row.verifications': 'Doctor verifications pending',
   'admin.overviewLive.row.licence': 'Licences expiring soon',
   'admin.overviewLive.row.flags': 'Open safety flags in conversations',
-  'admin.overviewLive.hospital.title': 'Not shown at platform level',
+  'admin.overviewLive.hospital.title': 'Not available at platform level',
   'admin.overviewLive.hospital.body':
-    'Today’s patients, appointments, queue and waiting room belong to a single hospital, and the database hides them from platform scope, so they would read as zero. They appear in each hospital’s own workspace.',
+    'Today’s patients, appointments, queue and waiting room belong to a single hospital, and the API gives no figures across hospitals. They appear in each hospital’s own workspace.',
   'admin.overviewLive.appointments.body':
     'Appointments waiting on a doctor are not counted: the appointment book is a hospital function, and the API refuses it to a Platform Admin. Each hospital’s administrator sees them in their own workspace.',
   'admin.overviewLive.patients.body':

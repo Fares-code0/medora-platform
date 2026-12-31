@@ -272,7 +272,7 @@ export const tr: PartialMessages = {
   'admin.operations.unavailable.waitingRoom':
     'Bekleme odası tek bir hastaneye aittir ve API burada platform yöneticisini reddeder (hospital_scope_required); bu nedenle gösterilecek platform genelinde bir bekleme odası yoktur. Resepsiyon ve her hastanenin kendi masası onu kendi çalışma alanında görür.',
   'admin.operations.unavailable.clinic':
-    'Bu özet, bir hastanenin randevularından, sırasından ve bekleme odasından hesaplanır. Veritabanı bu satırları platform kapsamından gizler; bu yüzden her rakam sıfır görünürdü. Hastane kapsamlı bir oturum ya da API’den platform genelinde bir özet gerekir.',
+    'Bu özet, bir hastanenin randevularından, sırasından ve bekleme odasından hesaplanır ve API hastaneler geneli için hiçbir rakam vermez. Hastane kapsamlı bir oturum ya da API’den onaylanmış, platform genelinde bir özet gerekir.',
   'admin.operations.now': 'Az önce',
   'admin.queue.stat.inQueue': 'Sırada',
   'admin.queue.stat.averageWait': 'Ortalama bekleme',
@@ -334,9 +334,9 @@ export const tr: PartialMessages = {
   'admin.overviewLive.row.verifications': 'Bekleyen doktor doğrulamaları',
   'admin.overviewLive.row.licence': 'Yakında sona erecek lisanslar',
   'admin.overviewLive.row.flags': 'Konuşmalardaki açık güvenlik bildirimleri',
-  'admin.overviewLive.hospital.title': 'Platform düzeyinde gösterilmez',
+  'admin.overviewLive.hospital.title': 'Platform düzeyinde kullanılamıyor',
   'admin.overviewLive.hospital.body':
-    'Bugünün hastaları, randevular, sıra ve bekleme odası tek bir hastaneye aittir ve veritabanı bunları platform kapsamından gizler; sıfır görünürdü. Bunlar her hastanenin kendi çalışma alanında görünür.',
+    'Bugünün hastaları, randevular, sıra ve bekleme odası tek bir hastaneye aittir ve API hastaneler geneli için hiçbir rakam vermez. Bunlar her hastanenin kendi çalışma alanında görünür.',
   'admin.overviewLive.patients.body':
     'Hasta hesabı sorunları sayılmaz: platformda hasta listesi yoktur.',
   'admin.profileLive.account.title': 'Hesabınız',

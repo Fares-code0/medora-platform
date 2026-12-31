@@ -7,7 +7,6 @@ import { JobsController } from './controllers/jobs.controller';
 import { PatientDepartmentController } from './controllers/patient-department.controller';
 import { DirectoryRepository } from './repositories/directory.repository';
 import { OperationsRepository } from './repositories/operations.repository';
-import { OverviewRepository } from './repositories/overview.repository';
 import { PatientDepartmentRepository } from './repositories/patient-department.repository';
 import { DirectoryService } from './services/directory.service';
 import { JobsService } from './services/jobs.service';
@@ -55,7 +54,6 @@ import { OverviewService } from './services/overview.service';
     OperationsRepository,
     PatientDepartmentRepository,
     OverviewService,
-    OverviewRepository,
     JobsService,
   ],
 })

@@ -1,11 +1,12 @@
 /**
- * #536 — the values of `GET /administration/overview`, as the role the API
- * runs as. Row-Level Security hides appointments, queue and waiting-room rows
- * from a Platform Admin's own scope, so the figures built on them read 0.
+ * #536 — `GET /administration/overview` answers every figure as not available.
  *
- * The figures cover every hospital, and other files write the same tables at
- * the same time. So the same figures are counted by the owner before and after
- * the request, and compared when nothing moved in between.
+ * The figures describe every hospital together, and no read of that kind is
+ * approved (owner decision, 2026-12-31). Two hospitals with work today stand
+ * behind the request, so a figure that was counted could not pass for one that
+ * was not: it would be a number. The expected answer is one literal, so it is
+ * the same for the owner role, which bypasses Row-Level Security, and for the
+ * runtime role (`npm run test:e2e:runtime-role`).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -29,62 +30,10 @@ import { createPatientRecords, destroyPatientRecords, type PatientRecord } from 
 const TAG = 'ov536';
 const DAY_MS = 86_400_000;
 
-interface Overview {
-  todaysPatients: number;
-  todaysAppointments: number;
-  waiting: number;
-  queueLength: number;
-  completed: number;
-  cancelled: number;
-  doctorUtilization: number;
-  averageWaitingMinutes: number;
-  clinicOccupancy: number;
-  hourlyActivity: number[];
-  range: { from: string; to: string };
-}
-
 let harness: AuthHarness;
 let platformToken = '';
 let patients: PatientRecord[] = [];
 const hospitals: string[] = [];
-
-const share = (part: number, whole: number): number => (whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10);
-
-/** The documented figures, counted row by row on the owner's connection. */
-async function expected(now: Date): Promise<Overview> {
-  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const to = new Date(from.getTime() + DAY_MS);
-  const db = harness.prisma.db;
-  const [today, waiting, queueLength, doctors, rooms] = await Promise.all([
-    db.appointment.findMany({
-      where: { startsAt: { gte: from, lt: to } },
-      select: { patientId: true, doctorId: true, status: true, startsAt: true },
-    }),
-    db.waitingRoomEntry.findMany({ where: { status: 'WAITING' }, select: { checkedInAt: true } }),
-    db.queueEntry.count(),
-    db.doctor.count(),
-    db.room.findMany({ select: { status: true } }),
-  ]);
-  const minutes = waiting.map((row) => (now.getTime() - row.checkedInAt.getTime()) / 60_000);
-  const hourlyActivity = Array.from(
-    { length: 24 },
-    (_, hour) => today.filter((row) => row.startsAt.getUTCHours() === hour).length,
-  );
-  return {
-    todaysPatients: new Set(today.map((row) => row.patientId)).size,
-    todaysAppointments: today.length,
-    waiting: waiting.length,
-    queueLength,
-    completed: today.filter((row) => row.status === 'COMPLETED').length,
-    cancelled: today.filter((row) => row.status === 'CANCELLED').length,
-    doctorUtilization: share(new Set(today.map((row) => row.doctorId)).size, doctors),
-    averageWaitingMinutes:
-      minutes.length === 0 ? 0 : Math.round(minutes.reduce((sum, value) => sum + value, 0) / minutes.length),
-    clinicOccupancy: share(rooms.filter((room) => room.status === 'OCCUPIED').length, rooms.length),
-    hourlyActivity,
-    range: { from: from.toISOString(), to: to.toISOString() },
-  };
-}
 
 beforeAll(async () => {
   harness = await createAuthHarness('admin-overview');
@@ -151,35 +100,47 @@ afterAll(async () => {
 });
 
 describe('GET /administration/overview (#536)', () => {
-  it('answers the true figure in every field, across hospitals', async () => {
-    let answered: Overview | undefined;
-    let before: Overview | undefined;
-    let after: Overview | undefined;
-    const still = (figures: Overview | undefined) => JSON.stringify({ ...figures, averageWaitingMinutes: null });
+  it('answers no figure, neither a count nor a zero, and lists every one as unavailable', async () => {
+    const counted = await harness.prisma.db.appointment.count({ where: { hospitalId: { in: hospitals } } });
+    expect(counted, 'the fixture has work to hide').toBe(6);
 
-    for (let attempt = 0; attempt < 20 && (before === undefined || still(before) !== still(after)); attempt += 1) {
-      before = await expected(new Date());
-      answered = dataOf<Overview>(
-        await request(harness.server).get('/api/v1/administration/overview').set(as(platformToken)).expect(200),
-      );
-      after = await expected(new Date());
-    }
+    const before = Date.now();
+    const answered = dataOf<Record<string, unknown>>(
+      await request(harness.server).get('/api/v1/administration/overview').set(as(platformToken)).expect(200),
+    );
+    const { range, ...rest } = answered;
 
-    expect(still(before), 'the tables never stood still').toBe(still(after));
-    expect(still(answered)).toBe(still(before));
-    // The one figure that grows with the clock.
-    expect(answered!.averageWaitingMinutes).toBeGreaterThanOrEqual(before!.averageWaitingMinutes);
-    expect(answered!.averageWaitingMinutes).toBeLessThanOrEqual(after!.averageWaitingMinutes);
+    expect(rest).toEqual({
+      todaysPatients: null,
+      todaysAppointments: null,
+      waiting: null,
+      queueLength: null,
+      completed: null,
+      cancelled: null,
+      doctorUtilization: null,
+      averageWaitingMinutes: null,
+      clinicOccupancy: null,
+      hourlyActivity: null,
+      unavailable: [
+        'todaysPatients',
+        'todaysAppointments',
+        'waiting',
+        'queueLength',
+        'completed',
+        'cancelled',
+        'doctorUtilization',
+        'averageWaitingMinutes',
+        'clinicOccupancy',
+        'hourlyActivity',
+      ],
+      unavailableReason: 'cross_hospital_figures_not_approved',
+    });
 
-    // The fixture alone puts every figure above zero.
-    expect(answered!.todaysAppointments).toBeGreaterThanOrEqual(6);
-    expect(answered!.todaysPatients).toBeGreaterThanOrEqual(2);
-    expect(answered!.completed).toBeGreaterThanOrEqual(2);
-    expect(answered!.cancelled).toBeGreaterThanOrEqual(2);
-    expect(answered!.waiting).toBeGreaterThanOrEqual(2);
-    expect(answered!.queueLength).toBeGreaterThanOrEqual(2);
-    expect(answered!.doctorUtilization).toBeGreaterThan(0);
-    expect(answered!.clinicOccupancy).toBeGreaterThan(0);
-    expect(answered!.hourlyActivity[9]).toBeGreaterThanOrEqual(2);
+    // The current UTC day, which either side of midnight may have been.
+    const dayOf = (at: number) => ({
+      from: new Date(Math.floor(at / DAY_MS) * DAY_MS).toISOString(),
+      to: new Date(Math.floor(at / DAY_MS) * DAY_MS + DAY_MS).toISOString(),
+    });
+    expect([dayOf(before), dayOf(Date.now())]).toContainEqual(range);
   });
 });

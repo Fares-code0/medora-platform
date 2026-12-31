@@ -224,7 +224,7 @@ describe('the whole surface is admin-only', () => {
 });
 
 describe('M23.1 — the clinic overview', () => {
-  it('answers every documented figure, with a 24-bucket histogram', async () => {
+  it('names every documented figure, each not available rather than zero (#536)', async () => {
     const overview = dataOf<Record<string, unknown>>(await get('/overview').expect(200));
 
     for (const key of [
@@ -238,21 +238,9 @@ describe('M23.1 — the clinic overview', () => {
       'clinicOccupancy',
       'hourlyActivity',
     ]) {
-      expect(overview[key]).toBeDefined();
+      expect(overview[key], key).toBeNull();
+      expect(overview.unavailable).toContain(key);
     }
-
-    // Every hour present, including the quiet ones — a histogram that
-    // skipped them would draw a clinic that closes at random.
-    expect(overview.hourlyActivity).toHaveLength(24);
-  });
-
-  it('answers 0 rather than NaN when a denominator is zero', async () => {
-    const overview = dataOf<{ clinicOccupancy: number; doctorUtilization: number }>(
-      await get('/overview').expect(200),
-    );
-
-    expect(Number.isFinite(overview.clinicOccupancy)).toBe(true);
-    expect(Number.isFinite(overview.doctorUtilization)).toBe(true);
   });
 });
 

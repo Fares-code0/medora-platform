@@ -83,8 +83,6 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/doctors/repositories/patient-doctor.repository.ts':
     "the patient-facing directory's public profile projection, filtered to doctors holding an active employment (L6)",
   'modules/doctors/repositories/admin-doctor.repository.ts': 'per-doctor counts only (patients, appointments) for the doctor directory',
-  'modules/administration/repositories/overview.repository.ts':
-    "#536: the overview's counts across hospitals, for a Platform Admin already authorized and audited by the service; takes only the server's own day and clock, returns numbers only, and groups by neither hospital, doctor nor patient",
   'modules/controlled-access/services/controlled-access.service.ts':
     'whether the target hospital holds the record a grant or request names (ids only), and its admins to notify',
   'modules/doctors/discovery/discovery.repository.ts':
