@@ -83,8 +83,20 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
 `message_flags` → `messages`; `notification_deliveries` → `notifications`; plus `files` (H) and
 `report_exports` (via `files`).
 
-- `EXISTS` policies cost a parent lookup per row; every parent FK is indexed, but list endpoints over large
-  child tables should be measured. Denormalising `hospital_id` onto hot children is an option for later.
+- `EXISTS` policies cost a parent lookup per row; every parent FK is indexed. Measured on 2026-12-31 (#19):
+  synthetic data, 4 hospitals, 200,000 orders with 600,000 results and 200,000 appointments with 600,000
+  events; best of 4 runs, as the table owner and as the restricted role in scope `hospital`:
+
+  | Query | PG 19 owner / role | PG 16 owner / role |
+  |---|---|---|
+  | Results of a page of 20 orders | 30 / 19 ms | 34 / 20 ms |
+  | One analyte of one patient (lab trend) | 0.1 / 0.5 ms | 0.1 / 1.9 ms |
+  | Events of a page of 20 appointments | 0.2 / 0.3 ms | 0.2 / 0.5 ms |
+  | Newest 50 results of one analyte, no parent condition | 0.1 / 2,060 ms | 0.04 / 1,077 ms |
+
+  Every query the application runs on these children starts from the parent, so the policy costs under 2 ms
+  and no index or copied `hospital_id` is needed. **A new query must do the same:** without a condition on the
+  parent, PostgreSQL checks every parent row of the database first, whatever the `LIMIT` (last line).
 - Two-level children (`message_attachments` → `messages` → `conversations`) chain two lookups.
 
 ### 3.3 Hospital operational data (policy: `hospital_id = context` for staff; separate read policies for discovery) — 17 tables
