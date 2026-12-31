@@ -506,7 +506,8 @@ describe('isolation', () => {
       [foreign, '/conversations', 404],
       [reception, '/conversations', 404],
       [platformAdmin, '/conversations', 404],
-      // A hospital administrator uses no messaging route, for any thread.
+      // No messaging route is marked `@HospitalScope()`: the guard refuses a
+      // hospital administrator before any thread is looked up.
       [hospitalAdmin, '/conversations', 403],
     ] as const) {
       const real = await Promise.all(calls(session, base, id));
@@ -584,6 +585,11 @@ describe('isolation', () => {
     expect(JSON.stringify(response.body)).not.toContain('Private topic words');
     const { items } = dataOf<{ items: { id: string; topic: string | null }[] }>(response);
     expect(items.find((item) => item.id === id)?.topic).toBeNull();
+    for (const path of ['/admin/conversations', `/admin/conversations/${id}/content`, '/admin/message-flags']) {
+      expect((await get(hospitalAdmin, path)).status, path).toBe(403);
+    }
+    const asked = { justificationCategory: 'safety', reason: 'Reviewing a reported safety concern', password: PASSWORD };
+    expect((await post(hospitalAdmin, `/admin/conversations/${id}/access-request`, asked, null)).status).toBe(403);
     for (const session of [other, reception, own]) {
       const list = await get(session, '/admin/conversations', { pageSize: '100' });
       expect(list.status).toBe(200);

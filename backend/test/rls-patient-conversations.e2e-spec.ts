@@ -704,6 +704,10 @@ describe('the rollback files', () => {
     await owner.query('BEGIN');
     try {
       await owner.query('DELETE FROM conversations WHERE with_patient');
+      // Not before the second one: its policies still use the first one's functions.
+      await owner.query('SAVEPOINT order_of_rollbacks');
+      await expect(owner.query(down(MIGRATION))).rejects.toMatchObject({ code: '2BP01' });
+      await owner.query('ROLLBACK TO SAVEPOINT order_of_rollbacks');
       await owner.query(down(SCOPE_MIGRATION));
       await owner.query(down(MIGRATION));
       expect(await hasColumn()).toBe(0);
