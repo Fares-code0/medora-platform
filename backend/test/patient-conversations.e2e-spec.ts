@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CareTeamRepository } from '../src/modules/messaging/repositories/care-team.repository';
+import { ConversationRepository } from '../src/modules/messaging/repositories/conversation.repository';
+import { PrismaService } from '../src/shared/database';
 import { RATE_LIMIT_KEY_PREFIX } from '../src/shared/rate-limit/redis-rate-limiter';
 import {
   type AuthHarness,
@@ -540,6 +542,34 @@ describe('isolation', () => {
     }
   });
 
+  it('is not opened by a content grant while nobody has decided that it may be (ADR-006)', async () => {
+    const id = await opened('grant me not');
+    const asked = await post(platformAdmin, `/admin/conversations/${id}/access-request`, {
+      justificationCategory: 'safety',
+      reason: 'Reviewing a reported safety concern',
+      password: PASSWORD,
+    }, null);
+    expect(asked.status).toBe(404);
+
+    await harness.prisma.communicationAccessRequest.create({
+      data: {
+        conversationId: id,
+        requestedBy: platformAdmin.userId,
+        justificationCategory: 'safety_flag',
+        reason: 'Approved before the rule',
+        status: 'approved',
+        approvedBy: hospitalAdmin.userId,
+        grantedAt: new Date(),
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+        accessRef: `CAR-PCNV-${randomUUID().slice(0, 8)}`,
+      },
+    });
+    const content = await get(platformAdmin, `/admin/conversations/${id}/content`);
+    expect(content.status).toBe(403);
+    expect(errorBody(content).code).toBe('grant_required');
+    expect(JSON.stringify(content.body)).not.toContain('grant me not');
+  });
+
   it('records that a conversation started, without its words', async () => {
     const id = await opened('secret words', 'secret topic');
     await expect
@@ -670,6 +700,56 @@ describe('the care team rule', () => {
     }
     expect(await team()).toHaveLength(1);
     expect((await page(patient)).items[0]).toMatchObject({ canReply: true });
+  });
+});
+
+describe('when starting and the end of the relationship overlap', () => {
+  const starts = [
+    ['the patient', () => post(patient, '/me/conversations', { doctorId: own.doctorId, body: 'x' })],
+    ['the doctor', () => post(own, `/patients/${records[0]!.publicId}/conversations`, { body: 'x' })],
+  ] as const;
+
+  /** `before` runs after the service's own check and before the insert. */
+  function betweenCheckAndInsert(before: () => Promise<unknown>) {
+    const repository = harness.app.get(ConversationRepository);
+    const create = repository.createCareThread.bind(repository);
+    return vi.spyOn(repository, 'createCareThread').mockImplementationOnce(async (input) => {
+      await before();
+      // The restricted role meets the database's own refusal. The owner is not
+      // subject to Row-Level Security, so its refusal is stood in for.
+      const [row] = await harness.app.get(PrismaService).$queryRaw<{ active: boolean }[]>`
+        SELECT row_security_active('public.messages') AS active`;
+      if (row?.active === true) return create(input);
+      throw new Error('refused by the database');
+    });
+  }
+
+  it.each(starts)('%s gets the 409 of a closed conversation, and nothing is left behind', async (_who, start) => {
+    const spy = betweenCheckAndInsert(() =>
+      harness.prisma.patientDoctorAssignment.updateMany({
+        where: { patientId: records[0]!.id, doctorId: own.doctorId },
+        data: { revokedAt: new Date() },
+      }),
+    );
+    try {
+      const refused = await start();
+      expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+      expect(errorBody(refused).code).toBe('conversation_closed');
+      expect(await harness.prisma.conversation.count({ where: { patientId: records[0]!.id } })).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(starts)('%s still gets a 500 for any other failure', async (_who, start) => {
+    const spy = vi
+      .spyOn(harness.app.get(ConversationRepository), 'createCareThread')
+      .mockRejectedValueOnce(new Error('something else'));
+    try {
+      expect((await start()).status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

@@ -158,25 +158,19 @@ export class CareTeamRepository {
         }),
     );
 
-    const parties = new Map<string, { account: string | null; team: readonly CareTeamMember[] }>();
+    const parties = new Map<string, CareParties>();
     for (const { patientId } of threads) {
       if (patientId === null || parties.has(patientId)) continue;
-      parties.set(patientId, {
-        account: await this.patientAccount(patientId),
-        team: await this.careTeam(patientId),
-      });
+      parties.set(patientId, await this.parties(patientId));
     }
 
     return new Set(
       threads
         .filter((thread) => {
           const party = thread.patientId === null ? undefined : parties.get(thread.patientId);
-          if (party === undefined) return false;
-          const ids = new Set(thread.participants.map((participant) => participant.userId));
           return (
-            party.account !== null &&
-            ids.has(party.account) &&
-            party.team.some((member) => member.hospitalId === thread.hospitalId && ids.has(member.userId))
+            party !== undefined &&
+            bothAmong(party, thread.hospitalId, thread.participants.map((participant) => participant.userId))
           );
         })
         .map((thread) => thread.id),
@@ -186,4 +180,26 @@ export class CareTeamRepository {
   async isOpen(conversationId: string): Promise<boolean> {
     return (await this.openThreads([conversationId])).has(conversationId);
   }
+
+  /** Are these accounts still the patient and one of their care team at this hospital? */
+  async areParties(patientId: string, hospitalId: string, userIds: readonly string[]): Promise<boolean> {
+    return bothAmong(await this.parties(patientId), hospitalId, userIds);
+  }
+
+  private async parties(patientId: string): Promise<CareParties> {
+    return { account: await this.patientAccount(patientId), team: await this.careTeam(patientId) };
+  }
+}
+
+interface CareParties {
+  readonly account: string | null;
+  readonly team: readonly CareTeamMember[];
+}
+
+function bothAmong(parties: CareParties, hospitalId: string | null, userIds: readonly string[]): boolean {
+  return (
+    parties.account !== null &&
+    userIds.includes(parties.account) &&
+    parties.team.some((member) => member.hospitalId === hospitalId && userIds.includes(member.userId))
+  );
 }
