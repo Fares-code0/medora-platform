@@ -60,6 +60,10 @@ authorize a live provider or real patient data. Section 14 lists what is still o
 | Retention | **Missing.** The job is registered but blocked, and the retention framework cannot yet place a hold on AI threads | `modules/ai/services/ai.jobs.ts:38-50`; [ADR-058](ADR-058-retention-framework.md) |
 | Health status | **Fixed at `unconfigured`.** No probe reads the AI configuration | `modules/health/health.module.ts:41-44` |
 
+**Changes since `2d33aef`, 2026-12-31.** The clinician prompt has an escaped data block, as the patient prompt does. The send
+routes are limited per account (section 17). The other rows still hold: the gateway and its text-only provider interface exist; tool calling and agent
+orchestration do not. An Agent Loop outside this repository: `UNVERIFIED - EXTERNAL SOURCE REQUIRED`.
+
 ## 4. Where the record or the code disagrees with the preference
 
 | # | Disagreement | Proposed resolution |
@@ -335,10 +339,21 @@ The owner accepted this ADR for their part, and asked that a provider be chosen 
 |---|---|
 | D1 | The owner accepts Option A. The backend lead and the AI engineer must still accept it |
 | D3 | The evaluation comes first. Gemini Flash stays a preference; no product, version or budget is approved |
-| D16 | The rate limiter is required in production once a provider is configured (#269). The other limits, the cost ceiling and the switches are still open |
+| D16 | The rate limiter is required in production (#269). The other limits, the cost ceiling and the switches are still open |
 | All others | Unchanged and open |
 
-**Section 15, Group 1 is built** (2026-12-30), waiting for human review. Nothing in Group 2 is, except the start-up check that
-requires the rate limiter (D16). The gateway extension (#497) still waits for D1 and D2.
+**Section 15, Group 1 is built** (2026-12-30), waiting for human review. Nothing in Group 2 is, except the rate limiter (D16). The gateway extension (#497) still waits for D1 and D2.
+
+**What the evaluation can say** (2026-12-31). It runs scripted models only. It cannot establish clinical safety and cannot reliably
+select a production provider, so D3 stays open: comparing real models needs the permission D3 asks for, a clinically reviewed
+scenario set, and approved pass marks.
 
 The banner at the top still applies: no provider account, live call or real patient data, and generation stays off.
+
+**Implementation note on D16, 2026-12-31.** The row above is the owner's decision in the owner's words; this note says how the
+code meets it and does not narrow it. In production, and in staging, the send routes and the thread create and delete routes of
+both assistants are counted per account whatever `RATE_LIMIT_ENABLED` says, and answer 503 when nothing can count. Production and
+staging also refuse to start when `AI_PROVIDER` is set and the flag is off, with or without `AI_API_KEY`. The rest of the API
+follows the flag: production starts without it and logs a warning, because the per-address limit needs a verified proxy first
+(#316). A patient message that describes an emergency gets the fixed answer even past the limit (section 12); Clinical and Security
+have not reviewed that choice. The numbers are engineering guardrails until Security and the owner confirm them.

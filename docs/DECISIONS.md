@@ -5900,6 +5900,8 @@ further than the owner's words, and are corrected here:
 - **Item 13.** The words "after staging" and "nothing is to be built" were not the owner's. The approval says to decide the *remaining* requirements. So a feature may be
   built as far as an earlier decision fixes it (for example OD-001 for #410 and OD-003 for #411). Missing values and rules are still missing and are not invented.
 - **Item 14.** The rate limiter is required in production. A later commit had narrowed that to "once an AI provider is configured"; the row is restored.
+  As built on 2026-12-31 (#269): every assistant route is counted per account in production and staging, whatever `RATE_LIMIT_ENABLED` says, and answers 503 when nothing
+  can count. The API does not start with an `AI_PROVIDER` and the general limiter off. The numbers are proposals until Security confirms them.
 
 **AI group 1.** ADR-064 asks for a separate go-ahead for each work group. Item 14 and the owner's "proceed with the authorized ... architecture work" are read here as that go-ahead,
 for group 1 only. This is a reading, not a quotation: the owner should correct it if it is wrong. No provider, live call or patient data is authorized.

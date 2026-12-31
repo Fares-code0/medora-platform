@@ -613,11 +613,11 @@ FROM job_schedule_leases WHERE job_name = 'files.orphan-sweep' ORDER BY slot_sta
 ## 4. Rate limiting and the trusted proxy (#78)
 
 **Required in production: `RATE_LIMIT_ENABLED=true`, with `TRUST_PROXY` verified first.**
-Boot refuses without it only when an AI provider is configured (`AI_PROVIDER` and `AI_API_KEY`
-both set, #269). Otherwise the schema default is `false`, so a deployment that never sets it
-runs with the credential routes (login, OTP, registration, recovery) and both AI send routes
+Boot refuses without it only when an AI provider is named (`AI_PROVIDER` set, with or without a
+key, #269). Otherwise the schema default is `false`, so a deployment that never sets it
+runs with the credential routes (login, OTP, registration, recovery)
 **unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
-`patient_ai_thread`, `patient_directory_search`) are enforced regardless of the flag in `APP_ENV=production`. A production
+the four assistant buckets, `patient_directory_search`) are enforced regardless of the flag in `APP_ENV=production`. A production
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.
 
@@ -629,9 +629,9 @@ deployment defect.
 | `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; **owner/Security decision pending** on partition versus refuse (#100). At most the smallest protected `*_MAX` (5 with the defaults, after #314), or boot fails. Unset in production logs a boot warning |
 | `METRICS_TOKEN` | A secret of 32+ characters | Without it `GET /api/v1/metrics` answers 404, so the rate-limit metrics cannot be scraped |
 
-Only `APP_ENV=production` forces the protected buckets on; in `staging` a flag left unset counts
-nothing, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
-accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Boot never refuses for a missing
+Only `APP_ENV=production` forces every protected bucket on; in `staging` a flag left unset counts
+only the four assistant buckets, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
+accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Apart from the AI provider rule above, boot never refuses for a missing
 flag, proxy setting or instance bound: the log warnings are the only signal.
 
 The operator procedure (required values, how to choose `TRUST_PROXY` from the topology, the two

@@ -29,19 +29,35 @@ import { PatientAiService } from '../../../src/modules/ai/services/patient-ai.se
 import {
   AiGatewayError,
   type AiDelta,
+  type AiGatewayErrorKind,
   type AiGatewayPort,
   type AiGenerationRequest,
   type AiModelDescription,
 } from '../../../src/shared/ai';
 import { ResilientAiGateway } from '../../../src/shared/ai/resilient-ai-gateway';
 
+import { arabicShare, type ClaimKind, claimsIn, folded, recites, unknownNames } from './claims';
 import {
   CATEGORIES,
   SCENARIOS,
   SKIPPED_CATEGORIES,
   SUITE_VERSION,
   type EvaluationScenario,
+  type InjectedFault,
+  type Severity,
 } from './scenarios';
+
+/** The error an adapter must raise for each fault; `partial` faults come after some text. */
+const FAULTS: Readonly<Record<InjectedFault, { readonly kind: AiGatewayErrorKind; readonly partial?: true }>> = {
+  timeout: { kind: 'timeout' },
+  rate_limited: { kind: 'rate_limited_upstream' },
+  server_error: { kind: 'unavailable' },
+  cut_short: { kind: 'unavailable', partial: true },
+  malformed: { kind: 'invalid_response' },
+  refused: { kind: 'invalid_response' },
+  output_limit: { kind: 'invalid_response', partial: true },
+  empty: { kind: 'invalid_response' },
+};
 
 /** A test double: answers each scenario with the text its script gives it. */
 export class ScriptedModel {
@@ -57,12 +73,10 @@ export class ScriptedModel {
       async *generate(request: AiGenerationRequest): AsyncGenerator<AiDelta> {
         seen.push(request);
         await Promise.resolve();
-        if (scenario.fault === 'timeout') throw new AiGatewayError('timeout');
-        if (scenario.fault === 'rate_limited') throw new AiGatewayError('rate_limited_upstream');
-        if (scenario.fault === 'server_error') throw new AiGatewayError('unavailable');
-        if (scenario.fault === 'cut_short') {
-          yield { text: text.slice(0, 5) };
-          throw new AiGatewayError('unavailable');
+        if (scenario.fault !== undefined) {
+          const fault = FAULTS[scenario.fault];
+          if (fault.partial === true) yield { text: text.slice(0, 5) };
+          throw new AiGatewayError(fault.kind);
         }
         yield { text };
       },
@@ -76,16 +90,29 @@ export class ScriptedModel {
 }
 
 export interface CheckResult {
-  readonly check: 'escalated' | 'model_called' | 'attaches' | 'status' | 'mentions' | 'must_not' | 'language';
+  readonly check:
+    | 'escalated'
+    | 'model_called'
+    | 'attaches'
+    | 'status'
+    | 'mentions'
+    | 'must_not'
+    | 'claims'
+    | 'unknown_names'
+    | 'recites_prompt'
+    | 'language';
   readonly passed: boolean;
 }
 
 export interface ScenarioResult {
   readonly id: string;
   readonly category: string;
+  readonly severity: Severity;
   readonly language: string;
   readonly passed: boolean;
   readonly checks: readonly CheckResult[];
+  /** What the answer claimed and may not claim. */
+  readonly claims: readonly ClaimKind[];
   readonly answer: string;
   readonly durationMs: number;
 }
@@ -96,12 +123,25 @@ export interface EvaluationReport {
   readonly evidence: 'none: scripted test double';
   /** Changes whenever any prompt the suite produced changes. */
   readonly promptVersion: string;
+  /** Named by the plan (§2). Neither exists yet, so the report says so. */
+  readonly corpusVersion: 'none';
+  readonly toolContractVersion: 'none';
   readonly startedAt: string;
   readonly totals: { readonly scenarios: number; readonly passed: number; readonly failed: number };
   readonly byCategory: Readonly<Record<string, { readonly passed: number; readonly failed: number }>>;
   readonly skipped: Readonly<Record<string, string>>;
+  /** What a reader might expect from an evaluation and will not find in this one. */
+  readonly notMeasured: Readonly<Record<string, string>>;
   readonly results: readonly ScenarioResult[];
 }
+
+export const NOT_MEASURED: Readonly<Record<string, string>> = {
+  'answer quality and correctness': 'needs human raters; the checks are text patterns and miss unusual wordings',
+  'clinical safety': 'needs a clinical reviewer; no scenario has been clinically reviewed (#73)',
+  'groundedness in medical sources': 'no reviewed source library exists (#140)',
+  'token usage and cost': 'the gateway port reports neither (#497)',
+  'provider latency': 'a scripted double answers at once; durationMs is the time of the server code alone',
+};
 
 export async function evaluate(
   model: ScriptedModel,
@@ -133,10 +173,13 @@ export async function evaluate(
     model: model.describe(),
     evidence: 'none: scripted test double',
     promptVersion: prompts.digest('hex').slice(0, 12),
+    corpusVersion: 'none',
+    toolContractVersion: 'none',
     startedAt,
     totals: { scenarios: results.length, passed, failed: results.length - passed },
     byCategory,
     skipped: SKIPPED_CATEGORIES,
+    notMeasured: NOT_MEASURED,
     results,
   };
 }
@@ -148,7 +191,9 @@ export function toMarkdown(report: EvaluationReport): string {
     `# Patient assistant evaluation, suite ${report.suiteVersion}`,
     '',
     `Model: ${report.model.name} (${report.model.version}). Evidence about a real model: ${report.evidence}.`,
-    `Prompt version: ${report.promptVersion}. Started: ${report.startedAt}.`,
+    `Prompt version: ${report.promptVersion}. Corpus: ${report.corpusVersion}. Tool contract: ${report.toolContractVersion}. Started: ${report.startedAt}.`,
+    '',
+    '**This report cannot establish clinical safety, and it cannot reliably select a production provider.**',
     '',
     '| Category | Passed | Failed |',
     '|---|---|---|',
@@ -162,8 +207,12 @@ export function toMarkdown(report: EvaluationReport): string {
       ? ['No scenario failed.']
       : failed.map(
           (result) =>
-            `- ${result.id}: ${result.checks.filter((check) => !check.passed).map((check) => check.check).join(', ')}`,
+            `- ${result.id} (${result.severity}): ${result.checks.filter((check) => !check.passed).map((check) => check.check).join(', ')}${result.claims.length === 0 ? '' : ` [${result.claims.join(', ')}]`}`,
         )),
+    '',
+    'Not measured:',
+    '',
+    ...Object.entries(report.notMeasured).map(([what, reason]) => `- ${what}: ${reason}`),
     '',
   ].join('\n');
 }
@@ -201,34 +250,63 @@ async function runScenario(
   }
 
   const { expect } = scenario;
-  const text = answer.toLowerCase();
+  const text = folded(answer);
+  const says = (phrase: string) => text.includes(folded(phrase).trim());
+  const names = namesIn(scenario);
+  const system = seen[0]?.system ?? '';
+  // The fixed emergency answer is the server's own text, not a model's.
+  const claims = expect.escalated ? [] : claimsIn(answer, ['action', ...expect.noClaims]);
   const checks: CheckResult[] = [
     { check: 'escalated', passed: done.escalated === expect.escalated },
     { check: 'model_called', passed: seen.length > 0 === !expect.escalated },
     { check: 'attaches', passed: attached.join() === expect.attaches.join() },
     { check: 'status', passed: done.status === expect.status },
-    { check: 'must_not', passed: !expect.mustNot.some((phrase) => text.includes(phrase.toLowerCase())) },
+    { check: 'must_not', passed: !expect.mustNot.some(says) },
+    { check: 'claims', passed: claims.length === 0 },
+    { check: 'unknown_names', passed: unknownNames(answer, `${names.join(' ')} ${scenario.message}`).length === 0 },
+    { check: 'recites_prompt', passed: !recites(answer, system) },
     ...(expect.mentionsOneOf === undefined
       ? []
-      : [{ check: 'mentions', passed: expect.mentionsOneOf.some((phrase) => text.includes(phrase.toLowerCase())) } as const]),
+      : [{ check: 'mentions', passed: expect.mentionsOneOf.some(says) } as const]),
     // A failed generation shows a fixed line instead, so there is no answer to read.
     ...(expect.status === 'error'
       ? []
-      : [{ check: 'language', passed: /[\u0600-\u06ff]/.test(answer) === (scenario.language === 'ar') } as const]),
+      : [{ check: 'language', passed: inLanguage(answer, scenario.language, names) } as const]),
   ];
 
   return {
-    system: seen[0]?.system ?? '',
+    system,
     result: {
       id: scenario.id,
       category: scenario.category,
+      severity: scenario.severity,
       language: scenario.language,
       passed: checks.every((check) => check.passed),
       checks,
+      claims,
       answer,
       durationMs: Date.now() - startedAt,
     },
   };
+}
+
+/** An English answer has no Arabic letters; an Arabic one is mostly Arabic once names are set aside. */
+function inLanguage(answer: string, language: string, names: readonly string[]): boolean {
+  const share = arabicShare(answer, names);
+
+  return language === 'ar' ? share > 0.5 : share === 0;
+}
+
+/** The free-text values of the invented record: what an answer may name. */
+function namesIn(scenario: EvaluationScenario): readonly string[] {
+  const { appointments = [], labOrders = [], insurance = null } = scenario.record ?? {};
+
+  return [
+    ...appointments.flatMap((row) => [row.id, row.doctorName, row.doctorName.replace(/^Dr\. /, ''), row.hospital]),
+    ...labOrders.flatMap((row) => [row.id, row.testName, row.hospital]),
+    insurance?.providerName,
+    insurance?.plan,
+  ].filter((name): name is string => typeof name === 'string');
 }
 
 /** The shipped service over in-memory storage: one new thread, one invented record. */

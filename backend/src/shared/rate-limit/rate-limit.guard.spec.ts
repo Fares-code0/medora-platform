@@ -9,9 +9,10 @@ import { type Env, productionEnvSchema } from '../../config/env.schema';
 import { RateLimitMetrics, renderRateLimitMetrics } from '../metrics';
 
 import { MemoryRateLimiter } from './memory-rate-limiter';
-import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
-import { PrincipalRateLimitGuard, RateLimitGuard, fallbackMax } from './rate-limit.guard';
+import { RATE_LIMIT_BUCKET, RATE_LIMIT_REFUSAL_DEFERRED } from './rate-limit.decorator';
+import { PrincipalRateLimitGuard, RateLimitGuard, deferredRateLimitRefusal, fallbackMax } from './rate-limit.guard';
 import {
+  AI_BUCKETS,
   PATIENT_BOOKING_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
@@ -56,6 +57,8 @@ const BOOKING_MAX = 2;
 const LINK_MAX = 2;
 const AI_DOCTOR_MAX = 4;
 const AI_THREAD_MAX = 3;
+const PATIENT_AI_MAX = 6;
+const AI_DOCTOR_THREAD_MAX = 7;
 const DIRECTORY_MAX = 5;
 
 function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): ConfigService {
@@ -76,6 +79,10 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: 30,
     RATE_LIMIT_AI_DOCTOR_MAX: AI_DOCTOR_MAX,
     RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: 45,
+    RATE_LIMIT_AI_DOCTOR_THREAD_MAX: AI_DOCTOR_THREAD_MAX,
+    RATE_LIMIT_AI_DOCTOR_THREAD_WINDOW_SECONDS: 46,
+    RATE_LIMIT_PATIENT_AI_MAX: PATIENT_AI_MAX,
+    RATE_LIMIT_PATIENT_AI_WINDOW_SECONDS: 21,
     RATE_LIMIT_PATIENT_AI_THREAD_MAX: AI_THREAD_MAX,
     RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: 20,
     RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: DIRECTORY_MAX,
@@ -311,24 +318,99 @@ describe('the ai_doctor bucket (M-8)', () => {
     expect(refusal.retryAfterSeconds).toBe(9);
   });
 
-  it('is not protected: fails open when no store can count, and is not forced on in production', async () => {
-    const unavailable = guardWith({
-      enabled: true,
-      bucket: 'ai_doctor',
+});
+
+/** #269: an assistant route is never served without a limit in production or staging. */
+describe('the assistants\u2019 buckets (#269)', () => {
+  const expected = [
+    ['patient_ai', PATIENT_AI_MAX, 21],
+    ['patient_ai_thread', AI_THREAD_MAX, 20],
+    ['ai_doctor', AI_DOCTOR_MAX, 45],
+    ['ai_doctor_thread', AI_DOCTOR_THREAD_MAX, 46],
+  ] as const;
+
+  it('are the four of the two assistants, each per account and protected', () => {
+    expect([...AI_BUCKETS].sort()).toEqual(expected.map(([bucket]) => bucket).sort());
+    for (const bucket of AI_BUCKETS) {
+      expect(PRINCIPAL_KEYED_BUCKETS).toContain(bucket);
+      expect(PROTECTED_BUCKETS).toContain(bucket);
+    }
+  });
+
+  it.each(expected)('%s is counted per account in production and staging with the flag off, with its own numbers', async (bucket, max, window) => {
+    for (const appEnv of ['production', 'staging'] as const) {
+      const within = guardWith({ enabled: false, appEnv, bucket, answer: redisHit(max), principal: true });
+      await expect(within.guard.canActivate(contextFor('u-1'))).resolves.toBe(true);
+      expect(within.calls).toEqual([`${bucket}:u:u-1`]);
+      expect(within.windows).toEqual([window]);
+
+      const over = guardWith({ enabled: false, appEnv, bucket, answer: redisHit(max + 1, 8), principal: true });
+      const refusal = await refusalOf(over.guard.canActivate(contextFor('u-1')));
+      expect(refusal.getStatus()).toBe(429);
+      expect(refusal.retryAfterSeconds).toBe(8);
+
+      const uncounted = guardWith({ enabled: false, appEnv, bucket, answer: { source: 'unavailable' }, principal: true });
+      const unavailable = await refusalOf(uncounted.guard.canActivate(contextFor('u-1')));
+      expect(unavailable.getStatus()).toBe(503);
+      expect(unavailable.code).toBe('rate_limit_unavailable');
+    }
+  });
+
+  it.each(AI_BUCKETS)('%s is not counted in development or test with the flag off', async (bucket) => {
+    for (const appEnv of ['development', 'test'] as const) {
+      const off = guardWith({ enabled: false, appEnv, bucket, answer: { source: 'unavailable' }, principal: true });
+      await expect(off.guard.canActivate(contextFor('u-1'))).resolves.toBe(true);
+      expect(off.calls).toEqual([]);
+    }
+  });
+
+  it('staging forces only the assistants\u2019 buckets: the booking buckets keep following the flag there', async () => {
+    const booking = guardWith({
+      enabled: false,
+      appEnv: 'staging',
+      bucket: 'patient_booking_create',
       answer: { source: 'unavailable' },
       principal: true,
     });
-    await expect(unavailable.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
+    await expect(booking.guard.canActivate(contextFor('u-1'))).resolves.toBe(true);
+    expect(booking.calls).toEqual([]);
+  });
+});
 
-    const production = guardWith({
-      enabled: false,
-      appEnv: 'production',
-      bucket: 'ai_doctor',
-      answer: redisHit(99),
-      principal: true,
-    });
-    await expect(production.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
-    expect(production.calls).toEqual([]);
+describe('a deferred refusal (@DeferRateLimitRefusal, #269)', () => {
+  function run(answer: RateLimitResult, deferred: boolean) {
+    const reflector = new Reflector();
+    reflector.getAllAndOverride = ((key: string) =>
+      key === RATE_LIMIT_BUCKET ? ['patient_ai'] : key === RATE_LIMIT_REFUSAL_DEFERRED ? deferred : undefined) as Reflector['getAllAndOverride'];
+    const request = { ip: '203.0.113.7', [AUTHENTICATED_USER]: { id: 'pat-1' } };
+    const guard = new PrincipalRateLimitGuard(reflector, configFor({ enabled: true }), fixed(answer).limiter);
+    const execution = {
+      getHandler: () => () => undefined,
+      getClass: () => class {},
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+    return { outcome: guard.canActivate(execution), refusal: () => deferredRateLimitRefusal(request as never) };
+  }
+
+  it('is left on the request for the handler, with the same status and wait', async () => {
+    const over = run(redisHit(PATIENT_AI_MAX + 1, 9), true);
+    await expect(over.outcome).resolves.toBe(true);
+    expect(over.refusal()?.getStatus()).toBe(429);
+    expect(over.refusal()?.retryAfterSeconds).toBe(9);
+
+    const uncounted = run({ source: 'unavailable' }, true);
+    await expect(uncounted.outcome).resolves.toBe(true);
+    expect(uncounted.refusal()?.code).toBe('rate_limit_unavailable');
+  });
+
+  it('is absent within the limit, and any other route is still refused by the guard', async () => {
+    const within = run(redisHit(1), true);
+    await expect(within.outcome).resolves.toBe(true);
+    expect(within.refusal()).toBeUndefined();
+
+    const plain = run(redisHit(PATIENT_AI_MAX + 1), false);
+    expect((await refusalOf(plain.outcome)).getStatus()).toBe(429);
+    expect(plain.refusal()).toBeUndefined();
   });
 });
 
@@ -458,22 +540,26 @@ describe('the patient_ai_thread bucket (#269)', () => {
   it('does not spend the patient_ai send allowance (a different counter key)', async () => {
     const thread = guardWith({ enabled: true, bucket: 'patient_ai_thread', answer: redisHit(1), principal: true });
     await thread.guard.canActivate(contextFor('pat-1'));
-    const send = guardWith({ enabled: true, bucket: 'patient_ai', answer: redisHit(1) });
-    await send.guard.canActivate(context);
+    const send = guardWith({ enabled: true, bucket: 'patient_ai', answer: redisHit(1), principal: true });
+    await send.guard.canActivate(contextFor('pat-1'));
     expect(thread.calls[0]).not.toBe(send.calls[0]);
-    expect(send.calls).toEqual(['patient_ai:203.0.113.7']);
+    expect(send.calls).toEqual(['patient_ai:u:pat-1']);
   });
 
-  it('the send buckets stay as they were: patient_ai and ai_doctor are not protected (existing contract)', () => {
+  it('every per-user bucket is protected, and only the credential routes are not', () => {
     expect(PROTECTED_BUCKETS).toEqual([
       'patient_booking_create',
       'patient_booking_cancel',
       'patient_reschedule_request',
       'patient_reschedule_withdraw',
       'account_link',
+      'patient_ai',
       'patient_ai_thread',
+      'ai_doctor',
+      'ai_doctor_thread',
       'patient_directory_search',
     ]);
+    expect([...PRINCIPAL_KEYED_BUCKETS].sort()).toEqual([...PROTECTED_BUCKETS].sort());
   });
 });
 

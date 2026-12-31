@@ -3,15 +3,17 @@
  *
  * Modules import from `shared/rate-limit`, never from a file inside it.
  */
-export { RATE_LIMIT_BUCKET, RateLimited } from './rate-limit.decorator';
+export { DeferRateLimitRefusal, RATE_LIMIT_BUCKET, RateLimited } from './rate-limit.decorator';
 export {
   PrincipalRateLimitGuard,
   RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
   RateLimitGuard,
+  deferredRateLimitRefusal,
   fallbackMax,
 } from './rate-limit.guard';
 export { RateLimitKernelModule } from './rate-limit.module';
 export {
+  AI_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
   RATE_LIMITER,

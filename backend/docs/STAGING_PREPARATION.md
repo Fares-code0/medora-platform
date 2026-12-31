@@ -109,7 +109,7 @@ With `APP_ENV=staging` the API applies the production rules plus stricter ones (
 | `SMTP_PORT` | The default is 1025, for local tests. Use 465, or 587 with STARTTLS | DevOps |
 | `S3_FORCE_PATH_STYLE` | The default `true` suits MinIO. Use what the provider needs | DevOps |
 | `TRUST_PROXY` | Without it every client looks like the proxy. Check it before the next row | DevOps |
-| `RATE_LIMIT_ENABLED` | `true`. **In staging nothing is limited without it** | DevOps |
+| `RATE_LIMIT_ENABLED` | `true`. **In staging only the assistants are limited without it** | DevOps |
 | `PATIENT_APP_MINIMUM_VERSION` | The oldest patient app version still allowed to run, such as `1.4.0`; older apps are blocked. Unset, no version is blocked, and an app with a known fault cannot be stopped. A value that is not a version stops the API from starting. How to use it: `patient-app/docs/RELEASE.md` section 4.1 | Owner (version), DevOps |
 | `METRICS_TOKEN` | Without it `GET /api/v1/metrics` answers 404 | DevOps |
 | `RATE_LIMIT_MAX_INSTANCES` or `RATE_LIMIT_PROTECTED_FALLBACK` | With more than one instance. The choice is open (#100) | DevOps, Security |

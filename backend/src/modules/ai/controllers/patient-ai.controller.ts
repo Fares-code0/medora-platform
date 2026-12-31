@@ -7,16 +7,17 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
   Res,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { AppException } from '../../../common/errors/app.exception';
 import { zodBody } from '../../../common/validation/zod-validation.pipe';
 import { Authenticated, NotPhi } from '../../../shared/authz';
-import { RateLimited } from '../../../shared/rate-limit';
+import { DeferRateLimitRefusal, deferredRateLimitRefusal, RateLimited } from '../../../shared/rate-limit';
 import type {
   PatientAiConversationCreated,
   PatientAiConversationDetailView,
@@ -83,12 +84,19 @@ export class PatientAiController {
     return this.assistant.remove(user, conversationId);
   }
 
+  /**
+   * `patient_ai` (#269): counted per patient account. A refusal (429, or 503
+   * when nothing can count) is raised by the service, after the emergency
+   * check and before anything else.
+   */
   @RateLimited('patient_ai')
+  @DeferRateLimitRefusal()
   @Post(':conversationId/messages')
   async send(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId') conversationId: string,
     @Body(zodBody(sendPatientMessageSchema)) body: SendPatientMessageInput,
+    @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
     const controller = new AbortController();
@@ -99,7 +107,7 @@ export class PatientAiController {
       if (!completed) controller.abort();
     });
 
-    const stream = this.assistant.send(user, conversationId, body, controller.signal);
+    const stream = this.assistant.send(user, conversationId, body, controller.signal, deferredRateLimitRefusal(request));
 
     let first: IteratorResult<PatientAiStreamEvent>;
     try {

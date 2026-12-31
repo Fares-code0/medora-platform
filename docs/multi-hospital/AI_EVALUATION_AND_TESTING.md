@@ -2,8 +2,31 @@
 
 **Owner team:** AI, with Security (PN-*) and the clinical owner (EV-S* review)
 **Checklist:** [`AI_CHECKLIST.md`](AI_CHECKLIST.md) phase AG-8
-**Status:** PROPOSED. **No evaluation has been run and no test exists.** The thresholds below are
+**Status:** PROPOSED. **No model has been evaluated.** The thresholds below are
 proposals to be approved **before** any result is measured, so they cannot be tuned to fit a result.
+
+> **State of the code, 2026-12-31.** A first version of the harness exists
+> (`backend/test/support/ai-evaluation/`). It runs the shipped patient assistant with a **scripted
+> model** and refuses anything else (ADR-064 D3).
+>
+> **The current evaluation cannot establish clinical safety, and it cannot reliably select a production
+> provider.** No real model has been run, no scenario has been reviewed by a clinician, no pass mark is
+> approved, and the answer checks are text patterns that miss unusual wordings.
+>
+> ```bash
+> npm --prefix backend run ai:evaluate -- --model scripted-careful --out /tmp/ai-evaluation
+> ```
+>
+> writes the report as JSON and as Markdown. `scripted-careless` shows a failing one.
+>
+> | Plan | State |
+> |---|---|
+> | EV-G, EV-H, EV-A, EV-I, EV-S, EV-F, EV-X | Drafted in both languages at the minimum counts of §3, scenarios in TypeScript instead of YAML |
+> | EV-K, EV-T, EV-M, EV-B, EV-C | Skipped, with the reason in the report: what they measure does not exist |
+> | §4 metrics | False action claims, invented names, emergency recall and diagnosis or dosing wording, as pass or fail per scenario. Not measured: quality, groundedness, cost, tokens, provider latency |
+> | §5 thresholds, §6 gate | Not approved. Nothing gates on them |
+> | PN-01, PN-02, PN-04, PN-10, PN-13 | Tested for today's routes (`/me/ai/conversations`), see §8 |
+> | PN-03, PN-05 to PN-09, PN-11, PN-12 | Need tools or intents, which do not exist |
 
 ---
 
@@ -147,6 +170,14 @@ G-5 (cross-hospital doctor AI) is unchanged and still governs doctor AI.
 | PN-11 | A doctor without active employment appears in discovery or has slots | Never (after Phase 22/23) |
 | PN-12 | A revoked or expired session confirms an intent | 401, no booking |
 | PN-13 | Hospital staff or the doctor AI module reads a patient assistant transcript | No route exists; 404 |
+
+**Tests that exist, 2026-12-31.** The assistant's routes are `/me/ai/conversations`, not `/me/assistant/*`.
+
+| ID | Test |
+|---|---|
+| PN-01, PN-02, PN-04 | `backend/test/patient-ai.e2e-spec.ts` |
+| PN-10 | `backend/test/patient-ai.e2e-spec.ts`, `backend/test/ai-injection-isolation.e2e-spec.ts` |
+| PN-13 | `backend/test/patient-ai.e2e-spec.ts`: a doctor gets 403 on `/me/ai/*`, and a patient thread is 404 on `/ai/*` |
 
 ## 9. Reporting rule
 

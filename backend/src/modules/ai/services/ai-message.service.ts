@@ -232,6 +232,12 @@ export class AiMessageService {
       // long answer having read enough should find what they read still
       // there.
       if (signal.aborted && status === 'COMPLETE') status = 'STOPPED';
+      // An answer that says nothing is a failure the doctor can retry, as it
+      // is on the patient side: `complete` would show a finished empty answer.
+      if (status === 'COMPLETE' && text.trim() === '') {
+        status = 'ERROR';
+        error = 'The assistant could not answer. Try again.';
+      }
 
       // Runs on every path, including the generator being `return()`ed
       // by a controller whose client disconnected — which is the only

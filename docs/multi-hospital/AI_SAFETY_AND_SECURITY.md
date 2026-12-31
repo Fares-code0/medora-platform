@@ -7,6 +7,13 @@
 L-04, W-10
 **Status:** PROPOSED. Nothing here is implemented.
 
+> **State of the code, 2026-12-31.** "Nothing here is implemented" is out of date. Built: the emergency
+> phrase list in front of the model (no clinical sign-off), the patient's own data only, resolved on the
+> server on every turn, the 20-row window, metadata-only logging, and per-account request limits. Not
+> built: a check of the model's output, an emergency classifier, consent, retention. M-5 is not built
+> either: the patient app shows no disclaimer today. Current state in one table:
+> [`AI_ARCHITECTURE.md`](AI_ARCHITECTURE.md).
+
 The principle: **controls are enforced in application services**. The system prompt explains the
 rules to the model. It is never the only thing standing between the model and a harmful outcome.
 

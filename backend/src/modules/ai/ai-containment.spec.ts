@@ -235,11 +235,8 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
     'ollama',
   ] as const;
 
-  const everything = sourceFilesUnder(join(SRC, 'modules')).concat(
-    sourceFilesUnder(join(SRC, 'shared')),
-    sourceFilesUnder(join(SRC, 'common')),
-    sourceFilesUnder(join(SRC, 'config')),
-  );
+  /** Every file that ships, `cli/`, `openapi/` and the entry points included. */
+  const everything = sourceFilesUnder(SRC).filter((file) => !file.path.startsWith('generated/'));
 
   /** Any way of loading `pkg` or one of its subpaths: static, bare, dynamic or `require`. */
   function loads(text: string, pkg: string): boolean {
@@ -283,6 +280,56 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
     );
 
     expect(offenders.map((file) => file.path)).toEqual([]);
+  });
+
+  /**
+   * A provider can also be called without any SDK. This matches the ways to
+   * open an HTTP request or a web socket: `fetch`, Node's own clients and the
+   * usual packages. A type-only import opens nothing, so it is not counted.
+   */
+  function opensHttp(text: string): boolean {
+    const code = text.replace(/\bimport\s+type\b[^;]*;/g, ' ');
+
+    return (
+      /(?:^|[^.\w])(?:globalThis\.)?fetch\s*\(/.test(code) ||
+      /\bnew\s+(?:WebSocket|EventSource)\b/.test(code) ||
+      ['(?:node:)?https?', '(?:node:)?http2', 'undici', 'axios', 'got', 'node-fetch', '@nestjs/axios', 'ws'].some((pkg) =>
+        loads(code, pkg),
+      )
+    );
+  }
+
+  it('sees a raw HTTP call, and not a type import or a method named fetch', () => {
+    for (const text of [
+      "await fetch('https://provider.example/v1');",
+      'return globalThis.fetch(url);',
+      "import { request } from 'node:https';",
+      "import axios from 'axios';",
+      "const { request } = await import('undici');",
+      'const socket = new WebSocket(url);',
+    ]) {
+      expect(opensHttp(text), text).toBe(true);
+    }
+    for (const text of ["import type { IncomingMessage } from 'node:http';", 'await this.rows.fetch(id);', 'prefetch(id);']) {
+      expect(opensHttp(text), text).toBe(false);
+    }
+  });
+
+  it('only the gateway and the admin connection test may open an HTTP request', () => {
+    // The connection test sends a `HEAD` with no body and returns a status and
+    // a duration, so it cannot carry a prompt or an answer.
+    const clients = everything.filter((file) => !file.path.startsWith('shared/ai/') && opensHttp(file.text));
+
+    expect(clients.map((file) => file.path)).toEqual(['modules/platform-settings/services/integration-probe.ts']);
+  });
+
+  it('binds no provider: the only adapter is the one that refuses', () => {
+    // No provider is approved (ADR-064). Whoever binds one changes this line
+    // in the same pull request, with the decisions that allow it.
+    const kernel = everything.find((file) => file.path === 'shared/ai/ai.module.ts');
+
+    expect(kernel?.text).toMatch(/provide: AI_GATEWAY_INNER, useClass: UnconfiguredAiGateway/);
+    expect(everything.filter((file) => file.path.startsWith('shared/ai/') && opensHttp(file.text))).toEqual([]);
   });
 
   it('the AI module never names the gateway’s concrete class', () => {

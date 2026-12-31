@@ -60,10 +60,10 @@ export class AiMessageController {
   /**
    * API §11.3 — send a turn; the answer streams back.
    *
-   * `ai_doctor` (M-8): counted per clinician account while
-   * `RATE_LIMIT_ENABLED` is on; past `RATE_LIMIT_AI_DOCTOR_MAX` per window
-   * the send is 429 `rate_limited` + `Retry-After` before anything is
-   * written. Concurrency is bounded separately in the service.
+   * `ai_doctor` (M-8, #269): counted per clinician account; past
+   * `RATE_LIMIT_AI_DOCTOR_MAX` per window the send is 429 `rate_limited` +
+   * `Retry-After` before anything is written, and 503
+   * `rate_limit_unavailable` when nothing can count it. Concurrency is bounded separately in the service.
    */
   @RateLimited('ai_doctor')
   @Post(':conversationId/messages')

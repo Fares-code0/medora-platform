@@ -31,17 +31,20 @@ import { body as mailBody } from './support/smtp-sink';
  * No provider, SDK or model is involved.
  */
 
-type Behaviour = 'ok' | 'timeout' | 'circuit_open' | 'hang';
+type Behaviour = 'ok' | 'raw_error' | 'timeout' | 'circuit_open' | 'hang';
 let behaviour: Behaviour = 'ok';
 let calls = 0;
+let lastTurns: AiGenerationRequest['turns'] = [];
 
 const fakeGateway: AiGatewayPort = {
-  async *generate(_req: AiGenerationRequest, signal?: AbortSignal): AsyncIterable<AiDelta> {
+  async *generate(req: AiGenerationRequest, signal?: AbortSignal): AsyncIterable<AiDelta> {
     calls += 1;
+    lastTurns = req.turns;
     await Promise.resolve();
     if (behaviour === 'circuit_open') throw new AiGatewayError('circuit_open');
     if (behaviour === 'timeout') throw new AiGatewayError('timeout');
     yield { text: 'first ' };
+    if (behaviour === 'raw_error') throw new Error('provider exploded: request req_123');
     if (behaviour === 'hang') {
       // Waits for the caller to go away, as a stalled provider stream would.
       await new Promise<void>((resolve) => {
@@ -157,6 +160,22 @@ beforeEach(() => {
   calls = 0;
 });
 
+describe('patient assistant threads leave an audit trail', () => {
+  it('records who created and who deleted a thread', async () => {
+    const id = await newThread();
+    await request(harness.server).delete(`${ME_AI}/${id}`).set('Authorization', `Bearer ${token}`).expect(204);
+
+    const rows = await harness.prisma.auditEvent.findMany({
+      where: { target: { contains: id }, eventType: { startsWith: 'patient_ai.conversation.' } },
+      select: { eventType: true, actorId: true },
+      orderBy: { eventType: 'asc' },
+    });
+    expect(rows.map((row) => row.eventType)).toEqual(['patient_ai.conversation.create', 'patient_ai.conversation.delete']);
+    expect(rows[0]?.actorId).not.toBeNull();
+    expect(rows[1]?.actorId).toBe(rows[0]?.actorId);
+  });
+});
+
 describe('patient assistant send: gateway failures reach the patient safely', () => {
   it.each([
     ['timeout', 'The assistant took too long to answer. Try again.'],
@@ -186,6 +205,25 @@ describe('patient assistant send: gateway failures reach the patient safely', ()
       ['user', 'complete'],
       ['assistant', 'complete'],
     ]);
+  });
+
+  it('what a provider threw never reaches the patient, on the wire or in the thread', async () => {
+    const id = await newThread();
+    behaviour = 'raw_error';
+
+    const { raw } = await send(id, 'What does a blood test measure?');
+    expect(doneFrame(raw)['error']).toBe('The assistant could not answer. Try again.');
+    expect(raw).not.toContain('exploded');
+    expect(JSON.stringify(await history(id))).not.toContain('exploded');
+  });
+
+  it('sends the model at most the last 20 rows, starting with a question', async () => {
+    const id = await newThread();
+    for (let index = 1; index <= 12; index += 1) await send(id, `Question ${String(index)}`);
+
+    expect(lastTurns).toHaveLength(19);
+    expect(lastTurns[0]).toEqual({ role: 'user', content: 'Question 3' });
+    expect(lastTurns.at(-1)).toEqual({ role: 'user', content: 'Question 12' });
   });
 
   it('a client that hangs up mid-stream leaves a stopped answer with the partial text', async () => {

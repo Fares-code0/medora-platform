@@ -7,6 +7,11 @@ dependent feature stays blocked: it is not faked.
 **Checklist:** [`AI_CHECKLIST.md`](AI_CHECKLIST.md)
 **Status:** all contracts PROPOSED. None is agreed by its owner yet.
 
+> **State of the code, 2026-12-31.** IC-03, IC-04 and IC-05 have routes now, and IC-11 is built for the
+> assistants (`RATE_LIMITING.md`). IC-01 is not: the port carries text only (#497). IC-07 stores patient
+> threads in the shared table (ADR-050); intents do not exist. IC-08 has a chat client and no
+> confirmation card. Whether a built route meets its contract here has not been checked with its owner.
+>
 > **Unified plan (2026-10-10).** These contracts are the AI team's *requests*. The authoritative
 > contracts are owned elsewhere and are not restated here:
 > - **Booking, confirmation and the patient tools' routes:** [`API_CONTRACT_CHANGES.md`](API_CONTRACT_CHANGES.md)

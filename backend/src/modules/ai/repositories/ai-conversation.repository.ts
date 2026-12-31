@@ -34,6 +34,7 @@ import type {
 import { PrismaService } from '../../../shared/database';
 
 import { messageCounts, withLoadedCount } from './ai-message-counts';
+import { turnsForModel } from './ai-turns';
 
 /**
  * Live clinician rows only. Repeated as a constant so no read can forget it.
@@ -326,7 +327,11 @@ export class AiConversationRepository {
     });
   }
 
-  /** The turns to send the model, oldest first. */
+  /**
+   * The turns to send the model, oldest first, starting with a question. An
+   * answer that failed or is empty is dropped with its question. One the
+   * doctor stopped is kept: they read it and may refer to it.
+   */
   turnsFor(conversationId: string, limit: number): Promise<readonly MessageRow[]> {
     return this.prisma.db.aiMessage
       .findMany({
@@ -338,7 +343,9 @@ export class AiConversationRepository {
         orderBy: { createdAt: 'desc' },
         take: limit,
       })
-      .then((rows) => [...rows].reverse());
+      .then((rows) =>
+        turnsForModel([...rows].reverse(), (row) => row.status !== 'ERROR' && row.content.trim() !== ''),
+      );
   }
 
   /**
