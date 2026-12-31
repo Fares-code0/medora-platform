@@ -39,9 +39,9 @@ const queued = (id: string, ticket: string, patientName: string, patientMrn: str
 const LINA = queued('q1', 'A-12', 'Lina Haddad', '••••4821');
 const OMAR = queued('q2', 'A-13', 'Omar Said', '••••7730');
 
-const seated = (id: string, patientName: string, area: string) => ({
+const seated = (id: string, patientName: string, area: string, patientMrn = '••••4821') => ({
   id,
-  patientMrn: '••••4821',
+  patientMrn,
   patientName,
   appointmentId: null,
   appointmentTime: null,
@@ -189,7 +189,7 @@ describe('searching a board', () => {
     await screen.findByText('Lina Haddad', {}, LOAD);
     const search = screen.getByRole('searchbox', { name: 'Search the queue' });
 
-    for (const typed of ['omar', 'a-13', '7730']) {
+    for (const typed of ['omar', 'a-13', '7730', '٧٧٣٠']) {
       await user.clear(search);
       await user.type(search, typed);
       expect(screen.getByText('Omar Said')).toBeInTheDocument();
@@ -199,6 +199,27 @@ describe('searching a board', () => {
     await user.type(search, 'nobody');
     expect(screen.getByText('Nobody on this board matches your search.')).toBeInTheDocument();
     expect(requests).toHaveLength(1);
+  });
+
+  it('narrows the waiting room by MRN digits, typed in either kind of digit', async () => {
+    stubApi({
+      'GET /administration/waiting-room': () =>
+        envelope([
+          seated('w1', 'Lina Haddad', 'Main hall'),
+          seated('w2', 'Omar Said', 'Main hall', '••••7730'),
+        ]),
+    });
+    const user = userEvent.setup();
+    renderBoard(<LiveWaitingRoomSection />);
+    await screen.findByText('Lina Haddad', {}, LOAD);
+    const search = screen.getByRole('searchbox', { name: 'Search the waiting room' });
+
+    for (const typed of ['7730', '٧٧٣٠', '۷۷۳۰']) {
+      await user.clear(search);
+      await user.type(search, typed);
+      expect(screen.getByText('Omar Said')).toBeInTheDocument();
+      expect(screen.queryByText('Lina Haddad')).not.toBeInTheDocument();
+    }
   });
 
   it('narrows the waiting room by area', async () => {
