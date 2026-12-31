@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PinoLogger } from 'nestjs-pino';
 import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +20,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { captureLogs } from './support/captured-logs';
 import { as, PASSWORD } from './support/hospital-admin-fixture';
 import { closeThenDrop, createIsolatedDatabase } from './support/isolated-database';
 import { raceOnRow } from './support/row-race';
@@ -376,27 +376,6 @@ describe('what a refusal gives away', () => {
   });
 
   const plain = (_key: string, value: unknown) => (typeof value === 'bigint' ? value.toString() : value);
-
-  /** What the application's logger and the process write from now on. */
-  function captureLogs(): string[] {
-    interface Destination {
-      write(...args: unknown[]): unknown;
-    }
-    const targets: Destination[] = [process.stdout, process.stderr] as Destination[];
-    for (let owner: object | null = PinoLogger.root; owner !== null; owner = Object.getPrototypeOf(owner) as object | null) {
-      const key = Object.getOwnPropertySymbols(owner).find((symbol) => symbol.description === 'pino.stream');
-      if (key !== undefined) targets.push((PinoLogger.root as unknown as Record<symbol, Destination>)[key]!);
-    }
-    const lines: string[] = [];
-    for (const target of new Set(targets)) {
-      const write = target.write.bind(target);
-      vi.spyOn(target, 'write').mockImplementation((chunk: unknown, ...rest: unknown[]) => {
-        lines.push(chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : String(chunk));
-        return write(chunk, ...rest);
-      });
-    }
-    return lines;
-  }
 });
 
 describe('the migration', () => {
