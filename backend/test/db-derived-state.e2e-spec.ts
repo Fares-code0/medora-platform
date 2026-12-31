@@ -157,19 +157,19 @@ describe('lab_orders.has_critical_result with overlapping result writes', () => 
   });
 
   it.each([
-    ['both critical results corrected at once: false', "flag = 'normal'", "flag = 'normal'", false],
-    ['one corrected while the other becomes critical: true', "flag = 'normal'", "flag = 'critical-low'", true],
-  ])('%s', async (_case, firstChange, secondChange, expected) => {
+    ['both critical results corrected at once: false', 'critical-high', 'normal', false],
+    ['one becomes critical while the other is corrected: true', 'normal', 'critical-high', true],
+  ])('%s', async (_case, potassium, change, expected) => {
     const order = await newOrder();
-    await addResult(db, order, 'Potassium', 'critical-high');
-    await addResult(db, order, 'Sodium', firstChange === secondChange ? 'critical-low' : 'normal');
+    await addResult(db, order, 'Potassium', potassium);
+    await addResult(db, order, 'Sodium', 'critical-low');
     const [first, second] = [await connect(), await connect()];
     try {
       await first.query('BEGIN');
       await second.query('BEGIN');
       const pid = (await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
-      await amend(first, order, 'Potassium', firstChange);
-      const waiting = amend(second, order, 'Sodium', secondChange);
+      await amend(first, order, 'Potassium', `flag = '${change}'`);
+      const waiting = amend(second, order, 'Sodium', "flag = 'normal'");
       await waitForLock(pid);
       // The holder writes a second result of the order: it has the lock already, so the two do not deadlock.
       await addResult(first, order, 'Chloride', 'normal');

@@ -338,6 +338,11 @@ describe('a dead letter that an operator puts back', () => {
     await harness.prisma.domainEvent.update({ where: { id: eventId }, data: { attempts: OUTBOX_MAX_ATTEMPTS } });
     await drainUntil(eventId, (row) => row.status !== 'pending');
     expect((await eventRow(eventId)).status).toBe('failed');
+    // A last attempt leaves its stored wait behind; the statement has to end it.
+    await harness.prisma.domainEvent.update({
+      where: { id: eventId },
+      data: { nextAttemptAt: new Date(Date.now() + 3_600_000) },
+    });
 
     // The document's own words, so the two cannot drift apart.
     const runbook = readFileSync('docs/NOTIFICATION_OUTBOX.md', 'utf8');
@@ -348,7 +353,7 @@ describe('a dead letter that an operator puts back', () => {
     expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 0, lastError: null });
 
     // `endWait` is not used: the statement itself must make the event due.
-    for (let round = 0; round < 60 && (await eventRow(eventId)).status === 'pending'; round += 1) {
+    for (let round = 0; round < 10 && (await eventRow(eventId)).status === 'pending'; round += 1) {
       await dispatch.drain();
     }
     expect(await eventRow(eventId)).toMatchObject({ status: 'delivered', attempts: 1 });
