@@ -448,9 +448,9 @@ POST /api/v1/prescriptions/RX-200003/sign
 
 | # | Method & Route | Description | Auth |
 |---|---|---|---|
-| 9.1 | `GET /conversations` | Params: `folder=inbox|unread|starred|sent|drafts|archived`, `q`; items: participants, topic, lastActivityAt, unreadCount, pinned/starred/archived/muted, draft | can:`messages.send` |
+| 9.1 | `GET /conversations` | Params: `folder=inbox|unread|starred|sent|drafts|archived`, `q`; items: `participantIds`, `participants[{ userId, self }]` (`self`: the caller), topic, lastActivityAt, `lastMessage` (with `mine`), unreadCount, pinned/starred/archived/muted, draft | can:`messages.send` |
 | 9.2 | `POST /conversations` | `{ participantIds, topic? }` (doctor picker limited to own patients + colleagues) | can:`messages.send` |
-| 9.3 | `GET /conversations/{id}/messages` | Paginated (cursor) messages: authorId, kind text/system, body (markdown-lite), sentAt, status, attachments | participant |
+| 9.3 | `GET /conversations/{id}/messages` | Paginated (cursor) messages: authorId, `mine` (the caller wrote it), kind text/system, body (markdown-lite), sentAt, status, attachments | participant |
 | 9.4 | `POST /conversations/{id}/messages` | Send `{ body, attachmentIds? }` → 201 `sent`; delivery/read progress via read receipts. **[M20.4, 2026-11-05]** `attachmentIds` are **file ids** from `POST /files` (kind `message_attachment`): the sender's own, live, never-attached uploads, ≤ 10, no repeats; anything else → **422 `validation_failed` on `attachmentIds`** and nothing is sent | participant |
 | 9.5 | `PATCH /conversations/{id}/messages/{msgId}` | Edit — **≤5 min after send, patient threads**; sets `editedAt` (visible mark); delete not supported in patient threads (405) | author |
 | 9.6 | `POST /conversations/{id}/read` | Mark read up to `{ messageId }` (drives unreadCount + read ✓✓) | participant |

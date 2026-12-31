@@ -13,6 +13,8 @@ import { httpMessagingService } from './http-messaging-service';
  * `not_connected` and send nothing.
  */
 
+/** The session names the account by its public id; the messaging API by its uuid (`ME`). */
+const SESSION_ID = 'usr_4f1c2a9b7d3e';
 const ME = '11111111-1111-4111-8111-111111111111';
 const DOC = '22222222-2222-4222-8222-222222222222';
 const CV = '33333333-3333-4333-8333-333333333333';
@@ -25,6 +27,10 @@ function conversationView(overrides: Record<string, unknown> = {}) {
     kind: 'direct',
     topic: null,
     participantIds: [ME, DOC],
+    participants: [
+      { userId: ME, self: true },
+      { userId: DOC, self: false },
+    ],
     patientId: null,
     readOnly: false,
     lastActivityAt: '2026-12-01T10:00:00.000Z',
@@ -37,6 +43,7 @@ function conversationView(overrides: Record<string, unknown> = {}) {
     lastMessage: {
       id: MSG_NEW,
       authorId: ME,
+      mine: true,
       body: 'See you at 3',
       sentAt: '2026-12-01T10:00:00.000Z',
     },
@@ -49,6 +56,7 @@ function messageView(id: string, authorId: string | null, body: string, sentAt: 
     id,
     conversationId: CV,
     authorId,
+    mine: authorId === ME,
     kind: authorId === null ? 'system' : 'text',
     body,
     sentAt,
@@ -78,7 +86,7 @@ describe('httpMessagingService — reads', () => {
             : paged([conversationView({ id: 'cv-page-2', topic: 'Ward round' })], 2, 2),
     });
 
-    const conversations = await httpMessagingService.fetchConversations(ME);
+    const conversations = await httpMessagingService.fetchConversations(SESSION_ID);
 
     expect(conversations.map((entry) => entry.id)).toEqual([CV, 'cv-page-2', 'cv-archived']);
     const first = conversations[0];
@@ -100,11 +108,35 @@ describe('httpMessagingService — reads', () => {
     expect(listed.every((request) => request.query.get('pageSize') === '100')).toBe(true);
   });
 
+  it('falls back to comparing ids with an API that sends neither `mine` nor `self`', async () => {
+    // `undefined` keys are not in the JSON sent.
+    const older = conversationView({
+      participants: undefined,
+      lastMessage: { id: MSG_NEW, authorId: ME, body: 'x', sentAt: '2026-12-01T10:00:00.000Z' },
+    });
+    const olderMessage = {
+      ...messageView(MSG_OLD, ME, 'x', '2026-12-01T10:00:00.000Z'),
+      mine: undefined,
+    };
+    stubApi({
+      'GET /conversations': (request) =>
+        paged(request.query.get('folder') === 'archived' ? [] : [older]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: [olderMessage], nextCursor: null }),
+    });
+
+    const [conversation] = await httpMessagingService.fetchConversations(ME);
+    expect(conversation?.participantIds).toEqual([DOC]);
+    expect(conversation?.messages[0]?.authorId).toBe('me');
+    const page = await httpMessagingService.fetchThread(CV, ME);
+    expect(page.messages[0]?.authorId).toBe('me');
+  });
+
   it('refuses a malformed row rather than rendering a partial inbox', async () => {
     stubApi({
       'GET /conversations': () => paged([conversationView({ unreadCount: 'two' })]),
     });
-    await expect(httpMessagingService.fetchConversations(ME)).rejects.toMatchObject({
+    await expect(httpMessagingService.fetchConversations(SESSION_ID)).rejects.toMatchObject({
       code: 'malformed_response',
     });
   });
@@ -126,7 +158,7 @@ describe('httpMessagingService — reads', () => {
         }),
     });
 
-    const page = await httpMessagingService.fetchThread(CV, ME, 'cursor-1');
+    const page = await httpMessagingService.fetchThread(CV, SESSION_ID, 'cursor-1');
 
     expect(page.nextCursor).toBe(MSG_OLD);
     expect(page.messages.map((message) => message.id)).toEqual([MSG_OLD, MSG_NEW]);
@@ -144,7 +176,7 @@ describe('httpMessagingService — reads', () => {
       [`GET /conversations/${CV}/messages`]: () =>
         json({ message: 'Conversation not found', code: 'not_found' }, 404),
     });
-    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+    await expect(httpMessagingService.fetchThread(CV, SESSION_ID)).rejects.toMatchObject({
       kind: 'not_found',
     });
   });
@@ -157,7 +189,7 @@ describe('httpMessagingService — reads', () => {
           nextCursor: null,
         }),
     });
-    const page = await httpMessagingService.fetchThread(CV, ME);
+    const page = await httpMessagingService.fetchThread(CV, SESSION_ID);
     expect(page.nextCursor).toBeNull();
     expect(requests[0]?.query.has('before')).toBe(false);
   });
@@ -172,7 +204,7 @@ describe('httpMessagingService — reads', () => {
           nextCursor: null,
         }),
     });
-    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+    await expect(httpMessagingService.fetchThread(CV, SESSION_ID)).rejects.toMatchObject({
       code: 'malformed_response',
     });
   });
@@ -181,7 +213,7 @@ describe('httpMessagingService — reads', () => {
     stubApi({
       'GET /conversations': () => json({ message: 'Forbidden', code: 'forbidden' }, 403),
     });
-    await expect(httpMessagingService.fetchConversations(ME)).rejects.toMatchObject({
+    await expect(httpMessagingService.fetchConversations(SESSION_ID)).rejects.toMatchObject({
       kind: 'forbidden',
     });
   });
@@ -189,7 +221,7 @@ describe('httpMessagingService — reads', () => {
   it('reports a dropped connection as a network failure', async () => {
     // No route: the stub rejects the fetch the way a lost connection does.
     stubApi({});
-    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+    await expect(httpMessagingService.fetchThread(CV, SESSION_ID)).rejects.toMatchObject({
       kind: 'network',
     });
   });
@@ -526,7 +558,13 @@ describe('httpMessagingService — opening a direct conversation', () => {
       'GET /conversations': (request) =>
         request.query.get('folder') === 'archived'
           ? paged([])
-          : paged([conversationView({ kind: 'group', participantIds: [ME, DOC, COLLEAGUE] })]),
+          : paged([
+              conversationView({
+                kind: 'group',
+                participantIds: [ME, DOC, COLLEAGUE],
+                participants: [ME, DOC, COLLEAGUE].map((userId) => ({ userId, self: userId === ME })),
+              }),
+            ]),
       'POST /conversations': () => json(envelope({ id: created }), 201),
     });
     await expect(httpMessagingService.openDirectConversation(COLLEAGUE)).resolves.toBe(created);

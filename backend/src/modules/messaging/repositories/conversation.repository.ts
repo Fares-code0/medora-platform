@@ -93,11 +93,10 @@ type LastMessage = Prisma.MessageGetPayload<{
  * filing rather than another flag.
  *
  * `sent` is the only folder that is not a column: it asks whether the
- * **last** message is the caller's. That cannot be answered by a
- * participant predicate, so it is applied after the page is read — see
- * `list`.
+ * **last** message is the caller's. Prisma cannot express that predicate,
+ * so `list` adds it as the set of matching threads — see `sentThreadIds`.
  */
-function folderWhere(folder: MessagingFolder, userId: string): Prisma.ConversationParticipantWhereInput {
+function folderWhere(folder: MessagingFolder): Prisma.ConversationParticipantWhereInput {
   switch (folder) {
     case 'unread':
       return { archived: false, unreadCount: { gt: 0 } };
@@ -108,9 +107,6 @@ function folderWhere(folder: MessagingFolder, userId: string): Prisma.Conversati
     case 'archived':
       return { archived: true };
     case 'sent':
-      // Narrowed here to threads the caller has actually written in;
-      // "is the last message mine" is decided in the service.
-      return { archived: false, conversation: { messages: { some: { authorId: userId } } } };
     case 'inbox':
     default:
       return { archived: false };
@@ -137,12 +133,14 @@ export class ConversationRepository {
 
     const where: Prisma.ConversationParticipantWhereInput = {
       userId,
-      ...folderWhere(criteria.folder, userId),
+      ...folderWhere(criteria.folder),
+      ...(criteria.folder === 'sent'
+        ? { conversationId: { in: await this.sentThreadIds(userId) } }
+        : {}),
       ...(criteria.q === undefined
         ? {}
         : {
             conversation: {
-              ...(criteria.folder === 'sent' ? { messages: { some: { authorId: userId } } } : {}),
               OR: [
                 { topic: { contains: criteria.q, mode: 'insensitive' } },
                 { messages: { some: { body: { contains: criteria.q, mode: 'insensitive' } } } },
@@ -200,6 +198,28 @@ export class ConversationRepository {
     return new Map(
       rows.map(({ conversationId, ...message }) => [conversationId, message] as const),
     );
+  }
+
+  /**
+   * The caller's unarchived threads whose newest live message is their own:
+   * the `sent` folder. "Newest" is `lastMessages`' own rule, so a thread
+   * listed here shows a last message of the caller's. Read before the page,
+   * so the page and its total are of the same set.
+   */
+  private async sentThreadIds(userId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT p.conversation_id::text AS "id"
+        FROM public.conversation_participants p
+        CROSS JOIN LATERAL (
+          SELECT author_id
+            FROM public.messages
+           WHERE conversation_id = p.conversation_id AND deleted_at IS NULL
+           ORDER BY sent_at DESC
+           LIMIT 1) m
+       WHERE p.user_id = ${userId}::uuid
+         AND NOT p.archived
+         AND m.author_id = ${userId}::uuid`;
+    return rows.map((row) => row.id);
   }
 
   /** The caller's membership row, or null — the authorization check. */

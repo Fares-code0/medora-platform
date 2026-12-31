@@ -24,6 +24,8 @@ vi.mock('../service', async () => {
   return { messagingService: httpMessagingService };
 });
 
+/** The session names the account by its public id; the messaging API by its uuid (`ME`). */
+const SESSION_ID = 'usr_4f1c2a9b7d3e';
 const ME = '11111111-1111-4111-8111-111111111111';
 const DOC = '22222222-2222-4222-8222-222222222222';
 const CV = '33333333-3333-4333-8333-333333333333';
@@ -32,7 +34,7 @@ vi.mock('@/app/providers', async (importOriginal) => {
   const actual: typeof Providers = await importOriginal();
   return {
     ...actual,
-    useAuth: () => ({ user: { id: ME, name: 'Dr. Me', email: 'me@medora.health' } }),
+    useAuth: () => ({ user: { id: SESSION_ID, name: 'Dr. Me', email: 'me@medora.health' } }),
   };
 });
 
@@ -47,6 +49,10 @@ function conversation() {
     kind: 'direct',
     topic: 'Cardiology referral',
     participantIds: [ME, DOC],
+    participants: [
+      { userId: ME, self: true },
+      { userId: DOC, self: false },
+    ],
     patientId: null,
     readOnly: false,
     lastActivityAt: '2026-12-01T10:05:00.000Z',
@@ -59,6 +65,7 @@ function conversation() {
     lastMessage: {
       id: 'm-2',
       authorId: DOC,
+      mine: false,
       body: 'Thanks, received',
       sentAt: '2026-12-01T10:05:00.000Z',
     },
@@ -70,6 +77,7 @@ function message(id: string, authorId: string, body: string) {
     id,
     conversationId: CV,
     authorId,
+    mine: authorId === ME,
     kind: 'text',
     body,
     sentAt: '2026-12-01T10:05:00.000Z',
@@ -107,9 +115,9 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function renderThread() {
+function renderThread(search = '') {
   return render(
-    <MemoryRouter initialEntries={[routes.doctor.conversation(CV)]}>
+    <MemoryRouter initialEntries={[`${routes.doctor.conversation(CV)}${search}`]}>
       <AppProviders>
         <Routes>
           <Route path={`${routes.doctor.messages}/:conversationId`} element={<MessagesPage />} />
@@ -164,6 +172,40 @@ describe('MessagesPage — live', TEST_BUDGET, () => {
     // No simulated counterpart: nobody is "typing" live.
     expect(screen.queryByText(/is typing/)).not.toBeInTheDocument();
     expect(screen.queryByText(/\[fail\]/)).not.toBeInTheDocument();
+  });
+
+  it('knows the signed-in doctor’s own messages by the server’s word, not by their id', async () => {
+    const mine = {
+      ...conversation(),
+      lastMessage: {
+        id: 'm-1',
+        authorId: ME,
+        mine: true,
+        body: 'ECG attached',
+        sentAt: '2026-12-01T10:05:00.000Z',
+      },
+    };
+    stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([mine]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [message('m-1', ME, 'ECG attached'), message('m-2', DOC, 'Thanks, received')],
+          nextCursor: null,
+        }),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    renderThread('?folder=sent');
+
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    expect(await within(timeline).findByText('ECG attached', undefined, LOAD)).toBeVisible();
+    // One delivery tick, and one bubble (the other person's) that names an author.
+    expect(within(timeline).getAllByText('Read')).toHaveLength(1);
+    expect(within(timeline).getAllByText('Unknown')).toHaveLength(1);
+    // The doctor and one other person.
+    expect(screen.getByText('2 participants')).toBeInTheDocument();
+    // The thread is in "Sent", and its preview is the doctor's own words.
+    expect(screen.getByText('You: ECG attached')).toBeInTheDocument();
   });
 
   it('disables the controls the API does not serve, saying why', async () => {

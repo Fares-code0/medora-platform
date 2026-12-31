@@ -1,14 +1,6 @@
 /**
  * Conversations — API §9.1, §9.2, §9.7.
  *
- * ## `sent` is the one folder the database cannot answer alone
- *
- * `messaging/model/selectors.ts` defines it as "the **last** message is
- * mine". A participant predicate can narrow to threads the caller has
- * written in, but "last" is a property of the page that was read, so the
- * final filter is applied here — over the thread rows already loaded,
- * never by loading more than the page.
- *
  * ## A thread the caller is not in is a 404, not a 403
  *
  * A 403 confirms the thread exists. Messaging threads are between named
@@ -55,19 +47,12 @@ export class ConversationService {
   async list(userId: string, query: ConversationQuery): Promise<PaginatedConversations> {
     const { rows, totalItems } = await this.conversations.list(userId, query);
 
-    const items = rows
-      .filter((row) => (query.folder === 'sent' ? lastAuthorIs(row, userId) : true))
-      .map((row) => toView(row));
-
     return {
-      items,
+      items: rows.map((row) => toView(row, userId)),
       page: query.page,
       pageSize: query.pageSize,
-      // `sent`'s final predicate is applied after the page is read, so
-      // the total is the narrowed one for that folder. Reporting the
-      // pre-filter count would promise pages that render empty.
-      totalItems: query.folder === 'sent' ? items.length : totalItems,
-      totalPages: Math.ceil((query.folder === 'sent' ? items.length : totalItems) / query.pageSize),
+      totalItems,
+      totalPages: Math.ceil(totalItems / query.pageSize),
     };
   }
 
@@ -183,11 +168,7 @@ function participantsNotFound(): AppException {
   );
 }
 
-function lastAuthorIs(row: ParticipantRow, userId: string): boolean {
-  return row.conversation.messages[0]?.authorId === userId;
-}
-
-function toView(row: ParticipantRow): ConversationView {
+function toView(row: ParticipantRow, userId: string): ConversationView {
   const conversation = row.conversation;
   const last = conversation.messages[0];
 
@@ -196,6 +177,10 @@ function toView(row: ParticipantRow): ConversationView {
     kind: CONVERSATION_KIND_TO_WIRE[conversation.kind],
     topic: conversation.topic,
     participantIds: conversation.participants.map((participant) => participant.userId),
+    participants: conversation.participants.map((participant) => ({
+      userId: participant.userId,
+      self: participant.userId === userId,
+    })),
     patientId: conversation.patientId,
     readOnly: conversation.readOnly,
     lastActivityAt: conversation.lastActivityAt.toISOString(),
@@ -211,6 +196,7 @@ function toView(row: ParticipantRow): ConversationView {
         : {
             id: last.id,
             authorId: last.authorId,
+            mine: last.authorId === userId,
             body: last.body,
             sentAt: last.sentAt.toISOString(),
           },

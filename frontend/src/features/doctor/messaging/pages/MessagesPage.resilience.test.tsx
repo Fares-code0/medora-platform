@@ -27,6 +27,8 @@ vi.mock('../mock/mock-messaging-service', async () => {
   return { mockMessagingService: httpMessagingService };
 });
 
+/** The session names the account by its public id; the messaging API by its uuid (`ME`). */
+const SESSION_ID = 'usr_4f1c2a9b7d3e';
 const ME = '11111111-1111-4111-8111-111111111111';
 const DOC = '22222222-2222-4222-8222-222222222222';
 const A = '33333333-3333-4333-8333-333333333333';
@@ -36,7 +38,7 @@ vi.mock('@/app/providers', async (importOriginal) => {
   const actual: typeof Providers = await importOriginal();
   return {
     ...actual,
-    useAuth: () => ({ user: { id: ME, name: 'Dr. Me', email: 'me@medora.health' } }),
+    useAuth: () => ({ user: { id: SESSION_ID, name: 'Dr. Me', email: 'me@medora.health' } }),
   };
 });
 
@@ -49,6 +51,10 @@ function conversation(id: string, topic: string, overrides: Record<string, unkno
     kind: 'direct',
     topic,
     participantIds: [ME, DOC],
+    participants: [
+      { userId: ME, self: true },
+      { userId: DOC, self: false },
+    ],
     patientId: null,
     readOnly: false,
     lastActivityAt: '2026-12-01T10:05:00.000Z',
@@ -68,6 +74,7 @@ function message(id: string, authorId: string, body: string) {
     id,
     conversationId: A,
     authorId,
+    mine: authorId === ME,
     kind: 'text',
     body,
     sentAt: '2026-12-01T10:05:00.000Z',
