@@ -42,6 +42,7 @@ let otherHospital = '';
 interface Bundle {
   readonly patient: { readonly allergies: { readonly id: string }[]; readonly hasSevereAllergy: boolean };
   readonly medications: { readonly id: string; readonly name: string }[];
+  readonly activeMedicationCount: number;
   readonly emergencyContacts: { readonly id: string }[];
   readonly clinicalAlerts: { readonly id: string }[];
 }
@@ -60,7 +61,7 @@ async function signUpDoctor(local: string, hospitalId: string): Promise<{ auth: 
   return { auth: dataOf<{ accessToken: string }>(login).accessToken, doctorId };
 }
 
-const addMedications = (count: number) =>
+const addMedications = (count: number, status: 'ACTIVE' | 'COMPLETED' = 'ACTIVE') =>
   harness.prisma.patientMedication.createMany({
     data: Array.from({ length: count }, (_, index) => ({
       patientId,
@@ -70,7 +71,7 @@ const addMedications = (count: number) =>
       dosage: '1 mg',
       frequency: 'Daily',
       startDate: DAY,
-      status: 'ACTIVE' as const,
+      status,
     })),
   });
 
@@ -207,6 +208,7 @@ describe('an ordinary chart', () => {
           prescriptionId: null,
         },
       ],
+      activeMedicationCount: 1,
       chronicConditions: [],
       emergencyContacts: [
         {
@@ -221,12 +223,16 @@ describe('an ordinary chart', () => {
     });
   });
 
-  it('keeps medications the summary card’s ten, however many there are', async () => {
+  it('keeps medications the summary card’s ten, and says how many are active (#538)', async () => {
     await addMedications(UNPAGED_ROW_LIMIT + 1);
+    // Not active, so not counted.
+    await addMedications(2, 'COMPLETED');
 
     const response = await get(`${chart}/profile`);
     expect(response.status).toBe(200);
-    expect(dataOf<Bundle>(response).medications).toHaveLength(10);
+    const bundle = dataOf<Bundle>(response);
+    expect(bundle.medications).toHaveLength(10);
+    expect(bundle.activeMedicationCount).toBe(UNPAGED_ROW_LIMIT + 1);
   });
 });
 

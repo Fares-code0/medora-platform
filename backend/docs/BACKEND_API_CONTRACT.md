@@ -217,7 +217,8 @@ New clients should page. The web app still reads the unpaged arrays.
 `fieldErrors` names each long list and the route that pages it: `GET /patients/{id}/emergency-contacts`,
 `…/allergies` or `…/alerts`. The refused read is audited like a served one.
 
-`medications` is a summary, the ten newest active ones; `GET /patients/{id}/medications` is the full list.
+`medications` is a summary, the ten newest active ones, and `activeMedicationCount` says how many are
+active in all. `GET /patients/{id}/medications` is the full list.
 `chronicConditions` has no limit: a patient has at most one row per catalogue condition.
 
 ### 4.7 detail — patient documents: link and download

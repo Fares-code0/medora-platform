@@ -62,6 +62,30 @@ describe('OverviewTab on a sparse chart', () => {
   });
 });
 
+describe('OverviewTab current medications', () => {
+  it('counts every active medication, not only the ones listed (#538)', () => {
+    const medications = Array.from({ length: 10 }, (_, index) => ({
+      id: `med-${String(index)}`,
+      name: `Synthetic ${String(index)}`,
+      dosage: '1 mg',
+      frequency: 'Daily',
+      startDate: '2026-01-05',
+      endDate: null,
+      prescribedBy: 'Prescription RX-1',
+      status: 'active' as const,
+    }));
+    render(
+      <OverviewTab
+        bundle={{ patient: PATIENT, profile: { ...SPARSE, medications, activeMedicationCount: 12 } }}
+        onViewMedications={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('12 active')).toBeInTheDocument();
+    expect(screen.queryByText('10 active')).not.toBeInTheDocument();
+  });
+});
+
 describe('OverviewTab provenance (WEB-8)', () => {
   it('says the summary is this hospital’s record, not a complete history', () => {
     render(

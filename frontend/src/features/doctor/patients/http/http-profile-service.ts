@@ -303,6 +303,16 @@ async function scoped<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The server's count of active medications (#538). A server from before the
+ * field says only how many it listed.
+ */
+function activeMedicationCount(bundle: Record<string, unknown>): number {
+  return bundle.activeMedicationCount === undefined
+    ? readArray(bundle, 'medications', 'profile').length
+    : readNumber(bundle, 'activeMedicationCount', 'profile');
+}
+
 async function readProfile(patientId: string): Promise<PatientProfileBundle> {
   const id = encodeURIComponent(patientId);
   const [bundleBody, appointments] = await Promise.all([
@@ -326,6 +336,7 @@ async function readProfile(patientId: string): Promise<PatientProfileBundle> {
       // The bundle's current medications — active only, capped for the
       // summary card. The full history is the Medications tab.
       medications: readArray(bundle, 'medications', 'profile').map(toMedication),
+      activeMedicationCount: activeMedicationCount(bundle),
       appointments: appointments.map(toAppointment),
       emergencyContacts: readArray(bundle, 'emergencyContacts', 'profile').map(toEmergencyContact),
       insurance: null,
