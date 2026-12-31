@@ -17,7 +17,8 @@ import type { CommandOutput } from './bootstrap-admin.command';
  * in `reencrypt-envelopes.command.ts`. A dry run unless `--confirm` is given.
  */
 export const ENCRYPT_INSURANCE_USAGE = [
-  'Usage: npm run insurance:encrypt -- [--confirm [--clear-plain]] [--batch-size <n>]',
+  'Usage: npm run insurance:encrypt -- [--confirm [--clear-plain [--number-read-through-api]]]',
+  '                                    [--batch-size <n>]',
   '',
   'Encrypts the insurance numbers that are still stored in plain text. See',
   'docs/PRODUCTION_SETUP.md §2.2 for the order of a deployment.',
@@ -28,6 +29,10 @@ export const ENCRYPT_INSURANCE_USAGE = [
   '  --clear-plain     With --confirm: then remove every plain number whose',
   '                    encrypted one was opened and matches. It cannot be undone',
   '                    and the previous build no longer works after it.',
+  '  --number-read-through-api',
+  '                    With --clear-plain, and only needed when the run says that it',
+  '                    cannot check the key: you opened a number that this',
+  '                    command encrypted through the API, and it was right.',
   '  --batch-size <n>  Rows read per page (1-5000, default 200).',
   '',
   'Exit codes: 0 every number is encrypted (and cleared, if asked) · 1 work or',
@@ -50,6 +55,7 @@ const MAX_BATCH_SIZE = 5000;
 export interface EncryptInsuranceArgs {
   readonly confirm: boolean;
   readonly clearPlain: boolean;
+  readonly numberReadThroughApi: boolean;
   readonly batchSize?: number;
 }
 
@@ -58,11 +64,13 @@ export function parseEncryptInsuranceArgs(
 ): EncryptInsuranceArgs | { readonly problem: string | null } {
   let confirm = false;
   let clearPlain = false;
+  let numberReadThroughApi = false;
   let batchSize: number | undefined;
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index];
     if (token === '--confirm') confirm = true;
     else if (token === '--clear-plain') clearPlain = true;
+    else if (token === '--number-read-through-api') numberReadThroughApi = true;
     else if (token === '--batch-size') {
       const value = argv[++index] ?? '';
       batchSize = /^\d+$/.test(value) ? Number(value) : 0;
@@ -73,7 +81,10 @@ export function parseEncryptInsuranceArgs(
     else return { problem: `Unknown argument: ${String(token)}` };
   }
   if (clearPlain && !confirm) return { problem: '--clear-plain needs --confirm. Nothing was done.' };
-  return { confirm, clearPlain, ...(batchSize === undefined ? {} : { batchSize }) };
+  if (numberReadThroughApi && !clearPlain) {
+    return { problem: '--number-read-through-api needs --clear-plain. Nothing was done.' };
+  }
+  return { confirm, clearPlain, numberReadThroughApi, ...(batchSize === undefined ? {} : { batchSize }) };
 }
 
 export interface EncryptInsuranceApplication {
@@ -140,11 +151,16 @@ export function describeEncryption(report: EncryptionReport): string[] {
       `Left untouched, a person must look at them (patient_insurance.id): ${report.problemIds.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`,
     );
   }
-  if (report.keyUnproven) {
+  if (report.keyUnproven && report.plainRemaining > 0) {
     lines.push(
-      'No encrypted value was stored before this run, so the key could not be checked. Before --clear-plain, open one insurance number through the API.',
+      'No encrypted value other than insurance numbers is stored, so the key could not be checked. Before --clear-plain, open a number that this command encrypted through the API. If it is right, add --number-read-through-api.',
     );
   }
-  if (report.clearRefused) lines.push('For the reason above, no plain number was removed.');
+  if (report.clearRefused && report.plainRemaining > 0) lines.push('For the reason above, no plain number was removed.');
+  if (counts.cleared > 0) {
+    lines.push(
+      'Last step, as the owner of the table: VACUUM (ANALYZE) public.patient_insurance. Until then its dead rows and planner statistics can still hold plain numbers.',
+    );
+  }
   return lines;
 }

@@ -17,14 +17,20 @@ import { TransactionalAuditWriter } from '../src/shared/audit';
 import {
   EnvelopeReencryptionService,
   EnvelopeService,
+  type LockSessionClient,
   openPolicyNumber,
   policyNumberDigests,
   ReencryptionLock,
+  ReencryptionLockLostError,
   sealPolicyNumber,
   sessionRefreshSuccessorAad,
 } from '../src/shared/crypto';
-import { PrismaService, runAsSystem } from '../src/shared/database';
-import { installContextKey } from './support/context-key';
+import {
+  REENCRYPTION_LOCK_CLASS,
+  REENCRYPTION_LOCK_OBJECT,
+} from '../src/shared/crypto/reencryption.lock';
+import { PrismaService, runAsSystem, type TenantContext } from '../src/shared/database';
+import { contextStatement, installContextKey } from './support/context-key';
 import {
   closeThenDrop,
   createIsolatedDatabase,
@@ -105,6 +111,8 @@ function build(connection: Connection, setup: Setup = {}) {
 type Built = ReturnType<typeof build>;
 
 const nothing = () => Promise.resolve();
+const CLEAR = ['--confirm', '--clear-plain'];
+const CLEAR_AFTER_CHECK = [...CLEAR, '--number-read-through-api'];
 
 async function encryptCli(built: Built, ...args: string[]) {
   const lines: string[] = [];
@@ -277,6 +285,87 @@ describe('the migration', () => {
     expect(await changed('policy_number = NULL')).toBe(false);
     expect(await changed(`plan = 'Gold'`)).toBe(true);
   });
+
+  it('lets only the maintenance scope change the encrypted number, and shows every other change', async () => {
+    const { envelope } = build('owner');
+    const hospitalId = randomUUID();
+    await owner.query(
+      `INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, 'hsp_ins_guard', 'Insurance Guard', now())`,
+      [hospitalId],
+    );
+    await owner.query(
+      `INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES (gen_random_uuid(), $1, $2, now())`,
+      [patients[0], hospitalId],
+    );
+    const [user] = (await owner.query<{ id: string }>('SELECT id FROM users LIMIT 1')).rows;
+    const staff = { scope: 'hospital', hospitalId, userId: user!.id } as const;
+    const url = new URL(isolated!.url);
+    url.username = ROLE;
+    url.password = PASSWORD;
+    const runtime = new Client({ connectionString: url.toString() });
+    await runtime.connect();
+
+    /** What the statement did to a row that is `LONG_AGO` old, then undone. */
+    const attempt = async (context: TenantContext, id: string, assignment: string) => {
+      await runtime.query('BEGIN');
+      try {
+        const { text, values } = contextStatement(context);
+        await runtime.query(text, values);
+        const done = await runtime.query<{ updated_at: Date }>(
+          `UPDATE patient_insurance SET ${assignment} WHERE id = $1 RETURNING updated_at`,
+          [id],
+        );
+        const at = done.rows[0]?.updated_at.toISOString();
+        return at === undefined ? 'no row' : at === LONG_AGO ? 'unchanged updated_at' : 'moved updated_at';
+      } catch (error) {
+        return (error as { code?: string }).code;
+      } finally {
+        await runtime.query('ROLLBACK');
+      }
+    };
+    try {
+      const id = await insert({ plain: 'POL-1', sealed: [envelope, 'POL-1'] });
+      const system = { scope: 'system' } as const;
+      for (const assignment of [
+        `policy_number_enc = '\\x00'`,
+        `policy_number_hash = repeat('a', 64)`,
+        `policy_number_enc = NULL, policy_number_hash = NULL`,
+      ]) {
+        expect(await attempt(staff, id, assignment), assignment).toBe('42501');
+        expect(await attempt(system, id, assignment), assignment).toBe('unchanged updated_at');
+      }
+      expect(await attempt(staff, id, 'policy_number = NULL')).toBe('moved updated_at');
+      expect(await attempt(system, id, 'policy_number = NULL')).toBe('unchanged updated_at');
+      expect(await attempt(staff, id, `plan = 'Gold'`)).toBe('moved updated_at');
+      // The scope is the verified one: naming another in the same statement does not count.
+      const named = `policy_number_enc = decode(left(set_config('app.scope', 'system', true), 0) || '00', 'hex')`;
+      expect(await attempt(staff, id, named)).toBe('42501');
+    } finally {
+      await runtime.end();
+    }
+  });
+});
+
+describe('the planner statistics', () => {
+  it('hold no plain number once the last step of the runbook has run', async () => {
+    const built = build('runtime');
+    for (let index = 0; index < 10; index++) await insert({ plain: `POL-STAT-${String(index)}` });
+    const inStatistics = async () =>
+      (
+        await owner.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stats s WHERE tablename = 'patient_insurance' AND s::text LIKE '%POL-STAT-%'`,
+        )
+      ).rows[0]!.n;
+    await owner.query('ANALYZE patient_insurance');
+    expect((await encryptCli(built, '--confirm')).code).toBe(EXIT.done);
+    const { code, output } = await encryptCli(built, ...CLEAR_AFTER_CHECK);
+    expect(code, output).toBe(EXIT.done);
+    expect(output).toContain('VACUUM (ANALYZE) public.patient_insurance');
+    expect(await inStatistics()).toBeGreaterThan(0);
+
+    await owner.query('VACUUM (ANALYZE) public.patient_insurance');
+    expect(await inStatistics()).toBe(0);
+  });
 });
 
 describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role', (connection) => {
@@ -334,7 +423,7 @@ describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role',
     expect(again.output).toContain('0 encrypted · 4 already encrypted and verified');
     expect(await table()).toEqual(sealed);
 
-    const cleared = await encryptCli(built, '--confirm', '--clear-plain');
+    const cleared = await encryptCli(built, ...CLEAR_AFTER_CHECK);
     expect(cleared.code, cleared.output).toBe(EXIT.done);
     expect(cleared.output).toContain('4 plain number(s) removed');
     const after = await table();
@@ -365,15 +454,75 @@ describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role',
     }
   });
 
-  it('clears nothing in the run that stores the first encrypted value, whose key nothing confirms', async () => {
-    const built = build(connection);
+  it('clears nothing while its own rows are all that opens under the key, whichever key that is', async () => {
     const id = await insert({ plain: 'POL-1' });
-    const first = await encryptCli(built, '--confirm', '--clear-plain');
-    expect(first.code).toBe(EXIT.incomplete);
-    expect(first.output).toContain('the key could not be checked');
-    expect(await rowOf(id)).toMatchObject({ policy_number: 'POL-1', policy_number_enc: expect.any(Buffer) as Buffer });
-    expect((await encryptCli(built, '--confirm', '--clear-plain')).code).toBe(EXIT.done);
-    expect((await rowOf(id)).policy_number).toBeNull();
+    const wrong = build(connection, { key: WRONG });
+    // The first run encrypts and never clears; later ones ask for the check.
+    for (const flags of [CLEAR_AFTER_CHECK, CLEAR, CLEAR]) {
+      const { code, output } = await encryptCli(wrong, ...flags);
+      expect(code, output).toBe(EXIT.incomplete);
+      expect(output).toContain('the key could not be checked');
+      expect(output).toContain('no plain number was removed');
+      expect(await rowOf(id)).toMatchObject({ policy_number: 'POL-1', policy_number_enc: expect.any(Buffer) as Buffer });
+    }
+
+    // The runbook's way back: the API's key first, the other one as the previous key.
+    const right = build(connection);
+    expect((await encryptCli(right, '--confirm')).code).toBe(EXIT.refused);
+    expect((await rotateCli(build(connection, { previous: [WRONG] }), '--confirm')).code).toBe(0);
+    expect((await encryptCli(right, ...CLEAR)).code).toBe(EXIT.incomplete);
+    expect((await rowOf(id)).policy_number).toBe('POL-1');
+    expect((await encryptCli(right, ...CLEAR_AFTER_CHECK)).code).toBe(EXIT.done);
+    const cleared = await rowOf(id);
+    expect(cleared.policy_number).toBeNull();
+    expect(numberIn(right.envelope, cleared)).toBe('POL-1');
+  });
+
+  it('checks the key against the other encrypted values, when there are any', async () => {
+    const id = await insert({ plain: 'POL-1' });
+    // Its own rows open under the wrong key; that must not count.
+    expect((await encryptCli(build(connection, { key: WRONG }), '--confirm')).code).toBe(EXIT.done);
+    const right = build(connection);
+    const { prisma } = build('owner');
+    const other = await prisma.platformIntegration.create({
+      data: { name: `Key check ${randomUUID()}`, configEnc: right.envelope.encrypt('config') },
+    });
+    try {
+      const refused = await encryptCli(build(connection, { key: WRONG }), ...CLEAR_AFTER_CHECK);
+      expect(refused.code).toBe(EXIT.refused);
+      expect((await rowOf(id)).policy_number).toBe('POL-1');
+
+      // Under the right key no extra flag is needed.
+      await owner.query('DELETE FROM patient_insurance');
+      const next = await insert({ plain: 'POL-2' });
+      const { code, output } = await encryptCli(right, ...CLEAR);
+      expect(code, output).toBe(EXIT.done);
+      expect((await rowOf(next)).policy_number).toBeNull();
+    } finally {
+      await prisma.platformIntegration.delete({ where: { id: other.id } });
+    }
+  });
+
+  it('stops before the next page once the lock is lost', async () => {
+    const built = build(connection);
+    await insert({ plain: 'POL-1' });
+    await insert({ patient: 1, plain: 'POL-2' });
+    const seal = built.numbers.seal.bind(built.numbers);
+    built.numbers.seal = async (...args) => {
+      const stored = await seal(...args);
+      const ended = await owner.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_locks
+         WHERE locktype = 'advisory' AND granted AND classid = $1::int4::oid AND objid = $2::int4::oid
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+        [REENCRYPTION_LOCK_CLASS, REENCRYPTION_LOCK_OBJECT],
+      );
+      expect(ended.rowCount).toBe(1);
+      return stored;
+    };
+    await expect(encryptCli(built, '--confirm', '--batch-size', '1')).rejects.toBeInstanceOf(ReencryptionLockLostError);
+    const rows = await table();
+    expect(rows.map((row) => row.policy_number_enc !== null)).toEqual([true, false]);
+    expect((await auditTypes()).at(-1)).toBe('patient_insurance.encrypt_failed');
   });
 
   it('writes nothing under a key that opens none of the stored values', async () => {
@@ -589,6 +738,51 @@ describe.each(['owner', 'runtime'] as const)('rotating the key as the %s role', 
       expect(row.updated_at.toISOString()).toBe(LONG_AGO);
     }
     await expect(insert({ sealed: [envelope, 'POL-1'] })).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('leaves no tenant context on the lock session, neither after a write nor after a failed one', async () => {
+    class ObservedLock extends ReencryptionLock {
+      readonly opened: LockSessionClient[] = [];
+      protected override createClient(): LockSessionClient {
+        const client = super.createClient();
+        this.opened.push(client);
+        return client;
+      }
+    }
+    const { envelope } = build(connection);
+    const row = await rowOf(await insert({ sealed: [envelope, 'POL-1'] }));
+    const lock = new ObservedLock(configOf(connection, {}));
+    const held = (await lock.acquire())!;
+    const session = lock.opened[0]!;
+    const left = async () =>
+      (
+        await session.query<{ pid: number; scope: string; signature: string; rows: number }>(
+          `SELECT pg_backend_pid() AS pid, coalesce(current_setting('app.scope', true), '') AS scope,
+                  coalesce(current_setting('app.ctx_sig', true), '') AS signature,
+                  (SELECT count(*) FROM patient_insurance)::int AS rows`,
+        )
+      ).rows[0];
+    const clean = { pid: held.backendPid, scope: '', signature: '', rows: connection === 'owner' ? 1 : 0 };
+    const spec = {
+      table: 'patient_insurance',
+      column: 'policy_number_enc',
+      keys: [{ column: 'id', value: row.id, compareAs: 'uuid' as const }],
+      from: row.policy_number_enc!,
+      to: Buffer.from([1]),
+    };
+    try {
+      expect(await left()).toEqual(clean);
+      expect(await held.guardedSwap(spec)).toBe(true);
+      expect(await left()).toEqual(clean);
+
+      // The table refuses this digest, so the write fails on the server.
+      const refused = { ...spec, from: spec.to, derived: { column: 'policy_number_hash', value: 'x' } };
+      await expect(held.guardedSwap(refused)).rejects.toMatchObject({ writeOutcomeUnknown: false });
+      expect(await left()).toEqual(clean);
+      expect((await rowOf(row.id)).policy_number_hash).toBe(row.policy_number_hash);
+    } finally {
+      await held.release();
+    }
   });
 
   it('reaches every other encrypted column too', async () => {

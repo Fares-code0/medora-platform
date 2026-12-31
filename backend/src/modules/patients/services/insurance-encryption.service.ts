@@ -8,7 +8,9 @@
  *    that transaction. Unless the result is the plain number, it rolls back.
  *    The plain number stays, so the previous build still works.
  * 2. **Clear**, only when asked and only when step 1 left nothing to resolve,
- *    and not in the first run, whose key nothing stored can confirm.
+ *    and not under a key nothing confirms. The rows this command wrote are no
+ *    confirmation: a wrong key opens them too. If they are the only encrypted
+ *    values, the operator must say that the API opened one.
  *    Each ciphertext is opened and compared again under the row's lock before
  *    the plain number next to it is removed.
  *
@@ -51,6 +53,11 @@ export interface EncryptionOptions {
   readonly confirm: boolean;
   /** Remove plain numbers whose ciphertext was verified. Needs `confirm`. */
   readonly clearPlain: boolean;
+  /**
+   * The operator read a number this command encrypted through the API. Needed by
+   * `clearPlain` when no other encrypted value can confirm the key.
+   */
+  readonly numberReadThroughApi: boolean;
   readonly batchSize?: number;
   readonly signal?: AbortSignal;
 }
@@ -83,7 +90,7 @@ export interface EncryptionReport {
   readonly plainRemaining: number;
   /** Asked to clear, but problems were found first or the key could not be checked. */
   readonly clearRefused: boolean;
-  /** Nothing to check the key against: no encrypted value is stored yet. */
+  /** Nothing to check the key against: insurance numbers are the only encrypted values. */
   readonly keyUnproven: boolean;
   /** Nothing needs a person, every number is encrypted and, if asked, no plain one is left. */
   readonly done: boolean;
@@ -114,6 +121,15 @@ class ReadBackError extends Error {
   }
 }
 
+/** The column this command writes, as `EnvelopeReencryptionService` names it. */
+const OWN_COLUMN = 'patient_insurance.policy_number_enc';
+
+interface KeyEvidence {
+  readonly unproven: boolean;
+  /** Good enough to remove the plain numbers. */
+  readonly clearable: boolean;
+}
+
 type RowState = 'plain' | 'sealed' | 'mismatched' | 'unreadable';
 type Problem = 'duplicate' | 'mismatched' | 'unreadable';
 
@@ -138,19 +154,26 @@ export class InsuranceEncryptionService {
 
   private async runAsOperator(options: EncryptionOptions): Promise<EncryptionReport> {
     await this.rotation.assertSeesEveryRow();
-    const keyInUse = await this.rotation.currentKeyInUse();
-    if (keyInUse === false) throw new WrongEncryptionKeyError();
+    // Its own column proves nothing, but it can still show that the key is wrong.
+    const elsewhere = await this.rotation.currentKeyInUse((name) => name !== OWN_COLUMN);
+    const here = await this.rotation.currentKeyInUse((name) => name === OWN_COLUMN);
+    if (elsewhere === false || (elsewhere === null && here === false)) throw new WrongEncryptionKeyError();
+    const key: KeyEvidence = {
+      unproven: elsewhere === null,
+      // Before the first run there is no encrypted number the API could have opened.
+      clearable: elsewhere === true || (here === true && options.numberReadThroughApi),
+    };
 
     const runId = randomUUID();
     const work = new Work();
-    if (!options.confirm) return this.work(options, runId, work, null, keyInUse === null);
+    if (!options.confirm) return this.work(options, runId, work, null, key);
 
     const held = await this.rotationLock.acquire();
     if (held === null) throw new ReencryptionLockedError();
     try {
       await this.record('patient_insurance.encrypt_started', runId, options, work);
       try {
-        const report = await this.work(options, runId, work, held, keyInUse === null);
+        const report = await this.work(options, runId, work, held, key);
         await this.record('patient_insurance.encrypted', runId, options, work, report);
         return report;
       } catch (error) {
@@ -168,7 +191,7 @@ export class InsuranceEncryptionService {
     runId: string,
     work: Work,
     held: HeldLock | null,
-    keyUnproven: boolean,
+    key: KeyEvidence,
   ): Promise<EncryptionReport> {
     await this.walk(options, held, async (row) => {
       work.counts.scanned++;
@@ -176,7 +199,7 @@ export class InsuranceEncryptionService {
     });
 
     // An unproven key may be a wrong one, and the plain number is then the only good copy.
-    const clearRefused = options.clearPlain && (work.problems > 0 || keyUnproven);
+    const clearRefused = options.clearPlain && (work.problems > 0 || !key.clearable);
     if (options.confirm && options.clearPlain && !clearRefused) {
       await this.walk(options, held, (row) =>
         row.policyNumber === null ? Promise.resolve() : this.clearRow(row, work),
@@ -192,7 +215,7 @@ export class InsuranceEncryptionService {
       notEncrypted,
       plainRemaining: plain,
       clearRefused,
-      keyUnproven,
+      keyUnproven: key.unproven,
       done: work.problems === 0 && notEncrypted === 0 && (!options.clearPlain || plain === 0),
     };
   }
@@ -318,6 +341,7 @@ export class InsuranceEncryptionService {
         metadata: {
           runId,
           clearPlain: options.clearPlain,
+          numberReadThroughApi: options.numberReadThroughApi,
           ...(action === 'patient_insurance.encrypt_started' ? {} : work.counts),
           ...(report === undefined
             ? {}

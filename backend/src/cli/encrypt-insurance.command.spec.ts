@@ -8,20 +8,30 @@ import {
 
 describe('insurance:encrypt arguments', () => {
   it('is a dry run unless --confirm is given', () => {
-    expect(parseEncryptInsuranceArgs([])).toEqual({ confirm: false, clearPlain: false });
+    expect(parseEncryptInsuranceArgs([])).toEqual({
+      confirm: false,
+      clearPlain: false,
+      numberReadThroughApi: false,
+    });
     expect(parseEncryptInsuranceArgs(['--batch-size', '50'])).toEqual({
       confirm: false,
       clearPlain: false,
+      numberReadThroughApi: false,
       batchSize: 50,
     });
     expect(parseEncryptInsuranceArgs(['--clear-plain', '--confirm'])).toEqual({
       confirm: true,
       clearPlain: true,
+      numberReadThroughApi: false,
     });
+    expect(
+      parseEncryptInsuranceArgs(['--confirm', '--clear-plain', '--number-read-through-api']),
+    ).toEqual({ confirm: true, clearPlain: true, numberReadThroughApi: true });
   });
 
   it.each([
     [['--clear-plain'], /needs --confirm/],
+    [['--confirm', '--number-read-through-api'], /needs --clear-plain/],
     [['--batch-size', '0'], /whole number/],
     [['--batch-size', '5001'], /whole number/],
     [['--batch-size', '--confirm'], /whole number/],

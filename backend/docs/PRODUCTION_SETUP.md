@@ -324,9 +324,9 @@ verification pass has re-read every value since.
 
 Run it with the API's own environment, so as the runtime role: production and staging refuse to
 start as the owner. Row-Level Security filters that role, so the command reads and writes under
-the signed `system` context, on the Prisma connections and on the lock's own. It checks first that
-no row of an encrypted table is hidden from it, and stops with exit 6 if one could be. It never
-reports a table it cannot see as clean.
+the signed `system` context, on the Prisma connections and on the lock's own (there for the
+transaction of one write only). It checks first that no row of an encrypted table is hidden from it,
+and stops with exit 6 if one could be. It never reports a table it cannot see as clean.
 
 #### Locking, connections and timeouts (R2, R3, R8)
 
@@ -465,8 +465,9 @@ role. No environment had been encrypted when this was written (2026-12-31).
 | 2. Deploy | This build on every instance | The previous build still works |
 | 3. Preview | `npm run insurance:encrypt`. Writes nothing | — |
 | 4. Encrypt | `npm run insurance:encrypt -- --confirm` until **exit 0**. The plain numbers stay | The previous build still works, and the rollback file loses nothing |
-| 5. Check | Open one insurance number through the API. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
-| 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0** | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
+| 5. Check | Open an insurance number that step 4 encrypted through the API, and compare it with the plain one. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
+| 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0**. Add `--number-read-through-api` only if the run says that it could not check the key and step 5 was right | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
+| 7. Clean up | As the owner of the table: `VACUUM (ANALYZE) public.patient_insurance;`. Removes the plain numbers from the dead rows and the planner statistics. The runtime role may not run it | — |
 
 Take step 6 only when no earlier build will serve again. After it, `DATA_ENCRYPTION_KEY` is the only
 way to read the numbers: if it is lost, they are lost.
@@ -475,14 +476,23 @@ What the command does:
 
 - **Encrypt.** One row at a time, each in its own transaction: encrypt, store, read back, open and
   compare. If the result differs, that row is rolled back and the run stops.
-- **Clear**, only with both flags, and only if no row needs a person. Each ciphertext is opened and
-  compared again before the plain number next to it is removed.
+- **Clear**, only with both flags, only if no row needs a person, and only under a proven key.
+  Each ciphertext is opened and compared again before the plain number next to it is removed.
 - **It leaves alone, counts and names by `patient_insurance.id`:** a number the patient already has on
   another live policy, a ciphertext no configured key opens, and a ciphertext that says something
   other than the plain number. A person has to correct these rows; then run it again.
 - **It refuses to start (exit 4)** if `DATA_ENCRYPTION_KEY` opens none of the encrypted values already
-  stored, or if Row-Level Security would hide rows from it. If nothing is encrypted yet, it cannot
-  check the key. It says so and clears nothing in that run, whatever the flags: step 5 is the check.
+  stored, or if Row-Level Security would hide rows from it. The insurance numbers it wrote itself
+  do not prove the key, because a wrong key opens them too.
+- **It clears nothing under a key that nothing proves.** That is so when no other encrypted value is
+  stored (no second factor, no integration secret). It says so. Step 5 is then the only check, and
+  `--number-read-through-api` states that it was made. The first run never clears in this case,
+  whatever the flags.
+- **If step 5 fails,** the command had another key than the API. Do not clear. Add the command's key to
+  the API's `DATA_ENCRYPTION_KEY_PREVIOUS` and run `crypto:reencrypt -- --confirm` (§2.1).
+- **Nobody else changes an encrypted number.** The database refuses a change of the ciphertext or its
+  digest outside scope `system`, except by the owner. A later feature that replaces a number has to
+  change that rule (migration `20261231090200`).
 - **Safe to stop and to rerun.** SIGTERM and SIGINT stop it between two rows. It does not touch
   `updated_at`. It holds the lock of §2.1, so it never overlaps a rotation or another run.
 - **Output and audit are counts and row ids, never a number.** A real run writes
@@ -498,8 +508,10 @@ What the command does:
 | 4 | Refused: wrong key, hidden rows, or a transaction-mode pooler. Nothing was written |
 | 5 | Stopped by a signal. What was written is complete |
 
-Clearing the column does not reach copies made before it: backups, WAL archives, replicas' files, and
-dead row versions until `VACUUM`. Those hold plain numbers until they expire.
+Clearing the column does not reach copies made before it. Dead row versions and the planner statistics
+(`pg_stats`, visible to the owner) hold plain numbers until step 7: `VACUUM` alone leaves the statistics,
+and automatic analyze may never reach a small table. Backups, WAL archives and replicas' files hold them
+until they expire.
 
 The rules above are held by `test/insurance-encryption.e2e-spec.ts`, as the owner and as the runtime
 role. It has never been run against a real environment.

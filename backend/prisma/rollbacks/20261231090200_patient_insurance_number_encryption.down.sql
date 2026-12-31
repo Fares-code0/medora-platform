@@ -28,6 +28,9 @@ BEGIN
 END
 $guard$;
 
+DROP TRIGGER patient_insurance_number_guard ON public.patient_insurance;
+DROP FUNCTION public.patient_insurance_number_guard();
+
 DROP TRIGGER patient_insurance_set_updated_at ON public.patient_insurance;
 CREATE TRIGGER patient_insurance_set_updated_at
   BEFORE UPDATE ON public.patient_insurance

@@ -47,7 +47,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'shared/crypto/envelope-reencryption.service.ts':
     'key rotation, operator command only (`npm run crypto:reencrypt`; no route, no caller input beyond a mode and a page size): it must read every envelope of every hospital and account, or it would report a rotation finished that is not; it writes back the same values under another key',
   'shared/crypto/reencryption.lock.ts':
-    'the write connection of that command, one dedicated session outside the Prisma pool: takes the same signed `system` context, renews it and clears it before it closes',
+    'the write connection of that command, one dedicated session outside the Prisma pool: takes the same signed `system` context inside the transaction of each write, after checking the backend, so it ends with that write',
   'modules/patients/services/insurance-encryption.service.ts':
     '#410, operator command only (`npm run insurance:encrypt`; no route, no caller input beyond two flags and a page size): encrypts the insurance number of every row; returns counts and row ids, never a number',
   'cli/retention-dry-run.command.ts':
@@ -132,7 +132,7 @@ const DEFINITIONS = new Set([
  * the call syntax `runAsSystem(`.
  */
 const SCOPE_CHOOSERS =
-  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemSessionStatements)\b/;
+  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemTransactionStatement)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -165,7 +165,7 @@ describe('RLS scope selection (F-15, F-12)', () => {
       'runWithTenantContext(ctx, work)',
       'setTenantContext(ctx)',
       'withSystemScopeStatement(tx, () => x)',
-      'systemSessionStatements(env)',
+      'systemTransactionStatement(env)',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",

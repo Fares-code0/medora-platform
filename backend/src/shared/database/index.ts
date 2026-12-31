@@ -57,9 +57,7 @@ export {
   runInTenantScope,
   runWithTenantContext,
   setTenantContext,
-  SYSTEM_SESSION_RENEW_MS,
-  type SystemSessionStatements,
-  systemSessionStatements,
+  systemTransactionStatement,
   type TenantContext,
   type TenantScope,
 } from './tenant-context';

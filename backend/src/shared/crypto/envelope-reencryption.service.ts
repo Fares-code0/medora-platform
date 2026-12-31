@@ -444,14 +444,15 @@ export class EnvelopeReencryptionService {
   }
 
   /**
-   * Whether the current key is the one this database's values are sealed
-   * under, from the first page of every column. `null` when nothing is stored.
+   * Whether the current key is the one the values of `columns` are sealed
+   * under, from the first page of each. `null` when nothing is stored there.
    * For a command that is about to seal more: under a wrong key it would write
    * values the API cannot open.
    */
-  async currentKeyInUse(): Promise<boolean | null> {
+  async currentKeyInUse(columns: (name: string) => boolean): Promise<boolean | null> {
     let stored = false;
     for (const column of this.columns) {
+      if (!columns(`${column.table}.${column.column}`)) continue;
       const { rows } = await column.page(null, DEFAULT_BATCH_SIZE);
       for (const row of rows) {
         stored = true;
