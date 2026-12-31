@@ -261,3 +261,14 @@ describe('civil time — the clinic timezone, not UTC', () => {
     );
   });
 });
+
+describe('a slot that ends at midnight', () => {
+  /** The rules compare clock strings: an end of 00:00 is the end of the day, not its start. */
+  it('is outside a window that closed hours earlier', () => {
+    const conflict = findSlotConflict(
+      inputs({ candidate: { startsAt: monday('23:00'), durationMin: 60 } }),
+    );
+
+    expect(conflict?.rule).toBe('outside-working-hours');
+  });
+});

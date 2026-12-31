@@ -369,6 +369,8 @@ describe('M27.1 — the composite', () => {
     // kind of wrong that makes a dashboard untrusted.
     expect(doc.kpis.nextAt).not.toBeNull();
     expect(new Date(doc.kpis.nextAt ?? 0).getTime()).toBeGreaterThan(Date.now());
+    // The moved appointment at 20:00, which is also the row the schedule marks.
+    expect(doc.kpis.nextAt).toBe(todayAt(20).toISOString());
   });
 
   it('carries a signed delta, so fewer is not indistinguishable from more', async () => {

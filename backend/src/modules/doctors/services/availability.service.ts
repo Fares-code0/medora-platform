@@ -116,13 +116,15 @@ export class AvailabilityService {
       ...day.breaks.map((range) => toRow(day.weekday, range, true)),
     ]);
 
-    await this.availability.replaceGrid({
-      doctorId,
-      actorId: user.id,
-      rows,
-      defaultDurationMin: input.defaultDurationMin,
-      bufferMin: input.bufferMin,
-    });
+    await this.availability
+      .replaceGrid({
+        doctorId,
+        actorId: user.id,
+        rows,
+        defaultDurationMin: input.defaultDurationMin,
+        bufferMin: input.bufferMin,
+      })
+      .catch(rethrowScheduleError);
 
     const zone = await this.gridZone(doctorId);
     const stranded = strandedBy(
@@ -221,18 +223,7 @@ export class AvailabilityService {
         kind: input.kind,
         autoBehavior: input.mode,
       })
-      .catch((error: unknown) => {
-        // L-c: also Prisma's own transaction unavailability (P2028: pool
-        // wait or transaction timeout), as appointments' mapping does.
-        if (
-          isLockNotGranted(error) ||
-          isPoolExhausted(error) ||
-          (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028')
-        ) {
-          throw scheduleBusy();
-        }
-        throw error;
-      });
+      .catch(rethrowScheduleError);
 
     // L1: read after the block commits. A booking either committed before
     // it (and is listed here) or waited on the schedule lock and was then
@@ -464,6 +455,23 @@ const WEEKDAY_TO_WIRE: Record<Weekday, WeekdayWire> = {
   SAT: 'Sat',
   SUN: 'Sun',
 };
+
+/**
+ * A schedule-lock wait that gave up is a 503; anything else is rethrown.
+ *
+ * L-c: also Prisma's own transaction unavailability (P2028: pool wait or
+ * transaction timeout), as appointments' mapping does.
+ */
+function rethrowScheduleError(error: unknown): never {
+  if (
+    isLockNotGranted(error) ||
+    isPoolExhausted(error) ||
+    (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028')
+  ) {
+    throw scheduleBusy();
+  }
+  throw error;
+}
 
 /** 503 `service_unavailable`: the schedule lock wait gave up; nothing was written (L1). */
 function scheduleBusy(): AppException {

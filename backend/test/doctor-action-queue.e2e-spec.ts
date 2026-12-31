@@ -553,6 +553,19 @@ describe('the queue is the caller’s own, and nobody else’s', () => {
     expect((await readQueue(token)).counts.staleMessages).toBe(0);
   });
 
+  it('shows an unanswered thread however many answered ones are older', async () => {
+    const doctor = await seedQueueDoctor('queue-backlog');
+    // One more than the source's own limit, all older than the one that waits.
+    for (let index = 0; index < 51; index += 1) {
+      await seedStaleThread(doctor, { hoursAgo: 200 + index, lastAuthor: 'me' });
+    }
+    await seedStaleThread(doctor, { hoursAgo: 30, lastAuthor: 'other', topic: 'Still waiting' });
+
+    const view = await readQueue(doctor);
+    expect(view.counts.staleMessages).toBe(1);
+    expect(kinds(view)).toHaveLength(1);
+  });
+
   it('ignores a thread that is not yet 24 hours old', async () => {
     const token = await seedQueueDoctor('queue-fresh');
     await seedStaleThread(token, { hoursAgo: 3, lastAuthor: 'other' });
