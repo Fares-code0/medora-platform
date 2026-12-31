@@ -589,6 +589,11 @@ describe('a challenge past its ten minutes is named as expired', () => {
     });
 
     expect(view.getByTestId('otp-error')).toBeTruthy();
+    expect(
+      view.getByText(
+        'That code is not right or was already used. Wait for the next code in your authenticator app, then try again.',
+      ),
+    ).toBeTruthy();
     expect(view.queryByTestId('otp-expired')).toBeNull();
   });
 
