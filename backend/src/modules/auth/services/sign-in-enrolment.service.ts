@@ -154,12 +154,18 @@ export class SignInEnrolmentService {
     await this.assertEligible(user, context);
 
     // The account's one guess budget, reserved first (AUTH-07).
+    // Refusals are in the sign-in history, as wrong passwords are: nothing else
+    // shows the account holder that somebody is guessing here.
     const lockedFor = await this.lockout.reserveSecondFactorAttempt(user.id);
-    if (lockedFor > 0) throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+    if (lockedFor > 0) {
+      await this.login.fail(user.email, user.id, 'rate_limited', context);
+      throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+    }
 
     const secret = await this.twoFactor.secretFor(user.id);
     if (secret === null || !this.totp.verify(secret, code)) {
       const locked = await this.lockout.lockedForSeconds(user.id);
+      await this.login.fail(user.email, user.id, locked > 0 ? 'rate_limited' : 'otp_invalid', context);
       if (locked > 0) throw AppException.rateLimited(locked, 'Too many failed attempts');
       throw AppException.unauthorized('otp_invalid', 'That code is not valid');
     }

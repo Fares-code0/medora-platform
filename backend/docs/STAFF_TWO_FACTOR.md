@@ -72,6 +72,7 @@ unenrolled staff account while a start date is configured, including before that
 |---|---|
 | Refused sign-in | `login_events`, `two_factor_required` |
 | Refused enrolment after a right password | `login_events`, `two_factor_required` (administrator) or `enrolment_not_applicable` |
+| Wrong code at `POST /auth/2fa/enable` | `login_events`, `otp_invalid`, or `rate_limited` once the account is locked |
 | Refused refresh | audit `auth.refresh_refused_two_factor`, once per session ended |
 | Enrolment | audit `auth.two_factor_setup`, `auth.two_factor_enable` (`atSignIn: true` when done without a session) |
 | Policy in force | audit `auth.staff_two_factor_configured`, with the date, each time a process starts with one |

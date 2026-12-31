@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { ConfigService, PolicyService } from '../src/config';
 import { AuthMailService } from '../src/modules/auth/services/auth-mail.service';
+import { CredentialLockoutService } from '../src/modules/auth/services/credential-lockout.service';
 import { SessionService } from '../src/modules/auth/services/session.service';
 import { StaffTwoFactorPolicy } from '../src/modules/auth/services/staff-two-factor.policy';
 import {
@@ -392,6 +393,88 @@ describe('enrolling after the deadline', () => {
 
     await harness.prisma.userCredential.updateMany({ where: { user: { email } }, data: { passwordHash: 'changed' } });
     expect(answer(await enable(current))).toEqual([401, 'token_invalid']);
+    expect((await userOf(email)).twoFactorEnabled).toBe(false);
+  });
+});
+
+describe('the guards of enrolling without a session', () => {
+  const pendingFor = async (local: string) => {
+    const email = await account(local);
+    startAt(NOW - 30 * DAY);
+    const { enrolmentToken, secret } = dataOf<Enrolment>(await setup(email).expect(200));
+    return { email, secret, enable: (code: string) => post('/auth/2fa/enable', { enrolmentToken, code }) };
+  };
+
+  /** Starts a request, lets it block on the account's rows, commits `change`, and returns its answer. */
+  async function whileItWaits(
+    userId: string,
+    start: () => request.Test,
+    change: (tx: Parameters<Parameters<AuthHarness['prisma']['$transaction']>[0]>[0]) => Promise<unknown>,
+  ): Promise<request.Response> {
+    let pending!: Promise<request.Response>;
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${userId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        const [me] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        pending = Promise.resolve(start());
+        await waitUntil(async () => {
+          const [row] = await harness.prisma.$queryRaw<{ blocked: number }[]>`
+            SELECT count(*)::int AS blocked FROM pg_stat_activity
+             WHERE ${me?.pid ?? 0}::int = ANY(pg_blocking_pids(pid))`;
+          return (row?.blocked ?? 0) > 0 ? true : undefined;
+        }, 'the request to block');
+        await change(tx);
+      },
+      { timeout: 20_000 },
+    );
+    return pending;
+  }
+
+  const factorOf = async (userId: string) =>
+    Buffer.from(
+      (await harness.prisma.userCredential.findUniqueOrThrow({ where: { userId } })).totpSecretEnc ?? [],
+    ).toString('hex');
+
+  it('a setup that commits while enable waits is not turned on by the older code', async () => {
+    const { email, secret, enable } = await pendingFor('amelia');
+    const user = await userOf(email);
+    // The reservation writes the same row; skipped, so that only the last check is raced.
+    vi.spyOn(harness.app.get(CredentialLockoutService), 'reserveSecondFactorAttempt').mockResolvedValue(0);
+
+    const response = await whileItWaits(user.id, () => enable(codeFor(secret)), (tx) =>
+      tx.userCredential.update({ where: { userId: user.id }, data: { totpSecretEnc: Buffer.from('newer') } }),
+    );
+
+    expect(answer(response)).toEqual([401, 'token_invalid']);
+    expect((await userOf(email)).twoFactorEnabled).toBe(false);
+  });
+
+  it('a factor turned on while setup waits is not replaced', async () => {
+    const { email } = await pendingFor('amelia');
+    const user = await userOf(email);
+    const before = await factorOf(user.id);
+
+    const response = await whileItWaits(user.id, () => setup(email), (tx) =>
+      tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } }),
+    );
+
+    expect(answer(response)).toEqual([409, 'conflict']);
+    expect(await factorOf(user.id)).toBe(before);
+  });
+
+  it('wrong codes spend the account’s guess budget, and each refusal is in the sign-in history', async () => {
+    const { email, secret, enable } = await pendingFor('amelia');
+    const wrong = wrongCodeFor(secret);
+
+    const seen: number[] = [];
+    for (let guess = 0; guess < 5; guess += 1) seen.push((await enable(wrong)).status);
+    expect(seen).toEqual([401, 401, 401, 401, 429]);
+    // The right code too, while the account is locked.
+    expect(answer(await enable(codeFor(secret)))).toEqual([429, 'rate_limited']);
+
+    expect(await refusals(email, 'otp_invalid')).toBe(4);
+    expect(await refusals(email, 'rate_limited')).toBe(2);
     expect((await userOf(email)).twoFactorEnabled).toBe(false);
   });
 });
