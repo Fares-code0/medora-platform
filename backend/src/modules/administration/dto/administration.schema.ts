@@ -17,6 +17,7 @@
 
 import { z } from 'zod';
 
+import { calendarDate } from '../../../common/validation/calendar-date';
 import { patchOf } from '../../../common/validation/patch-schema';
 
 const name = (max: number) => z.string().trim().min(1).max(max);
@@ -154,7 +155,7 @@ export const HOLIDAY_KINDS = ['public', 'clinic'] as const;
 
 export const holidaySchema = z.object({
   name: name(120),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD'),
+  date: calendarDate,
   kind: z.enum(HOLIDAY_KINDS),
   recurring: z.boolean().default(false),
 });

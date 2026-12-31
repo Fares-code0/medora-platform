@@ -406,6 +406,23 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
     ).expect(422);
   });
 
+  it('answers a department name already in use with 409, on create and on rename', async () => {
+    const taken = `Empty ${randomUUID()}`;
+    const other = `Empty ${randomUUID()}`;
+    await post('/departments', { name: taken }).expect(201);
+    const id = dataOf<{ id: string }>(await post('/departments', { name: other }).expect(201)).id;
+
+    expect(errorBody(await post('/departments', { name: taken }).expect(409)).detail).toContain('already exists');
+    await patch(`/departments/${id}`, { name: taken }).expect(409);
+  });
+
+  it('refuses a department head who is not on the staff', async () => {
+    const headStaffId = '00000000-0000-4000-8000-000000000000';
+    const created = await post('/departments', { name: `Empty ${randomUUID()}`, headStaffId }).expect(422);
+    expect(errorBody(created).fieldErrors).toHaveProperty(['headStaffId']);
+    await patch(`/departments/${departmentId}`, { headStaffId }).expect(422);
+  });
+
   it('changes only the fields a PATCH sends — a rename keeps status and permissions', async () => {
     const created = dataOf<{ id: string }>(
       await post('/staff', staffBody({ status: 'on-duty', permissions: ['patients.view'] })).expect(
@@ -493,6 +510,17 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
   it('offers no create or delete for a weekday', async () => {
     expect((await post('/working-days', week()[0]!)).status).toBe(404);
     expect((await del('/working-days/Mon')).status).toBe(404);
+  });
+
+  it('refuses a holiday on a date that does not exist', async () => {
+    for (const date of ['2026-13-45', '2026-02-30']) {
+      const response = await post(
+        '/holidays',
+        { name: 'No such day', date, kind: 'public', recurring: false },
+        hospitalAdminToken,
+      ).expect(422);
+      expect(errorBody(response).fieldErrors).toHaveProperty(['date']);
+    }
   });
 
   // #261 (D-02): a holiday is its hospital's own, written by that hospital's

@@ -18,6 +18,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
+import { AppException } from '../../../common/errors/app.exception';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
 
@@ -447,7 +448,7 @@ export class HospitalStaffingRepository {
   ): Promise<{ sessionsRevoked: number; revoked: RevokedControlledAccess }> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: now } });
+      await closeEmployment(tx, employment.id, now);
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceDoctorEmploymentId: employment.id, revokedAt: null },
         data: { revokedAt: now },
@@ -469,7 +470,7 @@ export class HospitalStaffingRepository {
   }): Promise<{ employmentId: string; sessionsRevoked: number; revoked: RevokedControlledAccess }> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.doctorEmployment.update({ where: { id: input.from.id }, data: { endedAt: now } });
+      await closeEmployment(tx, input.from.id, now);
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceDoctorEmploymentId: input.from.id, revokedAt: null },
         data: { revokedAt: now },
@@ -552,10 +553,11 @@ export class HospitalStaffingRepository {
   async endAffiliation(affiliation: AffiliationRow): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.hospitalStaffAffiliation.update({
-        where: { id: affiliation.id },
+      const { count } = await tx.hospitalStaffAffiliation.updateMany({
+        where: { id: affiliation.id, endedAt: null },
         data: { endedAt: now },
       });
+      if (count === 0) throw AppException.conflict('The affiliation has already ended');
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceStaffAffiliationId: affiliation.id, revokedAt: null },
         data: { revokedAt: now },
@@ -635,10 +637,12 @@ export class HospitalStaffingRepository {
   async revokeHospitalAdmin(assignmentId: string, userId: string): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.hospitalRoleAssignment.update({
-        where: { id: assignmentId },
+      const { count } = await tx.hospitalRoleAssignment.updateMany({
+        where: { id: assignmentId, revokedAt: null },
         data: { revokedAt: now },
       });
+      // Another request revoked it first: the answer a later request would get.
+      if (count === 0) throw AppException.notFound('Hospital Admin assignment not found');
       await bump(tx, userId);
       return revokeSessions(tx, userId, now);
     });
@@ -676,6 +680,21 @@ export class HospitalStaffingRepository {
 function withoutDoctor<T extends { doctor: unknown }>(row: T): Omit<T, 'doctor'> {
   const { doctor: _doctor, ...rest } = row;
   return rest;
+}
+
+/**
+ * Ends an employment that is still active.
+ *
+ * The service checked `endedAt` before this transaction; of two overlapping
+ * requests (an end and a transfer, or two ends) only one may pass here, or
+ * the later one would move the recorded end and act on a closed employment.
+ */
+async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise<void> {
+  const { count } = await tx.doctorEmployment.updateMany({
+    where: { id: employmentId, endedAt: null },
+    data: { endedAt: now },
+  });
+  if (count === 0) throw AppException.conflict('The employment has already ended');
 }
 
 /**
