@@ -77,6 +77,8 @@ interface ClaimedDelivery {
   readonly body: string;
   readonly email: string | null;
   readonly recipientId: string;
+  /** Deleted, deactivated or suspended. A locked account still belongs to its person. */
+  readonly accountClosed: boolean;
   readonly attempts: number;
 }
 
@@ -110,7 +112,7 @@ export const DELIVERY_JOB_TIMEOUT_MS = 120_000;
 export const DELIVERY_CLAIM_WINDOW_MS = DELIVERY_JOB_TIMEOUT_MS - SEND_LIMITS.beforeHandoverMs - 5_000;
 /** Held emails looked at per read by `releaseAfterQuietHours`. */
 const HELD_PAGE = 500;
-/** Why a held email is not sent to an account that was closed while it waited. */
+/** Why nothing is sent to an account that was closed or suspended before the send. */
 const ACCOUNT_INACTIVE = 'account-inactive';
 
 /**
@@ -341,6 +343,7 @@ export class NotificationDeliveryService {
              n.body,
              u.email,
              u.id AS "recipientId",
+             (u.deleted_at IS NOT NULL OR u.status IN ('inactive', 'suspended')) AS "accountClosed",
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id
@@ -360,6 +363,15 @@ export class NotificationDeliveryService {
       await this.finish(delivery, 'delivered', null, null);
 
       return 'sent';
+    }
+
+    // Read with the claim, so it holds for a first try, a retry and a row taken
+    // over after a crash, as it does for a held email. The notice stays in the
+    // feed; nothing leaves the platform for a closed or suspended account.
+    if (delivery.accountClosed) {
+      await this.finish(delivery, 'skipped', ACCOUNT_INACTIVE, null);
+
+      return 'skipped';
     }
 
     if (delivery.channel === COLUMN_VALUE[NotificationChannel.EMAIL]) {
@@ -518,20 +530,13 @@ export class NotificationDeliveryService {
     });
     if (count === 1) return;
 
-    // Nothing matched. A row that still exists was re-claimed by a newer
-    // worker: its outcome wins, and this late one is dropped. A row that no
-    // longer exists keeps today's behaviour — `update` raises P2025 — which
-    // `push-delivery.e2e-spec.ts` pins as a known defect awaiting a decision;
-    // fencing does not decide it.
-    const current = await this.prisma.db.notificationDelivery.findUnique({
-      where: { id: delivery.id },
-      select: { id: true },
-    });
-    if (current === null) {
-      await this.prisma.db.notificationDelivery.update({ where: { id: delivery.id }, data: { status } });
-      return;
-    }
-    this.logger.warn({ deliveryId: delivery.id }, 'Delivery outcome dropped: the claim was superseded');
+    // Nothing matched: a newer worker re-claimed the row and its outcome wins,
+    // or the row was deleted during its own send. Either way there is nothing
+    // to record, and the rows behind it still have to go out.
+    this.logger.warn(
+      { deliveryId: delivery.id },
+      'Delivery outcome dropped: the claim was superseded or the row is gone',
+    );
   }
 }
 
