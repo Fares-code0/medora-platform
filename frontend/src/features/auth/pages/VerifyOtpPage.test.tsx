@@ -228,7 +228,9 @@ describe('VerifyOtpPage — a challenge past its ten minutes is named as expired
     await typeCode(user);
 
     expect(
-      await screen.findByText('That code is incorrect. Please try again.'),
+      await screen.findByText(
+        'That code is incorrect or was already used. Wait for the next code in your app, then try again.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -244,7 +246,7 @@ describe('VerifyOtpPage — a challenge past its ten minutes is named as expired
     expect(
       await screen.findByText('This sign-in has expired. Go back and sign in again.'),
     ).toBeInTheDocument();
-    expect(screen.queryByText('That code is incorrect. Please try again.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/That code is incorrect/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to sign in' })).toBeInTheDocument();
   });
 

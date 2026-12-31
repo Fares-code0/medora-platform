@@ -130,7 +130,8 @@ export const fr: PartialMessages = {
   'otp.resendIn': 'Redemander dans',
   'otp.resent':
     'Votre application d’authentification affiche un nouveau code toutes les 30 secondes. Cette connexion prend fin 10 minutes après son début.',
-  'otp.error.invalid': 'Ce code est incorrect. Veuillez réessayer.',
+  'otp.error.invalid':
+    'Ce code est incorrect ou a déjà été utilisé. Attendez le code suivant dans votre application, puis réessayez.',
   'otp.error.generic': 'Nous n’avons pas pu vérifier le code. Veuillez réessayer.',
   'otp.error.expired': 'Cette connexion a expiré. Revenez en arrière et reconnectez-vous.',
   'otp.useRecoveryCode': 'Utiliser plutôt un code de récupération',
@@ -1183,7 +1184,7 @@ export const fr: PartialMessages = {
   'invitation.submitCode': 'Activer le compte',
   'invitation.successTitle': 'Votre compte est actif',
   'invitation.successBody':
-    'Connectez-vous avec votre e-mail, votre nouveau mot de passe et le code de votre application.',
+    'Attendez le code suivant dans votre application, puis connectez-vous avec votre e-mail, votre nouveau mot de passe et ce code. Chaque code ne fonctionne qu’une seule fois.',
   'invitation.successCta': 'Aller à la connexion',
   'invitation.error.token':
     'Ce lien d’invitation n’est plus valide. Demandez-en un nouveau à un administrateur.',

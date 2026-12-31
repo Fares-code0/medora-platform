@@ -124,7 +124,8 @@ export const tr: PartialMessages = {
   'otp.resendIn': 'Yeniden istemek için kalan süre:',
   'otp.resent':
     'Kimlik doğrulama uygulamanız her 30 saniyede bir yeni kod gösterir. Bu oturum açma işlemi, başladıktan 10 dakika sonra sona erer.',
-  'otp.error.invalid': 'Bu kod hatalı. Lütfen yeniden deneyin.',
+  'otp.error.invalid':
+    'Bu kod hatalı veya daha önce kullanılmış. Uygulamanızdaki bir sonraki kodu bekleyin, ardından yeniden deneyin.',
   'otp.error.generic': 'Kod doğrulanamadı. Lütfen yeniden deneyin.',
   'otp.error.expired': 'Bu oturum açma işleminin süresi doldu. Geri dönüp yeniden oturum açın.',
   'otp.useRecoveryCode': 'Bunun yerine kurtarma kodu kullan',
@@ -1160,7 +1161,8 @@ export const tr: PartialMessages = {
   'invitation.codeLabel': '6 haneli kodu girin',
   'invitation.submitCode': 'Hesabı etkinleştir',
   'invitation.successTitle': 'Hesabınız etkin',
-  'invitation.successBody': 'E-postanız, yeni parolanız ve doğrulayıcı kodunuzla oturum açın.',
+  'invitation.successBody':
+    'Doğrulayıcı uygulamanızdaki bir sonraki kodu bekleyin, ardından e-postanız, yeni parolanız ve o kodla oturum açın. Her kod yalnızca bir kez kullanılabilir.',
   'invitation.successCta': 'Oturum açmaya git',
   'invitation.error.token':
     'Bu davet bağlantısı artık geçerli değil. Bir yöneticiden yenisini isteyin.',

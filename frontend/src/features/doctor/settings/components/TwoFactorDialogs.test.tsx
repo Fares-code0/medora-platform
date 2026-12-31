@@ -93,7 +93,7 @@ describe('TwoFactorEnrolDialog', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
 
-    expect(await screen.findByText(/That code did not match/, undefined, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText(/That code did not match or was already used/, undefined, LOAD)).toBeInTheDocument();
     expect(onEnabled).not.toHaveBeenCalled();
   });
 });
@@ -423,7 +423,9 @@ describe('TwoFactorReenrollDialog (owner decision Q7 / R4)', () => {
     await proveCurrentFactor();
 
     expect(
-      await screen.findByText('That code did not match your current authenticator app.'),
+      await screen.findByText(
+        'That code did not match your current authenticator app or was already used. Wait for the next code, then try again.',
+      ),
     ).toBeInTheDocument();
     expect(confirm).not.toHaveBeenCalled();
   });

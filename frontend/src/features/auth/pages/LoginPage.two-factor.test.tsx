@@ -110,6 +110,12 @@ describe('setting up two-factor from a refused sign-in', () => {
     expect(
       await screen.findByRole('heading', { name: 'Two-factor authentication on' }),
     ).toHaveFocus();
+    // The code just proved is used up (#413), and the app may still show it.
+    expect(
+      screen.getByText(
+        'Wait for the next code in your authenticator app, then sign in with your password and that code. Each code works only once.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(SECRET)).toBeNull();
     expect(api.requests.map(({ path, body }) => [path, body])).toEqual([
       ['/auth/2fa/setup', { email: EMAIL, password: PASSWORD }],
@@ -138,7 +144,9 @@ describe('setting up two-factor from a refused sign-in', () => {
     });
     await screen.findByText(SECRET);
     await enterCode(user, '000000');
-    expect(await screen.findByRole('alert')).toHaveTextContent('That code did not match.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code did not match or was already used. Wait for the next code in the app, then try again.',
+    );
     expect(screen.getByText(SECRET)).toBeInTheDocument();
     const cells = screen.getAllByRole('textbox');
     for (const cell of cells) expect(cell).toHaveValue('');
