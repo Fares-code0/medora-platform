@@ -531,6 +531,12 @@ describe('isolation', () => {
       }
     }
     expect(JSON.stringify((await get(own, '/messages/search?q=findable')).body)).toContain(id);
+    // The doctor answers, so the thread is in `sent` as well.
+    await post(own, `/conversations/${id}/messages`, { body: 'an answer' }).expect(201);
+    for (const path of ['/conversations?q=findable', '/conversations?q=TOPIC&folder=sent', '/conversations']) {
+      const found = dataOf<Page>(await get(own, path));
+      expect([found.items.map((item) => item.id), found.totalItems], path).toEqual([[id], 1]);
+    }
     for (const session of [patientOfB, unlinked]) {
       expect((await page(session)).totalItems).toBe(0);
       // The staff routes are not a second way in for a patient, own thread or not.
@@ -914,7 +920,9 @@ describe('when the relationship ends', () => {
     try {
       expect((await get(own, `/conversations/${id}/messages`)).status).toBe(404);
       expect((await post(own, `/conversations/${id}/messages`, { body: 'x' })).status).toBe(404);
-      expect(dataOf<{ items: unknown[] }>(await get(own, '/conversations')).items).toEqual([]);
+      for (const path of ['/conversations', '/conversations?folder=unread', '/conversations?q=closing']) {
+        expect(dataOf<Page>(await get(own, path)), path).toMatchObject({ items: [], totalItems: 0 });
+      }
       expect(dataOf<{ items: unknown[] }>(await get(own, '/messages/search?q=closing')).items).toEqual([]);
       expect(await harness.app.get(CareTeamRepository).careTeam(records[0]!.id)).toEqual([]);
       expect((await get(patient, `/me/conversations/${id}/messages`)).status).toBe(404);

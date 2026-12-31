@@ -39,14 +39,16 @@ function participant(conversationId: string) {
 }
 
 function fixture() {
-  const findMany = vi.fn().mockResolvedValue([participant(C1), participant(C2)]);
-  const count = vi.fn().mockResolvedValue(2);
+  // Not in the order of the page: the database promises none for an `IN` list.
+  const findMany = vi.fn().mockResolvedValue([participant(C2), participant(C1)]);
   const sentAt = new Date('2026-11-28T10:00:00Z');
+  // The page of ids and its total, then the last messages.
   const queryRaw = vi
     .fn()
-    .mockResolvedValue([{ id: 'm1', authorId: USER, body: 'hi', sentAt, kind: 'TEXT', conversationId: C1 }]);
+    .mockResolvedValueOnce([{ ids: [C1, C2], totalItems: 7 }])
+    .mockResolvedValueOnce([{ id: 'm1', authorId: USER, body: 'hi', sentAt, kind: 'TEXT', conversationId: C1 }]);
   const prisma = {
-    db: { conversationParticipant: { findMany, count } },
+    db: { conversationParticipant: { findMany } },
     $queryRaw: queryRaw,
   } as unknown as PrismaService;
   const repo = new ConversationRepository(prisma, { invalidate: vi.fn() } as unknown as CacheService);
@@ -64,24 +66,28 @@ describe('ConversationRepository.list — last message', () => {
 
   it('reads one LIMIT 1 probe per listed thread and attaches it as messages[0]', async () => {
     const { repo, queryRaw, sentAt } = fixture();
-    const { rows } = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
+    const { rows, totalItems } = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
 
-    expect(queryRaw).toHaveBeenCalledTimes(1);
-    const [strings, ids] = queryRaw.mock.calls[0] as [TemplateStringsArray, string[]];
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+    const [strings, ids] = queryRaw.mock.calls[1] as [TemplateStringsArray, string[]];
     const sql = strings.join('?');
     expect(sql).toMatch(/CROSS JOIN LATERAL/);
     expect(sql).toMatch(/ORDER BY sent_at DESC\s+LIMIT 1/);
     expect(sql).toMatch(/deleted_at IS NULL/);
     expect(ids).toEqual([C1, C2]);
 
+    expect(rows.map((row) => row.conversationId)).toEqual([C1, C2]);
+    expect(totalItems).toBe(7);
     expect(rows[0]?.conversation.messages).toEqual([{ id: 'm1', authorId: USER, body: 'hi', sentAt, kind: 'TEXT' }]);
     expect(rows[1]?.conversation.messages).toEqual([]);
   });
 
   it('skips the probe for an empty page', async () => {
     const { repo, findMany, queryRaw } = fixture();
-    findMany.mockResolvedValueOnce([]);
-    await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
-    expect(queryRaw).not.toHaveBeenCalled();
+    queryRaw.mockReset().mockResolvedValueOnce([{ ids: [], totalItems: 7 }]);
+    const result = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 9, pageSize: 20 });
+    expect(result).toEqual({ rows: [], totalItems: 7 });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

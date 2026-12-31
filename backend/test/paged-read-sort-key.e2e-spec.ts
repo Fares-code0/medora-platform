@@ -211,10 +211,16 @@ describe('paged reads end their sort on a unique key (#538)', () => {
   });
 
   it("the caller's conversations, whose rows are unique by conversation", async () => {
-    const { prisma, sorts } = recorder();
+    // This page is one SQL statement, so its text is what is captured.
+    const statements: string[] = [];
+    const $queryRaw = vi.fn((strings: TemplateStringsArray) => {
+      statements.push(strings.join('?').replace(/\s+/g, ' '));
+      return Promise.resolve([{ ids: [], totalItems: 0 }]);
+    });
+    const prisma = { $queryRaw } as unknown as PrismaService;
     await new ConversationRepository(prisma, cache).list({ userId: ID, careHospitalId: null }, { ...PAGE, folder: 'inbox' });
-    expect(sorts).toEqual([
-      [{ pinned: 'desc' }, { conversation: { lastActivityAt: 'desc' } }, { conversationId: 'asc' }],
-    ]);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain('SELECT c.id, p.pinned, c.last_activity_at');
+    expect(statements[0]).toContain('ORDER BY pinned DESC, last_activity_at DESC, id LIMIT ? OFFSET ?');
   });
 });

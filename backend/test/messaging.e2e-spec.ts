@@ -270,6 +270,30 @@ describe('folder semantics — one test per folder (M20.1 verify)', () => {
     expect(found.totalItems).toBe(1);
   });
 
+  it('lists pinned threads first, then the latest activity, and counts past the last page', async () => {
+    const ids: string[] = [];
+    for (const topic of ['first', 'second', 'third']) {
+      const id = await newThread(alice, [bob], topic);
+      await send(alice, id, `about the ${topic}`);
+      ids.push(id);
+    }
+    const [first, second, third] = ids;
+    await request(harness.server).patch(`${CONV}/${first}`).set(as(alice)).send({ pinned: true }).expect(204);
+
+    const page = async (query: string) => {
+      const found = dataOf<{ items: { id: string }[]; totalItems: number }>(
+        await request(harness.server).get(`${CONV}?folder=inbox&${query}`).set(as(alice)).expect(200),
+      );
+      return [found.items.map((item) => item.id), found.totalItems];
+    };
+    expect(await page('page=1&pageSize=2')).toEqual([[first, third], 3]);
+    expect(await page('page=2&pageSize=2')).toEqual([[second], 3]);
+    expect(await page('page=5&pageSize=2')).toEqual([[], 3]);
+    // By topic or by message, in any case, and nothing of another folder.
+    expect(await page('page=1&pageSize=2&q=ABOUT%20THE%20S')).toEqual([[second], 1]);
+    expect(await page('page=1&pageSize=2&q=Third')).toEqual([[third], 1]);
+  });
+
   it('drafts holds threads with a non-empty draft, per viewer', async () => {
     const id = await newThread(alice, [bob]);
     await request(harness.server)
