@@ -21,6 +21,8 @@
 
 import { z } from 'zod';
 
+import { bodyDate } from '../../../common/validation/calendar-date';
+
 import {
   LAB_ATTACHMENT_KIND_VALUES,
   LAB_CATEGORY_VALUES,
@@ -127,8 +129,8 @@ export const specimenSchema = z.object({
    * draw is recorded by whoever enters it.
    */
   collectedBy: z.string().trim().min(1).max(120).optional(),
-  collectedAt: z.coerce.date().optional(),
-  receivedAt: z.coerce.date().optional(),
+  collectedAt: bodyDate.optional(),
+  receivedAt: bodyDate.optional(),
   condition: z.enum(LAB_SPECIMEN_CONDITION_VALUES).default('Acceptable'),
   volume: z.string().trim().min(1).max(20),
 });
