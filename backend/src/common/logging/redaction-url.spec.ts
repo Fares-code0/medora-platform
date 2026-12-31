@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { loggableUrl, maskPatientIds } from './redaction';
+import { loggableUrl, maskApiKeys, maskPatientIds } from './redaction';
 
 describe('loggableUrl', () => {
   it.each([
@@ -33,6 +33,20 @@ describe('loggableUrl', () => {
     expect(loggableUrl('/api/v1/patients/PT-7K2M9Q45/files/%E0%A4%A')).toBe(
       '/api/v1/patients/PT-****45/files/%E0%A4%A',
     );
+  });
+
+  // #411: `.` as it can arrive in a URL, in a path that decodes and in one that does not.
+  it.each([
+    ['plain', '.'],
+    ['encoded', '%2E'],
+    ['encoded in lower case', '%2e'],
+    ['encoded twice', '%252E'],
+  ])('keeps only the prefix of a platform API key with its dot %s', (_case, dot) => {
+    const path = `/api/v1/x/mdra_live_0a1b2c${dot}ab-CD_ef-12/revoke`;
+    const masked = '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke';
+
+    expect(loggableUrl(path)).toBe(masked);
+    expect(loggableUrl(`${path}/%E0%A4%A`)).toBe(`${masked}/%E0%A4%A`);
   });
 
   it('leaves an encoded appointment handle alone', () => {
@@ -95,5 +109,29 @@ describe('maskPatientIds (ADR-061 §3 item 11)', () => {
   it('never leaves the clear handle in its output', () => {
     const masked = maskPatientIds('/api/v1/patients/PT-7K2M9Q45/notes?x=PT-7K2M9Q45');
     expect(masked).not.toContain('7K2M9Q');
+  });
+});
+
+describe('maskApiKeys run time', () => {
+  const N = 64_000;
+  const fill = (part: string) => part.repeat(Math.ceil(N / part.length)).slice(0, N);
+
+  // Loose on purpose, as in `dead-letter-redaction.spec.ts`: it catches a run
+  // time that grows faster than the text, not a slow machine.
+  it.each([
+    ['the start of a key', 'mdra_live_'],
+    ['a prefix without a dot', 'mdra_live_0a1b2c'],
+    ['a prefix with half an encoded dot', 'mdra_live_0a1b2c%2525'],
+    ['whole keys', 'mdra_live_0a1b2c%252Eab-CD_ef-12 '],
+    ['percent signs', '%25'],
+    ['hexadecimal digits', '0a1b2c'],
+  ])('is linear on 64,000 characters of %s', (_case, part) => {
+    const text = fill(part);
+    const started = performance.now();
+    maskApiKeys(text);
+    maskApiKeys(`mdra_live_0a1b2c${text}`);
+    maskApiKeys(`mdra_live_0a1b2c%252E${text}`);
+
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

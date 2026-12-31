@@ -220,6 +220,21 @@ describe('verified: what the access log carries and never carries', () => {
   });
 });
 
+describe('verified: a platform API key sent as a header (#411)', () => {
+  it('is censored by its path when a request is logged with its headers', () => {
+    const lines: string[] = [];
+    // The production `req` serialiser writes no headers at all. Without it, the
+    // paths are the only thing between a header and the log.
+    const options = { ...productionOptions(), wrapSerializers: false, serializers: {} };
+    const headers = { 'x-api-key': 'synthetic-key-value', accept: 'text/plain' };
+    pinoHttp(options, captureSink(lines)).logger.warn({ req: { headers } }, 'probe');
+
+    expect(firstLine(lines.join('\n'))).toMatchObject({
+      req: { headers: { 'x-api-key': '[redacted]', accept: 'text/plain' } },
+    });
+  });
+});
+
 describe('verified: a stored insurance row (#410)', () => {
   it('writes neither the number, its ciphertext nor its digest, in either spelling', () => {
     const [number, cipher, digest] = ['POL-7741-9982', 'c1f0e7', 'd19e57'];

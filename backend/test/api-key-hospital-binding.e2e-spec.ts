@@ -91,6 +91,8 @@ describe('what verify accepts', () => {
     const { id, key } = await issue();
     expect(await verify(key)).toEqual({ id, hospitalId, ownerId, scopes: ['example.scope'] });
     expect(await verify(`${key}x`)).toBeNull();
+    // The right prefix and a well-formed secret that is not its own.
+    expect(await verify(`${key.split('.')[0]}.${randomBytes(32).toString('base64url')}`)).toBeNull();
   });
 
   it('not a key issued before the rule: it has no hospital', async () => {

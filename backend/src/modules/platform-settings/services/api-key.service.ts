@@ -80,6 +80,8 @@ import {
 const PREFIX_NAMESPACE = 'mdra_live_';
 const PREFIX_BYTES = 3;
 const SECRET_BYTES = 32;
+/** What `newSecret()` writes, and nothing else. Groups: the prefix, the secret (32 bytes are 43 characters). */
+const KEY_FORMAT = /^(mdra_live_[0-9a-f]{6})\.([A-Za-z0-9_-]{43})$/;
 
 const MAX_LIFETIME_MS = API_KEY_MAX_LIFETIME_DAYS * 24 * 60 * 60 * 1000;
 
@@ -210,19 +212,16 @@ export class ApiKeyService {
   /**
    * Is this presented string a live credential? `null` when it is not.
    *
-   * Every rejection path answers the same way — unknown prefix, wrong
+   * Every rejection path answers the same way — wrong format, unknown prefix, wrong
    * secret, revoked, expired, no hospital, closed hospital, an owner who is
    * not active or no longer works there — so a caller cannot learn which it
    * was. Read from the database each time: a revoked key stops at the next
    * request.
    */
   async verify(presented: string): Promise<VerifiedApiKey | null> {
-    const separator = presented.indexOf('.');
-    if (separator <= 0) return null;
-
-    const prefix = presented.slice(0, separator);
-    const secret = presented.slice(separator + 1);
-    if (secret.length === 0) return null;
+    // Before the query: only text this service could have written reaches the database.
+    const [, prefix, secret] = KEY_FORMAT.exec(presented) ?? [];
+    if (prefix === undefined || secret === undefined) return null;
 
     // Pre-authentication (D-02): no caller is known yet, and `api_keys` is
     // platform/system only, so the lookup that decides whether the key is a

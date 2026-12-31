@@ -54,7 +54,8 @@ This applies on **every** route, not only clinical ones.
 
 Since #411 (2026-12-31), `maskLoggedText` and `loggableUrl` first cut the secret
 off a platform API key: `mdra_live_0a1b2c.<secret>` → `mdra_live_0a1b2c.[redacted]`
-(`maskApiKeys`). The prefix is shown in the key list and stays.
+(`maskApiKeys`). The prefix is shown in the key list and stays. The dot may be
+percent-encoded, also more than once.
 
 `maskLoggedText` does **not** mask:
 - phone numbers;

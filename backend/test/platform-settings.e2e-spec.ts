@@ -623,6 +623,9 @@ describe('M24.3 — API keys are shown once and stored hashed', () => {
     expect(await keys.verify('mdra_live_00000000.anything')).toBeNull();
     expect(await keys.verify(issued.prefix)).toBeNull();
     expect(await keys.verify('')).toBeNull();
+    // Text PostgreSQL does not take is refused like any other, not an error.
+    const secret = issued.key.slice(issued.prefix.length);
+    expect(await keys.verify(`mdra_live_0a1b2\0${secret}`)).toBeNull();
   });
 
   it('refuses a second revocation and an unknown key', async () => {

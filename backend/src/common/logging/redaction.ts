@@ -215,8 +215,12 @@ function decodedForLog(path: string): string {
   }
 }
 
-/** A whole platform API key (`mdra_live_<6 hex>.<secret>`, `api-key.service.ts`). Group 1 is its prefix. */
-export const API_KEY = /(mdra_live_[0-9a-f]{1,6})\.[A-Za-z0-9_-]+/gi;
+/**
+ * A whole platform API key (`mdra_live_<6 hex>.<secret>`, `api-key.service.ts`).
+ * Group 1 is its prefix. The dot may be percent-encoded, also more than once.
+ * Every part before the secret is bounded, so the run time stays linear.
+ */
+export const API_KEY = /(mdra_live_[0-9a-f]{1,6})(?:\.|%(?:25){0,2}2e)[A-Za-z0-9_-]+/gi;
 
 /**
  * Removes the secret of every platform API key in `text` (#411). The prefix
