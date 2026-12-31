@@ -15,8 +15,8 @@ mails themselves, as before. It stays off until Security approves the rules belo
 | Notice that a recovery code was used | `POST /auth/otp/recovery` |
 
 The request stores one `domain_events` row (topic `auth.mail_requested`) and answers. The job
-`auth.mail-run` sends it, within about a minute. No response body or status changes. The
-`admin:bootstrap` command still sends its own mail.
+`auth.mail-run` sends it, within about a minute. Response bodies do not change, and the only new
+status is the 503 below. The `admin:bootstrap` command still sends its own mail.
 
 One worker sends one mail at a time for up to 85 seconds of a run, so a relay that needs 3 seconds
 for a mail gets through about 28 in a run (calculated, not measured); the rest waits for the next run.
@@ -27,6 +27,10 @@ for a mail gets through about 28 in a run (calculated, not measured); the rest w
   text. The worker creates the one-time token when it sends, and only its hash is stored.
 - **Any address, the same work:** resend and forgot-password look the address up and store one row,
   with an empty id when there is no account. The worker deletes that row.
+- **A row that cannot be stored:** both routes answer 503 `service_unavailable`, and the error is
+  logged without the address. Every address goes through the same insert, so the answer says nothing
+  about an account; a 202 would promise a mail that nobody will send. A sign-in with a recovery code
+  still succeeds: only its notice is lost, with the same log line.
 - **Saved together:** a registration or invitation and its request are one transaction.
 - **One send, never two:** the transaction that creates the link also marks the row `failed`; then the
   relay is contacted, and `delivered` is written after it. A relay that refuses, or cannot be reached,

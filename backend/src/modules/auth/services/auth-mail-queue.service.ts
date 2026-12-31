@@ -1,5 +1,6 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 
+import { AppException } from '../../../common/errors/app.exception';
 import { describeError } from '../../../common/logging/error-description';
 import { ConfigService } from '../../../config';
 import { type Prisma, TokenKind } from '../../../generated/prisma/client';
@@ -102,9 +103,24 @@ export class AuthMailQueueService {
     return this.config.env.AUTH_MAIL_QUEUE_ENABLED;
   }
 
-  /** Records a request on its own. `subjectId` is `null` for an address with no account. */
-  request(kind: AuthMailKind, subjectId: string | null): Promise<void> {
-    return this.outbox.publish(message(kind, subjectId));
+  /**
+   * Records a request on its own. `subjectId` is `null` for an address with no account.
+   *
+   * 503 when it cannot be stored. The public routes store one row for every
+   * address, so this answer is the same for all of them and says nothing about an
+   * account. An "accepted" would promise a mail that nobody is going to send.
+   */
+  async request(kind: AuthMailKind, subjectId: string | null): Promise<void> {
+    try {
+      // Not `publish`: it logs a failure and lets the caller go on.
+      await this.outbox.publishWithin(this.prisma, message(kind, subjectId));
+    } catch (error) {
+      this.logger.error({ err: describeError(error), kind }, 'Could not store a request for an account mail');
+      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+        message: 'The request could not be accepted. Try again in a moment.',
+        code: 'service_unavailable',
+      });
+    }
   }
 
   /** Records a request with the change it belongs to: both are saved or neither. */

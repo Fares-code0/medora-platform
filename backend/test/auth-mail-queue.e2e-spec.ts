@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +21,7 @@ import {
   type AuthHarness,
   createAuthHarness,
   dataOf,
+  errorBody,
   markVerified,
   registrationBody,
   testEmail,
@@ -188,6 +190,31 @@ describe('the public routes treat every address the same', () => {
       { kind, subjectId: id },
     ]);
   });
+
+  it.each(['/auth/forgot-password', '/auth/verification/resend'])(
+    '%s answers 503 for every address when the request cannot be stored, and logs no address',
+    async (path) => {
+      const { id, email } = await account('amelia');
+      const unknown = testEmail('nobody');
+      const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      await harness.prisma.$executeRawUnsafe(
+        `ALTER TABLE domain_events ADD CONSTRAINT e2e_no_auth_mail CHECK (topic <> '${AUTH_MAIL_TOPIC}') NOT VALID`,
+      );
+      try {
+        for (const address of [email, unknown]) {
+          const response = await post(path, { email: address });
+          expect([response.status, errorBody(response).code]).toEqual([503, 'service_unavailable']);
+        }
+      } finally {
+        await harness.prisma.$executeRawUnsafe('ALTER TABLE domain_events DROP CONSTRAINT e2e_no_auth_mail');
+      }
+
+      const lines = log.mock.calls.filter((call) => call.includes('Could not store a request for an account mail'));
+      expect(lines).toHaveLength(2);
+      const logged = JSON.stringify(log.mock.calls);
+      for (const secret of [email, unknown, id]) expect(logged).not.toContain(secret);
+    },
+  );
 
   it('one link per cooldown, also when two workers take two requests at once', async () => {
     const { id, email } = await account('amelia');
@@ -416,6 +443,20 @@ describe('the other two mails', () => {
     await harness.prisma.adminInvitation.updateMany({ where: { email }, data: { revokedAt: new Date() } });
     await run();
     expect(mails(email)).toEqual([]);
+  });
+
+  it('a sign-in with a recovery code does not fail because its notice cannot be stored', async () => {
+    const publish = vi.spyOn(queue, 'request').mockRejectedValue(new Error('injected'));
+    const { email } = await account('amelia');
+    const login = () => post('/auth/login', { email, password: PASSWORD, rememberMe: false }).expect(200);
+    const { accessToken } = dataOf<{ accessToken: string }>(await login());
+    const enrolment = dataOf<{ secret: string; recoveryCodes: string[] }>(
+      await post('/me/2fa/setup', { password: PASSWORD }, accessToken).expect(200),
+    );
+    await post('/me/2fa/enable', { code: totpCode(enrolment.secret) }, accessToken).expect(204);
+    const { otpToken } = dataOf<{ otpToken: string }>(await login());
+    await post('/auth/otp/recovery', { otpToken, recoveryCode: enrolment.recoveryCodes[0] }).expect(200);
+    expect(publish).toHaveBeenCalledOnce();
   });
 
   it('the recovery-code notice gives the time of use, not of the send', async () => {

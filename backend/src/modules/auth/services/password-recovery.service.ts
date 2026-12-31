@@ -58,7 +58,10 @@ export class PasswordRecoveryService {
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
 
-  /** Always resolves. See the anti-enumeration note above. */
+  /**
+   * The same outcome for every address: it resolves, or, with the mail queue on
+   * and its row not stored, answers 503. See the anti-enumeration note above.
+   */
   forgot(email: string): Promise<void> {
     // Pre-authentication (D-02): no caller is known yet, so this runs under
     // `system`, as every lookup that decides who the caller is does.
