@@ -5954,8 +5954,8 @@ These are implementation records. They decide nothing new, and all of it waits f
 
 ### Owner decisions of 2026-12-31 on the database and security work of #563
 
-**Source.** On 2026-12-31 the owner (Fares) decided the open points of #563 directly: "These decisions supersede any assumption that Shamail must provide final approval", and
-"Do not wait for Shamail to approve decisions that I have explicitly made here". Where a row above says that the Database Lead still has to accept one of these points, this table wins.
+**Source.** On 2026-12-31 the owner (Fares) decided the open points of #563 directly: these decisions stand without
+waiting for the Database Lead's final approval. Where a row above says that the Database Lead still has to accept one of these points, this table wins.
 **It is a product owner's decision, not an independent Security, Clinical or Privacy review; none has taken place.** It authorizes no merge and no deployment.
 
 | Point | Decision | State in #563 |

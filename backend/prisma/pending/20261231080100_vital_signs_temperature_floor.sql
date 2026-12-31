@@ -1,7 +1,7 @@
 -- migration-risk: reviewed
 -- risk: replaces one CHECK on patient_vital_signs with a strictly wider one (lower bound 30 -> 25 degrees C); every existing row satisfies the old CHECK, so it satisfies the new one; no column, index, policy or row is changed
 -- lock-impact: ACCESS EXCLUSIVE on patient_vital_signs for a catalogue change without a scan (NOT VALID; validated by 20261231080200); lock_timeout 5s
--- rehearsal: disposable PostgreSQL 19 and 16: fresh install, rollback, boundary values (test/db-derived-state.e2e-spec.ts)
+-- rehearsal: disposable PostgreSQL 19 and 16: fresh install, rollback, boundary values (the tests are in the commit that added this folder)
 --
 -- The API and the web form accept a body temperature from 25 degrees C, the
 -- table from 30, so a reading between the two passes validation and is then

@@ -509,7 +509,8 @@ before, so this does not solve #175 (badge counts over their time limit under lo
 #554 (a performance dataset with several hospitals). Both stay open.
 
 **System scope.** `system` is still a signed context available to the application process (jobs and the
-request-path lookups that decide who the caller is — 18 files). A second LOGIN gated by
+request-path lookups that decide who the caller is; the reviewed list is in
+`backend/src/shared/database/tenant-scope-callsites.spec.ts`). A second LOGIN gated by
 `pg_has_role(session_user, …)` would only help once those request-path lookups become narrow SECURITY
 DEFINER functions, so the API pool no longer needs `system`; until then both pools live in one process
 and an attacker with code execution holds both. Owner decision (see the WS-A report).
@@ -564,7 +565,7 @@ Measured on PostgreSQL 19.0 and 16 with a database owner that has `CREATEROLE CR
 | `REVOKE EXECUTE` on `lo_import` (both) | as above | not needed: PUBLIC never holds it by default |
 | `database.harden` record | `INSERT` on the trail: the migration owner | works |
 
-Everything else needs no superuser: the 126 migrations (the four extensions are *trusted*) and the runtime
+Everything else needs no superuser: the migrations (the four extensions are *trusted*) and the runtime
 role, audit-maintenance and context-key scripts all ran as that same role.
 
 The script reads the privileges back. If PUBLIC still holds any, it exits 3, names them and records

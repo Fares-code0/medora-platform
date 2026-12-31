@@ -700,4 +700,24 @@ describe('MessagesPage — editing a sent message', TEST_BUDGET, () => {
     expect(within(timeline).getByText('ECG attched')).toBeVisible();
     expect(within(timeline).queryByText('ECG attached')).not.toBeInTheDocument();
   });
+
+  it('says the conversation is read-only when it closed during the edit', async () => {
+    stubThread(
+      () => json({ message: 'This conversation is closed', code: 'conversation_closed' }, 409),
+      () => false,
+    );
+    const user = userEvent.setup();
+    renderThread();
+
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    await within(timeline).findByText('ECG attched', undefined, LOAD);
+    await user.click(screen.getByRole('button', { name: 'Edit message' }));
+    const field = await screen.findByRole('textbox', { name: 'Your message' }, LOAD);
+    await user.clear(field);
+    await user.type(field, 'ECG attached{Enter}');
+
+    expect(await within(screen.getByRole('dialog')).findByText(/This conversation is read-only/, undefined, LOAD)).toBeVisible();
+    expect(within(timeline).getByText('ECG attched')).toBeVisible();
+    expect(within(timeline).queryByText('ECG attached')).not.toBeInTheDocument();
+  });
 });

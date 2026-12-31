@@ -89,6 +89,9 @@ to after that release has run, and the release must be rolled forward instead.
 | `20261231030200_patient_lab_order_status_view` (#236) | A patient's lab list is empty, and the patient assistant is told that no lab test is on file. No other patient's rows appear | Stop patient traffic, deploy, start the new build, then open traffic. To go back, run its rollback file together with the earlier build. No shared environment ran an earlier build when this was written (2026-12-31); check that again before the first deployment |
 | `20261231090000_lab_order_isolation` (#236) | The same as the row above, in the same release. An environment that runs without the tenant context (development only) shows a patient an empty lab list | As above. Its rollback file runs before the one of `20261231030200` |
 
+Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while
+`20261231090500_care_thread_scope` is installed.
+
 `20261231090100_context_ok_length_checks` rules out nothing: it changes how `app_rls.context_ok()` checks the
 form of a signature, not what it accepts, so any build runs with it and without it. Its rollback file
 restores the previous function text exactly and can run while the application is serving; the check is only

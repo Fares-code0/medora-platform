@@ -720,6 +720,7 @@ differ, this table is right.
 | Tables with a direct `hospital_id` | 44 | 48 |
 | Columns encrypted by the application | 5 | 5, the same columns. A sixth since #410, see below |
 | `retention_policies` with an action or a period | 0 of 21 | 0 of 21 |
+| Policies on the conversation tables | as in section 3 | More: rules for a patient's conversation with the care team (`20261231060000`, `20261231090500`, #203) |
 
 **`patient_insurance.policy_number` (#410).** Migration `20261231090200` adds `policy_number_enc` (AES-256-GCM envelope, bound
 to the row and the patient) and `policy_number_hash` (keyed digest, for the duplicate check). This is the sixth column of G-08

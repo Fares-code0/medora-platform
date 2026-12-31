@@ -25,6 +25,20 @@ Steps 1 and 2 need `prisma/`, which the production image does not contain (`Dock
 copies `dist/`, `node_modules/` and `package.json` only). That is the existing arrangement
 for migrations, not something this file introduces.
 
+### Releasing the changes of 2026-12-31 to an environment that already runs
+
+This order matters once, for the first release that contains the migrations `20261231010000` to `20261231090500`:
+
+1. Give patient app testers the new build ([RELEASE.md](../../patient-app/docs/RELEASE.md) §4.1). Older builds refuse `bloodType: null`.
+2. Stop patient traffic. An earlier API shows patients an empty lab list on the new database ([ROLLBACK_PROCEDURE.md](ROLLBACK_PROCEDURE.md) §3).
+3. `npm run db:deploy`, then `npm run db:seed:production`.
+4. Start the new API on every instance.
+5. Run the patient-scope check ([DATABASE_ROLES.md](../../docs/multi-hospital/DATABASE_ROLES.md), steps 13 and 14).
+6. Open patient traffic.
+7. Later, and only when no earlier build will serve again: encrypt the insurance numbers (§2.2). Its last step cannot be undone.
+
+Rotate `DATA_ENCRYPTION_KEY` (§2.1) only with this build or a later one: an earlier build does not know the insurance numbers.
+
 ### Building the image (#135)
 
 From the repository root, on a clean checkout:

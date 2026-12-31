@@ -21,7 +21,7 @@ function editRefusalKey(error: unknown): MessageKey {
   if (!isApiError(error)) return 'messaging.edit.failed';
   switch (error.kind) {
     case 'conflict':
-      return 'messaging.edit.windowPassed';
+      return error.code === 'conversation_closed' ? 'messaging.thread.readOnly' : 'messaging.edit.windowPassed';
     case 'forbidden':
     case 'not_found':
       return 'messaging.edit.notAllowed';
