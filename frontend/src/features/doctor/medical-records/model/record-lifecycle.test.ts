@@ -174,6 +174,19 @@ describe('assessNoteSignability — the fail-closed gate', () => {
     expect(outcome.blockedBy).toBe('not-the-author');
   });
 
+  it('takes the server’s word for whose note it is over the names', () => {
+    const assess = (entry: Partial<RecordClinicalNote>, signedBy: string) =>
+      assessNoteSignability({
+        record: record({ notes: [note(entry)] }),
+        noteId: 'MR-1-note-1',
+        signedBy,
+      }).blockedBy;
+    // One clinician under two names: `doctors.fullName` and `users.displayName`.
+    expect(assess({ author: 'Amelia Chen', mine: true }, AUTHOR)).toBeNull();
+    // Two clinicians under one name.
+    expect(assess({ mine: false }, AUTHOR)).toBe('not-the-author');
+  });
+
   it('refuses an unknown note, an archived record, and an unnamed signer', () => {
     expect(
       assessNoteSignability({ record: record(), noteId: 'nope', signedBy: AUTHOR }).blockedBy,

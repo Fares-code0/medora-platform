@@ -258,6 +258,19 @@ describe('history (§4.5, §4.6)', () => {
     // as history would put it on the timeline as something that happened.
     expect(response.status).toBe(422);
   });
+
+  it('refuses a history event on a day that does not exist', async () => {
+    const token = await seedDoctor('nodayhistory');
+    const patientId = await createPatient(token);
+
+    const response = await request(harness.server)
+      .post(`${PATIENTS}/${patientId}/history`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ kind: 'surgery', title: 'Appendectomy', occurredOn: '2019-02-30' });
+
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['occurredOn']).toEqual(['Not a real date']);
+  });
 });
 
 describe('emergency contacts (§4.6)', () => {
@@ -715,5 +728,49 @@ describe('vitals (§4.6)', () => {
 
       expect(response.status).toBe(422);
     }
+  });
+
+  const reading = {
+    systolic: 120,
+    diastolic: 80,
+    heartRate: 70,
+    temperatureC: 36.6,
+    respiratoryRate: 16,
+    oxygenSaturation: 98,
+    weightKg: 70,
+    heightCm: 170,
+  };
+
+  it('refuses a height and weight whose BMI the column cannot hold', async () => {
+    const token = await seedDoctor('bmivitals');
+    const patientId = await createPatient(token);
+    const send = (override: Record<string, number>) =>
+      request(harness.server)
+        .post(`${PATIENTS}/${patientId}/vitals`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...reading, ...override });
+
+    // 170 cm typed as 17.0 cm is under the range; 26 cm is inside it.
+    const response = await send({ weightKg: 70, heightCm: 26 });
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['heightCm']).toHaveLength(1);
+
+    // 40 / 0.2² is exactly 1000; 39.99 rounds to 999.8, which fits.
+    expect((await send({ weightKg: 40, heightCm: 20 })).status).toBe(422);
+    const fits = await send({ weightKg: 39.99, heightCm: 20 });
+    expect(fits.status).toBe(201);
+    expect(dataOf<VitalsView>(fits).bmi).toBe(999.8);
+  });
+
+  it('records a severe hypothermia reading of 28 °C', async () => {
+    const token = await seedDoctor('coldvitals');
+    const patientId = await createPatient(token);
+
+    const response = await request(harness.server)
+      .post(`${PATIENTS}/${patientId}/vitals`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...reading, temperatureC: 28 });
+
+    expect(response.status).toBe(201);
   });
 });

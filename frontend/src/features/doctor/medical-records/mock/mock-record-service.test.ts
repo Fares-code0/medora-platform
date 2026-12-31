@@ -192,6 +192,17 @@ describe('signNote', () => {
 });
 
 describe('amendRecord', () => {
+  it('marks what the signed-in doctor writes as theirs, as the API does', async () => {
+    const record = await mockRecordService.createRecord(completeDraft(), AUTHOR);
+    const amended = await mockRecordService.amendRecord({
+      recordId: record.id,
+      title: 'Correction',
+      body: 'Left, not right.',
+      author: AUTHOR,
+    });
+    expect(amended.notes.map((note) => note.mine)).toEqual([true, true]);
+  });
+
   it('appends an unsigned addendum and leaves every existing note untouched', async () => {
     const record = await mockRecordService.createRecord(completeDraft(), AUTHOR);
     const before = record.notes[0]!;
