@@ -63,6 +63,7 @@ export const ar: Messages = {
     many: 'تبقّى {count} يومًا لإعداد المصادقة الثنائية',
     other: 'تبقّى {count} يوم لإعداد المصادقة الثنائية',
   },
+  'twoFactorDeadline.over': 'انتهت مهلة إعداد المصادقة الثنائية',
   'twoFactorDeadline.body':
     'اعتبارًا من {date} لن تتمكن من تسجيل الدخول قبل إعدادها. ستحتاج إلى تطبيق مصادقة.',
   'twoFactorDeadline.action': 'إعدادها الآن',

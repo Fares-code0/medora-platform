@@ -67,6 +67,7 @@ export const en = {
     one: '{count} day left to set up two-factor authentication',
     other: '{count} days left to set up two-factor authentication',
   },
+  'twoFactorDeadline.over': 'The time to set up two-factor authentication is over',
   'twoFactorDeadline.body':
     'From {date} you cannot sign in until it is set up. You need an authenticator app.',
   'twoFactorDeadline.action': 'Set it up now',

@@ -46,7 +46,11 @@ export function TwoFactorDeadlineNotice({ href }: { href: string }) {
     <div className="px-4 pt-4 md:px-6">
       <Alert
         variant="warning"
-        title={t('twoFactorDeadline.title', { count: enrolment.daysRemaining })}
+        title={
+          enrolment.daysRemaining === 0
+            ? t('twoFactorDeadline.over')
+            : t('twoFactorDeadline.title', { count: enrolment.daysRemaining })
+        }
         onDismiss={() => setDismissed(true)}
         actions={
           <Link to={href} className="touch-target font-medium text-primary underline">
