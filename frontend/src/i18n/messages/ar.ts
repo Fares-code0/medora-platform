@@ -3645,6 +3645,8 @@ export const ar: Messages = {
     other: '{count} مرض موثَّق',
   },
   'patients.overview.noChronic': 'لا توجد أمراض مزمنة موثَّقة.',
+  'patients.overview.chronicUnavailable':
+    'تعذّر تحميل الأمراض المزمنة لهذا الملف. لا يعني ذلك أنه لا توجد أمراض مزمنة.',
   'patients.overview.recentVisits': 'الزيارات الأخيرة',
   'patients.overview.recentVisitsHint': 'أحدث المواعيد المكتملة',
   'patients.overview.noVisits': 'لا زيارات مكتملة بعد.',

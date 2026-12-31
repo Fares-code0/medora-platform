@@ -3448,6 +3448,8 @@ export const en = {
     other: '{count} documented',
   },
   'patients.overview.noChronic': 'No documented chronic conditions.',
+  'patients.overview.chronicUnavailable':
+    'Chronic conditions could not be loaded for this chart. This does not mean there are none.',
   'patients.overview.recentVisits': 'Recent visits',
   'patients.overview.recentVisitsHint': 'Latest completed appointments',
   'patients.overview.noVisits': 'No completed visits yet.',

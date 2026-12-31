@@ -76,6 +76,24 @@ describe('OverviewTab provenance (WEB-8)', () => {
   });
 });
 
+describe('OverviewTab chronic conditions that could not be read', () => {
+  it('says so, and never that there are none', () => {
+    render(
+      <OverviewTab
+        bundle={{
+          patient: { ...PATIENT, chronicConditions: [] },
+          profile: { ...buildPatientProfile(PATIENT), conditionsUnavailable: true },
+        }}
+        onViewMedications={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Chronic conditions could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText('No documented chronic conditions.')).toBeNull();
+    expect(screen.queryByText('0 documented')).toBeNull();
+  });
+});
+
 describe('OverviewTab vital signs in RTL', () => {
   it('pins each measurement and its unit left-to-right', () => {
     /*

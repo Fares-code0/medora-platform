@@ -1,4 +1,4 @@
-import type { ApiError, Paginated } from '@/types/api';
+import { isApiError, type ApiError, type Paginated } from '@/types/api';
 
 /**
  * Shared building blocks for the HTTP adapters behind each feature's port
@@ -132,6 +132,24 @@ export async function fetchAllPages(
     if (result.page >= result.totalPages || result.items.length === 0) return items;
   }
   throw malformedResponse(`${what}: more than ${String(maxPages)} pages`);
+}
+
+/**
+ * For a list the API first published as a bare array (#282): `whole` reads it
+ * in one request, and `paged` reads it page by page where the server refuses
+ * that with 422 `page_required` because the list is over 1,000 rows. The
+ * ordinary list costs one request, as before.
+ */
+export async function wholeOrPages<T>(
+  whole: () => Promise<T>,
+  paged: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await whole();
+  } catch (error) {
+    if (isApiError(error) && error.code === 'page_required') return paged();
+    throw error;
+  }
 }
 
 // ── Field readers for adapter mappers ─────────────────────────────────────

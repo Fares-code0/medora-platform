@@ -292,6 +292,8 @@ export interface PatientProfile {
   /** Null when no insurance is on file — or the source records none at all. */
   readonly insurance: InsuranceInfo | null;
   readonly alerts: readonly ClinicalAlert[];
+  /** The chronic conditions could not be read; an empty list then says nothing. */
+  readonly conditionsUnavailable?: boolean;
 }
 
 /** The record behind each lazily loaded tab — see `PatientProfile`. */

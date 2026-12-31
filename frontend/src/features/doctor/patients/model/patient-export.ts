@@ -21,6 +21,7 @@ import { ALLERGY_SEVERITY_META, type AllergyRecord } from './profile-types';
 export function patientSummaryDataset(
   patient: Patient,
   allergies: readonly AllergyRecord[],
+  conditionsUnavailable = false,
 ): ExportDataset {
   return {
     filename: `medora-patient-${patient.id.toLowerCase()}`,
@@ -35,7 +36,12 @@ export function patientSummaryDataset(
       ['Status', patient.status],
       ['Risk level', patient.riskLevel],
       ['Assigned doctor', patient.assignedDoctor],
-      ['Chronic conditions', patient.chronicConditions.join('; ') || '—'],
+      [
+        'Chronic conditions',
+        conditionsUnavailable
+          ? 'Could not be loaded'
+          : patient.chronicConditions.join('; ') || '—',
+      ],
       ...allergies.map(
         (allergy): readonly [string, string] => [
           'Allergy',

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
+import { envelope, json, pageOf, stubApi, type StubbedRequest } from '@/test/api-stub';
 
 import { NOT_NOTE_AUTHOR, PATIENT_NOT_FOUND } from '../model/profile-service';
 import { primaryEmergencyContact } from '../model/profile-types';
@@ -729,5 +729,110 @@ describe('httpProfileService chart notes — DEC-001', () => {
       kind: 'forbidden',
       code: NOT_NOTE_AUTHOR,
     });
+  });
+});
+
+/**
+ * Over 1,000 rows the server refuses the unpaged read with 422
+ * `page_required` (#282) and serves the same rows by page.
+ */
+describe('httpProfileService on a chart with a very long list', () => {
+  const refused = () => json({ code: 'page_required', message: 'Ask for pages' }, 422);
+  /** Serves `rows` as the API does: refused whole, answered by page. */
+  const longList = (rows: readonly unknown[]) => (request: StubbedRequest) => {
+    const page = Number(request.query.get('page'));
+    const pageSize = Number(request.query.get('pageSize'));
+    if (page === 0) return refused();
+    return envelope({
+      items: rows.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      totalItems: rows.length,
+      totalPages: Math.ceil(rows.length / pageSize),
+    });
+  };
+
+  it('reads every page of the studies and groups them as the short answer does', async () => {
+    const studies = Array.from({ length: 1_001 }, (_, index) => ({
+      id: `s${String(index)}`,
+      modality: 'imaging',
+      categoryLabel: index % 2 === 0 ? 'Chest' : 'Spine',
+      name: 'X-ray',
+      performedOn: '2026-09-01',
+      status: 'completed',
+    }));
+    const api = stubApi({ 'GET /patients/PT-1001/studies': longList(studies) });
+
+    const imaging = await httpProfileService.getTab('PT-1001', 'imaging');
+
+    expect(imaging.map((group) => [group.label, group.studies.length])).toEqual([
+      ['Chest', 501],
+      ['Spine', 500],
+    ]);
+    expect(api.requests).toHaveLength(12);
+  });
+
+  it('opens the chart from its parts, and says the conditions could not be read', async () => {
+    const contacts = Array.from({ length: 1_001 }, (_, index) => ({
+      id: `c${String(index)}`,
+      name: `Contact ${String(index)}`,
+      relationship: 'Relative',
+      phone: '+20 1',
+      isPrimary: index === 1_000,
+    }));
+    const medication = {
+      id: 'm1',
+      name: 'Metformin',
+      dosage: '500 mg',
+      frequency: 'Twice daily',
+      status: 'active',
+      startDate: '2019-05-14',
+      endDate: null,
+      prescriptionId: null,
+    };
+    const alert = { id: 'al1', severity: 'critical', message: 'Falls risk', active: true, createdAt: 'x' };
+    const allergy = {
+      id: 'a1',
+      allergen: 'Penicillin',
+      severity: 'severe',
+      reaction: 'Anaphylaxis',
+      notes: null,
+      recordedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const api = stubApi({
+      'GET /patients/PT-1001/profile': refused,
+      'GET /patients/PT-1001': () => envelope({ ...PATIENT, allergies: [allergy] }),
+      'GET /patients/PT-1001/vitals': longList([VITALS, { ...VITALS, heartRate: 60 }]),
+      'GET /patients/PT-1001/medications': longList([
+        medication,
+        { ...medication, id: 'm2', status: 'completed' },
+      ]),
+      'GET /patients/PT-1001/emergency-contacts': longList(contacts),
+      'GET /patients/PT-1001/alerts': longList([alert]),
+      'GET /patients/PT-1001/appointments': () => pageOf([]),
+    });
+
+    const { patient, profile } = await httpProfileService.getProfile('PT-1001');
+
+    expect(api.unmatched).toEqual([]);
+    expect(profile.emergencyContacts).toHaveLength(1_001);
+    expect(primaryEmergencyContact(profile.emergencyContacts)?.name).toBe('Contact 1000');
+    expect(profile.vitals?.heartRateBpm).toBe(76);
+    expect(profile.medications.map(({ id }) => id)).toEqual(['m1']);
+    expect(profile.alerts.map(({ message }) => message)).toEqual(['Falls risk']);
+    expect(profile.allergies.map(({ allergen }) => allergen)).toEqual(['Penicillin']);
+    // Not "none": no other route carries them.
+    expect(patient.chronicConditions).toEqual([]);
+    expect(profile.conditionsUnavailable).toBe(true);
+  });
+
+  it('does not read pages for any other refusal', async () => {
+    const api = stubApi({
+      'GET /patients/PT-1001/studies': () => json({ code: 'validation' }, 422),
+    });
+    await expect(httpProfileService.getTab('PT-1001', 'imaging')).rejects.toMatchObject({
+      code: 'validation',
+    });
+    expect(api.requests).toHaveLength(1);
   });
 });

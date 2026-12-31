@@ -13,6 +13,7 @@ import {
   readOptionalDay,
   readOptionalString,
   readString,
+  wholeOrPages,
 } from '@/api/http';
 import { registerSessionMemoryReset } from '@/api/session-memory';
 import { isFollowableUrl } from '@/api/signed-url';
@@ -472,9 +473,21 @@ export const httpRecordService: RecordService = {
 
   async listVersions(recordId) {
     try {
-      const data = readData(await apiClient.get(`${recordPath(recordId)}/versions`), 'versions');
-      if (!Array.isArray(data)) throw malformedResponse('versions');
-      return (data as readonly unknown[]).map(toVersion).sort((a, b) => b.version - a.version);
+      const path = `${recordPath(recordId)}/versions`;
+      const rows = await wholeOrPages(
+        async () => {
+          const data = readData(await apiClient.get(path), 'versions');
+          if (!Array.isArray(data)) throw malformedResponse('versions');
+          return data as readonly unknown[];
+        },
+        () =>
+          fetchAllPages(
+            (page, pageSize) => apiClient.get(path, { page, pageSize }),
+            'versions',
+            LARGE_LIST_MAX_PAGES,
+          ),
+      );
+      return rows.map(toVersion).sort((a, b) => b.version - a.version);
     } catch (error) {
       if (isApiError(error) && error.kind === 'not_found') throw new Error(RECORD_NOT_FOUND);
       throw error;
