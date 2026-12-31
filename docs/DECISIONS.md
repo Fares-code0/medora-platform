@@ -5798,7 +5798,8 @@ This section refines decision 2 above and records the explicit owner answers in 
 
 **Source.** On 2026-12-30 the owner (Fares) wrote: "I have reviewed all 22 requested decisions. All 22 items are APPROVED."
 
-**How it was mapped.** The original list of 22 is **not in this repository** and was not available when this was written.
+**How it was mapped.** (Superseded 2026-12-31: the owner's own list is now in the [reconciliation](#reconciliation-with-the-owners-own-list-of-22-2026-12-31) below, and it wins where this record differs.)
+The original list of 22 was not available when this was written.
 The approval was mapped onto section E, "Decisions for Fares", of the backend issue report the owner had been given (a working
 file, not in Git). This record is by topic and is **not** a numbered copy of the 22. If the owner's own list says something else
 on a topic, correct the row here with a new dated note.
@@ -5818,7 +5819,7 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
 | Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
 | New-hospital departments, P1 to P4 | [The written proposal](multi-hospital/DEPARTMENT_PROVISIONING_AT_ONBOARDING.md) | P5, the unique index: Shamail | #265 |
-| AI send limits | The rate limiter is required in production and staging once an AI provider is configured; enforced at boot | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
+| AI send limits | The rate limiter is required in production. (Corrected 2026-12-31: commit `bb0a975b` had narrowed this to "once an AI provider is configured". That was never the owner's decision) | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
 | Role code `system` | Reserve it: no role may be created with this code | An existing role that already uses it, if any. Found with #414 | none yet |
 | Dependency deferral | Extend it, with a date and an owner. See the [risk register](../backend/docs/DEPENDENCY_RISK_REGISTER.md) | No date was given; the implementer proposed one. No major upgrade is approved | #373 |
 | `database/` folder | Remove it. This replaces "may remain" in ADR-061 item 15. Prisma stays the only source | Nothing else is removed | #108, #109, #117 |
