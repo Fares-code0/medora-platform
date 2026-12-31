@@ -52,6 +52,10 @@ This applies on **every** route, not only clinical ones.
 2. `maskPatientIds` then runs. Emails are masked first, so a local part
    shaped like a handle (`pt-1@…`) cannot leave its domain behind.
 
+Since #411 (2026-12-31), `maskLoggedText` and `loggableUrl` first cut the secret
+off a platform API key: `mdra_live_0a1b2c.<secret>` → `mdra_live_0a1b2c.[redacted]`
+(`maskApiKeys`). The prefix is shown in the key list and stays.
+
 `maskLoggedText` does **not** mask:
 - phone numbers;
 - names;
@@ -73,6 +77,7 @@ See §6.
   `relationship`, `insurance`, `ipAddress`, `pushToken`, `chronicConditions`,
   `medicalNotes`, `allergen`, `reaction`, `condition`, `dosage`, `prompt`,
   `completion`.
+- #411 added `keyHash`, `key_hash` and `req.headers["x-api-key"]`.
 - `message`, `content` and `title` were deliberately **not** added.
   `*.message` would censor `err.message`, the same collision that
   `error-description.ts` documents for `name` and `code`.

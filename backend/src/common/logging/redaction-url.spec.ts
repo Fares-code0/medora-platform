@@ -10,6 +10,8 @@ describe('loggableUrl', () => {
     ['/api/v1/patients/PT-1001?patientId=PT-1002', '/api/v1/patients/PT-****01'],
     ['/api/v1/search?q=a?b', '/api/v1/search'],
     ['/api/v1/appointments/APT-1001', '/api/v1/appointments/APT-1001'],
+    // #411: a platform API key pasted where an id belongs keeps its prefix only.
+    ['/api/v1/x/mdra_live_0a1b2c.ab-CD_ef-12/revoke', '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke'],
     ['', ''],
   ])('logs %s as %s', (url, expected) => {
     expect(loggableUrl(url)).toBe(expected);

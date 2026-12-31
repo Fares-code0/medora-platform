@@ -37,6 +37,9 @@ const SECRET_PATHS = [
   'enrolmentToken',
   'apiKey',
   'key',
+  // #411: the digest of a platform API key.
+  'keyHash',
+  'key_hash',
   'authorization',
   'cookie',
 ];
@@ -111,6 +114,7 @@ const SENSITIVE_KEYS = [...SECRET_PATHS, ...IDENTIFIER_PATHS, ...CLINICAL_PATHS]
 export const REDACTION_PATHS: readonly string[] = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers["x-api-key"]',
   'req.headers["set-cookie"]',
   'res.headers["set-cookie"]',
   ...SENSITIVE_KEYS.flatMap((key) => [
@@ -185,7 +189,7 @@ export function maskPatientIds(text: string): string {
  */
 export function loggableUrl(url: string | undefined): string | undefined {
   const path = url?.split('?')[0];
-  return path === undefined ? undefined : maskPatientIds(decodedForLog(path));
+  return path === undefined ? undefined : maskPatientIds(maskApiKeys(decodedForLog(path)));
 }
 
 /**
@@ -205,14 +209,25 @@ function decodedForLog(path: string): string {
   }
 }
 
+/** A whole platform API key (`mdra_live_<6 hex>.<secret>`, `api-key.service.ts`). Group 1 is its prefix. */
+export const API_KEY = /(mdra_live_[0-9a-f]{1,6})\.[A-Za-z0-9_-]+/gi;
+
+/**
+ * Removes the secret of every platform API key in `text` (#411). The prefix
+ * stays: it is shown in the key list, and says which key to revoke.
+ */
+export function maskApiKeys(text: string): string {
+  return text.replace(API_KEY, `$1.${REDACTION_CENSOR}`);
+}
+
 /**
  * An email address, for free text. The TLD must be letters, so a versioned
  * path in a stack (`.pnpm/pino@9.1.0/…`) is not mistaken for one.
  */
 const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 
-/** A cheap pre-check: every handle `PATIENT_ID` matches contains this. */
-const MAY_HOLD_HANDLE = /pt/i;
+/** A cheap pre-check: every handle `PATIENT_ID` and every key `API_KEY` matches contains one of these. */
+const MAY_HOLD_HANDLE = /pt|mdra_/i;
 
 /** What replaces an email address in free text. */
 export const EMAIL_MASK = '[email]';
@@ -225,7 +240,8 @@ export const EMAIL_MASK = '[email]';
  * sentence — `Key (public_id)=(PT-1002) already exists`, `550 <a@b.example>
  * rejected` — so free text gets its own pass: every email address is
  * replaced whole, then every public patient handle is masked as
- * `maskPatientIds` does. Emails go first so a handle-shaped local part
+ * `maskPatientIds` does. The secret of a platform API key is removed before
+ * both. Emails go first so a handle-shaped local part
  * (`pt-1@…`) cannot leave the domain behind.
  *
  * Phone numbers, names and record handles (`MR-…`, `LAB-…`, `RX-…`) are NOT
@@ -236,10 +252,10 @@ export const EMAIL_MASK = '[email]';
  */
 export function maskLoggedText(text: string): string {
   // Fast path, run on every string of every log line: an address needs an
-  // `@`, a handle needs a `pt` in some case. Text with neither is returned
-  // as the same string, with no regex replacement run.
+  // `@`, a handle a `pt` in some case, a key its `mdra_`. Text with none of
+  // them is returned as the same string, with no regex replacement run.
   if (!text.includes('@') && !MAY_HOLD_HANDLE.test(text)) return text;
-  return maskPatientIds(text.replace(EMAIL_ADDRESS, EMAIL_MASK));
+  return maskPatientIds(maskApiKeys(text).replace(EMAIL_ADDRESS, EMAIL_MASK));
 }
 
 /**

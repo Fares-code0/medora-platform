@@ -42,6 +42,8 @@ describe('maskLoggedText', () => {
     [`chart ${HANDLE.toLowerCase()} for ${EMAIL}`, `chart ${MASKED} for ${EMAIL_MASK}`],
     // A handle-shaped local part does not leave the domain behind.
     ['pt-1001@example.com', EMAIL_MASK],
+    // A platform API key keeps its displayable prefix only (#411).
+    ['Key mdra_live_0a1b2c.ab-CD_ef-12 refused', 'Key mdra_live_0a1b2c.[redacted] refused'],
     // Untouched: appointment handles, record handles, ordinary text.
     ['APT-123456 confirmed', 'APT-123456 confirmed'],
     ['MR-100429 and LAB-100429', 'MR-100429 and LAB-100429'],
