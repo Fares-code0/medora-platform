@@ -173,7 +173,11 @@ export function OverviewTab({
         </Card>
 
         <AllergiesCard allergies={profile.allergies} />
-        <CurrentMedicationsCard medications={profile.medications} onViewAll={onViewMedications} />
+        <CurrentMedicationsCard
+          medications={profile.medications}
+          activeCount={profile.activeMedicationCount}
+          onViewAll={onViewMedications}
+        />
         <EmergencyContactsCard
           contacts={profile.emergencyContacts}
           onAdd={onAddContact}

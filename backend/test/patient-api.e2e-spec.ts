@@ -179,16 +179,17 @@ describe('GET /me/profile (contract §2.1)', () => {
       .expect(200);
 
     const view = dataOf<{
-      patient: { id: string; age: number; dateOfBirth: string; gender: string; bloodType: string };
+      patient: { id: string; age: number; dateOfBirth: string; gender: string; bloodType: string | null };
     }>(response);
 
     expect(view.patient.id).toBe(record.publicId);
     expect(view.patient.dateOfBirth).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(view.patient.age).toBeGreaterThan(0);
     // ADR-023 §2: the wire speaks the mapped value, not the Prisma member
-    // name. `FEMALE` and `O_POSITIVE` must never reach a client.
+    // name. `FEMALE` must never reach a client.
     expect(['female', 'male']).toContain(view.patient.gender);
-    expect(view.patient.bloodType).toMatch(/^(A|B|AB|O)[+-]$/);
+    // Recorded, but nothing says it was verified, so it is not shown (#79).
+    expect(view.patient.bloodType).toBeNull();
   });
 
   it('never exposes the internal clinical fields', async () => {

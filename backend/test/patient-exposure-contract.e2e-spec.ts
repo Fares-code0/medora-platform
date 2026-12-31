@@ -258,16 +258,18 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
         reason: 'My knee hurts',
         createdBy: 'patient-user',
         notes: 'Prefer mornings',
-        cancelledReason: 'patient:schedule_conflict',
+        cancelledReason: 'patient:schedule_conflict — PATIENT-NOTE',
         cancelledBy: 'patient-user',
-        events: [event('patient-user', 'patient:schedule_conflict')],
+        events: [event('patient-user', 'patient:schedule_conflict — PATIENT-NOTE'), event('patient-user', 'PATIENT-NOTE')],
       },
       context,
     );
     expect(patientMade.reason).toBe('My knee hurts');
     expect(patientMade.notes).toBe('Prefer mornings');
     expect(patientMade.cancelledReason).toBe('patient:schedule_conflict');
-    expect(patientMade.events[0]!.reason).toBe('patient:schedule_conflict');
+    expect(patientMade.events.map((entry) => entry.reason)).toEqual(['patient:schedule_conflict', null]);
+    // The closed code only, never the text beside it (#79, ADR-061 decision 34).
+    expect(JSON.stringify(patientMade)).not.toContain('PATIENT-NOTE');
   });
 
   it('lab status carries a fixed results marker and nothing from the order', () => {
@@ -292,8 +294,10 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
   });
 
   it('the profile projection lists the same patient fields as the select', () => {
-    // `id` is `publicId` on the wire; `age` is derived from `dateOfBirth`.
-    const wire = PROFILE_PATIENT_FIELDS.filter((field) => field !== 'age').map((field) =>
+    // `id` is `publicId` on the wire; `age` is derived from `dateOfBirth`;
+    // `bloodType` is not read at all (#79).
+    const derived = ['age', 'bloodType'];
+    const wire = PROFILE_PATIENT_FIELDS.filter((field) => !derived.includes(field)).map((field) =>
       field === 'id' ? 'publicId' : field,
     );
     expect(selectedScalars(PROFILE_SELECT.patient.select).sort()).toEqual(wire.sort());

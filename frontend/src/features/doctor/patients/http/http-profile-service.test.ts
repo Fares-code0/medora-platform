@@ -187,6 +187,16 @@ describe('httpProfileService.getProfile — what a chart shows on opening', () =
     ]);
   });
 
+  it.each([
+    ['the server’s own count', { activeMedicationCount: 12 }, 12],
+    ['the length of the list, from a server without the count', {}, 0],
+  ])('counts active medications by %s (#538)', async (_label, overrides, count) => {
+    stubApi(routes({ 'GET /patients/PT-1001/profile': () => bundle(overrides) }));
+
+    const { profile } = await httpProfileService.getProfile('PT-1001');
+    expect(profile.activeMedicationCount).toBe(count);
+  });
+
   it('reads no tab it does not show — each tab read is an audited view server-side', async () => {
     const { requests } = stubApi(routes());
 

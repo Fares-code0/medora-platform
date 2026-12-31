@@ -286,6 +286,8 @@ export interface PatientProfile {
   readonly allergies: readonly AllergyRecord[];
   /** Current medications for the summary cards; the full list is a tab. */
   readonly medications: readonly MedicationRecord[];
+  /** How many are active in all: `medications` can be a shortened list. */
+  readonly activeMedicationCount: number;
   readonly appointments: readonly AppointmentRecord[];
   /** The primary contact, or null when none is on file. */
   readonly emergencyContacts: readonly EmergencyContact[];

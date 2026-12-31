@@ -426,7 +426,20 @@ describe('POST /me/appointments/:id/cancel', () => {
     const response = await cancel(me, detail.id).expect(200);
     const cancelled = dataOf<Detail>(response);
     expect(cancelled.status).toBe('cancelled');
-    expect(cancelled.cancelledReason).toBe('patient:schedule_conflict — Work trip');
+    // The patient reads the closed code (#79); the clinic's row keeps the note.
+    expect(cancelled.cancelledReason).toBe('patient:schedule_conflict');
+    expect(JSON.stringify(response.body)).not.toContain('Work trip');
+    const read = await request(harness.server)
+      .get(`/api/v1/me/appointments/${detail.id}`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .expect(200);
+    expect(JSON.stringify(read.body)).not.toContain('Work trip');
+    expect(
+      await harness.prisma.appointment.findUniqueOrThrow({
+        where: { publicId: detail.id },
+        select: { cancelledReason: true },
+      }),
+    ).toEqual({ cancelledReason: 'patient:schedule_conflict — Work trip' });
     expect(cancelled.availableActions).toEqual([]);
 
     // The freed slot is bookable again.

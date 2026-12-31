@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   announcementPatchSchema,
   departmentPatchSchema,
+  departmentSchema,
   roomPatchSchema,
   roomSchema,
   staffPatchSchema,
@@ -22,6 +23,12 @@ describe('the Administration Center PATCH schemas', () => {
     ['announcement', announcementPatchSchema, { title: 'Renamed' }],
   ] as const)('%s: a rename parses to the rename alone', (_label, schema, body) => {
     expect(schema.parse(body)).toEqual(body);
+  });
+
+  it('takes a department name as long as its column, and no longer', () => {
+    expect(departmentSchema.safeParse({ name: 'n'.repeat(80) }).success).toBe(true);
+    expect(departmentSchema.safeParse({ name: 'n'.repeat(81) }).success).toBe(false);
+    expect(departmentPatchSchema.safeParse({ name: 'n'.repeat(81) }).success).toBe(false);
   });
 
   it('still lets a department head be cleared with an explicit null', () => {

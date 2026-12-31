@@ -820,6 +820,7 @@ export class PatientRepository {
         prescription: { select: { publicId: true } };
       };
     }>[];
+    activeMedications: number;
     conditions: readonly string[];
     emergencyContacts: readonly Prisma.PatientEmergencyContactGetPayload<{
       select: { id: true; name: true; relationship: true; phone: true; isPrimary: true };
@@ -828,7 +829,16 @@ export class PatientRepository {
     alerts: readonly AlertRow[];
   }> {
     const whole = { skip: 0, take: UNPAGED_TAKE };
-    const [latestVitals, medications, conditions, emergencyContacts, allergies, alerts] = await Promise.all([
+    const active = { patientId: scope.patientId, hospitalId: scope.hospitalId, status: 'ACTIVE' } as const;
+    const [
+      latestVitals,
+      medications,
+      activeMedications,
+      conditions,
+      emergencyContacts,
+      allergies,
+      alerts,
+    ] = await Promise.all([
       this.prisma.db.patientVitalSign.findFirst({
         where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
         select: {
@@ -846,7 +856,7 @@ export class PatientRepository {
         orderBy: { recordedAt: 'desc' },
       }),
       this.prisma.db.patientMedication.findMany({
-        where: { patientId: scope.patientId, hospitalId: scope.hospitalId, status: 'ACTIVE' },
+        where: active,
         select: {
           id: true,
           name: true,
@@ -859,11 +869,13 @@ export class PatientRepository {
           // note on `PatientMedicationView` for why the card must say.
           prescription: { select: { publicId: true } },
         },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { id: 'asc' }],
         // The summary card, not the tab. §4.5's `/medications` is the
         // full list; ten is what the card can show without scrolling.
         take: 10,
       }),
+      // The card says how many there are, which ten rows cannot (#538).
+      this.prisma.db.patientMedication.count({ where: active }),
       // Patient-level, not hospital-owned: the conditions and contacts are
       // the person's, shared by every hospital that holds their record.
       this.prisma.db.patientChronicCondition.findMany({
@@ -883,6 +895,7 @@ export class PatientRepository {
     return {
       latestVitals,
       medications,
+      activeMedications,
       conditions: conditions.map((row) => row.condition.name),
       emergencyContacts,
       allergies,

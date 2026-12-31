@@ -504,7 +504,7 @@ describe('GET /patient/discovery/search', () => {
     expect(rows[0]!.nextAvailableSlot).toBeNull();
   });
 
-  it("takes departmentId as the hospital's own department, not the catalogue one (#328)", async () => {
+  it("takes hospitalDepartmentId, and its old name departmentId, as the hospital's own department (#328)", async () => {
     // Doctor A's own department is the catalogue row the hospital department is
     // linked to, so either reading of the id would have a doctor to find.
     const { departmentId: catalogueId } = await harness.prisma.doctor.findUniqueOrThrow({
@@ -525,16 +525,30 @@ describe('GET /patient/discovery/search', () => {
         await request(harness.server).get(path).set(as(token)).expect(200),
       );
 
-    const matched = await page(`${SEARCH}?departmentId=${own.id}`);
-    expect(matched.totalItems).toBe(1);
-    expect(matched.items.map((row) => row.doctor.id)).toEqual([doctors.dscA.id]);
-    expect(matched.items[0]!.department).toEqual({ id: own.id, name: 'Discovery Cardiology' });
+    for (const query of [
+      `hospitalDepartmentId=${own.id}`,
+      `departmentId=${own.id}`,
+      `hospitalDepartmentId=${own.id}&departmentId=${own.id}`,
+    ]) {
+      const matched = await page(`${SEARCH}?${query}`);
+      expect(matched.totalItems, query).toBe(1);
+      expect(matched.items.map((row) => row.doctor.id)).toEqual([doctors.dscA.id]);
+      expect(matched.items[0]!.department).toEqual({ id: own.id, name: 'Discovery Cardiology' });
+    }
+    for (const name of ['hospitalDepartmentId', 'departmentId']) {
+      expect(await page(`${SEARCH}?${name}=${catalogueId}`), name).toMatchObject({ items: [], totalItems: 0 });
+    }
+    // Two different ids name no one filter.
+    await request(harness.server)
+      .get(`${SEARCH}?hospitalDepartmentId=${own.id}&departmentId=${catalogueId}`)
+      .set(as(token))
+      .expect(422);
 
-    const catalogue = await page(`${SEARCH}?departmentId=${catalogueId}`);
-    expect(catalogue).toMatchObject({ items: [], totalItems: 0 });
-
-    // The same two ids on `GET /patient/doctors` mean the opposite.
+    // On `GET /patient/doctors` the new name means the same, and the old one the catalogue.
     const doctorsAt = `/api/v1/patient/doctors?hospitalId=${hospitalIds.A}`;
+    expect((await page(`${doctorsAt}&hospitalDepartmentId=${own.id}`)).items.map((row) => row.id)).toEqual([
+      doctors.dscA.id,
+    ]);
     expect((await page(`${doctorsAt}&departmentId=${catalogueId}`)).items.map((row) => row.id)).toEqual([
       doctors.dscA.id,
     ]);

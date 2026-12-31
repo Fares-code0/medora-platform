@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isDatabaseInstant } from '../../../common/validation/database-instant';
+
 /** The three sources in the banner's order, as a cursor spells them. */
 export const ALERT_SOURCES = ['lab', 'alert', 'apt'] as const;
 export type AlertSource = (typeof ALERT_SOURCES)[number];
@@ -29,7 +31,7 @@ export function parseAlertCursor(cursor: string): AlertPosition | null {
   if (!(known === 'alert' ? UUID : PUBLIC_ID).test(id)) return null;
 
   const at = new Date(instant);
-  if (Number.isNaN(at.getTime()) || at.toISOString() !== instant) return null;
+  if (!isDatabaseInstant(at) || at.toISOString() !== instant) return null;
 
   return { source: known, at, id };
 }

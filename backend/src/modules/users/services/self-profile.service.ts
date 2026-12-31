@@ -51,7 +51,7 @@ import {
 } from '../../../shared/files';
 import { OUTBOX, type OutboxPort, type OutboxTransaction } from '../../../shared/outbox';
 import { isUniqueViolation } from '../../../shared/database';
-import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
+import { genderToWire } from '../dto/clinical-enums';
 import {
   ageOn,
   type DoctorProfileView,
@@ -363,7 +363,8 @@ function toView(row: SelfProfileRow, now: Date, doctorPhotoUrl: string | null): 
             dateOfBirth: row.patient.dateOfBirth.toISOString().slice(0, 10),
             age: ageOn(row.patient.dateOfBirth, now),
             gender: genderToWire(row.patient.gender),
-            bloodType: bloodTypeToWire(row.patient.bloodType),
+            // Verified only, and nothing records a verification (#79).
+            bloodType: null,
             phone: row.patient.phone,
             email: row.patient.email,
             address: row.patient.address,
