@@ -5938,3 +5938,5 @@ These are implementation records. They decide nothing new, and all of it waits f
 - **Lab orders for patients (#236).** Patients read them through the view `patient_lab_order_status`, never the row. The appointments half is undecided.
 - **One notification per event and person (#335).** Built as D-A2 describes. It waits for the Database Lead's acceptance.
 - **Deleted account emails and licence numbers (#271)** stay taken; tests hold this. Other names are undecided.
+- **Scheduled jobs without a broker (#138, ADR-052).** A run whose lease expired takes it again when it renews, unless another server already claimed a newer slot. Only
+  then is the run ended, without a retry.
