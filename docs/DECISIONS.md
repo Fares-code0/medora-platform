@@ -5926,8 +5926,8 @@ These are implementation records. They decide nothing new, and all of it waits f
   verified, in practice, with an active `doctor` account that holds `messages.send`. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
   assignment, the employment, the permission or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
   not its topic, and no content grant (ADR-006) covers it until the privacy owner and Security decide. The limit is 20 in 60 seconds per account, pending Security confirmation.
-  A removed patient record has no care team. The database keeps the conversation in its hospital and record, refuses files and a change of the text after it closed, and gives platform
-  administration no message in it.
+  A removed patient record has no care team. The database keeps the conversation in its hospital and record, refuses files, links and a change of the text after it closed, and gives platform
+  administration no message, flag or participant in it.
 - **Full insurance number (#410, OD-001).** The permission `patients.insurance.view_full` is in no role. Its ceiling is the doctor; that is the implementer's reading.
   An administrator who manages roles can grant it, so the Product Owner and the privacy owner should name the roles first.
   The number is stored encrypted (AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to row and patient), with a keyed digest per patient for the unique rule. Existing rows are encrypted

@@ -918,7 +918,7 @@ Triggers:
 
 Membership, and all per-viewer thread state (DB §G2).  Unread count, pinned, starred, archived, muted and the composer draft live here rather than on `conversations`, and DB §14.5 flags exactly why: they are per-viewer, not thread-global. A draft on the thread row would be visible to everyone in it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -949,12 +949,13 @@ Indexes:
 Triggers:
 
 - `conversation_participants_a_care_thread_guard`: `CREATE TRIGGER conversation_participants_a_care_thread_guard BEFORE UPDATE ON conversation_participants FOR EACH ROW EXECUTE FUNCTION conversation_participants_care_thread_guard()`
+- `conversation_participants_a_care_thread_joined`: `CREATE TRIGGER conversation_participants_a_care_thread_joined BEFORE INSERT ON conversation_participants FOR EACH ROW EXECUTE FUNCTION conversation_participants_care_thread_joined()`
 
 ### `conversation_shared_links`
 
 Links surfaced in the conversation details drawer (DB §G5).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 2 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 3 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -980,7 +981,7 @@ Indexes:
 
 A messaging thread (DB §G1).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 7 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 8 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1017,6 +1018,7 @@ Indexes:
 Triggers:
 
 - `conversations_a_care_thread_guard`: `CREATE TRIGGER conversations_a_care_thread_guard BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_care_thread_guard()`
+- `conversations_a_care_thread_opened`: `CREATE TRIGGER conversations_a_care_thread_opened BEFORE INSERT ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_care_thread_opened()`
 - `conversations_set_updated_at`: `CREATE TRIGGER conversations_set_updated_at BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 - `conversations_with_patient_immutable_trg`: `CREATE TRIGGER conversations_with_patient_immutable_trg BEFORE UPDATE OF with_patient ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_with_patient_immutable()`
 - `hospitalscope_conversations_trg`: `CREATE TRIGGER hospitalscope_conversations_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
@@ -2207,7 +2209,7 @@ Triggers:
 
 Files attached to a lab order (DB §E6).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 16 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2317,7 +2319,7 @@ Triggers:
 
 A result item (DB §E5).  The reference range is **snapshotted** onto the row rather than read from `lab_analyte_specs` at display time. A range revised next year must not retroactively change whether last year's result was flagged abnormal — the flag is a clinical judgement made at the time, and `analyte_spec_id` is SET NULL precisely so the row survives a catalogue change.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 17 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2362,7 +2364,7 @@ Triggers:
 
 The specimen document (DB §E4) — 1:1 with the order.  `collected_by` is ADR-003 §4's historical-fact pattern: the FK may go null when an account is removed, and the name snapshot keeps the chain of custody readable. A specimen whose collector became blank is a compliance problem, not a cosmetic one.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 16 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2432,7 +2434,7 @@ Triggers:
 
 The lab workflow timeline (DB §E7).  `actor` is NOT NULL here, unlike the record and appointment timelines: DB §E7 types it that way, and a lab step with no attributed actor breaks the chain of custody the specimen record exists to keep.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 17 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2784,7 +2786,7 @@ Triggers:
 
 Safety flags on a message (DB §S5, UX §3.6).  `excerpt` is deliberately bounded: UX §3.6 calls it "minimum-necessary context". A flag is reviewed by an administrator who has not been granted content access, so the excerpt is the *only* message content they see, and its size is the size of that disclosure.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 2 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 3 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2828,7 +2830,7 @@ Triggers:
 
 A message (DB §G3).  `edited_at` within five minutes of `sent_at` is UX 2.8's edit window. It is *not* a CHECK: the window is a policy the platform settings can change, and a constraint would make yesterday's messages illegal the moment an administrator widened it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 7 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 8 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3428,7 +3430,8 @@ Indexes:
 
 Triggers:
 
-- `patient_insurance_set_updated_at`: `CREATE TRIGGER patient_insurance_set_updated_at BEFORE UPDATE ON patient_insurance FOR EACH ROW WHEN ((to_jsonb(new.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) IS DISTINCT FROM (to_jsonb(old.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) OR new.policy_number IS NOT NULL AND new.policy_number::text IS DISTINCT FROM old.policy_number::text) EXECUTE FUNCTION set_updated_at()`
+- `patient_insurance_number_guard`: `CREATE TRIGGER patient_insurance_number_guard BEFORE UPDATE ON patient_insurance FOR EACH ROW WHEN (new.policy_number_enc IS DISTINCT FROM old.policy_number_enc OR new.policy_number_hash::text IS DISTINCT FROM old.policy_number_hash::text) EXECUTE FUNCTION patient_insurance_number_guard()`
+- `patient_insurance_set_updated_at`: `CREATE TRIGGER patient_insurance_set_updated_at BEFORE UPDATE ON patient_insurance FOR EACH ROW WHEN ((to_jsonb(new.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) IS DISTINCT FROM (to_jsonb(old.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) OR new.policy_number IS NOT NULL AND new.policy_number::text IS DISTINCT FROM old.policy_number::text OR row_security_active('public.patient_insurance'::text) AND app_rls.scope() IS DISTINCT FROM 'system'::text) EXECUTE FUNCTION set_updated_at()`
 
 ### `patient_medical_history`
 
