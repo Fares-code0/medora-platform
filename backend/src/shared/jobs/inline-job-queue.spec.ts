@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { inRequestScope, memoizeInRequest, runInRequestScope } from '../authz/request-scope';
 
@@ -6,9 +6,10 @@ import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { InlineJobQueue } from './inline-job-queue';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
-import { JobRunner, type RunHooks } from './job-runner.service';
+import { JobRunner, REAL_HOOKS, type RunHooks } from './job-runner.service';
 import { everyMinutes } from './job-schedule';
 import { DEFAULT_RETRY } from './retry-policy';
+import type { ScheduleLeaseStore } from './schedule-lease';
 import type { RunnableJob } from './job.types';
 
 /**
@@ -262,5 +263,118 @@ describe('InlineJobQueue request-scope isolation (F5)', () => {
     await queue.settle();
 
     expect(seen.sort()).toEqual(['test.a:fresh', 'test.b:fresh']);
+  });
+});
+
+/**
+ * A database outage during a leased run (#138). The clock is simulated, so the
+ * seconds are the production ones: a 30 s lease, a renewal every 10 s, retries
+ * after 30 s and 60 s. The store below follows the rules of `ScheduleLeaseStore`;
+ * that PostgreSQL enforces them is proven in `test/schedule-lease.e2e-spec.ts`.
+ */
+describe('InlineJobQueue: a leased run and a database outage', () => {
+  const SLOT = new Date(0);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Runs one slot. The database is down from `from` to `to`; another replica claims the next slot at `takenAt`. */
+  async function run(options: {
+    from: number;
+    to: number;
+    workS: number;
+    needsDatabase: boolean;
+    takenAt?: number;
+  }) {
+    const t0 = Date.now();
+    const second = () => (Date.now() - t0) / 1_000;
+    const down = () => second() > options.from && second() < options.to;
+    const taken = () => options.takenAt !== undefined && second() >= options.takenAt;
+    const refused = () => Promise.reject(new Error('connection refused'));
+    const store: ScheduleLeaseStore = {
+      claim: () => Promise.resolve(true),
+      renew: () => (down() ? refused() : Promise.resolve(!taken())),
+      finish: () => (down() ? refused() : Promise.resolve()),
+      purgeOlderThan: () => Promise.resolve(0),
+    };
+    const registry = new JobRegistry();
+    const deadLetters = new InMemoryDeadLetterStore();
+    const queue = new InlineJobQueue(
+      registry,
+      new JobRunner(new JobMetricsService(), deadLetters),
+      REAL_HOOKS,
+      { store },
+    );
+    const startedAt: number[] = [];
+    let completed = 0;
+    let endedAt: number | null = null;
+    registry.register({
+      ...job(async ({ signal }) => {
+        startedAt.push(second());
+        signal?.addEventListener('abort', () => {
+          endedAt = second();
+        });
+        await new Promise((resolve) => setTimeout(resolve, options.workS * 1_000));
+        if (options.needsDatabase && down()) throw new Error('database down');
+        if (signal?.aborted !== true) completed += 1;
+
+        return { swept: 1 };
+      }),
+      timeoutMs: 10 * 60_000,
+    });
+
+    await queue.fireScheduled('test.sweep', SLOT);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await queue.settle();
+
+    return {
+      startedAt,
+      completed,
+      endedAt,
+      dead: (await deadLetters.list()).map((entry) => entry.error),
+    };
+  }
+
+  it.each([
+    { name: '4 to 19 s', from: 4, to: 19, workS: 5, needsDatabase: true, startedAt: [0, 35] },
+    {
+      name: '9 to 21 s, a 60 s job that needs no database',
+      from: 9,
+      to: 21,
+      workS: 60,
+      needsDatabase: false,
+      startedAt: [0],
+    },
+    { name: '4 to 25 s', from: 4, to: 25, workS: 5, needsDatabase: true, startedAt: [0, 35] },
+    { name: '4 to 40 s', from: 4, to: 40, workS: 5, needsDatabase: true, startedAt: [0, 35] },
+    { name: '4 to 60 s', from: 4, to: 60, workS: 5, needsDatabase: true, startedAt: [0, 35, 100] },
+  ])(
+    'an outage of $name ends no run when nobody else took the lease',
+    async ({ startedAt, ...options }) => {
+      const result = await run(options);
+
+      expect(result.startedAt.map(Math.floor)).toEqual(startedAt);
+      expect(result).toMatchObject({ completed: 1, endedAt: null, dead: [] });
+    },
+  );
+
+  it('ends the run at the first renewal that shows another replica took the lease', async () => {
+    const result = await run({ from: 9, to: 45, workS: 120, needsDatabase: false, takenAt: 41 });
+
+    expect(result).toMatchObject({ startedAt: [0], completed: 0, endedAt: 50 });
+    expect(result.dead).toEqual(['JobLeaseLostError job_lease_lost']);
+  });
+
+  it('asks again right before a retry, so none starts beside another replica', async () => {
+    // The last renewal before the retry (35 s) is at 30 s; the lease is taken after it.
+    const result = await run({ from: 4, to: 9, workS: 5, needsDatabase: true, takenAt: 32 });
+
+    expect(result).toMatchObject({ startedAt: [0], completed: 0 });
+    expect(result.dead).toEqual(['JobLeaseLostError job_lease_lost']);
   });
 });
