@@ -509,13 +509,13 @@ Unread, unarchived counts for the caller. This is the **foreground poll target**
 
 Rules from ADR-061 item 39. These REST routes are the authoritative interface; live delivery is #133. A client polls until then.
 
-**Care team** = the doctors with a live assignment to the patient (`patient_doctor_assignments`), under an employment that has not ended, at an active hospital, verified and in practice, with an active account. Working at the patient's hospital, or having a booking with the patient, does not make a doctor part of the care team (ADR-054 O5; the wider sources in `docs/multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md` are still proposals).
+**Care team** = the doctors with a live assignment to the patient (`patient_doctor_assignments`), under an employment that has not ended, at an active hospital, verified and in practice, with an active account whose role is `doctor` and which holds `messages.send`. So every doctor listed can read and answer. Working at the patient's hospital, or having a booking with the patient, does not make a doctor part of the care team (ADR-054 O5; the wider sources in `docs/multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md` are still proposals). A care team can be empty: today only the registration of a patient creates an assignment, and an assignment from before the multi-hospital model may name no employment and then does not count. When the last doctor leaves, no route adds another.
 
 | Route | What it does |
 |---|---|
 | `GET /me/care-team` | `{ items: [{ doctorId, name, title, specialty, role: primary\|consulting, hospital: { id, name } }] }`. Empty for an account that is not linked yet. |
 | `GET /me/conversations` | `page` (1), `pageSize` (20, max 50). Newest activity first. Each item: `id, topic, hospital, doctor, canReply, unreadCount, lastActivityAt, lastMessage`. The page also carries `unreadCount` over all threads. |
-| `POST /me/conversations` | `{ doctorId, topic?, body }` → 201 `{ id }`. The thread and its first message are created together. **`Idempotency-Key` required.** A doctor who is not on the care team is 404, like an unknown id. An account that is not linked is 409 `patient_not_linked`. |
+| `POST /me/conversations` | `{ doctorId, topic?, body }` → 201 `{ id }`. The thread and its first message are created together. **`Idempotency-Key` required.** A doctor who is not on the care team is 404, like an unknown id. If the relationship ends while the request runs, 409 `conversation_closed` and nothing is created. An account that is not linked is 409 `patient_not_linked`. |
 | `GET /me/conversations/{id}/messages` | `before` (cursor), `pageSize`. Newest first, `{ items, nextCursor }`. Item: `id, conversationId, author: me\|care_team\|system, body, sentAt, status: sent\|delivered\|read, editedAt`. |
 | `POST /me/conversations/{id}/messages` | `{ body }` → 201, the message. **`Idempotency-Key` required.** |
 | `PATCH /me/conversations/{id}/messages/{messageId}` | `{ body }`. Own messages, up to 5 minutes after sending; sets `editedAt`. |
@@ -524,7 +524,13 @@ Rules from ADR-061 item 39. These REST routes are the authoritative interface; l
 
 - **Ownership:** a thread that is not the caller's, an unknown id and a malformed id are the same 404. A thread between staff about the patient is never listed or opened here. An account linked to another record later does not see the earlier record's threads.
 - **Other roles** get 403 `patient_only`.
-- **Closed threads.** `canReply` is false once the relationship, the doctor's employment or the account link has ended, or the thread is read-only. Sending and editing are then 409 `conversation_closed`; the patient still reads the history.
+- **Closed threads.** `canReply` is false when the thread is read-only or its doctor is no longer on the care team as defined above. That is when:
+  - the assignment or the doctor's employment ended;
+  - the doctor's account, practice or profile is suspended or removed, or the doctor is no longer verified;
+  - the doctor's role is no longer `doctor`, or `messages.send` was taken from the doctor or from every doctor;
+  - the hospital is not active.
+
+  Sending and editing are then 409 `conversation_closed`. The thread stays in the list and the patient still reads the history. It opens again if the reason goes away. When the account link has ended, the account no longer finds the thread at all.
 - **No account ids.** The patient is `me`; the doctor is `doctor` / `care_team`.
 - **Attachments:** none, from either side, and an `attachmentIds` field is refused with 422. Files that carry results wait for the release decision (ADR-031).
 - **Rate limit:** starting and sending share the `patient_message` allowance, 20 per 60 s per account (`docs/RATE_LIMITING.md`; pending Security confirmation).
