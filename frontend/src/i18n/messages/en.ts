@@ -6704,7 +6704,7 @@ export const en = {
   'admin.rooms.department.unlinkedHelp':
     'A department must be linked to a catalogue department before it can have rooms. Link it on the Departments page.',
   'admin.rooms.department.noneYet':
-    'This hospital has no active departments yet. Add one on the Departments page first.',
+    'This hospital has no active departments yet. Activate one on the Departments page first, or add it there if it is not listed.',
   'admin.rooms.platformReadOnly': 'Read-only. Rooms belong to a hospital, and only that hospital’s administrator can change them. Rooms do not show their hospital; filter by hospital to see one hospital’s rooms.',
   'admin.rooms.new': 'Add room',
   'admin.rooms.search.placeholder': 'Search rooms…',
