@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 139 (latest `20261231080300_platform_settings_revision_on_erasure`).
+Migrations: 141 (latest `20261231090500_care_thread_scope`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1639 |
+| Columns | 1641 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -1526,7 +1526,7 @@ Triggers:
 
 The central file register (DB §11).  Required by patient documents, record and lab attachments, message attachments and verification documents — every one of which currently carries a "Null until the files service exists" comment in the frontend. The row exists before the object does: M25 fills in the storage service behind `storage_key`.  `storage_key` is an object-store key, never a public URL. A URL in this column would be a signed link with an expiry stored as if it were an identity.
 
-Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 5 policies
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2246,7 +2246,7 @@ Triggers:
 
 A lab order (DB §E3).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 15 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2751,7 +2751,7 @@ Triggers:
 
 A file on a message (DB §G4).  `scanned_at` is the gate UX 2.8 describes: "attachments are scanned before download links activate". Null means not yet scanned, which the download path must not read as clean.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 2 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 4 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2828,7 +2828,7 @@ Triggers:
 
 A message (DB §G3).  `edited_at` within five minutes of `sent_at` is UX 2.8's edit window. It is *not* a CHECK: the window is a policy the platform settings can change, and a constraint would make yesterday's messages illegal the moment an administrator widened it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 7 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3396,7 +3396,7 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 11 policies
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
 | `patient_id` | uuid | NOT NULL |  | FK → patients, UNIQUE (partial), part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `provider_id` | uuid | NOT NULL |  | FK → insurance_providers | ⚑ definition needed (owner) |
-| `policy_number` | character varying(60) | NOT NULL |  | part of a UNIQUE key (partial) | PII (DB §10). Unique per patient so the same policy cannot be recorded twice and then expire on only one of the rows. |
+| `policy_number` | character varying(60) | null |  | part of a UNIQUE key (partial) | PII (DB §10), in plain text: the old column, being replaced by `policy_number_enc`. NULL once the row is encrypted and cleared. The application writes nothing here; `npm run insurance:encrypt` empties it. |
 | `plan` | character varying(80) | null |  |  | ⚑ definition needed (owner) |
 | `valid_until` | date | null |  |  | ⚑ definition needed (owner) |
 | `is_active` | boolean | NOT NULL | `true` |  | ⚑ definition needed (owner) |
@@ -3405,9 +3405,14 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 11 policies
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
+| `policy_number_enc` | bytea | null |  |  | The insurance number, envelope-encrypted and bound to this row and its patient (`shared/crypto/insurance-policy-number.ts`). Read before `policy_number`. A row has at least one of the two (`patient_insurance_policy_number_present`). |
+| `policy_number_hash` | character varying(64) | null |  | part of a UNIQUE key (partial) | Keyed digest of patient and number, set together with `policy_number_enc`. Unique per patient so the same policy cannot be recorded twice and then expire on only one of the rows. |
 
 Constraints:
 
+- CHECK `patient_insurance_policy_number_hash_format`: `CHECK (policy_number_hash::text ~ '^[0-9a-f]{64}$'::text)`
+- CHECK `patient_insurance_policy_number_present`: `CHECK (policy_number IS NOT NULL OR policy_number_enc IS NOT NULL)`
+- CHECK `patient_insurance_policy_number_sealed_together`: `CHECK ((policy_number_enc IS NULL) = (policy_number_hash IS NULL))`
 - FK `patient_insurance_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - FK `patient_insurance_provider_id_fkey`: `FOREIGN KEY (provider_id) REFERENCES insurance_providers(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `patient_insurance_pkey`: `PRIMARY KEY (id)`
@@ -3416,13 +3421,14 @@ Indexes:
 
 - `CREATE INDEX patient_insurance_deleted_at_idx ON public.patient_insurance USING btree (deleted_at)`
 - `CREATE UNIQUE INDEX patient_insurance_one_active ON public.patient_insurance USING btree (patient_id) WHERE (is_active AND (deleted_at IS NULL))`
+- `CREATE UNIQUE INDEX patient_insurance_patient_id_policy_number_hash_key ON public.patient_insurance USING btree (patient_id, policy_number_hash) WHERE (deleted_at IS NULL)`
 - `CREATE UNIQUE INDEX patient_insurance_patient_id_policy_number_key ON public.patient_insurance USING btree (patient_id, policy_number) WHERE (deleted_at IS NULL)`
 - `CREATE UNIQUE INDEX patient_insurance_pkey ON public.patient_insurance USING btree (id)`
 - `CREATE INDEX patient_insurance_provider_id_idx ON public.patient_insurance USING btree (provider_id)`
 
 Triggers:
 
-- `patient_insurance_set_updated_at`: `CREATE TRIGGER patient_insurance_set_updated_at BEFORE UPDATE ON patient_insurance FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `patient_insurance_set_updated_at`: `CREATE TRIGGER patient_insurance_set_updated_at BEFORE UPDATE ON patient_insurance FOR EACH ROW WHEN ((to_jsonb(new.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) IS DISTINCT FROM (to_jsonb(old.*) - ARRAY['policy_number'::text, 'policy_number_enc'::text, 'policy_number_hash'::text]) OR new.policy_number IS NOT NULL AND new.policy_number::text IS DISTINCT FROM old.policy_number::text) EXECUTE FUNCTION set_updated_at()`
 
 ### `patient_medical_history`
 
@@ -3649,7 +3655,7 @@ Constraints:
 - CHECK `patient_vital_signs_oxygen_saturation_range`: `CHECK (oxygen_saturation >= 0 AND oxygen_saturation <= 100)`
 - CHECK `patient_vital_signs_respiratory_rate_range`: `CHECK (respiratory_rate >= 4 AND respiratory_rate <= 80)`
 - CHECK `patient_vital_signs_systolic_range`: `CHECK (blood_pressure_systolic >= 40 AND blood_pressure_systolic <= 300)`
-- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 25::numeric AND temperature_c <= 45::numeric)`
+- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 30::numeric AND temperature_c <= 45::numeric)`
 - CHECK `patient_vital_signs_weight_positive`: `CHECK (weight_kg > 0::numeric)`
 - FK `patient_vital_signs_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `patient_vital_signs_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE CASCADE`

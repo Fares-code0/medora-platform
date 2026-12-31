@@ -5813,7 +5813,7 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 | Topic | Approved | Not covered, and who still decides | Issue |
 |---|---|---|---|
 | `If-Match` on administration edits (ADR-055, decision 3) | For hospital policies, announcements **and** document templates. The header is optional. An old version answers 412 with the current version, and nothing is saved. Without the header nothing changes | Making the header mandatory (ADR-055, decision 1). Every other route in ADR-055 "Outside the initial rollout". The web forms need Frontend work | #534 |
-| Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: Shamail (#335) | #491, follow-up to #523 |
+| Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: approved by the project owner on 2026-12-31 (#335) | #491, follow-up to #523 |
 | Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off. Built on 2026-12-31 and off (`AUTH_MAIL_QUEUE_ENABLED=false`). An error before the mail server is contacted is tried again, 5 attempts: a technical value that waits for Security | #537 |
 | Slot publishing horizon | Enforce the 90-day limit (ADR-061 §2 item 3), together with a small web change | Publishing by reception, generated slots and withdrawal by a Hospital Admin: ADR-063 (D5, D9, D13), still Proposed | #72 |
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
@@ -5926,17 +5926,45 @@ These are implementation records. They decide nothing new, and all of it waits f
   verified, in practice, with an active `doctor` account that holds `messages.send`. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
   assignment, the employment, the permission or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
   not its topic, and no content grant (ADR-006) covers it until the privacy owner and Security decide. The limit is 20 in 60 seconds per account, pending Security confirmation.
+  A removed patient record has no care team. The database keeps the conversation in its hospital and record, refuses files and a change of the text after it closed, and gives platform
+  administration no message in it.
 - **Full insurance number (#410, OD-001).** The permission `patients.insurance.view_full` is in no role. Its ceiling is the doctor; that is the implementer's reading.
   An administrator who manages roles can grant it, so the Product Owner and the privacy owner should name the roles first.
+  The number is stored encrypted (AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to row and patient), with a keyed digest per patient for the unique rule. Existing rows are encrypted
+  when an operator runs `insurance:encrypt` in that environment, not before. Removing the plain number is a second step that cannot be undone. Dropping the column is a later migration.
 - **Custom roles (#134).** The session names a custom role's base role in `baseRole`. It selects a workspace and grants nothing.
-- **API keys (#411, OD-003).** A key is bound to one hospital in the database, and a verifier exists. No route accepts a key. Scope names, longest lifetime, limits, who
-  may issue one and how long both keys work in a rotation: Security and Product.
-- **Two-factor codes (#413).** Each code works once. The reuse of a refresh token is not covered; it needs its own ADR.
+- **API keys (#411, OD-003).** A Platform Admin can issue a key for one hospital with an owner who works there, scopes and an end date, and can rotate it once; the old key then
+  ends after a bounded overlap. The secret is shown once and only its hash is stored. Revoking a key leaves the other key of a rotation as it is and names it. **No route accepts a key.**
+  Engineering defaults, open to change: 90 days longest lifetime, 60 minutes overlap, 24 hours longest overlap. Open: the scope names (none has a meaning), rate limits, who may
+  issue a key, and recording of use.
+- **Two-factor codes (#413).** Each code works once per account, on whichever route it is given, and only with the secret it was checked against. A used code gets the answer of a
+  wrong one and counts as a failed attempt. The reuse of a refresh token is not covered; it needs its own ADR.
 - **Doctors and patients API (#328).** `hospitalDepartmentId` is the name; the old name `departmentId` stays and means the same.
 - **Cancel events written by a patient (#174).** They have exactly the documented detail keys, a listed reason code and the patient's own account name. The database
   refuses anything else.
-- **Lab orders for patients (#236).** Patients read them through the view `patient_lab_order_status`, never the row. The appointments half is undecided.
-- **One notification per event and person (#335).** Built as D-A2 describes. It waits for the Database Lead's acceptance.
+- **Lab orders (#236).** Patients read them through the view `patient_lab_order_status`, never the row. The view returns rows only under a verified patient context, for every database
+  role. It runs with its owner's rights and carries the whole rule itself. In `hospital` scope, lab orders, their children and lab-attachment files admit only doctor and laboratory
+  accounts, the categories that may hold `labs.review`, or a live `labs` access grant for reading. A patient sees their own orders from every hospital that treated them. Limiting
+  laboratory staff to assigned orders (ADR-054 O7) waits for the assignment record of ADR-063. The appointments half is undecided.
+- **One notification per event and person (#335).** Built as D-A2 describes and approved by the project owner. The wait between attempts is stored and fixed at 20 seconds. Which
+  topics are critical, their order, growing waits and who is told stay undecided (#270).
 - **Deleted account emails and licence numbers (#271)** stay taken; tests hold this. Other names are undecided.
 - **Scheduled jobs without a broker (#138, ADR-052).** A run whose lease expired takes it again when it renews, unless another server already claimed a newer slot. Only
   then is the run ended, without a retry.
+
+### Owner decisions of 2026-12-31 on the database and security work of #563
+
+**Source.** On 2026-12-31 the owner (Fares) decided the open points of #563 directly: "These decisions supersede any assumption that Shamail must provide final approval", and
+"Do not wait for Shamail to approve decisions that I have explicitly made here". Where a row above says that the Database Lead still has to accept one of these points, this table wins.
+**It is a product owner's decision, not an independent Security, Clinical or Privacy review; none has taken place.** It authorizes no merge and no deployment.
+
+| Point | Decision | State in #563 |
+|---|---|---|
+| Critical lab flag, settings version, patient cancellation event | Approved | Built and tested |
+| Note indexes | Approved, subject to a performance check | Both indexes are used. With 400,000 notes most lists take milliseconds instead of seconds. The unsigned list of an author with very many notes stays slow |
+| Lowest temperature of 25 °C | **Pending clinical validation** | Not installed: `backend/prisma/pending/`. The table keeps 30 °C |
+| Patient messages (#203), full insurance number (#410), API keys (#411), outbox (#335), single-use codes (#413) | Approved, with conditions | See "What was built" above |
+| Lab-order view (#236) | Approved, with complete isolation | See "What was built" above |
+| Platform overview (#536) | Show "not available" | Every figure is `null` and named in `unavailable`, with the reason `cross_hospital_figures_not_approved` |
+| Two administrator report routes (#289, #526) | Withdrawn for now | `/admin/reports/hospital` and `/admin/reports/platform` answer 404. The design is in `e26eb473` and `9b4e8761`; the scope in ADR-061 §9 D8 and D9 still stands as direction |
+| Faster `app_rls.context_ok()` | Approved, if it is never more permissive | It checks the length of the key id (16), the expiry (at most 12) and the MAC (64) beside the patterns. It accepts the same contexts as before. **It does not solve #175 or #554; both stay open** |

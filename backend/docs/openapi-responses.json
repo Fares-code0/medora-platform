@@ -608,240 +608,6 @@
       ],
       "type": "object"
     },
-    "AdminReportAppointmentsView": {
-      "additionalProperties": false,
-      "properties": {
-        "cancelled": {
-          "type": "number"
-        },
-        "completed": {
-          "type": "number"
-        },
-        "noShow": {
-          "type": "number"
-        },
-        "noShowRate": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "started": {
-          "type": "number"
-        },
-        "total": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "cancelled",
-        "completed",
-        "noShow",
-        "noShowRate",
-        "started",
-        "total"
-      ],
-      "type": "object"
-    },
-    "AdminReportDepartmentsView": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/components/schemas/AdminReportDepartmentView"
-          },
-          "type": "array"
-        },
-        "totalItems": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "items",
-        "totalItems"
-      ],
-      "type": "object"
-    },
-    "AdminReportDepartmentView": {
-      "additionalProperties": false,
-      "properties": {
-        "cancelled": {
-          "type": "number"
-        },
-        "completed": {
-          "type": "number"
-        },
-        "department": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "noShow": {
-          "type": "number"
-        },
-        "noShowRate": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "started": {
-          "type": "number"
-        },
-        "total": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "cancelled",
-        "completed",
-        "department",
-        "noShow",
-        "noShowRate",
-        "started",
-        "total"
-      ],
-      "type": "object"
-    },
-    "AdminReportDoctorView": {
-      "additionalProperties": false,
-      "properties": {
-        "appointments": {
-          "type": "number"
-        },
-        "completed": {
-          "type": "number"
-        },
-        "doctorId": {
-          "type": "string"
-        },
-        "doctorName": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "appointments",
-        "completed",
-        "doctorId",
-        "doctorName"
-      ],
-      "type": "object"
-    },
-    "AdminReportDoctorWorkloadView": {
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "items": {
-            "$ref": "#/components/schemas/AdminReportDoctorView"
-          },
-          "type": "array"
-        },
-        "totalItems": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "items",
-        "totalItems"
-      ],
-      "type": "object"
-    },
-    "AdminReportPatientsView": {
-      "additionalProperties": false,
-      "properties": {
-        "newRegistrations": {
-          "type": "number"
-        },
-        "total": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "newRegistrations",
-        "total"
-      ],
-      "type": "object"
-    },
-    "AdminReportPlatformWorkloadView": {
-      "additionalProperties": false,
-      "properties": {
-        "averageAppointmentsPerDoctor": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "doctorsWithAppointments": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "averageAppointmentsPerDoctor",
-        "doctorsWithAppointments"
-      ],
-      "type": "object"
-    },
-    "AdminReportRangeView": {
-      "additionalProperties": false,
-      "properties": {
-        "bucket": {
-          "enum": [
-            "day",
-            "month"
-          ],
-          "type": "string"
-        },
-        "from": {
-          "type": "string"
-        },
-        "timezone": {
-          "type": "string"
-        },
-        "to": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "bucket",
-        "from",
-        "timezone",
-        "to"
-      ],
-      "type": "object"
-    },
-    "AdminReportTrendPointView": {
-      "additionalProperties": false,
-      "properties": {
-        "appointments": {
-          "type": "number"
-        },
-        "bucket": {
-          "type": "string"
-        },
-        "cancelled": {
-          "type": "number"
-        },
-        "completed": {
-          "type": "number"
-        },
-        "newPatients": {
-          "type": "number"
-        },
-        "noShow": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "appointments",
-        "bucket",
-        "cancelled",
-        "completed",
-        "newPatients",
-        "noShow"
-      ],
-      "type": "object"
-    },
     "AffectedRoleView": {
       "additionalProperties": false,
       "properties": {
@@ -2069,6 +1835,134 @@
         "role",
         "specialty",
         "title"
+      ],
+      "type": "object"
+    },
+    "ClinicOverviewView": {
+      "additionalProperties": false,
+      "properties": {
+        "averageWaitingMinutes": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cancelled": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "clinicOccupancy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "completed": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "doctorUtilization": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hourlyActivity": {
+          "items": {
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "queueLength": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "range": {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        "todaysAppointments": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "todaysPatients": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "items": {
+            "enum": [
+              "averageWaitingMinutes",
+              "cancelled",
+              "clinicOccupancy",
+              "completed",
+              "doctorUtilization",
+              "hourlyActivity",
+              "queueLength",
+              "todaysAppointments",
+              "todaysPatients",
+              "waiting"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unavailableReason": {
+          "enum": [
+            "cross_hospital_figures_not_approved",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waiting": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "averageWaitingMinutes",
+        "cancelled",
+        "clinicOccupancy",
+        "completed",
+        "doctorUtilization",
+        "hourlyActivity",
+        "queueLength",
+        "range",
+        "todaysAppointments",
+        "todaysPatients",
+        "unavailable",
+        "unavailableReason",
+        "waiting"
       ],
       "type": "object"
     },
@@ -3511,45 +3405,6 @@
       ],
       "type": "object"
     },
-    "HospitalReportView": {
-      "additionalProperties": false,
-      "properties": {
-        "appointments": {
-          "$ref": "#/components/schemas/AdminReportAppointmentsView"
-        },
-        "departments": {
-          "$ref": "#/components/schemas/AdminReportDepartmentsView"
-        },
-        "doctorWorkload": {
-          "$ref": "#/components/schemas/AdminReportDoctorWorkloadView"
-        },
-        "generatedAt": {
-          "type": "string"
-        },
-        "patients": {
-          "$ref": "#/components/schemas/AdminReportPatientsView"
-        },
-        "range": {
-          "$ref": "#/components/schemas/AdminReportRangeView"
-        },
-        "trend": {
-          "items": {
-            "$ref": "#/components/schemas/AdminReportTrendPointView"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "appointments",
-        "departments",
-        "doctorWorkload",
-        "generatedAt",
-        "patients",
-        "range",
-        "trend"
-      ],
-      "type": "object"
-    },
     "HospitalView": {
       "additionalProperties": false,
       "properties": {
@@ -4006,10 +3861,10 @@
     "JsonArray": {
       "additionalProperties": false,
       "properties": {
-        "__@unscopables@79": {
+        "__@unscopables@46": {
           "additionalProperties": false,
           "properties": {
-            "__@unscopables@79": {
+            "__@unscopables@46": {
               "type": "boolean"
             },
             "length": {
@@ -4023,7 +3878,7 @@
         }
       },
       "required": [
-        "__@unscopables@79",
+        "__@unscopables@46",
         "length"
       ],
       "type": "object"
@@ -9003,45 +8858,6 @@
       ],
       "type": "object"
     },
-    "PlatformReportView": {
-      "additionalProperties": false,
-      "properties": {
-        "appointments": {
-          "$ref": "#/components/schemas/AdminReportAppointmentsView"
-        },
-        "departments": {
-          "$ref": "#/components/schemas/AdminReportDepartmentsView"
-        },
-        "doctorWorkload": {
-          "$ref": "#/components/schemas/AdminReportPlatformWorkloadView"
-        },
-        "generatedAt": {
-          "type": "string"
-        },
-        "patients": {
-          "$ref": "#/components/schemas/AdminReportPatientsView"
-        },
-        "range": {
-          "$ref": "#/components/schemas/AdminReportRangeView"
-        },
-        "trend": {
-          "items": {
-            "$ref": "#/components/schemas/AdminReportTrendPointView"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "appointments",
-        "departments",
-        "doctorWorkload",
-        "generatedAt",
-        "patients",
-        "range",
-        "trend"
-      ],
-      "type": "object"
-    },
     "PlatformUserView": {
       "additionalProperties": false,
       "properties": {
@@ -12677,72 +12493,7 @@
     "Administration_clinicOverview": {
       "kind": "json",
       "schema": {
-        "additionalProperties": false,
-        "properties": {
-          "averageWaitingMinutes": {
-            "type": "number"
-          },
-          "cancelled": {
-            "type": "number"
-          },
-          "clinicOccupancy": {
-            "type": "number"
-          },
-          "completed": {
-            "type": "number"
-          },
-          "doctorUtilization": {
-            "type": "number"
-          },
-          "hourlyActivity": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array"
-          },
-          "queueLength": {
-            "type": "number"
-          },
-          "range": {
-            "additionalProperties": false,
-            "properties": {
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ],
-            "type": "object"
-          },
-          "todaysAppointments": {
-            "type": "number"
-          },
-          "todaysPatients": {
-            "type": "number"
-          },
-          "waiting": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "averageWaitingMinutes",
-          "cancelled",
-          "clinicOccupancy",
-          "completed",
-          "doctorUtilization",
-          "hourlyActivity",
-          "queueLength",
-          "range",
-          "todaysAppointments",
-          "todaysPatients",
-          "waiting"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/ClinicOverviewView"
       }
     },
     "Administration_createAnnouncement": {
@@ -14098,18 +13849,6 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/RecordIssueView"
-      }
-    },
-    "AdminReports_hospital": {
-      "kind": "json",
-      "schema": {
-        "$ref": "#/components/schemas/HospitalReportView"
-      }
-    },
-    "AdminReports_platform": {
-      "kind": "json",
-      "schema": {
-        "$ref": "#/components/schemas/PlatformReportView"
       }
     },
     "AiConversation_create": {
@@ -17917,6 +17656,18 @@
           "createdAt": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -17927,23 +17678,90 @@
             "type": "string"
           },
           "lastUsedAt": {
-            "type": "null"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "prefix": {
             "type": "string"
           },
           "revoked": {
             "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "createdAt",
+          "expiresAt",
+          "hospitalId",
           "id",
           "key",
           "label",
           "lastUsedAt",
+          "ownerId",
           "prefix",
-          "revoked"
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
         ],
         "type": "object"
       }
@@ -17963,6 +17781,18 @@
             "createdAt": {
               "type": "string"
             },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hospitalId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -17975,20 +17805,84 @@
                 "null"
               ]
             },
+            "ownerId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "prefix": {
               "type": "string"
             },
             "revoked": {
               "type": "boolean"
+            },
+            "rotatedFrom": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "revoked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "prefix",
+                "revoked"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "rotatedTo": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "revoked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "prefix",
+                "revoked"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "required": [
             "createdAt",
+            "expiresAt",
+            "hospitalId",
             "id",
             "label",
             "lastUsedAt",
+            "ownerId",
             "prefix",
-            "revoked"
+            "revoked",
+            "rotatedFrom",
+            "rotatedTo",
+            "scopes"
           ],
           "type": "object"
         },
@@ -18451,6 +18345,18 @@
           "createdAt": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -18463,20 +18369,314 @@
               "null"
             ]
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "prefix": {
             "type": "string"
           },
           "revoked": {
             "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "createdAt",
+          "expiresAt",
+          "hospitalId",
           "id",
           "label",
           "lastUsedAt",
+          "ownerId",
           "prefix",
-          "revoked"
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
+        ],
+        "type": "object"
+      }
+    },
+    "PlatformSettings_rotateApiKey": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "replaced": {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hospitalId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "lastUsedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              },
+              "rotatedFrom": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "revoked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "prefix",
+                  "revoked"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "rotatedTo": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "revoked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "prefix",
+                  "revoked"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "scopes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "createdAt",
+              "expiresAt",
+              "hospitalId",
+              "id",
+              "label",
+              "lastUsedAt",
+              "ownerId",
+              "prefix",
+              "revoked",
+              "rotatedFrom",
+              "rotatedTo",
+              "scopes"
+            ],
+            "type": "object"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "createdAt",
+          "expiresAt",
+          "hospitalId",
+          "id",
+          "key",
+          "label",
+          "lastUsedAt",
+          "ownerId",
+          "prefix",
+          "replaced",
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
         ],
         "type": "object"
       }
