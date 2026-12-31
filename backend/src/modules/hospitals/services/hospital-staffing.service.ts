@@ -154,7 +154,6 @@ export class HospitalStaffingService {
   ): Promise<StaffingResult> {
     await this.scopes.requireHospital(actor, hospitalId);
     await this.requireActiveHospital(hospitalId);
-    await this.requireDepartment(input.departmentId, hospitalId);
 
     const doctor = await this.staffing.doctor(input.doctorId);
     if (doctor === null || doctor.deletedAt !== null || doctor.roleCode !== 'doctor') {
@@ -342,7 +341,6 @@ export class HospitalStaffingService {
   ): Promise<StaffingResult> {
     await this.scopes.requirePlatform(actor);
     await this.requireActiveHospital(input.toHospitalId);
-    await this.requireDepartment(input.departmentId, input.toHospitalId);
 
     const from = await this.staffing.activeEmploymentOf(doctorId);
     if (from === null) throw AppException.conflict('The doctor holds no active employment to transfer');
@@ -381,7 +379,6 @@ export class HospitalStaffingService {
   ): Promise<StaffingResult> {
     await this.scopes.requireHospital(actor, hospitalId);
     await this.requireActiveHospital(hospitalId);
-    await this.requireDepartment(input.departmentId, hospitalId);
 
     const staff = await this.staffing.staff(input.staffId);
     if (staff === null) throw AppException.notFound('Staff member not found');
@@ -571,22 +568,6 @@ export class HospitalStaffingService {
   private async requireActiveHospital(hospitalId: string): Promise<void> {
     if ((await this.staffing.activeHospital(hospitalId)) === null) {
       throw AppException.notFound('Hospital not found');
-    }
-  }
-
-  /**
-   * The department named by a new employment, transfer or affiliation: one of
-   * the hospital's own, and active (#265 P4). Only a new assignment is checked.
-   * Whoever is already in a department that is deactivated later stays in it.
-   */
-  private async requireDepartment(departmentId: string | undefined, hospitalId: string): Promise<void> {
-    if (departmentId === undefined) return;
-    const status = await this.staffing.departmentStatus(departmentId, hospitalId);
-    if (status === null) {
-      throw AppException.validation({ departmentId: ['The department is not part of this hospital'] });
-    }
-    if (status !== 'ACTIVE') {
-      throw AppException.validation({ departmentId: ['The department is not active'] });
     }
   }
 

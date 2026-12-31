@@ -17,6 +17,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { AppException } from '../../../common/errors/app.exception';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
@@ -333,18 +334,6 @@ export class HospitalStaffingRepository {
     });
   }
 
-  /** The department's status, or `null` when it is not one of this hospital's. */
-  async departmentStatus(
-    departmentId: string,
-    hospitalId: string,
-  ): Promise<'ACTIVE' | 'INACTIVE' | null> {
-    const row = await this.prisma.db.hospitalDepartment.findFirst({
-      where: { id: departmentId, hospitalId, deletedAt: null },
-      select: { status: true },
-    });
-    return row?.status ?? null;
-  }
-
   async doctor(doctorId: string): Promise<DoctorRow | null> {
     const row = await this.prisma.db.doctor.findUnique({
       where: { id: doctorId },
@@ -419,6 +408,7 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
   }): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.hospitalId);
       const created = await tx.doctorEmployment.create({
         data: {
           doctorId: input.doctorId,
@@ -468,6 +458,7 @@ export class HospitalStaffingRepository {
     audit: RevocationAudit;
   }): Promise<{ employmentId: string; sessionsRevoked: number; revoked: RevokedControlledAccess }> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.toHospitalId);
       const now = new Date();
       await tx.doctorEmployment.update({ where: { id: input.from.id }, data: { endedAt: now } });
       await tx.hospitalRoleAssignment.updateMany({
@@ -536,6 +527,7 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
   }): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.hospitalId);
       const created = await tx.hospitalStaffAffiliation.create({
         data: {
           staffId: input.staffId,
@@ -753,6 +745,30 @@ async function revokeControlledAccess(
 
     return revoked;
   });
+}
+
+/**
+ * The department named by a new employment, transfer or affiliation: one of the
+ * hospital's own, live and ACTIVE (#265 P4), or 422. Read on the writing
+ * transaction with `FOR SHARE`, so a deactivation in progress is waited for and
+ * seen, and one that starts later waits for this assignment. Whoever is already
+ * in a department that is deactivated afterwards stays in it.
+ */
+async function requireActiveDepartment(
+  tx: Tx,
+  departmentId: string | undefined,
+  hospitalId: string,
+): Promise<void> {
+  if (departmentId === undefined) return;
+  const [row] = await tx.$queryRaw<{ active: boolean }[]>`
+    SELECT status = 'active' AS active
+      FROM hospital_departments
+     WHERE id = ${departmentId}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+       FOR SHARE`;
+  if (row === undefined) {
+    throw AppException.validation({ departmentId: ['The department is not part of this hospital'] });
+  }
+  if (!row.active) throw AppException.validation({ departmentId: ['The department is not active'] });
 }
 
 async function bump(tx: Tx, userId: string): Promise<void> {

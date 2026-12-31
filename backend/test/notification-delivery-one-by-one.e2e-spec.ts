@@ -320,3 +320,51 @@ describe('an account closed while its email waited for the end of quiet hours', 
     expect(await rows()).toMatchObject([{ status: 'skipped', error: 'account-inactive', attempts: 0 }]);
   });
 });
+
+describe('an ordinary email of a closed account', () => {
+  async function runWhile(data: { status?: 'INACTIVE' | 'SUSPENDED' | 'LOCKED'; deletedAt?: Date }) {
+    await harness.prisma.db.user.update({ where: { id: userId }, data });
+    try {
+      await runJob();
+    } finally {
+      await harness.prisma.user.update({ where: { id: userId }, data: { status: 'ACTIVE', deletedAt: null } });
+    }
+  }
+
+  it.each([
+    ['deactivated', { status: 'INACTIVE' as const }],
+    ['suspended', { status: 'SUSPENDED' as const }],
+    ['deleted', { deletedAt: new Date() }],
+  ])('is not sent when the account is %s', async (_, data) => {
+    await seedEmail(titles[0]!);
+    relay(() => Promise.resolve({ ok: true }));
+    await runWhile(data);
+
+    expect(sends).toEqual([]);
+    expect(await rows()).toMatchObject([{ status: 'skipped', error: 'account-inactive' }]);
+  });
+
+  it('is not sent on a retry either', async () => {
+    await seedEmail(titles[0]!);
+    relay(() => Promise.resolve(FAIL));
+    await runJob();
+    expect(await rows()).toMatchObject([{ status: 'pending', attempts: 1 }]);
+    await harness.prisma.db.notificationDelivery.updateMany({
+      where: { notification: { recipientId: userId } },
+      data: { lastAttemptAt: new Date(Date.now() - 3_600_000) },
+    });
+    await runWhile({ status: 'INACTIVE' });
+
+    expect(sends).toHaveLength(1);
+    expect(await rows()).toMatchObject([{ status: 'skipped', error: 'account-inactive' }]);
+  });
+
+  it('is still sent to a locked account, which belongs to its person', async () => {
+    await seedEmail(titles[0]!);
+    relay(() => Promise.resolve({ ok: true }));
+    await runWhile({ status: 'LOCKED' });
+
+    expect(sends).toEqual([titles[0]]);
+    expect(await rows()).toMatchObject([{ status: 'sent' }]);
+  });
+});

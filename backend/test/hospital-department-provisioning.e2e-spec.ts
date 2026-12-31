@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { TransactionalAuditWriter } from '../src/shared/audit';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
+import { waitUntil } from './support/barrier';
 import {
   as,
   cleanupAdmins,
@@ -358,5 +359,49 @@ describe('P4: nobody is assigned to an inactive department', () => {
     expect(errorBody(refused).fieldErrors).toEqual(inactive);
     await harness.prisma.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'ACTIVE' } });
     expect((await affiliate()).status).toBe(201);
+  });
+
+  it('refuses an affiliation when the department is being deactivated at that moment', async () => {
+    const hospital = await onboard('races');
+    const row = await ownRow(hospital.id);
+    await harness.prisma.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'ACTIVE' } });
+    const staff = await harness.prisma.staffMember.create({
+      data: {
+        name: `${TAG} Racing staff`,
+        email: `${TAG}-race@staff.test`,
+        role: 'RECEPTIONIST',
+        title: 'Reception',
+        workingHours: '09:00-17:00',
+        phone: '+20 100 000 0001',
+        departmentId: catalogue.active,
+      },
+      select: { id: true },
+    });
+
+    const affiliated = await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.hospitalDepartment.update({ where: { id: row.id }, data: { status: 'INACTIVE' } });
+        const response = request(harness.server)
+          .post(`${API}/hospitals/${hospital.id}/staff-affiliations`)
+          .set(as(platform.token))
+          .send({ staffId: staff.id, departmentId: row.id, reason: REASON })
+          .then((answer) => answer);
+        // Commit only once the request waits for this row, so the order is certain.
+        await waitUntil(async () => {
+          const [waiting] = await harness.prisma.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND query ILIKE '%hospital_departments%FOR SHARE%'`;
+          return (waiting?.n ?? 0) > 0 ? true : undefined;
+        }, 'the affiliation to wait for the department');
+        return { response };
+      },
+      { timeout: 20_000 },
+    );
+
+    const refused = await affiliated.response;
+    expect(refused.status, JSON.stringify(refused.body)).toBe(422);
+    expect(errorBody(refused).fieldErrors).toEqual(inactive);
+    expect(await harness.prisma.hospitalStaffAffiliation.count({ where: { staffId: staff.id } })).toBe(0);
   });
 });

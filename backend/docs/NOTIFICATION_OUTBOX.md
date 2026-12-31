@@ -117,6 +117,9 @@ at its next abort check.
   again after 10 minutes (`DELIVERY_LEASE_SECONDS`), and its attempt stays spent.
 - **Quiet hours.** A held email is released, or skipped with a reason (`account-inactive` for a
   closed or suspended account), before the first claim, and costs no attempt.
+- **Closed accounts.** The account is read with each claim: an email or push for a deleted, deactivated
+  or suspended account is `skipped` with `account-inactive`, first try or retry. A locked account still gets it.
+- **A row deleted during its own send** has no outcome to record: it is logged, and the run goes on.
 
 **An email can still arrive twice.** Once the relay has the whole message, its answer may take
 up to 120 s, as long as the job itself. If the job ends first, or the worker dies in that

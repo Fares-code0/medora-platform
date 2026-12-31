@@ -130,7 +130,7 @@ Insurance (OD-14):
 |---|---|---|---|
 | POST | `/me/published-slots` | Doctor | `{ startsAt, durationMin, locationId?, clinicId? }[]` at the active hospital; capacity always 1 |
 | DELETE | `/me/published-slots/:id` | Doctor | Withdraw an unbooked slot |
-| GET | `/me/published-slots?from&to` | Doctor | Own slots with status |
+| GET | `/me/published-slots?from&to&status` | Doctor | Own slots with status |
 | GET | `/patient/doctors/:id/slots?from&to` | Patient | **Only** `PUBLISHED`, unbooked, future slots |
 | POST | `/me/appointments` | Patient | `{ slotId, reason, visitTypeId?, notes? }` + `Idempotency-Key` (ADR-014). Hospital, doctor and time derive from the slot. `409 slot_taken`. Insured patients: coverage validated (`422 insurance_not_covered` with `detail`); uninsured patients: no insurance check. On the patient's first interaction with that hospital the Medical Record is created (OD-09) |
 | GET | `/me/appointments`, `/me/appointments/:id` | Patient | Each carries hospital, clinic, location |
