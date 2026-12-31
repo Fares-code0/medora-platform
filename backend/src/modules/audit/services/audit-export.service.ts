@@ -31,6 +31,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import { appliedFilterNames } from '../../../common/http/csv-export';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import type { AuditExportInput, IncidentBookmarkInput } from '../dto/audit.schema';
 import { AuditRepository } from '../repositories/audit.repository';
@@ -72,25 +73,32 @@ export class AuditExportService {
     const rows = await this.audit.forExport({ ...input, pageSize: input.limit }, input.limit);
     const items = rows.map(toView);
 
+    const { format, limit, ...filters } = input;
+
     const body =
       input.format === 'json' ? JSON.stringify({ items }, null, 2) : toCsv(items);
 
     // After the read, so a failed export does not claim to have
-    // happened. Filters and counts, never the rows.
+    // happened. Filters and counts, never the rows. Every filter is named;
+    // a value is kept only for a code, an id or an instant.
+    // `q`, `incidentRef` and `ip` are typed text, so they are named only
+    // (`audit.types`).
     await this.dispatcher.record({
       action: 'admin.audit_export',
       actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
       entityType: 'audit_events',
       entityId: 'export',
       metadata: {
-        format: input.format,
+        format,
         rowCount: items.length,
+        limit,
+        filters: appliedFilterNames(filters),
         category: input.category ?? null,
         severity: input.severity ?? null,
+        actorRole: input.actorRole ?? null,
         actorFilter: input.actorId ?? null,
         from: input.from ?? null,
         to: input.to ?? null,
-        query: input.q ?? null,
       },
     });
 
