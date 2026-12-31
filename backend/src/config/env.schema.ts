@@ -114,8 +114,10 @@ export const envSchema = z.object({
   /**
    * OPS-03 — connection pool and session bounds for the `pg` pool behind
    * Prisma. All optional with safe defaults (no new required variable).
-   * `DATABASE_POOL_MAX` stays above `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT`'s cap
-   * of 8 so the shadow cannot hold the whole pool. The two server timeouts are
+   * With the shadow on, `DATABASE_POOL_MAX` must exceed
+   * `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT` (`crossRules`), so the shadow cannot
+   * hold the whole pool. The default of 10 is not a production value: the
+   * budget is ADR-057's formula, its inputs the owner's (#57). The two server timeouts are
    * pool-wide session defaults sent as startup parameters; `0` disables one.
    * A transaction-local `set_config('statement_timeout', …, true)` (shadow
    * queries) overrides the session value for that transaction only.
@@ -682,8 +684,9 @@ export const envSchema = z.object({
   /**
    * C1 — at most this many shadow comparisons in flight per process. At the
    * cap a comparison is **skipped** (never queued): the authorization
-   * decision is already made and never waits for the shadow. Capped below
-   * the `pg` pool's default of 10 so the shadow can never hold the whole pool.
+   * decision is already made and never waits for the shadow. Must stay below
+   * `DATABASE_POOL_MAX` while the comparison is on (`crossRules`), so the
+   * shadow can never hold the whole pool.
    */
   HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT: positiveInt.max(8).default(4),
   /**
@@ -1123,6 +1126,15 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
         message: `${String(instances)} exceeds ${variable} (${String(env[variable])}): the per-instance fallback budget floor(max / instances) would be 0 and the global bound would not hold — lower RATE_LIMIT_MAX_INSTANCES or raise ${variable}`,
       });
     }
+  }
+
+  // #57: the static cap of 8 only keeps the shadow below the DEFAULT pool of 10.
+  if (env.HOSPITAL_SCOPE_SHADOW_COMPARISON && env.HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT >= env.DATABASE_POOL_MAX) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT'],
+      message: `${String(env.HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT)} is not below DATABASE_POOL_MAX (${String(env.DATABASE_POOL_MAX)}): the shadow comparison could hold every pooled connection`,
+    });
   }
 
   if (env.AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS > env.AI_GATEWAY_DEADLINE_MS) {

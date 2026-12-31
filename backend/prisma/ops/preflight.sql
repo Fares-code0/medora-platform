@@ -245,6 +245,14 @@ BEGIN
     IF v_txt !~* '(^|,)lock_timeout=' THEN
       RAISE NOTICE 'INFO runtime role % has no role-level lock_timeout (the application sets it per transaction)', v_rt;
     END IF;
+    -- Connection limit (#57). No number is judged here: the budget is ADR-057's formula.
+    SELECT rolconnlimit INTO v_n FROM pg_catalog.pg_roles WHERE oid = v_rt_oid;
+    RAISE NOTICE 'INFO runtime role % CONNECTION LIMIT %; max_connections %, of which reserved %', v_rt, v_n,
+      current_setting('max_connections'),
+      current_setting('superuser_reserved_connections')::int + coalesce(current_setting('reserved_connections', true)::int, 0);
+    IF v_n < 0 THEN
+      v_warn := v_warn || format('runtime role %s has no CONNECTION LIMIT: the application can use every connection that is not reserved (ADR-057 budget, #57)', v_rt);
+    END IF;
     IF pg_catalog.has_schema_privilege(v_rt_oid, 'public', 'CREATE') THEN
       v_fail := v_fail || format('runtime role %s may CREATE in schema public', v_rt);
     END IF;
@@ -259,13 +267,20 @@ BEGIN
               WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE') THEN
     v_fail := v_fail || 'PUBLIC holds CREATE on schema public (REVOKE CREATE ON SCHEMA public FROM PUBLIC)'::text;
   END IF;
-  -- prisma/roles/harden-database.sql (superuser step). Database-level ACLs are not
-  -- carried by `pg_dump -Fc` without --create, so a restore silently loses this one.
+  -- prisma/roles/harden-database.sql. Database-level ACLs are not carried by
+  -- `pg_dump -Fc` without --create, so a restore silently loses this one. The dump
+  -- does carry the large-object REVOKEs, but a restore run by a role that is not a
+  -- superuser cannot apply them and does not fail (#488).
   IF pg_catalog.has_database_privilege('public', current_database(), 'TEMPORARY') THEN
-    v_warn := v_warn || format('PUBLIC may create TEMP tables in %s (run prisma/roles/harden-database.sql as a superuser)', current_database());
+    v_warn := v_warn || format('PUBLIC may create TEMP tables in %s (run prisma/roles/harden-database.sql as the database owner or a superuser)', current_database());
   END IF;
-  IF pg_catalog.has_function_privilege('public', 'pg_catalog.lo_create(oid)', 'EXECUTE') THEN
-    v_warn := v_warn || 'PUBLIC may create large objects (outside RLS; run prisma/roles/harden-database.sql)'::text;
+  SELECT string_agg(fn, ', ') INTO v_list
+    FROM unnest(ARRAY['pg_catalog.lo_create(oid)', 'pg_catalog.lo_creat(integer)', 'pg_catalog.lo_from_bytea(oid, bytea)',
+                      'pg_catalog.lo_put(oid, bigint, bytea)', 'pg_catalog.lo_open(oid, integer)',
+                      'pg_catalog.lo_import(text)', 'pg_catalog.lo_import(text, oid)']) fn
+   WHERE pg_catalog.has_function_privilege('public', fn, 'EXECUTE');
+  IF v_list IS NOT NULL THEN
+    v_warn := v_warn || format('PUBLIC may use large objects (outside RLS; run prisma/roles/harden-database.sql as a superuser): %s', v_list);
   END IF;
 
   -- ── 7. RLS enabled on every table that has policies ─────────────────────

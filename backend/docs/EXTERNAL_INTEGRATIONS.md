@@ -154,7 +154,7 @@ reset to a real mailbox as the smoke test.
   (`test/smtp-tls.e2e-spec.ts`).
 - **Time limits:** 10 s to connect, greet and negotiate TLS; 30 s in total until the relay has the
   message; then up to 120 s for its answer. A send that passes a limit fails and its connection is
-  closed. Of the limits, only the last (`smtp.reason: REPLY_TIMEOUT` in the log) is ambiguous: the
+  closed. Of the limits, only the last (`smtp.failureReason: REPLY_TIMEOUT` in the log) is ambiguous: the
   relay may have accepted the message, so a retried notification can arrive twice. A connection lost while
   waiting for that answer is ambiguous in the same way. The wait is as long as the
   delivery job itself so that a merely slow answer is not treated as a failure.

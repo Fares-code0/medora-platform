@@ -98,7 +98,7 @@ All are read once at boot; changing one needs a restart (or redeploy) of every i
 
 | Variable | Production value | Safe range / rule | Boot behaviour if wrong | Status |
 |---|---|---|---|---|
-| `APP_ENV` | `production` | one of `development`, `test`, `staging`, `production` | Invalid value refuses boot. **Only `production` forces the protected buckets on**; `staging` does not (see 7.1) | verified in code |
+| `APP_ENV` | `production` | one of `development`, `test`, `staging`, `production` | Invalid value refuses boot, and so does a missing one with `NODE_ENV=production` (#398). **Only `production` forces the protected buckets on**; `staging` does not (see 7.1) | verified in code |
 | `REDIS_URL` | the **one** Redis every API instance shares | valid URL (required for all environments, `env.schema.ts:109`) | missing/invalid refuses boot. Unreachable Redis does **not** refuse boot: it triggers the fallback | verified in code |
 | `TRUST_PROXY` | from the topology (section 2); empty only if clients connect to the API directly | empty/`false`/`0` = none; positive integer = hop count; comma list of addresses/CIDRs/`loopback`/`linklocal`/`uniquelocal`; **`true` is refused** | invalid value or `true` refuses boot (`config/trust-proxy.ts:36-61`, `env.schema.ts:454-463`) | verified in code; **production value unverified** |
 | `RATE_LIMIT_ENABLED` | `true`, after `TRUST_PROXY` is verified | `true`/`false`/`1`/`0` only | other strings refuse boot. **Unset = `false`**; that refuses boot only in production and staging with an AI provider configured (section 8) | verified in code; **production value unverified** |

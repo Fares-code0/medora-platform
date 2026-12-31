@@ -20,6 +20,11 @@ import {
   signingReasons,
 } from './runtime-role.check';
 import {
+  CONNECTION_FACTS_SQL,
+  connectionCeiling,
+  type ConnectionFacts,
+  connectionFindings,
+  connectFailureReason,
   DATABASE_FACTS_SQL,
   type DatabaseFacts,
   databaseFindings,
@@ -176,7 +181,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       // Staging refuses with a message that cannot carry the connection
       // string: a driver error may name the host, user or URL.
       if (this.config.isStaging) {
-        const code = (error as { code?: unknown }).code;
+        const code = connectFailureReason(error) ?? (error as { code?: unknown }).code;
         throw new Error(
           `Staging boot checks failed: could not connect to the database${typeof code === 'string' ? ` (${code})` : ''}`,
         );
@@ -190,14 +195,22 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   /**
-   * Staging only (ADR-056): server version, session TimeZone and migration
-   * readiness. Production's boot is unchanged and does not run this.
+   * Staging only (ADR-056): server version, session TimeZone, connection limits
+   * (#57) and migration readiness. Production's boot is unchanged and does not run this.
    */
   private async checkStagingReadiness(): Promise<void> {
     if (!this.config.isStaging) return;
     const [facts] = await this.$queryRawUnsafe<DatabaseFacts[]>(DATABASE_FACTS_SQL);
     if (facts === undefined) throw new Error('Staging boot checks failed: could not read the server settings');
     const findings = databaseFindings(facts);
+
+    const [connections] = await this.$queryRawUnsafe<ConnectionFacts[]>(CONNECTION_FACTS_SQL);
+    if (connections === undefined) throw new Error('Staging boot checks failed: could not read the connection limits');
+    const poolMax = this.config.env.DATABASE_POOL_MAX;
+    findings.push(...connectionFindings(connections, poolMax));
+    this.logger.log(
+      `Connection budget: DATABASE_POOL_MAX=${String(poolMax)} per process; the server allows this role at most ${String(connectionCeiling(connections))}, shared by every process`,
+    );
 
     const [present] = await this.$queryRawUnsafe<{ tablePresent: boolean }[]>(MIGRATION_FACTS_SQL);
     if (present?.tablePresent === true) {

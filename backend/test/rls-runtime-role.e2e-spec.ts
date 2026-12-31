@@ -29,7 +29,7 @@ import {
 import { AuditRetentionCliModule } from '../src/cli/audit-retention.module';
 import { resetEnvForTesting } from '../src/config/env';
 
-import { type ClusterRoleWindow, openClusterRoleWindow } from './support/cluster-role-window';
+import { assertRoleUnusedElsewhere, type ClusterRoleWindow, openClusterRoleWindow } from './support/cluster-role-window';
 import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement } from './support/context-key';
@@ -578,6 +578,8 @@ describe('the audit maintenance role and the retention command (H1)', () => {
   // database migrated while it exists: no isolated database is migrated while this block holds it
   // (test/support/cluster-role-window.ts), or its DROP ROLE would fail on their grants.
   let window: ClusterRoleWindow | undefined;
+  // Whether this block may drop the roles: never one it refused to provision over.
+  let provisioning = false;
 
   function urlFor(base: string, user: string, secret: string): string {
     const url = new URL(base);
@@ -607,6 +609,8 @@ describe('the audit maintenance role and the retention command (H1)', () => {
     // receives this block's grants from the template, in the last case.
     isolated = await createIsolatedDatabase(OWNER_URL, 'auditret');
     window = await openClusterRoleWindow(OWNER_URL);
+    await assertRoleUnusedElsewhere(owner, 'medora_audit_maintenance', isolated.name);
+    provisioning = true;
     await withRoleProvisioningLock(owner, async () => {
       await applyRoleStatement(owner, template);
       await owner.query(`ALTER ROLE ${login} LOGIN PASSWORD '${password}'`);
@@ -628,12 +632,13 @@ describe('the audit maintenance role and the retention command (H1)', () => {
         errors.push(error);
       }
     };
-    await step(() => maintenance.end());
+    // Absent when provisioning was refused or failed; that failure is already reported.
+    await step(async () => (maintenance as Client | undefined)?.end());
     await step(async () => isolated?.drop());
     await step(() => owner.query(`DROP TABLE IF EXISTS ${PAST_NAME}`));
     await step(() =>
       withRoleProvisioningLock(owner, async () => {
-        for (const role of [login, 'medora_audit_maintenance']) {
+        for (const role of provisioning ? [login, 'medora_audit_maintenance'] : []) {
           const exists = await owner.query<{ e: boolean }>('SELECT to_regrole($1) IS NOT NULL AS e', [role]);
           if (exists.rows[0]?.e !== true) continue;
           await applyRoleStatement(owner, `DROP OWNED BY ${role}`);

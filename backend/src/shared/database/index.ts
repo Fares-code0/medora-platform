@@ -7,6 +7,7 @@
  * make it the widest import in the codebase and rebuild half the app on
  * any schema change.
  */
+export { retryableWhenBusy } from './database-busy.interceptor';
 export { DatabaseModule } from './database.module';
 export {
   conflictingFields,

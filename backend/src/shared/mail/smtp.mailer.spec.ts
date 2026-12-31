@@ -121,6 +121,16 @@ describe('smtpDiagnostics', () => {
     });
   });
 
+  // `reason` is on the redaction list as a clinical key, so that name would never reach an operator.
+  it.each([
+    ['a TLS refusal', { code: 'ESOCKET', originalCode: 'ERR_TLS_CERT_ALTNAME_INVALID' }, 'ERR_TLS_CERT_ALTNAME_INVALID'],
+    ['a time limit', { code: 'ETIMEDOUT', timeoutType: 'REPLY_TIMEOUT' }, 'REPLY_TIMEOUT'],
+  ])('%s keeps its reason through the production redaction', (_case, fields, expected) => {
+    const smtp = smtpDiagnostics(Object.assign(new Error('x'), fields));
+    const written = throughProductionLogger({ smtp });
+    expect(written['smtp']).toEqual({ type: 'Error', errorCode: fields.code, failureReason: expected });
+  });
+
   it('names the type of something that is not an Error', () => {
     expect(smtpDiagnostics('boom')).toEqual({ thrown: 'string' });
   });

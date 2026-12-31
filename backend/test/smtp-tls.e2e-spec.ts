@@ -148,7 +148,7 @@ describe('mail over verified TLS in staging and production (#496)', () => {
     const { attempts, output } = await attempt({ host, relays: BOTH, vars, ...(ca === undefined ? {} : { ca }) });
     for (const { name, sent, send, verify } of attempts) {
       expect({ name, sent, send, verify }).toMatchObject({
-        name, sent: false, send: { smtp: { reason }, domain: 'example.com' }, verify: { reason },
+        name, sent: false, send: { smtp: { failureReason: reason }, domain: 'example.com' }, verify: { failureReason: reason },
       });
     }
     expectNothingSent();
@@ -163,7 +163,7 @@ describe('mail over verified TLS in staging and production (#496)', () => {
     });
     for (const { name, sent, send, verify } of attempts) {
       const smtp = name.includes('465')
-        ? { reason: 'ERR_SSL_WRONG_VERSION_NUMBER' }
+        ? { failureReason: 'ERR_SSL_WRONG_VERSION_NUMBER' }
         : { errorCode: 'ETLS', responseCode: 502, command: 'STARTTLS' };
       expect({ name, sent, send, verify }).toMatchObject({ name, sent: false, send: { smtp }, verify: smtp });
     }
@@ -219,7 +219,7 @@ describe('time limits on a send (#491)', () => {
   it('gives up on a relay that accepts the connection and never greets', async () => {
     const { result, elapsed, logged } = await against({ silentAt: 'GREETING' });
     expect(result).toEqual(FAILED);
-    expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', reason: 'GREETING_TIMEOUT' });
+    expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', failureReason: 'GREETING_TIMEOUT' });
     expect(elapsed).toBeLessThan(5_000);
   });
 
@@ -227,7 +227,7 @@ describe('time limits on a send (#491)', () => {
     for (const drip of [{}, { dripMs: 50 }]) {
       const { result, elapsed, logged, sink } = await against({ silentAt: verb, ...drip });
       expect(result).toEqual(FAILED);
-      expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', reason: 'SEND_TIMEOUT' });
+      expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', failureReason: 'SEND_TIMEOUT' });
       expect(elapsed).toBeGreaterThanOrEqual(790);
       expect(elapsed).toBeLessThan(5_000);
       expect(JSON.stringify(logged)).not.toContain('khaled');
@@ -260,7 +260,7 @@ describe('time limits on a send (#491)', () => {
     Object.assign(options.tls, { ca: readFileSync(file('trusted-ca.pem'), 'utf8') });
 
     await expect(mailer.trySend({ to: TO, subject: 's', text: TEXT })).resolves.toEqual(FAILED);
-    expect(log.mock.calls[0]?.[0]).toMatchObject({ smtp: { errorCode: 'ETIMEDOUT', reason: 'SEND_TIMEOUT' } });
+    expect(log.mock.calls[0]?.[0]).toMatchObject({ smtp: { errorCode: 'ETIMEDOUT', failureReason: 'SEND_TIMEOUT' } });
     expect(relay.lines.some(({ line, encrypted }) => encrypted && line.startsWith('MAIL FROM'))).toBe(true);
     await vi.waitFor(() => expect(relay?.connections).toBe(0));
   });
@@ -269,7 +269,7 @@ describe('time limits on a send (#491)', () => {
     const { result, elapsed, logged, sink } = await against({ silentAt: '.' }, { beforeHandoverMs: 2_000, afterHandoverMs: 2_500 });
     expect(result).toEqual(FAILED);
     expect(sink.messages).toHaveLength(1);
-    expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', reason: 'REPLY_TIMEOUT' });
+    expect(logged?.smtp).toMatchObject({ errorCode: 'ETIMEDOUT', failureReason: 'REPLY_TIMEOUT' });
     expect(elapsed).toBeGreaterThanOrEqual(2_490);
   });
 
