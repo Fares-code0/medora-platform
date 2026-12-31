@@ -308,6 +308,7 @@ CREATE POLICY message_flags_care_thread ON public.message_flags AS RESTRICTIVE
 -- Accounts (`users_read`): "takes part in a conversation with me" counts a care
 -- thread only in its own hospital or patient record. As in 20261206164000 the one
 -- clause is changed in place, in the function the policy calls and in its twin.
+-- A scalar sub-select, looked up by key: an EXISTS here reads every thread of the caller.
 DO $identity$
 DECLARE
   f record;
@@ -328,11 +329,10 @@ BEGIN
     END IF;
     -- CREATE OR REPLACE keeps the owner and the grants.
     EXECUTE replace(def, shared, shared || format($clause$
-                    AND EXISTS (SELECT 1 FROM public.conversations c
-                                 WHERE c.id = mine.conversation_id
-                                   AND (NOT c.with_patient
-                                     OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
-                                     OR (%1$s = 'patient' AND c.patient_id = %3$s)))$clause$,
+                    AND (SELECT NOT c.with_patient
+                             OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
+                             OR (%1$s = 'patient' AND c.patient_id = %3$s)
+                           FROM public.conversations c WHERE c.id = theirs.conversation_id)$clause$,
       f.scope, f.hospital, f.patient));
   END LOOP;
 END

@@ -180,11 +180,10 @@ BEGIN
        'ctx_scope', 'ctx_hospital', 'ctx_patient')) AS v(fn, scope, hospital, patient)
   LOOP
     added := format($clause$
-                    AND EXISTS (SELECT 1 FROM public.conversations c
-                                 WHERE c.id = mine.conversation_id
-                                   AND (NOT c.with_patient
-                                     OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
-                                     OR (%1$s = 'patient' AND c.patient_id = %3$s)))$clause$,
+                    AND (SELECT NOT c.with_patient
+                             OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
+                             OR (%1$s = 'patient' AND c.patient_id = %3$s)
+                           FROM public.conversations c WHERE c.id = theirs.conversation_id)$clause$,
       f.scope, f.hospital, f.patient);
     def := pg_get_functiondef(f.fn);
     IF position(added IN def) = 0 THEN
