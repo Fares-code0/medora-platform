@@ -17,6 +17,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { isDatabaseInstant } from '../../../common/validation/database-instant';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 import { SYSTEM_ACTOR_ROLE, type AuditQuery } from '../dto/audit.schema';
@@ -419,7 +420,7 @@ export function parseCursor(cursor: string | undefined): { occurredAt: Date; id:
   const separator = cursor.lastIndexOf('|');
   if (separator === -1) return null;
 
-  const at = Date.parse(cursor.slice(0, separator));
+  const at = new Date(cursor.slice(0, separator));
   const id = cursor.slice(separator + 1);
 
   // A malformed cursor is treated as no cursor rather than as an error:
@@ -427,7 +428,7 @@ export function parseCursor(cursor: string | undefined): { occurredAt: Date; id:
   // and the first page is a safe answer where a 422 would break paging.
   // Both halves are checked: an id that is not a uuid would otherwise
   // reach the keyset comparison on a uuid column and answer 500.
-  return Number.isNaN(at) || !UUID.test(id) ? null : { occurredAt: new Date(at), id };
+  return isDatabaseInstant(at) && UUID.test(id) ? { occurredAt: at, id } : null;
 }
 
 /** The cursor for the last row of a page. */
