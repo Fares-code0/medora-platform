@@ -41,6 +41,7 @@ import {
 } from '../../../common/http/optional-paging';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
+import { isCheckViolation } from '../../../shared/database';
 import {
   assertScanClean,
   DOWNLOAD_TTL_SECONDS,
@@ -377,19 +378,28 @@ export class PatientTabsService {
   ): Promise<VitalSignView> {
     const chart = await this.requireReachable(user, publicId);
 
-    const created = await this.tabs.createVitals({
-      scope: chart,
-      actorId: user.id,
-      recordedAt: input.recordedAt === undefined ? undefined : new Date(input.recordedAt),
-      systolic: input.systolic,
-      diastolic: input.diastolic,
-      heartRate: input.heartRate,
-      temperatureC: input.temperatureC,
-      respiratoryRate: input.respiratoryRate,
-      oxygenSaturation: input.oxygenSaturation,
-      weightKg: input.weightKg,
-      heightCm: input.heightCm,
-    });
+    const created = await this.tabs
+      .createVitals({
+        scope: chart,
+        actorId: user.id,
+        recordedAt: input.recordedAt === undefined ? undefined : new Date(input.recordedAt),
+        systolic: input.systolic,
+        diastolic: input.diastolic,
+        heartRate: input.heartRate,
+        temperatureC: input.temperatureC,
+        respiratoryRate: input.respiratoryRate,
+        oxygenSaturation: input.oxygenSaturation,
+        weightKg: input.weightKg,
+        heightCm: input.heightCm,
+      })
+      .catch((error: unknown) => {
+        // The table's lower limit is above the contract's until a clinical
+        // review settles it (prisma/pending/README.md).
+        if (isCheckViolation(error, 'patient_vital_signs_temperature_range')) {
+          throw AppException.validation({ temperatureC: ['This temperature is outside the range that can be stored'] });
+        }
+        throw error;
+      });
 
     // No values in the metadata: a blood pressure is clinical content,
     // and `AuditMetadata` forbids it. That a reading was taken, by whom

@@ -194,6 +194,14 @@ export function isUnknownTimezoneRefusal(error: unknown): boolean {
   return messageIncludes(error, 'Invalid IANA timezone');
 }
 
+/**
+ * The database refused a row by the named CHECK constraint. Matched on the
+ * constraint's name, because every CHECK shares SQLSTATE 23514.
+ */
+export function isCheckViolation(error: unknown, constraint: string): boolean {
+  return messageIncludes(error, constraint) && messageIncludes(error, 'check constraint');
+}
+
 /** Whether a message anywhere in the error's cause chain holds `text`. */
 function messageIncludes(error: unknown, text: string): boolean {
   const seen = new Set<unknown>();

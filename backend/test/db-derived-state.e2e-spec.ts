@@ -3,7 +3,7 @@
  * 20261231080300):
  *  - `lab_orders.has_critical_result` is right after two results of one order
  *    are written at the same time;
- *  - `patient_vital_signs.temperature_c` accepts what the API accepts;
+ *  - `patient_vital_signs.temperature_c` keeps its limits until a clinical review changes them;
  *  - erasing the account that last edited a platform-settings slice does not
  *    move the slice's revision (#389).
  *
@@ -144,33 +144,14 @@ describe('patient_vital_signs.temperature_c range', () => {
       ),
     );
 
+  // The change to 25 waits for clinical validation: prisma/pending/README.md.
   it.each([
-    [24.9, '23514'],
-    [25, 'ok'],
-    [29.9, 'ok'],
+    [29.9, '23514'],
+    [30, 'ok'],
     [45, 'ok'],
     [45.1, '23514'],
   ])('%s °C → %s', async (temperature, expected) => {
     expect(await insert(temperature)).toBe(expected);
-  });
-
-  it('is validated, and its rollback refuses while a reading below 30 exists', async () => {
-    const constraint = await db.query(
-      `SELECT convalidated FROM pg_constraint WHERE conname = 'patient_vital_signs_temperature_range'`,
-    );
-    expect(constraint.rows).toEqual([{ convalidated: true }]);
-
-    const script = rollback('20261231080100_vital_signs_temperature_floor');
-    await expect(db.query(script)).rejects.toThrow(/readings below 30/);
-    await db.query('ROLLBACK');
-
-    await db.query('DELETE FROM patient_vital_signs WHERE temperature_c < 30');
-    await db.query(script);
-    expect(await insert(29.9)).toBe('23514');
-
-    await db.query(migration('20261231080100_vital_signs_temperature_floor'));
-    await db.query(migration('20261231080200_vital_signs_temperature_floor_validate'));
-    expect(await insert(29.9)).toBe('ok');
   });
 });
 

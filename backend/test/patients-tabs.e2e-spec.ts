@@ -762,7 +762,7 @@ describe('vitals (§4.6)', () => {
     expect(dataOf<VitalsView>(fits).bmi).toBe(999.8);
   });
 
-  it('records a severe hypothermia reading of 28 °C', async () => {
+  it('answers 422, not 500, for a temperature the table does not store yet (prisma/pending)', async () => {
     const token = await seedDoctor('coldvitals');
     const patientId = await createPatient(token);
 
@@ -771,6 +771,12 @@ describe('vitals (§4.6)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ ...reading, temperatureC: 28 });
 
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['temperatureC']).toHaveLength(1);
+
+    const list = await request(harness.server)
+      .get(`${PATIENTS}/${patientId}/vitals`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<{ items: unknown[] }>(list).items).toEqual([]);
   });
 });

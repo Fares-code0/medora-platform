@@ -4,12 +4,13 @@
 -- rehearsal: disposable PostgreSQL 19 and 16: fresh install, rollback, boundary values (test/db-derived-state.e2e-spec.ts)
 --
 -- The API and the web form accept a body temperature from 25 degrees C, the
--- table from 30. A reading between the two passed validation and was then
--- refused by the database, so a severe hypothermia reading could not be
--- recorded. The table now accepts what the contract accepts; the upper bound
--- (45) already agreed.
+-- table from 30, so a reading between the two passes validation and is then
+-- refused by the database. This change would make the table accept what the
+-- contract accepts; the upper bound (45) already agrees.
 --
--- Rollback: prisma/rollbacks/20261231080100_vital_signs_temperature_floor.down.sql
+-- NOT INSTALLED: it waits for clinical validation. See README.md here.
+--
+-- Rollback: prisma/pending/20261231080100_vital_signs_temperature_floor.down.sql
 -- (refuses while a reading below 30 exists).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
