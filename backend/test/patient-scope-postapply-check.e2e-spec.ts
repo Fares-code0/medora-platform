@@ -191,6 +191,68 @@ describe('patient-scope post-apply check', { timeout: 120_000 }, () => {
              FROM public.lab_orders o JOIN public.lab_test_catalogue t ON t.id = o.test_id`,
         /check 6 failed \(#236\): patient_lab_order_status is not limited to the signed patient/,
       ],
+      [
+        'the lab isolation migration is rolled back',
+        readFileSync(join(BACKEND, 'prisma/rollbacks/20261231090000_lab_order_isolation.down.sql'), 'utf8')
+          .replace(/^(BEGIN|COMMIT);$/gm, ''),
+        /check 6 failed \(#236\): patient_lab_order_status has a second way in/,
+      ],
+      [
+        'the view and the table have different owners',
+        `ALTER VIEW public.patient_lab_order_status OWNER TO ${ROLE}`,
+        /check 6 failed \(#236\): patient_lab_order_status and lab_orders must have one owner/,
+      ],
+      [
+        'lab_orders is forced under Row-Level Security',
+        'ALTER TABLE public.lab_orders FORCE ROW LEVEL SECURITY',
+        /check 6 failed \(#236\): patient_lab_order_status and lab_orders must have one owner/,
+      ],
+      [
+        'the runtime role is a member of the owner',
+        `DO $$ BEGIN EXECUTE format('GRANT %I TO ${ROLE}', current_user); END $$`,
+        /check 6 failed \(#236\): \w+ is a member of the owner of lab_orders/,
+      ],
+      [
+        'the runtime role holds more than SELECT on the view',
+        `GRANT UPDATE ON public.patient_lab_order_status TO ${ROLE}`,
+        /check 6 failed \(#236\): patient_lab_order_status is granted more than SELECT to named roles: \w+ UPDATE/,
+      ],
+      [
+        'PUBLIC may read the view',
+        'GRANT SELECT ON public.patient_lab_order_status TO PUBLIC',
+        /check 6 failed \(#236\): patient_lab_order_status is granted more than SELECT to named roles: PUBLIC SELECT/,
+      ],
+      [
+        'the runtime role cannot read the view',
+        `REVOKE SELECT ON public.patient_lab_order_status FROM ${ROLE}`,
+        /check 6 failed \(#236\): \w+ cannot read patient_lab_order_status/,
+      ],
+      [
+        'another view reads a lab table',
+        'CREATE VIEW public.lab_probe AS SELECT id FROM public.lab_results',
+        /check 6 failed \(#236\): another view reads lab data: lab_probe/,
+      ],
+      [
+        'an executable SECURITY DEFINER function reads a lab table',
+        `CREATE FUNCTION public.lab_probe() RETURNS bigint LANGUAGE sql SECURITY DEFINER
+           AS 'SELECT count(*) FROM public.lab_orders'`,
+        /check 6 failed \(#236\): \w+ may execute a SECURITY DEFINER function that reads lab data: lab_probe\(\)/,
+      ],
+      [
+        'the staff-category policy of lab_orders is gone',
+        'DROP POLICY lab_orders_staff_category ON public.lab_orders',
+        /check 6 failed \(#236\): lab_orders_staff_category or files_lab_attachment_category is missing/,
+      ],
+      [
+        'the staff-category policy of the attachment files is gone',
+        'DROP POLICY files_lab_attachment_category ON public.files',
+        /check 6 failed \(#236\): lab_orders_staff_category or files_lab_attachment_category is missing/,
+      ],
+      [
+        'PUBLIC may execute the staff-category function',
+        'GRANT EXECUTE ON FUNCTION app_rls.lab_actor_ctx(text, uuid) TO PUBLIC',
+        /check 6 failed \(#236\): EXECUTE on app_rls\.lab_actor_ctx/,
+      ],
     ] as const)('fails when %s (#236)', async (_name, sql, message) => {
       await expectFailure(sql, message);
     });

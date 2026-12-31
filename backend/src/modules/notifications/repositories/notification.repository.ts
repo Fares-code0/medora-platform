@@ -130,7 +130,7 @@ export class NotificationRepository {
       this.prisma.db.notification.count({ where }),
     ]);
 
-    return { rows: await this.withOwnLabOrders(rows), totalItems };
+    return { rows: await this.withOwnLabOrders(recipientId, rows), totalItems };
   }
 
   /**
@@ -139,13 +139,14 @@ export class NotificationRepository {
    * any other recipient the view is empty and the row stays `null`.
    */
   private async withOwnLabOrders(
+    recipientId: string,
     rows: readonly (FeedRow & { readonly labOrderId: string | null })[],
   ): Promise<readonly FeedRow[]> {
     const hidden = rows.flatMap((row) =>
       row.labOrderId !== null && row.labOrder === null ? [row.labOrderId] : [],
     );
     if (hidden.length === 0) return rows;
-    const visible = await patientLabOrderPublicIds(this.prisma, [...new Set(hidden)]);
+    const visible = await patientLabOrderPublicIds(this.prisma, recipientId, [...new Set(hidden)]);
     return rows.map((row) => {
       const publicId = row.labOrderId === null ? undefined : visible.get(row.labOrderId);
       return row.labOrder !== null || publicId === undefined

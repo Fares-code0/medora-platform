@@ -49,6 +49,16 @@ BEGIN
   END IF;
 END
 $ledger$;
+-- "All tables" includes views. The patient's view of their lab orders (#236,
+-- migrations 20261231030200 and 20261231090000) is read only.
+DO $views$
+BEGIN
+  IF to_regclass('public.patient_lab_order_status') IS NOT NULL THEN
+    REVOKE ALL ON public.patient_lab_order_status FROM __RUNTIME_ROLE__;
+    GRANT SELECT ON public.patient_lab_order_status TO __RUNTIME_ROLE__;
+  END IF;
+END
+$views$;
 -- The grant above reaches every audit_events partition too, and a partition
 -- is checked on its own when a query names it directly. Strip every
 -- partition back to owner-only, with Row-Level Security and no policy
@@ -110,7 +120,8 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app_rls TO __RUNTIME_ROLE__;
 
 -- Tables, sequences and functions created by later migrations (as the owner)
 -- are granted automatically. Note: the append-only rule above must be
--- repeated for any new append-only table.
+-- repeated for any new append-only table, and a new view, which these defaults
+-- cover too, must be cut back to SELECT by its migration and above.
 ALTER DEFAULT PRIVILEGES FOR ROLE __OWNER_ROLE__ IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO __RUNTIME_ROLE__;
 ALTER DEFAULT PRIVILEGES FOR ROLE __OWNER_ROLE__ IN SCHEMA public

@@ -2,13 +2,20 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import type { Pool, PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
-import { PrismaClient } from '../../generated/prisma/client';
+import { type Prisma, PrismaClient } from '../../generated/prisma/client';
 import { ConfigService, databaseConnectionTls } from '../../config';
 
 import { commitTrackingFactory } from './commit-tracking';
 import { ContextReadPool } from './context-read-pool';
 import { tenantAwareFactory } from './tenant-context.adapter';
-import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
+import {
+  type ContextSigner,
+  createContextSigner,
+  runWithTenantContext,
+  TENANT_SETTINGS_SQL,
+  type TenantContext,
+  tenantSettings,
+} from './tenant-context';
 import {
   bypassReasons,
   ROLE_FACTS_SQL,
@@ -154,6 +161,29 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.signer = signer;
     this.pool = pool;
     this.db = withSoftDelete(this);
+  }
+
+  /**
+   * `work` on a connection that carries a tenant context, for a read the
+   * database refuses without one whatever the role (`patient_lab_order_status`,
+   * #236).
+   *
+   * With DATABASE_TENANT_CONTEXT on, the request's own context is on every
+   * statement: `context` is not called, so a caller can never choose a scope
+   * here. With it off (development and the owner-run tests; production and
+   * staging refuse to start) nothing else would set one, so `context` supplies
+   * it, signed, for this transaction only.
+   */
+  async withContextOr<T>(
+    context: (db: Prisma.TransactionClient) => Promise<TenantContext | undefined>,
+    work: (db: Pick<Prisma.TransactionClient, '$queryRaw'>) => Promise<T>,
+  ): Promise<T> {
+    if (this.config.env.DATABASE_TENANT_CONTEXT) return work(this);
+    return this.$transaction(async (tx) => {
+      const own = await context(tx);
+      if (own !== undefined) await tx.$queryRawUnsafe(TENANT_SETTINGS_SQL, ...tenantSettings(own, this.signer));
+      return work(tx);
+    });
   }
 
   /** Pool occupancy: `totalCount`, `idleCount`, `waitingCount` of the `pg` pool. */

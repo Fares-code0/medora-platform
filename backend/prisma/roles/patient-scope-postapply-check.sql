@@ -48,6 +48,12 @@
 --    patient arm, a RESTRICTIVE deny policy, and the patient reads the view
 --    patient_lab_order_status (security barrier, the approved columns only);
 --    before it, a patient arm that requires hospital_id IS NOT NULL.
+--    With 20261231090000: the view's rule holds for every role; its owner owns
+--    lab_orders, which is not under FORCE; the runtime role is no member of that
+--    owner and may only SELECT the view, PUBLIC nothing; no other view reads
+--    lab data, and no SECURITY DEFINER function the runtime role may execute
+--    names a lab table except the three that answer yes or no about one file;
+--    the staff-category policies of lab_orders and files are in place.
 -- 7. appointments, patients and conversations keep their patient read arm;
 --    app_rls.clinical_visible keeps its patient branch.
 -- 8. patient_emergency_contacts: readable through the caller's own `patients`
@@ -310,11 +316,59 @@ BEGIN
          !~ 'context_ok\(\)[\s\S]*scope\(\)[\s\S]*''patient''[\s\S]*patient_id = \( SELECT app_rls\.current_patient_id\(\)' THEN
       RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is not limited to the signed patient''s own rows';
     END IF;
+    IF pg_get_viewdef('public.patient_lab_order_status'::regclass) ~* 'row_security_active|\mor\M' THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status has a second way in: its rule must hold for every role (20261231090000)';
+    END IF;
     IF (SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute
          WHERE attrelid = 'public.patient_lab_order_status'::regclass AND attnum > 0 AND NOT attisdropped)
        IS DISTINCT FROM ARRAY['id', 'public_id', 'patient_id', 'hospital_id', 'status', 'requested_at',
                               'collected_at', 'completed_at', 'test_name', 'test_category', 'specimen_type'] THEN
       RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status has other columns than the approved ones';
+    END IF;
+    IF (SELECT v.relowner <> o.relowner OR NOT o.relrowsecurity OR o.relforcerowsecurity FROM pg_class v, pg_class o
+         WHERE v.oid = 'public.patient_lab_order_status'::regclass AND o.oid = 'public.lab_orders'::regclass) THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status and lab_orders must have one owner, with Row-Level Security on lab_orders enabled and not forced';
+    END IF;
+    IF pg_has_role('__RUNTIME_ROLE__', (SELECT relowner FROM pg_class WHERE oid = 'public.lab_orders'::regclass), 'MEMBER') THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): __RUNTIME_ROLE__ is a member of the owner of lab_orders';
+    END IF;
+    SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ' ' || a.privilege_type, ', ')
+      INTO bad FROM pg_class c, LATERAL aclexplode(c.relacl) a
+     WHERE c.oid = 'public.patient_lab_order_status'::regclass AND a.grantee <> c.relowner
+       AND (a.grantee = 0 OR a.privilege_type <> 'SELECT');
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is granted more than SELECT to named roles: %', bad;
+    END IF;
+    IF NOT has_table_privilege('__RUNTIME_ROLE__', 'public.patient_lab_order_status', 'SELECT') THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): __RUNTIME_ROLE__ cannot read patient_lab_order_status';
+    END IF;
+    SELECT string_agg(DISTINCT r.ev_class::regclass::text, ', ') INTO bad
+      FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid
+     WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass AND r.ev_class <> d.refobjid
+       AND d.refobjid IN ('public.lab_orders'::regclass, 'public.lab_results'::regclass, 'public.lab_specimens'::regclass,
+                          'public.lab_attachments'::regclass, 'public.lab_timeline_events'::regclass,
+                          'public.patient_lab_order_status'::regclass)
+       AND r.ev_class <> 'public.patient_lab_order_status'::regclass;
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): another view reads lab data: %', bad;
+    END IF;
+    SELECT string_agg(p.oid::regprocedure::text, ', ') INTO bad FROM pg_proc p
+     WHERE p.prosecdef AND p.prokind = 'f' AND has_function_privilege('__RUNTIME_ROLE__', p.oid, 'EXECUTE')
+       AND pg_get_functiondef(p.oid) ~ '\m(lab_orders|lab_results|lab_specimens|lab_attachments|lab_timeline_events|patient_lab_order_status)\M'
+       AND p.oid::regprocedure::text NOT IN ('app_rls.file_denied_to_patient(uuid,text)',
+             'app_rls.file_denied_to_patient_ctx(text,uuid,uuid,text)', 'app_rls.file_of_current_patient(uuid)');
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): __RUNTIME_ROLE__ may execute a SECURITY DEFINER function that reads lab data: %', bad;
+    END IF;
+    IF (SELECT count(*) FROM pg_policies
+         WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE' AND cmd = 'ALL'
+           AND (tablename, policyname) IN (('lab_orders', 'lab_orders_staff_category'), ('files', 'files_lab_attachment_category'))
+           AND qual ~ 'lab_actor_ctx\(' AND coalesce(with_check, qual) ~ 'lab_actor_ctx\(') <> 2 THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): lab_orders_staff_category or files_lab_attachment_category is missing or changed';
+    END IF;
+    IF NOT has_function_privilege('__RUNTIME_ROLE__', 'app_rls.lab_actor_ctx(text,uuid)', 'EXECUTE')
+       OR has_function_privilege('public', 'app_rls.lab_actor_ctx(text,uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): EXECUTE on app_rls.lab_actor_ctx must be held by __RUNTIME_ROLE__ and not by PUBLIC';
     END IF;
   END IF;
 

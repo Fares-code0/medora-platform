@@ -443,6 +443,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.is_iana_timezone(text)',
   'app_rls.is_notification_recipient(uuid)',
   'app_rls.is_notification_recipient_ctx(uuid,uuid)',
+  'app_rls.lab_actor_ctx(text,uuid)', // policies: may this account's staff category handle lab orders (#236)
   'app_rls.lock_patient_link_code(text)',
   'app_rls.message_conversation_participant(uuid)',
   'app_rls.non_clinical_actor_ctx(text,uuid)',

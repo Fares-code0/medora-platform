@@ -879,10 +879,11 @@ const ROLLBACK_SQL = readFileSync(
   'utf8',
 );
 
-const VIEW_ROLLBACK_SQL = readFileSync(
-  join(__dirname, '../prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql'),
-  'utf8',
-);
+/** The later migrations on `lab_orders` (#236), newest first. */
+const LATER_ROLLBACK_SQL = [
+  '20261231090000_lab_order_isolation',
+  '20261231030200_patient_lab_order_status_view',
+].map((name) => readFileSync(join(__dirname, '../prisma/rollbacks', `${name}.down.sql`), 'utf8'));
 
 /** The same file inside one rolled-back owner transaction: its own BEGIN/COMMIT removed. */
 const withoutTransaction = (sql: string): string =>
@@ -1193,7 +1194,7 @@ describe('rollback and re-apply', () => {
     await owner.query('BEGIN');
     try {
       // Migrations roll back newest first: #236 replaced the lab_orders policy this one wrote.
-      await owner.query(withoutTransaction(VIEW_ROLLBACK_SQL));
+      for (const later of LATER_ROLLBACK_SQL) await owner.query(withoutTransaction(later));
       const applied = await snapshot();
       await owner.query(withoutTransaction(ROLLBACK_SQL));
       const rolledBack = await snapshot();
