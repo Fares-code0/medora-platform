@@ -46,6 +46,9 @@ Run it every five minutes as the owner, with `pg_monitor` granted to that role. 
 | `audit_default_partition` | It holds a row | A partition was missing when it was written. Such a month cannot be created until the rows are moved | Database lead |
 | `migration` | One started over 15 minutes ago and did not finish | The schema can be half changed | [Runbook 4](DATABASE_INCIDENTS.md#4-failed-or-half-applied-migration-during-a-deploy) |
 
+`WARN` lines do not change the exit status, but somebody must look: `sessions` (the role lacks `pg_monitor`) and `wal_archive` (the archive is on
+and has never stored a file: normal only on a new or idle server; run `SELECT pg_switch_wal()` as a superuser and check again).
+
 `INFO` lines (size, deadlocks, cache hits, replicas, oldest transaction) have no limit. Keep them, and compare over time.
 Disk space, processor and memory cannot be read with SQL: they come from the host or the provider.
 

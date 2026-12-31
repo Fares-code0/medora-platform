@@ -12,7 +12,11 @@ import { resolve } from 'node:path';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
+import {
+  closeThenDrop,
+  createIsolatedDatabase,
+  type IsolatedDatabase,
+} from './support/isolated-database';
 
 const SCRIPT = readFileSync(resolve(__dirname, '../prisma/ops/health-check.sql'), 'utf8');
 
@@ -20,17 +24,39 @@ let database: IsolatedDatabase;
 let db: Client;
 
 function health(...limits: string[]): Promise<{ code: number; output: string }> {
+  return run(SCRIPT, limits);
+}
+
+function run(script: string, limits: string[]): Promise<{ code: number; output: string }> {
   const url = new URL(database.url);
   return new Promise((done) => {
     const child = execFile(
       'psql',
-      ['-X', '-h', url.hostname, '-p', url.port || '5432', '-U', decodeURIComponent(url.username), '-d', database.name,
-        '-v', 'ON_ERROR_STOP=1', ...limits.flatMap((limit) => ['-v', limit])],
-      { timeout: 60_000, env: { PATH: process.env['PATH'], PGPASSWORD: decodeURIComponent(url.password) } },
+      [
+        '-X',
+        '-h',
+        url.hostname,
+        '-p',
+        url.port || '5432',
+        '-U',
+        decodeURIComponent(url.username),
+        '-d',
+        database.name,
+        '-v',
+        'ON_ERROR_STOP=1',
+        ...limits.flatMap((limit) => ['-v', limit]),
+      ],
+      {
+        timeout: 60_000,
+        env: { PATH: process.env['PATH'], PGPASSWORD: decodeURIComponent(url.password) },
+      },
       (error, stdout, stderr) =>
-        done({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, output: `${stdout}\n${stderr}` }),
+        done({
+          code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1,
+          output: `${stdout}\n${stderr}`,
+        }),
     );
-    child.stdin?.end(SCRIPT);
+    child.stdin?.end(script);
   });
 }
 
@@ -57,9 +83,29 @@ describe('health-check.sql', { timeout: 60_000 }, () => {
   it('a healthy database: no alert, exit 0', async () => {
     // Other spec files use the same server, so only what belongs to this database is asserted by name.
     const { output } = await health('connections_percent=100');
-    for (const check of ['connections', 'xid_age', 'audit_partition', 'audit_default_partition', 'migration'])
+    for (const check of [
+      'connections',
+      'xid_age',
+      'audit_partition',
+      'audit_default_partition',
+      'migration',
+    ])
       expect(output, check).toContain(`OK    ${check}:`);
     expect(output).not.toMatch(/WARN {2}sessions/);
+  });
+
+  it('warns while the WAL archive is on but has never archived a file, and that is no alert', async () => {
+    // Turning the archive on needs a restart of the server, so only the setting is replaced here.
+    const { rows } = await db.query(
+      'SELECT archived_count::int AS archived, failed_count::int AS failed FROM pg_stat_archiver',
+    );
+    expect(rows).toEqual([{ archived: 0, failed: 0 }]);
+    const setting = "current_setting('archive_mode')";
+    expect(SCRIPT.split(setting)).toHaveLength(2);
+    const { output } = await run(SCRIPT.replace(setting, "'on'"), ['connections_percent=100']);
+    expect(output).toMatch(/WARN {2}wal_archive: on, but no file was ever archived/);
+    expect(output).not.toContain('OK    wal_archive');
+    expect(output).not.toContain('ALERT wal_archive');
   });
 
   it('names the session that is idle in a transaction, and not what it ran', async () => {
@@ -87,7 +133,9 @@ describe('health-check.sql', { timeout: 60_000 }, () => {
       await pause(1_200);
       const { code, output } = await health('lock_seconds=1', 'connections_percent=100');
       expect(code, output).toBe(3);
-      expect(output).toMatch(new RegExp(`ALERT lock_wait: .*${String(waiter.pid)} waits for ${String(holder.pid)}`));
+      expect(output).toMatch(
+        new RegExp(`ALERT lock_wait: .*${String(waiter.pid)} waits for ${String(holder.pid)}`),
+      );
       await holder.client.query('ROLLBACK');
       await blocked;
     } finally {
@@ -117,7 +165,9 @@ describe('health-check.sql', { timeout: 60_000 }, () => {
       await started('1 minute');
       expect((await health('connections_percent=100')).output).toContain('OK    migration:');
       await started('1 hour');
-      expect((await health('connections_percent=100')).output).toContain('ALERT migration: started over 15 minutes ago and not finished: synthetic_1_hour');
+      expect((await health('connections_percent=100')).output).toContain(
+        'ALERT migration: started over 15 minutes ago and not finished: synthetic_1_hour',
+      );
     } finally {
       await db.query("DELETE FROM _prisma_migrations WHERE migration_name LIKE 'synthetic_%'");
     }

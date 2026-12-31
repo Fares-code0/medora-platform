@@ -103,8 +103,10 @@ BEGIN
     SELECT archived_count, failed_count, last_archived_time, last_failed_time INTO r FROM pg_catalog.pg_stat_archiver;
     IF r.last_failed_time > coalesce(r.last_archived_time, '-infinity') THEN
       v_alert := v_alert || format('wal_archive: failing since %s, %s failure(s)', coalesce(r.last_archived_time::text, 'the start'), r.failed_count);
+    ELSIF r.last_archived_time IS NULL THEN
+      RAISE NOTICE 'WARN  wal_archive: on, but no file was ever archived, so point-in-time recovery is not proven (SELECT pg_switch_wal(), then look again)';
     ELSE
-      RAISE NOTICE 'OK    wal_archive: last archived %', coalesce(r.last_archived_time::text, 'never');
+      RAISE NOTICE 'OK    wal_archive: last archived %', r.last_archived_time;
     END IF;
   END IF;
   FOR r IN SELECT pid, state, extract(epoch FROM replay_lag)::bigint AS lag FROM pg_catalog.pg_stat_replication LOOP
