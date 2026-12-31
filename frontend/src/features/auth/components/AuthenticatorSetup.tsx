@@ -58,8 +58,6 @@ export function AuthenticatorSetup({
 
   return (
     <AuthCard title={t('invitation.mfaTitle')} subtitle={t('invitation.mfaSubtitle')} focusTitle>
-      <AuthFormError message={formError} />
-
       <div className="flex flex-col gap-4">
         <div className="rounded-surface border border-border bg-surface-sunken p-4">
           <p className="text-caption font-semibold text-text-primary">
@@ -102,6 +100,8 @@ export function AuthenticatorSetup({
         </div>
 
         <div>
+          {/* Next to the cells: on a phone the top of this card is out of sight. */}
+          <AuthFormError message={formError} />
           <p className="mb-2 text-body-sm text-text-secondary">{t('invitation.codeLabel')}</p>
           <OtpInput
             // Sending disables the cells, which drops the focus. A failure

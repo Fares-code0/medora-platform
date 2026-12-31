@@ -71,7 +71,7 @@ describe('IdleWarning', () => {
   it('says that the session is about to lock, and how to keep it', async () => {
     render(<Screen />);
     expect(screen.getByRole('alert')).toHaveTextContent(
-      /This session is about to lock.*Select “Keep working” or press a key to continue/,
+      /This session is about to lock.*Select “Keep working” to continue/,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Keep working' }));
     expect(auth.keepWorking).toHaveBeenCalled();
@@ -118,6 +118,35 @@ describe('IdleWarning', () => {
       expect(screen.getByRole('alert').closest('dialog')).toBeNull();
     });
 
+    it('leaves a dialog that the browser closed itself', () => {
+      render(<Screen modal />);
+      const element = dialog('Raise alert') as HTMLDialogElement;
+      act(() => {
+        element.open = false;
+        element.dispatchEvent(new Event('close'));
+      });
+      expect(screen.getByRole('alert').closest('dialog')).toBeNull();
+    });
+
+    it('stays in a dialog that was opened again before the event came', () => {
+      render(<Screen modal />);
+      act(() => {
+        dialog('Raise alert').dispatchEvent(new Event('close'));
+      });
+      expect(within(dialog('Raise alert')).getByRole('alert')).toBeInTheDocument();
+    });
+
+    // A screen reader focuses a button before it presses it.
+    it('gives the focus back to the field after a press by a screen reader', () => {
+      render(<Screen modal />);
+      const field = screen.getByRole('textbox', { name: 'Alert' });
+      const button = screen.getByRole('button', { name: 'Keep working' });
+      act(() => field.focus());
+      act(() => button.focus());
+      fireEvent.click(button);
+      expect(field).toHaveFocus();
+    });
+
     it('does not close the dialog or lose what was typed', async () => {
       render(<Screen modal />);
       const field = screen.getByRole('textbox', { name: 'Alert' });
@@ -141,6 +170,17 @@ describe('IdleWarning', () => {
       window.dispatchEvent(new Event('pointerup'));
     });
     expect(screen.getByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it.each(['contextmenu', 'blur'])('ends a press whose release is lost: %s', async (name) => {
+    const { rerender } = render(<Screen />);
+    pointerDown(0);
+    auth.lockingSoon = false;
+    rerender(<Screen />);
+    act(() => {
+      window.dispatchEvent(new Event(name));
+    });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 

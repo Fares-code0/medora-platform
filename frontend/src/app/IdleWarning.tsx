@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { createPortal } from 'react-dom';
 
@@ -9,6 +9,9 @@ import { useT } from '@/i18n';
 
 /** A tap's click can follow the lifted finger a little later. */
 const CLICK_FOLLOWS_MS = 300;
+
+/** What ends a press. A menu or another window can keep the release for itself. */
+const RELEASES = ['pointerup', 'pointercancel', 'contextmenu', 'blur'] as const;
 
 /**
  * Says that an unused session is about to lock (#405). `AuthProvider` counts any
@@ -24,6 +27,8 @@ export function IdleWarning() {
   // The press itself is activity. Gone at once, this would leave the click to
   // whatever lies beneath: a dialog's scrim, which closes it, or a link.
   const [pressed, setPressed] = useState(false);
+  // Where the focus was, for a screen reader that focuses the button to press it.
+  const cameFrom = useRef<EventTarget | null>(null);
 
   useEffect(() => {
     if (!pressed) return;
@@ -31,14 +36,18 @@ export function IdleWarning() {
     const release = () => {
       timer = window.setTimeout(() => setPressed(false), CLICK_FOLLOWS_MS);
     };
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
+    RELEASES.forEach((name) => window.addEventListener(name, release));
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('pointerup', release);
-      window.removeEventListener('pointercancel', release);
+      RELEASES.forEach((name) => window.removeEventListener(name, release));
     };
   }, [pressed]);
+
+  function keep() {
+    keepWorking();
+    if (cameFrom.current instanceof HTMLElement) cameFrom.current.focus();
+    cameFrom.current = null;
+  }
 
   if (!lockingSoon && !pressed) return null;
 
@@ -55,7 +64,14 @@ export function IdleWarning() {
         variant="warning"
         title={t('lock.soon.title')}
         actions={
-          <Button type="button" size="sm" onClick={keepWorking}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={keep}
+            onFocus={(event) => {
+              cameFrom.current = event.relatedTarget;
+            }}
+          >
             {t('lock.soon.keep')}
           </Button>
         }

@@ -117,8 +117,17 @@ export function useModalDialog(open: boolean, onCancel: () => void) {
       event.preventDefault();
       onCancelRef.current();
     };
+    // A browser may close a dialog itself, on a second Escape. The event comes
+    // late, so a dialog that was opened again by then stays in the list.
+    const closed = () => {
+      if (!dialog.open) dialogClosed(dialog);
+    };
     dialog.addEventListener('cancel', handle);
-    return () => dialog.removeEventListener('cancel', handle);
+    dialog.addEventListener('close', closed);
+    return () => {
+      dialog.removeEventListener('cancel', handle);
+      dialog.removeEventListener('close', closed);
+    };
   }, []);
 
   return { dialogRef, closing, onExitComplete };
