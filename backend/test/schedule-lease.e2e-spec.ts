@@ -55,6 +55,8 @@ interface Replica {
   holdNext: boolean;
   release: () => void;
   started: number;
+  /** The signal the last run was given; aborted when the run was ended. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -95,8 +97,9 @@ function replica(
     schedule: { kind: 'every', ms: options.everyMs ?? 60_000 },
     retry: { attempts: 1, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 },
     timeoutMs: 60_000,
-    handler: async () => {
+    handler: async ({ signal }) => {
       state.started += 1;
+      state.signal = signal;
       state.executed.push(currentSlot);
       if (state.holdNext) {
         state.holdNext = false;
@@ -182,6 +185,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await a.prisma.jobScheduleLease.deleteMany({ where: { jobName: { startsWith: PREFIX } } });
+  await a.prisma.jobDeadLetter.deleteMany({ where: { job: { startsWith: PREFIX } } });
   await b.close();
   await a.close();
 });
@@ -319,9 +323,11 @@ describe('a crash, a long run, and a rolling deploy', () => {
 
   it('a run that outlasts its interval and its TTL keeps its lease, so the next slot is skipped, not overlapped', async () => {
     const name = uniqueJob('long');
-    const ttlMs = 300;
-    const slow = replica(a, name, { owner: 'SLOW', ttlMs, renewEveryMs: 75 });
-    const other = replica(b, name, { owner: 'OTHER', ttlMs, renewEveryMs: 75 });
+    // Long enough that a busy machine does not miss a whole TTL of renewals,
+    // which would now end the run.
+    const ttlMs = 1_500;
+    const slow = replica(a, name, { owner: 'SLOW', ttlMs, renewEveryMs: 200 });
+    const other = replica(b, name, { owner: 'OTHER', ttlMs, renewEveryMs: 200 });
 
     slow.holdNext = true;
     await slow.queue.fireScheduled(name, slotAt(1));
@@ -354,6 +360,61 @@ describe('a crash, a long run, and a rolling deploy', () => {
       [slotAt(1).getTime(), 1],
       [slotAt(3).getTime(), 1],
     ]);
+  });
+
+  it('a run that cannot renew for a whole TTL ends before the next slot can start elsewhere', async () => {
+    const name = uniqueJob('lost');
+    const real = a.app.get(ScheduleLeaseStore);
+    const ttlMs = 600;
+    const cutOff = replica(a, name, {
+      owner: 'CUT_OFF',
+      ttlMs,
+      renewEveryMs: 100,
+      // Its handler is alive, but every renewal fails: a network partition.
+      store: {
+        claim: (...args) => real.claim(...args),
+        renew: () => Promise.reject(new Error('connection refused')),
+        finish: () => Promise.reject(new Error('connection refused')),
+        purgeOlderThan: (...args) => real.purgeOlderThan(...args),
+      },
+    });
+    const other = replica(b, name, { owner: 'OTHER', ttlMs, renewEveryMs: 100 });
+
+    cutOff.holdNext = true;
+    await cutOff.queue.fireScheduled(name, slotAt(1));
+    await until(() => cutOff.started === 1, 'the run to start');
+    expect(cutOff.signal?.aborted).toBe(false);
+
+    // The other replica gets slot 2 only once the lease has expired. By then
+    // the first run has ended, although its handler never returned.
+    await until(async () => {
+      await other.queue.fireScheduled(name, slotAt(2));
+      await other.queue.settle();
+
+      return other.started === 1;
+    }, 'the next slot to run elsewhere');
+    expect(cutOff.signal?.aborted).toBe(true);
+    await cutOff.queue.settle();
+
+    expect(cutOff.executed).toEqual([slotAt(1).getTime()]);
+    expect(other.executed).toEqual([slotAt(2).getTime()]);
+    expect(
+      await a.prisma.jobDeadLetter.findMany({
+        where: { job: name },
+        select: { attempts: true, error: true },
+      }),
+    ).toEqual([{ attempts: 1, error: 'JobLeaseLostError job_lease_lost' }]);
+  });
+
+  it('an expired lease cannot be renewed, by its owner or by anyone', async () => {
+    const name = uniqueJob('expired');
+    const store = a.app.get(ScheduleLeaseStore);
+
+    expect(await store.claim(name, slotAt(1), 'OWNER', 30_000)).toBe(true);
+    expect(await store.renew(name, slotAt(1), 'OTHER', 30_000)).toBe(false);
+    expect(await store.renew(name, slotAt(1), 'OWNER', 1)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await store.renew(name, slotAt(1), 'OWNER', 30_000)).toBe(false);
   });
 
   it('a rolling deploy: old and new overlap, the old stops, then a gap — no slot twice, none lost while either is up, missed slots skipped', async () => {

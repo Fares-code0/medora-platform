@@ -37,7 +37,9 @@
  * the job; the others log at debug and do nothing. The rules (one winner per
  * slot, no overlap with a live lease, no late catch-up, expiry as the crash
  * detector) are in `schedule-lease.ts`. While a run lasts its lease is
- * renewed; when it ends the lease is marked finished. A claim that throws
+ * renewed; when it ends the lease is marked finished. A run that could not
+ * renew for a whole TTL has lost its slot and is ended, because another replica
+ * may start the next one. A claim that throws
  * (database unreachable) runs nothing. Manual runs and replays take no lease.
  *
  * Without a store (unit tests) the behaviour is the one described above:
@@ -231,8 +233,10 @@ export class InlineJobQueue implements JobQueuePort {
 
     const correlationId = randomUUID();
     const lease = slot === undefined ? null : this.lease;
-    const execute = () =>
-      this.runner.runToCompletion(job, trigger, this.hooks, correlationId).then(() => undefined);
+    const execute = (leaseLost?: AbortSignal) =>
+      this.runner
+        .runToCompletion(job, trigger, this.hooks, correlationId, leaseLost)
+        .then(() => undefined);
     // `enqueue` is called from a request for a manual run or a replay. The
     // whole chain — the run, its bookkeeping, and the re-armed timer of a
     // scheduled run — is created outside that request's store (F5, #24).
@@ -253,10 +257,13 @@ export class InlineJobQueue implements JobQueuePort {
     job: RunnableJob,
     slot: Date,
     lease: ResolvedLease,
-    execute: () => Promise<void>,
+    execute: (leaseLost: AbortSignal) => Promise<void>,
   ): Promise<void> {
     const owner = lease.instanceId;
     let won: boolean;
+    // Read before the claim and before each renewal, so this clock always runs
+    // out before the one in the database does.
+    let heldSince = performance.now();
 
     try {
       won = await lease.store.claim(job.name, slot, owner, lease.ttlMs);
@@ -284,15 +291,32 @@ export class InlineJobQueue implements JobQueuePort {
       return;
     }
 
+    const lost = new AbortController();
+    let expiry: NodeJS.Timeout | undefined;
+    const lose = () => {
+      if (lost.signal.aborted) return;
+      lost.abort();
+      this.logger.error(
+        { job: job.name, slot: slot.toISOString() },
+        'Ended a running job because it lost its slot lease',
+      );
+    };
+    const held = (since: number) => {
+      heldSince = Math.max(heldSince, since);
+      clearTimeout(expiry);
+      expiry = setTimeout(lose, Math.max(0, heldSince + lease.ttlMs - performance.now()));
+      expiry.unref();
+    };
+    let done = false;
+    held(heldSince);
+
     const renewal = setInterval(() => {
+      const since = performance.now();
       lease.store.renew(job.name, slot, owner, lease.ttlMs).then(
-        (held) => {
-          if (!held) {
-            this.logger.warn(
-              { job: job.name, slot: slot.toISOString() },
-              'Lost the slot lease of a running job',
-            );
-          }
+        (renewed) => {
+          if (done) return;
+          if (renewed) held(since);
+          else lose();
         },
         (error: unknown) => {
           this.logger.warn(
@@ -310,9 +334,11 @@ export class InlineJobQueue implements JobQueuePort {
     renewal.unref();
 
     try {
-      await execute();
+      await execute(lost.signal);
     } finally {
+      done = true;
       clearInterval(renewal);
+      clearTimeout(expiry);
       await lease.store.finish(job.name, slot, owner).catch((error: unknown) => {
         // The lease then expires by itself within its TTL.
         this.logger.warn(
