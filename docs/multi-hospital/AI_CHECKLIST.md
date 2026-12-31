@@ -11,6 +11,14 @@
 DR-04, DR-06, OD-12 and OD-13 apply too.
 **Status:** NOT STARTED. Current AI state: `AUDIT_FINDINGS.md` AF-26…AF-30, AF-39.
 
+> **State of the code, 2026-12-31.** The statuses below were not updated row by row. Built since: the
+> hospital, slot and booking routes that AG-3.8, AG-3.9 and AG-4.4 call missing (the AI tools
+> themselves are not built); per-account request limits on every assistant route (part of AG-7.5; daily
+> and cost ceilings are not decided); the evaluation harness and scenarios for the measurable categories
+> (part of AG-1.3, AG-8.1 and AG-8.2; no provider was run, and the scenarios have no clinical review).
+> Tool calling and agent orchestration do not exist. Current state in one table:
+> [`AI_ARCHITECTURE.md`](AI_ARCHITECTURE.md).
+
 **This is the one canonical AI checklist.** Rev. 6 (2026-10-10) **unifies** the two patient-assistant
 plans that existed on `Ai` (§6, `AG-*`) and on `backend` (PR #53, `AIA-*`), by the owner's decision to
 unify. It does not change any owner decision, and it resolves none of the open decisions.

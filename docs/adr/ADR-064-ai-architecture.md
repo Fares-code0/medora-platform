@@ -60,6 +60,10 @@ authorize a live provider or real patient data. Section 14 lists what is still o
 | Retention | **Missing.** The job is registered but blocked, and the retention framework cannot yet place a hold on AI threads | `modules/ai/services/ai.jobs.ts:38-50`; [ADR-058](ADR-058-retention-framework.md) |
 | Health status | **Fixed at `unconfigured`.** No probe reads the AI configuration | `modules/health/health.module.ts:41-44` |
 
+**Changes since `2d33aef`, 2026-12-31.** The clinician prompt has an escaped data block, as the patient prompt does. The send
+routes are limited per account (section 17). The other rows still hold: the gateway and its text-only provider interface exist; tool calling and agent
+orchestration do not. An Agent Loop outside this repository: `UNVERIFIED - EXTERNAL SOURCE REQUIRED`.
+
 ## 4. Where the record or the code disagrees with the preference
 
 | # | Disagreement | Proposed resolution |
@@ -339,6 +343,10 @@ The owner accepted this ADR for their part, and asked that a provider be chosen 
 | All others | Unchanged and open |
 
 **Section 15, Group 1 is built** (2026-12-30), waiting for human review. Nothing in Group 2 is, except the rate limiter (D16). The gateway extension (#497) still waits for D1 and D2.
+
+**What the evaluation can say** (2026-12-31). It runs scripted models only. It cannot establish clinical safety and cannot reliably
+select a production provider, so D3 stays open: comparing real models needs the permission D3 asks for, a clinically reviewed
+scenario set, and approved pass marks.
 
 The banner at the top still applies: no provider account, live call or real patient data, and generation stays off.
 
