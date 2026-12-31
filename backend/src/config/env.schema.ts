@@ -634,8 +634,8 @@ export const envSchema = z.object({
   // ── Phase 22 hospital scope, shadow mode ────────────────────────────
   /**
    * Whether `PatientScopeService` also computes the hospital-aware shadow
-   * decision and logs divergence from the legacy decision. Observation
-   * only: on or off, the legacy rule alone grants or refuses access. On
+   * decision and logs divergence from the enforced decision. Observation
+   * only: on or off, the DR-05 rule alone grants or refuses access. On
    * costs at most one hospital-context query per request and one
    * assignment-scope query per comparison (not memoized since F6, #25),
    * bounded by the in-flight cap below; off costs

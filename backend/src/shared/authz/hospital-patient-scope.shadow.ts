@@ -1,11 +1,12 @@
 /**
  * Phase 22 — hospital-aware patient scope, **shadow mode only**.
  *
- * `PatientScopeService` still answers every real access question with the
- * legacy care-relationship rule (ADR-022). This evaluator computes what the
- * hospital-aware rule *would* answer and compares the two, so divergence can
- * be observed before any enforcement is switched on. Its result is never
- * returned to a caller, never throws into one, and never changes a decision.
+ * `PatientScopeService` decides every real access question with the DR-05
+ * reach rule, which has replaced the legacy care-assignment rule (ADR-047).
+ * This evaluator computes what the Phase 22 rule, which also needs a care
+ * assignment, would answer, and compares the two. Its result is never returned
+ * to a caller, never throws into one, and never changes a decision. In the
+ * names below, "legacy" means the enforced decision.
  *
  * The shadow rule fails closed. A doctor reaches a patient only when all of
  * these hold, and any missing, ambiguous, conflicting or unmapped piece is
