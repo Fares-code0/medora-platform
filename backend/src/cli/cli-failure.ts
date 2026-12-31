@@ -68,9 +68,22 @@ export function finishCli(run: Promise<number>, io: CliExit = processExit): Prom
  * `main.ts` uses (masked lines, Nest's `ExceptionHandler` line reduced to a
  * pointer), at the levels the commands asked Nest for before — error, warn
  * and fatal; Nest's per-module `log` lines are dropped.
+ *
+ * A warning written fields-first (`warn({ … }, 'text')`, as the audit
+ * retention service writes "deletion is PAUSED") keeps its text; the fields
+ * are withheld, as the boot logger withholds any object.
  */
 export function cliBootLogger(write?: (line: string) => void): BootLogger {
-  return { ...createBootLogger(write), log: () => undefined };
+  const boot = createBootLogger(write);
+  return {
+    ...boot,
+    log: () => undefined,
+    warn: (message, ...rest) => {
+      // `rest` is the text, then the context Nest's `Logger` appends.
+      const text = typeof message === 'object' && rest.length > 1 ? rest[0] : undefined;
+      boot.warn(typeof text === 'string' ? text : message, ...rest);
+    },
+  };
 }
 
 /**

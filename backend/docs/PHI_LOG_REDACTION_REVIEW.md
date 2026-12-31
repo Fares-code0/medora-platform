@@ -502,11 +502,18 @@ An engineering record, not a decision. Nothing here answers a question in
 
 ### N.3 Still outside this change
 
-- `audit-retention` (`src/cli/audit-retention.ts` final `catch`,
-  `audit-retention.command.ts` `openAuditRetention` and the
-  "retention window could not be read" line): the same O1/O2 exposure.
-  Left for after PR #325, which edits those files; the change is
-  `finishCli(...)` / `createCliContext(...)` / `describeCliFailure(error)`.
+- `audit-retention`: **closed 2026-12-30 (#301).** It had the same O1/O2
+  exposure and was left until PR #325 merged. Its final `catch` is now
+  `finishCli`, `openAuditRetention` uses `createCliContext`, and the
+  "retention window could not be read" line uses `describeCliFailure`. The
+  usage error keeps its wording and is masked. Exit codes are unchanged
+  (0, 1, 2, 3, 4). Nest's warnings now go to stderr as masked JSON lines,
+  as in the other commands, so stdout carries only the result; a warning
+  logged fields-first keeps its text and its fields are withheld
+  (`cliBootLogger`). Test: `test/cli-failure.e2e-spec.ts`, the real entry
+  point in child processes.
+- `openapi-generate` does not use the helper: a build tool that boots no
+  application and reads no database or environment. No change.
 - `audit-retention.ts` and `retention-dry-run.ts` call `loadEnv()` at module
   top level, so an invalid environment there goes to the crash handler
   (redacted, exit 1) rather than the variable list — safe, less helpful.

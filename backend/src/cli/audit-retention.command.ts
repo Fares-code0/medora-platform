@@ -1,11 +1,10 @@
-import { NestFactory } from '@nestjs/core';
-
 import { PolicyService } from '../config';
 
 import { AuditRepository } from '../modules/audit/repositories/audit.repository';
 import { AuditRetentionService, type RetentionOptions } from '../modules/audit/services/audit-retention.service';
 
 import { AuditRetentionCliModule } from './audit-retention.module';
+import { createCliContext, describeCliFailure } from './cli-failure';
 
 /** What the command needs from its application — and nothing more. */
 export interface AuditRetentionApplication {
@@ -35,9 +34,8 @@ export const EXIT_NO_WINDOW = 4;
  * the maintenance role. Logs errors only.
  */
 export async function openAuditRetention(databaseUrl: string): Promise<AuditRetentionApplication> {
-  const app = await NestFactory.createApplicationContext(AuditRetentionCliModule.forConnection(databaseUrl), {
-    logger: ['error', 'warn'],
-  });
+  // #301: a DI failure is rethrown to `finishCli`, reported redacted.
+  const app = await createCliContext(AuditRetentionCliModule.forConnection(databaseUrl));
   const audit = app.get(AuditRepository);
   const retention = app.get(AuditRetentionService);
   const policy = app.get(PolicyService);
@@ -88,9 +86,7 @@ export async function runAuditRetentionCommand(
     try {
       retentionDays = await app.retentionDays();
     } catch (error) {
-      out.error(
-        `Refusing: the retention window could not be read (${error instanceof Error ? error.message : 'unknown error'}).`,
-      );
+      out.error(`Refusing: the retention window could not be read (${describeCliFailure(error)}).`);
       return EXIT_NO_WINDOW;
     }
     out.log(JSON.stringify(await app.sweep(now, retentionDays, options)));

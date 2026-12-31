@@ -2,9 +2,11 @@ import 'reflect-metadata';
 // #301: a crash is reported through the ADR-061 redaction, then exit 1.
 import '../common/logging/install-process-crash';
 
-import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
+import { maskLoggedText } from '../common/logging/redaction';
+import { loadDotenvFile, loadEnv } from '../config/env';
 
 import { openAuditRetention, parseRetentionArgs, runAuditRetentionCommand } from './audit-retention.command';
+import { describeCliFailure, finishCli } from './cli-failure';
 
 /**
  * `npm run audit:retention` — audit partition retention under the audit
@@ -37,29 +39,24 @@ let options: ReturnType<typeof parseRetentionArgs>;
 try {
   options = parseRetentionArgs(process.argv.slice(2));
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+  // The usage line as written, masked: it quotes what the operator typed.
+  console.error(error instanceof Error ? maskLoggedText(error.message) : describeCliFailure(error));
   process.exit(1);
 }
 
-runAuditRetentionCommand(
-  process.env['AUDIT_MAINTENANCE_DATABASE_URL'],
-  openAuditRetention,
-  {
-    log: (line) => {
-      console.log(line);
+void finishCli(
+  runAuditRetentionCommand(
+    process.env['AUDIT_MAINTENANCE_DATABASE_URL'],
+    openAuditRetention,
+    {
+      log: (line) => {
+        console.log(line);
+      },
+      error: (line) => {
+        console.error(line);
+      },
     },
-    error: (line) => {
-      console.error(line);
-    },
-  },
-  new Date(),
-  options,
-).then(
-  (code) => {
-    process.exit(code);
-  },
-  (error: unknown) => {
-    console.error(error instanceof EnvValidationError || error instanceof Error ? error.message : error);
-    process.exit(1);
-  },
+    new Date(),
+    options,
+  ),
 );
