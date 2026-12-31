@@ -531,16 +531,9 @@ export class PatientRepository {
    *
    * ## Why a restore and not always an insert
    *
-   * `patient_allergies_hospital_unique (hospital_medical_record_id,
-   * allergen)` does not exclude soft-deleted rows, so once an allergy has
-   * been removed an insert of the same allergen on the same record fails
-   * the index — and the row it collides with is invisible to the chart and
-   * to the prescribing safety screen (both read `deletedAt: null`). Without
-   * this path a mistakenly removed allergy could never be put back, and
-   * prescribing would go on without it. The proper fix is the Database
-   * team's partial unique index on `deleted_at IS NULL` (#271, migration
-   * 20261212100000, now applied); this path keeps "re-add" meaning "restore
-   * the removed row", so its id and provenance survive.
+   * The unique index does not count removed rows (#271, migration
+   * 20261212100000), so an insert would be accepted. Putting the removed row
+   * back instead keeps its id and provenance: "re-add" means "restore".
    *
    * The key is the one that index uses. `ChartScope` always carries the
    * Hospital Medical Record, so this route only ever writes the hospital

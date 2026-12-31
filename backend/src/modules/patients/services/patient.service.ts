@@ -660,11 +660,8 @@ export class PatientService {
       });
     } catch (error) {
       // Renaming onto an allergen this record already holds — the same 409
-      // `addAllergy` answers, not a 500. A rename onto a *withdrawn* row's
-      // allergen is refused here too, because the unique index still counts
-      // soft-deleted rows; the proper fix is the Database team's partial
-      // index on `deleted_at IS NULL` (#271). Hard-deleting the withdrawn
-      // clinical row to make room is deliberately not done.
+      // `addAllergy` answers, not a 500. A withdrawn row's allergen is free:
+      // the unique index does not count removed rows (#271).
       if (isUniqueViolation(error)) {
         throw AppException.conflict(
           'That allergen is already recorded for this patient',
