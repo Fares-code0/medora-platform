@@ -49,7 +49,8 @@ export class AnalyticsRepository {
         doctorId: doctor.doctorId,
         hospitalId: doctor.hospitalId,
         deletedAt: null,
-        startsAt: { gte: from, lte: to },
+        // `to` is exclusive: a custom range ends at the midnight after its last day.
+        startsAt: { gte: from, lt: to },
         status: { in: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED', 'COMPLETED'] },
       },
       _count: { _all: true },

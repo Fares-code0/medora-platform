@@ -253,3 +253,42 @@ describe('the rest of §12 arrived with M21.1', () => {
     expect((await request(harness.server).get(`${ANALYTICS}?category=revenue`)).status).toBe(401);
   });
 });
+
+describe('a custom range reaches the revenue alternate', () => {
+  it('reports the picked dates and counts only what lies in them', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+    const past = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-40)}&to=${day(-35)}`).expect(200),
+    );
+    expect(past.range.from).toContain(day(-40));
+    expect(past.topVisitTypes).toEqual([]);
+
+    const around = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-1)}&to=${day(0)}`).expect(200),
+    );
+    expect(around.topVisitTypes.reduce((sum, row) => sum + row.value, 0)).toBe(4);
+  });
+
+  it('leaves out a visit at the midnight the range ends on', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const [patientId] = charts;
+    await bookVisits('revenue-doctor', patientId ?? '', 'Follow-up', 1);
+    const latest = await harness.prisma.appointment.findFirstOrThrow({
+      where: { patient: { publicId: patientId ?? '' } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    await harness.prisma.appointment.update({
+      where: { id: latest.id },
+      data: { startsAt: new Date(`${day(-20)}T00:00:00Z`) },
+    });
+
+    const counted = async (from: string, to: string) =>
+      dataOf<RevenueAlternate>(
+        await analytics(doctorToken, `?category=revenue&range=custom&from=${from}&to=${to}`).expect(200),
+      ).topVisitTypes;
+    expect(await counted(day(-25), day(-21))).toEqual([]);
+    expect(await counted(day(-20), day(-19))).toEqual([{ label: 'Follow-up', value: 1 }]);
+  });
+});
