@@ -14,9 +14,8 @@
  *    every message ever written (455 ms under RLS for 25 threads on the
  *    review dataset). The repositories now count only the listed threads.
  * 3. The dashboard asks for the author's signed notes of the last month first.
- *    Without a start date the planner does not use
- *    `record_notes_author_id_signed_at_idx` for an author with many notes
- *    (migration 20261231030300).
+ *    With many notes, `record_notes_author_id_signed_at_idx` (migration
+ *    20261231030300) helps this query only when it has a start date.
  *
  * Runs on the owner connection (`DATABASE_URL`); it reads and EXPLAINs only.
  */

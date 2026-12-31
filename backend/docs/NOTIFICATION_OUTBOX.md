@@ -78,6 +78,13 @@ at its next abort check.
 
 - **Older rows.** A notification written before migration `20261231030000` has no
   `source_event_id`, so an event delivered before it is not protected by the unique index.
+- **Two versions during a deploy.** An application version from before that migration can drain
+  beside the new one: both lock the event row and re-check `pending`, so one of them delivers it.
+  What the older version writes does not name its event, so the previous point applies to it too.
+- **A slow read of the recipients.** They are read before the fan-out transaction. If that takes
+  longer than `OUTBOX_RETRY_DELAY_SECONDS` on the last allowed attempt, another drain can
+  dead-letter the event in the meantime. It is then `failed`, logged and counted like any dead
+  letter, nobody was notified, and the requeue below applies.
 - **Commit acknowledgement lost.** If the `COMMIT` reaches the database but the client
   never hears back, the event is already `delivered`, and nothing is duplicated. The
   failure record finds the row no longer `pending` and returns `superseded`. That run's

@@ -280,11 +280,13 @@ export class DashboardRepository {
    *
    * The last `RECENT_NOTES_DAYS` are read first. When they fill the list, the
    * answer is complete: every older note comes after them. Only otherwise are
-   * all of the author's notes read. For an author with thousands of notes,
-   * PostgreSQL expects to check them all, and then checks every medical record
-   * of the hospital first (row policies); the index on (author_id, signed_at)
-   * did not help until the query had a start date. Seconds became milliseconds
-   * with 400,000 synthetic notes.
+   * all of the author's notes read, at the cost of a second statement.
+   *
+   * Why: without a start date PostgreSQL overestimates the work and first
+   * checks every medical record of the hospital (row policies). Restricted
+   * role, 400,000 synthetic notes: 1.6 s and 2.9 s for an ordinary and a very
+   * busy author without the date, 2 ms and 4 ms with it. It is not a cure for
+   * every case: with 60,000 notes the very busy author still waits 0.3 s.
    */
   private async lastSignedNotes(doctorId: string, userId: string, limit: number) {
     const read = (signedAt: { gte: Date } | { not: null }) =>
