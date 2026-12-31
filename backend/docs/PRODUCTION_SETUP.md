@@ -617,7 +617,7 @@ Boot refuses without it only when an AI provider is named (`AI_PROVIDER` set, wi
 key, #269). Otherwise the schema default is `false`, so a deployment that never sets it
 runs with the credential routes (login, OTP, registration, recovery)
 **unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
-the four assistant buckets, `patient_directory_search`) are enforced regardless of the flag in `APP_ENV=production`. A production
+the four assistant buckets, `patient_directory_search`, `patient_message`) are enforced regardless of the flag in `APP_ENV=production`. A production
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.
 

@@ -54,7 +54,7 @@ function generalNotices(config: ConfigService): readonly RateLimitBootNotice[] {
         {
           level: 'warn',
           message:
-            'event=rate_limit_general_disabled RATE_LIMIT_ENABLED is off in production: the credential routes (auth) are NOT rate limited. Only the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai, patient_ai_thread, ai_doctor, ai_doctor_thread, patient_directory_search) are still enforced. Verify TRUST_PROXY, then set RATE_LIMIT_ENABLED=true (docs/RATE_LIMITING.md, docs/PRODUCTION_SETUP.md).',
+            'event=rate_limit_general_disabled RATE_LIMIT_ENABLED is off in production: the credential routes (auth) are NOT rate limited. Only the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai, patient_ai_thread, ai_doctor, ai_doctor_thread, patient_directory_search, patient_message) are still enforced. Verify TRUST_PROXY, then set RATE_LIMIT_ENABLED=true (docs/RATE_LIMITING.md, docs/PRODUCTION_SETUP.md).',
         },
       ];
     }

@@ -57,7 +57,7 @@ import { LabReviewService, type LabReviewResult } from '../services/lab-review.s
  * ## One capability, and it is the only one the union has
  *
  * `labs.review` is the platform's single laboratory capability
- * (`permission-catalogue.ts` — 22 permissions, one of them a lab one).
+ * (`permission-catalogue.ts` — 23 permissions, one of them a lab one).
  * It is held by `doctor` and `laboratory` and by neither `admin`,
  * `reception` nor `pharmacy`, which is the set §8 addresses. Splitting
  * reads from writes the way `RecordController` splits `records.view`

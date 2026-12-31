@@ -243,7 +243,7 @@ describe('GET /roles and GET /permissions (§15.1)', () => {
     expect(roles.find((role) => role.code === 'nurse')?.inMatrix).toBe(false);
   });
 
-  it('returns the 22-capability catalogue grouped by domain', async () => {
+  it('returns the 23-capability catalogue grouped by domain', async () => {
     const token = await adminToken('catalogue');
 
     const response = await request(harness.server)
@@ -255,8 +255,8 @@ describe('GET /roles and GET /permissions (§15.1)', () => {
       total: number;
     }>(response);
 
-    expect(catalogue.total).toBe(22);
-    expect(catalogue.groups.flatMap((group) => group.capabilities)).toHaveLength(22);
+    expect(catalogue.total).toBe(23);
+    expect(catalogue.groups.flatMap((group) => group.capabilities)).toHaveLength(23);
     // PHI-reaching capabilities are flagged so the confirmation screen
     // can highlight a grant that reaches patient data.
     expect(

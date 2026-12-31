@@ -705,6 +705,17 @@ describe('the patient_directory_search limit', () => {
   });
 });
 
+describe('the patient_message limit (#203)', () => {
+  it('defaults to 20 per 60 s, and refuses a non-positive max', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_MAX).toBe(20);
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS).toBe(60);
+    setEnv({ RATE_LIMIT_PATIENT_MESSAGE_MAX: '0' });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_MESSAGE_MAX');
+  });
+});
+
 describe('the patient_ai_thread limit (#269)', () => {
   it('defaults to 10 per 60 s without any variable set', () => {
     setEnv({});
@@ -811,6 +822,7 @@ describe('the protected fallback partition (#100)', () => {
     'RATE_LIMIT_AI_DOCTOR_MAX',
     'RATE_LIMIT_AI_DOCTOR_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ])(
     'refuses more instances than %s',
     (variable) => {

@@ -5996,6 +5996,11 @@ export const en = {
   'adminx.capability.patients.revealIdentity': 'Reveal patient identity',
   'adminx.capability.patients.revealIdentity.description':
     'Unmask a patient name or MRN. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full': 'Reveal full insurance number',
+  'adminx.capability.patients.insurance.view_full.description':
+    'See a patient’s full insurance number. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full.lock':
+    'This role has not been approved for the full insurance number.',
   'adminx.capability.records.view': 'View medical records',
   'adminx.capability.records.view.description':
     'Open record bodies, diagnoses, and attached clinical documents.',

@@ -5,7 +5,7 @@
  *
  * `frontend/src/types/auth/index.ts` states the rule this table exists to
  * keep: "a capability that is not listed here cannot be referenced
- * anywhere." The union is the vocabulary. So the 22 codes below are the
+ * anywhere." The union is the vocabulary. So the 23 codes below are the
  * union, written out, and `assertVocabularyIntact` fails the seed if the
  * database ends up holding anything else.
  *
@@ -30,7 +30,7 @@ export interface PermissionSeed {
 }
 
 /**
- * All 22. Order follows the frontend catalogue, which is the order the
+ * All 23. Order follows the frontend catalogue, which is the order the
  * matrix editor renders — keeping them aligned makes a diff between the
  * two readable.
  */
@@ -45,6 +45,11 @@ export const PERMISSIONS: readonly PermissionSeed[] = [
     code: 'patients.revealIdentity',
     domain: 'Clinical data',
     description: 'Reveal a masked patient identity, with justification and audit.',
+  },
+  {
+    code: 'patients.insurance.view_full',
+    domain: 'Clinical data',
+    description: 'Reveal the full insurance number, with justification and audit. Held by no role by default.',
   },
   { code: 'records.view', domain: 'Clinical data', description: 'View medical records.' },
   { code: 'records.edit', domain: 'Clinical data', description: 'Author medical records.' },
@@ -141,7 +146,7 @@ export interface RoleSeed {
  * frontend*, bound by a parity spec that CI runs whenever the frontend
  * source changes — so a sixth column could not be added here without
  * editing the other tree. It would also be wrong on its own terms: those
- * 22 capabilities are clinician capabilities an administrator grants to
+ * 23 capabilities are clinician capabilities an administrator grants to
  * staff, and a `patient` column would put every patient into that editor
  * as a grantable principal.
  *

@@ -60,6 +60,7 @@ const AI_THREAD_MAX = 3;
 const PATIENT_AI_MAX = 6;
 const AI_DOCTOR_THREAD_MAX = 7;
 const DIRECTORY_MAX = 5;
+const MESSAGE_MAX = 6;
 
 function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): ConfigService {
   return new ConfigService({
@@ -87,6 +88,8 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: 20,
     RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: DIRECTORY_MAX,
     RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: 3600,
+    RATE_LIMIT_PATIENT_MESSAGE_MAX: MESSAGE_MAX,
+    RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS: 40,
   } as Env);
 }
 
@@ -558,8 +561,22 @@ describe('the patient_ai_thread bucket (#269)', () => {
       'ai_doctor',
       'ai_doctor_thread',
       'patient_directory_search',
+      'patient_message',
     ]);
     expect([...PRINCIPAL_KEYED_BUCKETS].sort()).toEqual([...PROTECTED_BUCKETS].sort());
+  });
+});
+
+describe('the patient_message bucket (#203)', () => {
+  const bucket = 'patient_message';
+
+  it('counts per account in production even with the flag off, and refuses past the max', async () => {
+    const within = guardWith({ enabled: false, appEnv: 'production', bucket, answer: redisHit(MESSAGE_MAX), principal: true });
+    await expect(within.guard.canActivate(context)).resolves.toBe(true);
+    expect(within.windows).toEqual([40]);
+
+    const past = guardWith({ enabled: true, bucket, answer: redisHit(MESSAGE_MAX + 1, 9), principal: true });
+    await expect(past.guard.canActivate(context)).rejects.toMatchObject({ status: 429 });
   });
 });
 

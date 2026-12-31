@@ -91,6 +91,12 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS,
       };
+    case 'patient_message':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_MESSAGE_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS,
+      };
     default:
       return config.rateLimit;
   }

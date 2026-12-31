@@ -76,6 +76,8 @@ interface SessionUserDto {
   readonly name: string;
   readonly email: string;
   readonly role: string;
+  /** The staff role a custom role derives from, else null. Not used yet (#128). */
+  readonly baseRole?: string | null;
   readonly permissions: readonly string[];
 }
 
@@ -101,13 +103,14 @@ function isOtpChallenge(body: LoginResponseDto): body is OtpChallengeDto {
 
 /**
  * The full `Permission` union (`types/auth`). Kept as a Set so an unknown
- * permission is *dropped* rather than fatal: the backend seeds 22 and the
- * frontend names 21, and a capability the UI cannot render is a feature
+ * permission is *dropped* rather than fatal: the backend seeds 23 and the
+ * frontend may name fewer, and a capability the UI cannot render is a feature
  * that has not shipped yet, not a reason to refuse the sign-in.
  */
 const PERMISSIONS: ReadonlySet<string> = new Set<Permission>([
   'patients.view',
   'patients.revealIdentity',
+  'patients.insurance.view_full',
   'records.view',
   'records.edit',
   'prescriptions.create',

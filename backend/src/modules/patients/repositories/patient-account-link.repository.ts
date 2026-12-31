@@ -409,6 +409,13 @@ export class PatientAccountLinkRepository {
       // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal and unified AI threads, removed ones included, by design (R-04)
       const purged = await tx.aiConversation.deleteMany({ where: personal });
 
+      // Care threads stay as part of the record's history, but this account no
+      // longer opens them (#203); clear what they left on its badge.
+      await tx.conversationParticipant.updateMany({
+        where: { userId, unreadCount: { gt: 0 }, conversation: { is: { withPatient: true } } },
+        data: { unreadCount: 0 },
+      });
+
       await input.audit(tx, { personalAiThreadsDeleted: purged.count });
 
       return {
@@ -417,6 +424,30 @@ export class PatientAccountLinkRepository {
         sessionsRevoked: revoked.count,
         personalAiThreadsDeleted: purged.count,
       };
+    });
+  }
+
+  /**
+   * The whole policy number of the insurance `insuranceOf` shows, with `record`
+   * writing the audit row in the same transaction (#410). `record` throwing
+   * rolls back, so the number is never returned unrecorded. `null` when there
+   * is none on file, and then nothing is recorded.
+   */
+  revealInsuranceWithin(
+    patientId: string,
+    record: (tx: Prisma.TransactionClient, patientPublicId: string) => Promise<void>,
+  ): Promise<string | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.patientInsurance.findFirst({
+        where: { patientId, deletedAt: null, patient: { is: { deletedAt: null } } },
+        orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
+        select: { policyNumber: true, patient: { select: { publicId: true } } },
+      });
+      if (row === null) return null;
+
+      await record(tx, row.patient.publicId);
+
+      return row.policyNumber;
     });
   }
 

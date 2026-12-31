@@ -17,6 +17,7 @@ DELETE /api/v1/conversations/:conversationId/messages/:messageId          ADRLP.
 DELETE /api/v1/files/:fileId                                              ADRLPTN  authenticated
 DELETE /api/v1/hospitals/:hospitalId/insurance-coverage/:coverageId       A......  can:settings.manageSystem
 DELETE /api/v1/me/ai/conversations/:conversationId                        ADRLPTN  authenticated
+DELETE /api/v1/me/conversations/:conversationId/messages/:messageId       ADRLPTN  authenticated
 DELETE /api/v1/me/devices/:deviceId                                       ADRLPTN  authenticated
 DELETE /api/v1/me/incident-bookmarks/:bookmarkId                          A......  can:logs.view
 DELETE /api/v1/me/published-slots/:slotId                                 .DR....  can:appointments.manageOwn
@@ -123,6 +124,9 @@ GET /api/v1/me/appointments                                               ADRLPT
 GET /api/v1/me/appointments/:appointmentId                                ADRLPTN  authenticated
 GET /api/v1/me/appointments/:appointmentId/reschedule-requests            ADRLPTN  authenticated
 GET /api/v1/me/availability                                               ADRLPTN  authenticated
+GET /api/v1/me/care-team                                                  ADRLPTN  authenticated
+GET /api/v1/me/conversations                                              ADRLPTN  authenticated
+GET /api/v1/me/conversations/:conversationId/messages                     ADRLPTN  authenticated
 GET /api/v1/me/devices                                                    ADRLPTN  authenticated
 GET /api/v1/me/incident-bookmarks                                         A......  can:logs.view
 GET /api/v1/me/insurance                                                  ADRLPTN  authenticated
@@ -216,6 +220,7 @@ PATCH /api/v1/hospitals/:hospitalId/insurance-coverage/:coverageId        A.....
 PATCH /api/v1/hospitals/:hospitalId/locations/:locationId                 A......  can:settings.manageSystem
 PATCH /api/v1/insurance-providers/:providerId                             A......  can:settings.manageSystem
 PATCH /api/v1/me/account                                                  ADRLPTN  authenticated
+PATCH /api/v1/me/conversations/:conversationId/messages/:messageId        ADRLPTN  authenticated
 PATCH /api/v1/me/profile                                                  ADRLPTN  authenticated
 PATCH /api/v1/me/settings/:section                                        ADRLPTN  authenticated
 PATCH /api/v1/medical-records/:recordId                                   .D.....  can:records.edit
@@ -331,9 +336,13 @@ POST /api/v1/me/ai/conversations/:conversationId/messages                 ADRLPT
 POST /api/v1/me/appointments                                              ADRLPTN  authenticated
 POST /api/v1/me/appointments/:appointmentId/cancel                        ADRLPTN  authenticated
 POST /api/v1/me/appointments/:appointmentId/reschedule-requests           ADRLPTN  authenticated
+POST /api/v1/me/conversations                                             ADRLPTN  authenticated
+POST /api/v1/me/conversations/:conversationId/messages                    ADRLPTN  authenticated
+POST /api/v1/me/conversations/:conversationId/read                        ADRLPTN  authenticated
 POST /api/v1/me/data-export                                               ADRLPTN  authenticated
 POST /api/v1/me/devices                                                   ADRLPTN  authenticated
 POST /api/v1/me/incident-bookmarks                                        A......  can:logs.view
+POST /api/v1/me/insurance/reveal                                          ADRLPTN  authenticated
 POST /api/v1/me/integrations/:integrationId/connect                       ADRLPTN  authenticated
 POST /api/v1/me/integrations/:integrationId/disconnect                    ADRLPTN  authenticated
 POST /api/v1/me/password                                                  ADRLPTN  authenticated
@@ -363,9 +372,11 @@ POST /api/v1/patients                                                     ADRLP.
 POST /api/v1/patients/:patientId/account-link                             A......  can:patients.manageAccounts
 POST /api/v1/patients/:patientId/alerts                                   ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/allergies                                ADRLP..  can:patients.view
+POST /api/v1/patients/:patientId/conversations                            ADRLP..  can:messages.send
 POST /api/v1/patients/:patientId/documents                                ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/emergency-contacts                       ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/history                                  ADRLP..  can:patients.view
+POST /api/v1/patients/:patientId/insurance/reveal                         .......  can:patients.insurance.view_full
 POST /api/v1/patients/:patientId/notes                                    ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/notes/:noteId/sign                       ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/reveal                                   .D.....  can:patients.revealIdentity

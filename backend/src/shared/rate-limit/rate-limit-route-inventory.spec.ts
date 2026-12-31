@@ -99,6 +99,8 @@ const EXPECTED_LIMITED: Readonly<Record<string, readonly RateLimitBucket[]>> = {
   'POST /me/appointments/:appointmentId/cancel': ['patient_booking_cancel'],
   'POST /me/appointments/:appointmentId/reschedule-requests': ['patient_reschedule_request'],
   'POST /me/reschedule-requests/:requestId/withdraw': ['patient_reschedule_withdraw'],
+  'POST /me/conversations': ['patient_message'],
+  'POST /me/conversations/:conversationId/messages': ['patient_message'],
   'POST /me/ai/conversations': ['patient_ai_thread'],
   'DELETE /me/ai/conversations/:conversationId': ['patient_ai_thread'],
   'POST /me/ai/conversations/:conversationId/messages': ['patient_ai'],

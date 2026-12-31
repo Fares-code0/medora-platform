@@ -25,6 +25,7 @@ import {
   ConversationRepository,
   type MembershipRow,
   type ParticipantRow,
+  type Viewer,
   STAFF_ROLE_CODES,
 } from '../repositories/conversation.repository';
 
@@ -44,8 +45,9 @@ export class ConversationService {
     private readonly admins: AdminScopeService,
   ) {}
 
-  async list(userId: string, query: ConversationQuery): Promise<PaginatedConversations> {
-    const { rows, totalItems } = await this.conversations.list(userId, query);
+  async list(user: AuthenticatedUser, query: ConversationQuery): Promise<PaginatedConversations> {
+    const userId = user.id;
+    const { rows, totalItems } = await this.conversations.list(await this.viewerOf(user), query);
 
     return {
       items: rows.map((row) => toView(row, userId)),
@@ -128,9 +130,14 @@ export class ConversationService {
     return null;
   }
 
+  /** Only a doctor can be in a care thread, so only a doctor needs the hospital read. */
+  async viewerOf(user: AuthenticatedUser): Promise<Viewer> {
+    return { userId: user.id, careHospitalId: await this.scope.clinicalHospitalOf(principalOf(user)) };
+  }
+
   /** The membership row, or 404 — every thread route starts here. */
-  async requireMembership(userId: string, conversationId: string): Promise<MembershipRow> {
-    const membership = await this.conversations.membership(userId, conversationId);
+  async requireMembership(user: AuthenticatedUser, conversationId: string): Promise<MembershipRow> {
+    const membership = await this.conversations.membership(await this.viewerOf(user), conversationId);
 
     if (membership === null) throw AppException.notFound('Conversation not found');
 
@@ -138,11 +145,12 @@ export class ConversationService {
   }
 
   async patch(
-    userId: string,
+    user: AuthenticatedUser,
     conversationId: string,
     body: PatchConversationBody,
   ): Promise<void> {
-    await this.requireMembership(userId, conversationId);
+    const userId = user.id;
+    await this.requireMembership(user, conversationId);
 
     // Spread rather than passed through: `exactOptionalPropertyTypes`
     // makes an explicitly-undefined field a different thing from an
@@ -182,6 +190,7 @@ function toView(row: ParticipantRow, userId: string): ConversationView {
       self: participant.userId === userId,
     })),
     patientId: conversation.patientId,
+    withPatient: conversation.withPatient,
     readOnly: conversation.readOnly,
     lastActivityAt: conversation.lastActivityAt.toISOString(),
     unreadCount: row.unreadCount,

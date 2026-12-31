@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 130 (latest `20261231080300_platform_settings_revision_on_erasure`).
+Migrations: 132 (latest `20261231080300_platform_settings_revision_on_erasure`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1630 |
+| Columns | 1631 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -901,7 +901,7 @@ Triggers:
 
 Membership, and all per-viewer thread state (DB §G2).  Unread count, pinned, starred, archived, muted and the composer draft live here rather than on `conversations`, and DB §14.5 flags exactly why: they are per-viewer, not thread-global. A draft on the thread row would be visible to everyone in it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 3 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 4 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -959,7 +959,7 @@ Indexes:
 
 A messaging thread (DB §G1).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 7 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -974,11 +974,13 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `with_patient` | boolean | NOT NULL | `false` |  | The patient takes part in this thread (#203). `patientId` alone does not say so: it is also the subject of a thread between colleagues. Set at creation, never changed; a CHECK requires the patient and the hospital. |
 
 Constraints:
 
 - CHECK `conversations_group_needs_topic`: `CHECK (kind <> 'group'::conversation_kind OR topic IS NOT NULL)`
 - CHECK `conversations_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL) AND (hospital_id IS NULL OR patient_id IS NOT NULL))`
+- CHECK `conversations_with_patient_scope_check`: `CHECK (NOT with_patient OR patient_id IS NOT NULL AND hospital_id IS NOT NULL AND kind = 'direct'::conversation_kind)`
 - FK `conversations_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `conversations_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - PK `conversations_pkey`: `PRIMARY KEY (id)`
@@ -994,6 +996,7 @@ Indexes:
 Triggers:
 
 - `conversations_set_updated_at`: `CREATE TRIGGER conversations_set_updated_at BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `conversations_with_patient_immutable_trg`: `CREATE TRIGGER conversations_with_patient_immutable_trg BEFORE UPDATE OF with_patient ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_with_patient_immutable()`
 - `hospitalscope_conversations_trg`: `CREATE TRIGGER hospitalscope_conversations_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
 
 ### `departments`
@@ -2801,7 +2804,7 @@ Triggers:
 
 A message (DB §G3).  `edited_at` within five minutes of `sent_at` is UX 2.8's edit window. It is *not* a CHECK: the window is a policy the platform settings can change, and a constraint would make yesterday's messages illegal the moment an administrator widened it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3722,7 +3725,7 @@ Indexes:
 
 ### `permissions`
 
-Fine-grained capability (DB §A2).  The 22 codes of the `Permission` union in `frontend/src/types/auth`, which states the rule this table has to keep true: "a capability that is not listed here cannot be referenced anywhere". The seed asserts the count, so a 23rd row cannot appear without the union growing too.
+Fine-grained capability (DB §A2).  The 23 codes of the `Permission` union in `frontend/src/types/auth`, which states the rule this table has to keep true: "a capability that is not listed here cannot be referenced anywhere". The seed asserts the count, so a 23rd row cannot appear without the union growing too.
 
 Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 3 policies
 

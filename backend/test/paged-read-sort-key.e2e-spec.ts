@@ -184,8 +184,8 @@ const CASES: readonly Case[] = [
     [{ pinned: 'desc' }, { createdAt: 'desc' }],
   ],
   ['a thread', (p) => new MessageRepository(p, cache).thread(ID, { before: ID, pageSize: 20 }), [{ sentAt: 'desc' }]],
-  ['message search', (p) => new MessageRepository(p, cache).search(ID, 'q', 2, 20), [{ sentAt: 'desc' }]],
-  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20), [{ lastActivityAt: 'desc' }]],
+  ['message search', (p) => new MessageRepository(p, cache).search({ userId: ID, careHospitalId: null }, 'q', 2, 20), [{ sentAt: 'desc' }]],
+  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20, false), [{ lastActivityAt: 'desc' }]],
   ['message flags', (p) => new OversightRepository(p).listFlags(undefined, 2, 20), [{ createdAt: 'desc' }]],
   ['lab tests', (p) => new LabTestRepository(p).list(PAGE), [{ category: 'asc' }, { name: 'asc' }]],
   ...(
@@ -212,7 +212,7 @@ describe('paged reads end their sort on a unique key (#538)', () => {
 
   it("the caller's conversations, whose rows are unique by conversation", async () => {
     const { prisma, sorts } = recorder();
-    await new ConversationRepository(prisma, cache).list(ID, { ...PAGE, folder: 'inbox' });
+    await new ConversationRepository(prisma, cache).list({ userId: ID, careHospitalId: null }, { ...PAGE, folder: 'inbox' });
     expect(sorts).toEqual([
       [{ pinned: 'desc' }, { conversation: { lastActivityAt: 'desc' } }, { conversationId: 'asc' }],
     ]);

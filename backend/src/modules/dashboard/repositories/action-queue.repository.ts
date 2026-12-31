@@ -226,9 +226,17 @@ export class ActionQueueRepository {
    * hide every unanswered one behind them. The lateral join reads one
    * message per thread of this doctor through `messages (conversation_id,
    * sent_at DESC)`.
+   *
+   * A conversation with a patient (#203) counts only while the doctor may
+   * still answer it: on the patient's care team, at the hospital where they
+   * practise now. The same rule as the messaging module's `visibleTo`.
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
+    const employment = await this.prisma.db.doctorEmployment.findFirst({
+      where: { endedAt: null, doctor: { is: { userId } } },
+      select: { id: true, hospitalId: true },
+    });
 
     // A thread with no messages is not unanswered — nobody has said
     // anything to answer — and the inner join drops it. A system message
@@ -249,6 +257,13 @@ export class ActionQueueRepository {
          AND c.deleted_at IS NULL
          AND c.last_activity_at < ${threshold}
          AND newest.author_id <> ${userId}::uuid
+         AND (NOT c.with_patient
+              OR (c.hospital_id = ${employment?.hospitalId ?? null}::uuid
+                  AND EXISTS (
+                    SELECT 1 FROM patient_doctor_assignments a
+                     WHERE a.patient_id = c.patient_id
+                       AND a.doctor_employment_id = ${employment?.id ?? null}::uuid
+                       AND a.revoked_at IS NULL)))
        ORDER BY c.last_activity_at ASC, c.id ASC
        LIMIT ${PER_SOURCE_LIMIT}`;
 

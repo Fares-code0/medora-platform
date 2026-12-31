@@ -52,6 +52,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   // Unmasking a patient's identity (M7.3) is reaching past the masking
   // boundary — the same kind of act as reading message content.
   patient_identity: 'security',
+  // #410 (OD-001): the full insurance number, by staff or by the patient.
+  patient_insurance: 'security',
   // AZ-06 / checklist B5: a refused patient reach — another hospital's
   // chart, no care relationship, or an unknown id — is a boundary event.
   patient_scope: 'security',
@@ -106,6 +108,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   lab_attachment: 'user_action',
   prescription: 'user_action',
   file: 'user_action',
+  // #203: a patient and a care team doctor starting to write to each other.
+  conversation: 'user_action',
 };
 
 /**
@@ -143,6 +147,7 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'communication_access.view': 'warning',
   'communication_access.revoke': 'warning',
   'patient_identity.reveal': 'warning',
+  'patient_insurance.reveal': 'warning',
   'patient_scope.denied': 'warning',
   'roles.user_overrides': 'warning',
   'roles.create': 'warning',
@@ -234,6 +239,8 @@ const PARTICIPLES: Readonly<Record<string, string>> = {
   emergency_override: 'used as an Emergency Override',
   cancel_administratively: 'cancelled by an administrator',
   propose_slots: 'slots proposed',
+  start_with_care_team: 'started with the care team',
+  start_with_patient: 'started with a patient',
   report_issue: 'issue reported',
   two_factor_setup: 'two-factor set up',
   refresh_refused_two_factor: 'refresh refused: two-factor not set up',

@@ -121,7 +121,7 @@ export class RolesService {
     }));
   }
 
-  /** API §15.1 — the 22-capability catalogue, grouped by domain. */
+  /** API §15.1 — the 23-capability catalogue, grouped by domain. */
   catalogue(): CapabilityCatalogueView {
     return {
       groups: PERMISSION_GROUPS.map((group) => ({

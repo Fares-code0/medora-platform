@@ -1,7 +1,7 @@
 /**
  * The seed agrees with the catalogue (RM M5.1, M6.2, M7.1).
  *
- * The 22 capabilities are written down three times: the frontend union
+ * The 23 capabilities are written down three times: the frontend union
  * (`types/auth`), this kernel's catalogue, and `prisma/seed/permissions.ts`.
  * `permission-catalogue.spec.ts` binds the first two together. This binds
  * the third, and it is arguably the one that matters most in production:
@@ -32,7 +32,7 @@ import {
 } from './permission-catalogue';
 
 describe('seed ↔ catalogue: capabilities', () => {
-  it('seeds exactly the 22 capabilities the catalogue declares', () => {
+  it('seeds exactly the 23 capabilities the catalogue declares', () => {
     expect([...SEED_PERMISSIONS.map((p) => p.code)].sort()).toEqual([...PERMISSIONS].sort());
   });
 
@@ -95,7 +95,7 @@ describe('the roles table is wider than the matrix, deliberately', () => {
   it('grants patient nothing, which is the design and not a placeholder', () => {
     // ADR-030 §6. `nurse` holds nothing because no source says what a
     // nurse may do; `patient` holds nothing because there is nothing in
-    // this vocabulary a patient should hold. The 22 capabilities are
+    // this vocabulary a patient should hold. The 23 capabilities are
     // clinician capabilities an administrator grants to staff.
     //
     // The zero bundle is load-bearing rather than incidental: it is what
