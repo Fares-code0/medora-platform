@@ -281,6 +281,11 @@ export class JobRunner {
 
       if (delay > 0) await hooks.sleep(delay);
 
+      // Lost while waiting to retry: no attempt was started, so none is counted.
+      if (made > 0 && leaseLost?.aborted === true) {
+        lastError = new JobLeaseLostError(job.name);
+        break;
+      }
       made = attempt;
 
       try {
@@ -323,7 +328,7 @@ export class JobRunner {
     context: { now: Date; attempt: number; trigger: JobTrigger; correlationId: string },
     leaseLost?: AbortSignal,
   ): Promise<JobOutcome> {
-    // Lost while waiting to retry: the handler is not started.
+    // Lost before the first attempt: the handler is not started.
     if (leaseLost?.aborted === true) throw new JobLeaseLostError(job.name);
 
     let timer: NodeJS.Timeout | undefined;

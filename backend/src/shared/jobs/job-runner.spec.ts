@@ -241,6 +241,7 @@ describe('JobRunner', () => {
     );
 
     expect(runs).toBe(1);
+    expect(report.attempts).toBe(1);
     expect(report.deadLetter?.error).toBe('JobLeaseLostError job_lease_lost');
   });
 
