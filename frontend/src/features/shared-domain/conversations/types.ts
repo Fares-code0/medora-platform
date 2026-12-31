@@ -97,4 +97,10 @@ export interface Conversation {
    * send answers 409). Absent in the demo store, whose threads are all open.
    */
   readonly readOnly?: boolean;
+  /**
+   * The patient takes part and reads every message (API §9.12, #203). Not the
+   * same as a thread between colleagues about a patient. Absent in the demo
+   * store.
+   */
+  readonly withPatient?: boolean;
 }

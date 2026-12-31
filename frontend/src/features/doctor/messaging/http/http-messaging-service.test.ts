@@ -108,6 +108,20 @@ describe('httpMessagingService — reads', () => {
     expect(listed.every((request) => request.query.get('pageSize') === '100')).toBe(true);
   });
 
+  it('reads that a thread is with a patient; `patientId` alone does not say so', async () => {
+    const answered = [
+      conversationView({ withPatient: true, patientId: 'p-1' }),
+      conversationView({ id: 'cv-about', withPatient: false, patientId: 'p-1' }),
+      conversationView({ id: 'cv-older-api' }),
+    ];
+    stubApi({
+      'GET /conversations': (request) =>
+        paged(request.query.get('folder') === 'archived' ? [] : answered),
+    });
+    const conversations = await httpMessagingService.fetchConversations(SESSION_ID);
+    expect(conversations.map((entry) => entry.withPatient)).toEqual([true, false, false]);
+  });
+
   it('falls back to comparing ids with an API that sends neither `mine` nor `self`', async () => {
     // `undefined` keys are not in the JSON sent.
     const older = conversationView({

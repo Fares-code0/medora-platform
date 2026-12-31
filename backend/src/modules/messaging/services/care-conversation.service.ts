@@ -8,14 +8,13 @@ import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
 import type { StartCareConversationBody } from '../dto/patient-conversation.schema';
 import { CareTeamRepository } from '../repositories/care-team.repository';
-import { ConversationRepository } from '../repositories/conversation.repository';
+import { ConversationRepository, type NewCareThread } from '../repositories/conversation.repository';
 
 /** 409 — the relationship, the doctor's employment or the patient's link has ended. */
-export function conversationClosed(): AppException {
-  return AppException.conflict(
-    'This conversation is closed; its messages can still be read',
-    'conversation_closed',
-  );
+export function conversationClosed(
+  message = 'This conversation is closed; its messages can still be read',
+): AppException {
+  return AppException.conflict(message, 'conversation_closed');
 }
 
 @Injectable()
@@ -56,7 +55,7 @@ export class CareConversationService {
       );
     }
 
-    const id = await this.conversations.createCareThread({
+    const id = await this.open({
       authorId: user.id,
       otherId: account,
       topic: body.topic,
@@ -75,5 +74,22 @@ export class CareConversationService {
     });
 
     return { id };
+  }
+
+  /**
+   * Opens a thread for two parties the caller has just checked. The database
+   * checks once more, in the inserts, so a relationship that ends in between
+   * refuses the thread. That refusal is a 409, like the one for a message in a
+   * thread that has just closed; any other failure stays what it is.
+   */
+  async open(thread: NewCareThread): Promise<string> {
+    try {
+      return await this.conversations.createCareThread(thread);
+    } catch (error) {
+      if (!(await this.care.areParties(thread.patientId, thread.hospitalId, [thread.authorId, thread.otherId]))) {
+        throw conversationClosed('The care relationship has just ended; the conversation was not started');
+      }
+      throw error;
+    }
   }
 }

@@ -404,6 +404,12 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.audit_attribution_allowed_v2_ctx(text,uuid,uuid,uuid,uuid)',
   'app_rls.audit_session_of(uuid,uuid)',
   'app_rls.break_glass_requester_standing(uuid)',
+  // Conversations between a patient and their care team (#203). They read
+  // assignments, employments and accounts that neither party may read itself.
+  'app_rls.care_team_member(uuid,uuid,uuid)', // is this doctor on the patient's care team: asked by the next three
+  'app_rls.care_thread_admits(uuid,uuid)', // policy: who may be added to such a thread
+  'app_rls.care_thread_open(uuid)', // policy: may a message still be added
+  'app_rls.care_thread_party(uuid,uuid,uuid)', // policies: who may start and read one
   'app_rls.consume_patient_link_code(uuid,timestamp with time zone)',
   'app_rls.context_ok()',
   'app_rls.context_signing_enforced()',
@@ -431,6 +437,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.identity_user_visible(uuid)',
   'app_rls.identity_user_visible_ctx(text,uuid,uuid,uuid,uuid)',
   'app_rls.is_active_hospital_admin(uuid,uuid)',
+  'app_rls.is_care_thread(uuid)', // policies and column guards (#203): do the rules of such a thread apply
   'app_rls.is_conversation_participant(uuid)',
   'app_rls.is_conversation_participant_ctx(uuid,uuid)',
   'app_rls.is_iana_timezone(text)',

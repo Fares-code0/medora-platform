@@ -63,6 +63,7 @@ import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
 import { MessageEditDialog } from './MessageEditDialog';
 import { StaleNotice, type StaleNoticeProps } from './StaleNotice';
+import { WithPatientBadge } from './WithPatientBadge';
 
 /**
  * Chat workspace — header (participants, presence, thread actions),
@@ -219,6 +220,7 @@ export function ChatWorkspace({
   const contacts = conversationContacts(conversation, contactIndex);
   const direct = contacts.length === 1 ? contacts[0] : undefined;
   const title = conversationTitle(conversation, contactIndex);
+  const withPatient = conversation.withPatient === true;
   // 404/403 on the thread: not this caller's to read. Nothing of it is shown
   // and nothing is sent to it.
   const unavailable = thread.isError && isMessagingRefusal(thread.error);
@@ -468,7 +470,10 @@ export function ChatWorkspace({
           decorative
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-body-sm font-semibold text-text-primary">{title}</p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-body-sm font-semibold text-text-primary">{title}</p>
+            {withPatient ? <WithPatientBadge className="shrink-0" /> : null}
+          </div>
           <p className="truncate text-caption text-text-tertiary">{presenceLine}</p>
         </div>
         <Tooltip
@@ -656,6 +661,11 @@ export function ChatWorkspace({
           {t('messaging.thread.readOnly')}
         </p>
       ) : null}
+      {withPatient ? (
+        <p className="border-t border-border bg-info-subtle px-4 py-2 text-caption text-text-primary">
+          {t('messaging.withPatient.notice')}
+        </p>
+      ) : null}
       <MessageComposer
         key={conversation.id}
         draft={heldDraft(conversation.id) ?? conversation.draft}
@@ -664,7 +674,8 @@ export function ChatWorkspace({
         demoHint={capabilities.demoHints}
         onSend={handleSend}
         onUploadAttachment={
-          capabilities.attachments
+          // The server takes no file in a thread with a patient, from either side.
+          capabilities.attachments && !withPatient
             ? (file: File) => messagingService.uploadAttachment(file)
             : undefined
         }

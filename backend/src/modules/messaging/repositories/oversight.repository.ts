@@ -83,10 +83,15 @@ export class OversightRepository {
     return { rows, totalItems };
   }
 
+  /**
+   * A conversation whose content may be asked for. One with a patient (#203) may
+   * not: nobody has decided whether ADR-006 covers it, so it is left out here
+   * and in `activeGrant` until the privacy owner and Security decide.
+   */
   conversationExists(conversationId: string): Promise<number> {
     if (!UUID.test(conversationId)) return Promise.resolve(0);
 
-    return this.prisma.db.conversation.count({ where: { id: conversationId } });
+    return this.prisma.db.conversation.count({ where: { id: conversationId, withPatient: false } });
   }
 
   createRequest(data: Prisma.CommunicationAccessRequestUncheckedCreateInput): Promise<GrantRow> {
@@ -140,6 +145,7 @@ export class OversightRepository {
     return this.prisma.db.communicationAccessRequest.findFirst({
       where: {
         conversationId,
+        conversation: { is: { withPatient: false } },
         requestedBy: adminId,
         status: 'approved',
         expiresAt: { gt: now },

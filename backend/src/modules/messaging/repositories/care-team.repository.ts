@@ -10,8 +10,17 @@
  * sources proposed in TREATMENT_RELATIONSHIP_ACCESS.md are approved. No other
  * staff role can hold one today.
  *
- * `app_rls.care_team_member` is the same rule in SQL, and Row-Level Security
- * applies it on its own; `patient-conversations.e2e-spec.ts` compares the two.
+ * ## And the doctor can read and answer
+ *
+ * ADR-061 item 39 asks for the effective permissions too. The account's role is
+ * `doctor` (a custom role based on it does not reach patients yet, #134) and it
+ * holds `messages.send`, which every staff messaging route needs. That is
+ * `PermissionResolver`, the evaluation the guard uses. So a patient never
+ * writes to a doctor who cannot open the thread.
+ *
+ * `app_rls.care_team_member` and `app_rls.care_thread_open` are the same rule in
+ * SQL, and Row-Level Security applies it on its own; the first leaves the
+ * permission to the second. `patient-conversations.e2e-spec.ts` compares them.
  *
  * ## Why `system` scope
  *
@@ -26,6 +35,7 @@ import {
   DoctorPracticeStatus,
   DoctorVerificationStatus,
 } from '../../../generated/prisma/enums';
+import { PermissionResolver } from '../../../shared/authz';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface CareTeamMember {
@@ -40,9 +50,15 @@ export interface CareTeamMember {
   readonly hospitalMedicalRecordId: string;
 }
 
+/** The one role a care team member's account has. */
+const CARE_ROLE = 'doctor';
+
 @Injectable()
 export class CareTeamRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly permissions: PermissionResolver,
+  ) {}
 
   /** The live care team, the primary doctor first. `patientId` is `patients.id`. */
   async careTeam(patientId: string): Promise<readonly CareTeamMember[]> {
@@ -59,7 +75,7 @@ export class CareTeamRepository {
                 deletedAt: null,
                 verificationStatus: DoctorVerificationStatus.VERIFIED,
                 practiceStatus: { in: [DoctorPracticeStatus.ACTIVE, DoctorPracticeStatus.VACATION] },
-                user: { is: { status: 'ACTIVE', deletedAt: null } },
+                user: { is: { status: 'ACTIVE', deletedAt: null, role: { is: { code: CARE_ROLE } } } },
               },
             },
           },
@@ -69,7 +85,14 @@ export class CareTeamRepository {
               select: { id: true, hospital: { select: { id: true, name: true } } },
             },
             doctor: {
-              select: { id: true, userId: true, fullName: true, title: true, specialty: true },
+              select: {
+                id: true,
+                userId: true,
+                fullName: true,
+                title: true,
+                specialty: true,
+                user: { select: { authzVersion: true } },
+              },
             },
           },
           // `primary` sorts after `consulting`.
@@ -77,8 +100,15 @@ export class CareTeamRepository {
         }),
     );
 
+    const accounts = new Map(rows.map(({ doctor }) => [doctor.userId, doctor.user.authzVersion]));
+    const messaging = new Set<string>();
+    for (const [userId, authzVersion] of accounts) {
+      const principal = { userId, roleCode: CARE_ROLE, authzVersion };
+      if (await this.permissions.can(principal, 'messages.send')) messaging.add(userId);
+    }
+
     return rows.flatMap((row) =>
-      row.hospitalMedicalRecord === null
+      row.hospitalMedicalRecord === null || !messaging.has(row.doctor.userId)
         ? []
         : [
             {
@@ -128,25 +158,19 @@ export class CareTeamRepository {
         }),
     );
 
-    const parties = new Map<string, { account: string | null; team: readonly CareTeamMember[] }>();
+    const parties = new Map<string, CareParties>();
     for (const { patientId } of threads) {
       if (patientId === null || parties.has(patientId)) continue;
-      parties.set(patientId, {
-        account: await this.patientAccount(patientId),
-        team: await this.careTeam(patientId),
-      });
+      parties.set(patientId, await this.parties(patientId));
     }
 
     return new Set(
       threads
         .filter((thread) => {
           const party = thread.patientId === null ? undefined : parties.get(thread.patientId);
-          if (party === undefined) return false;
-          const ids = new Set(thread.participants.map((participant) => participant.userId));
           return (
-            party.account !== null &&
-            ids.has(party.account) &&
-            party.team.some((member) => member.hospitalId === thread.hospitalId && ids.has(member.userId))
+            party !== undefined &&
+            bothAmong(party, thread.hospitalId, thread.participants.map((participant) => participant.userId))
           );
         })
         .map((thread) => thread.id),
@@ -156,4 +180,26 @@ export class CareTeamRepository {
   async isOpen(conversationId: string): Promise<boolean> {
     return (await this.openThreads([conversationId])).has(conversationId);
   }
+
+  /** Are these accounts still the patient and one of their care team at this hospital? */
+  async areParties(patientId: string, hospitalId: string, userIds: readonly string[]): Promise<boolean> {
+    return bothAmong(await this.parties(patientId), hospitalId, userIds);
+  }
+
+  private async parties(patientId: string): Promise<CareParties> {
+    return { account: await this.patientAccount(patientId), team: await this.careTeam(patientId) };
+  }
+}
+
+interface CareParties {
+  readonly account: string | null;
+  readonly team: readonly CareTeamMember[];
+}
+
+function bothAmong(parties: CareParties, hospitalId: string | null, userIds: readonly string[]): boolean {
+  return (
+    parties.account !== null &&
+    userIds.includes(parties.account) &&
+    parties.team.some((member) => member.hospitalId === hospitalId && userIds.includes(member.userId))
+  );
 }

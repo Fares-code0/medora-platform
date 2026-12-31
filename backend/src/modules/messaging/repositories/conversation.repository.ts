@@ -32,6 +32,17 @@ import type { MessagingFolder } from '../dto/messaging-enums';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A thread between a patient and one care team member, and its first message (#203). */
+export interface NewCareThread {
+  readonly authorId: string;
+  readonly otherId: string;
+  readonly topic?: string | undefined;
+  readonly body: string;
+  readonly patientId: string;
+  readonly hospitalId: string;
+  readonly hospitalMedicalRecordId: string;
+}
+
 export interface ConversationCriteria {
   readonly folder: MessagingFolder;
   readonly q?: string | undefined;
@@ -364,15 +375,7 @@ export class ConversationRepository {
    * and a retry with the same key opens nothing twice. The order matters for
    * the reason given in `create`: the author joins first.
    */
-  async createCareThread(input: {
-    readonly authorId: string;
-    readonly otherId: string;
-    readonly topic?: string | undefined;
-    readonly body: string;
-    readonly patientId: string;
-    readonly hospitalId: string;
-    readonly hospitalMedicalRecordId: string;
-  }): Promise<string> {
+  async createCareThread(input: NewCareThread): Promise<string> {
     const id = randomUUID();
     await this.prisma.$transaction(async (tx) => {
       const sentAt = new Date();

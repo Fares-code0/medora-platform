@@ -139,7 +139,7 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
     group: 'Clinical data',
     phi: true,
     lockedOff: ['admin', 'reception', 'laboratory', 'pharmacy'],
-    lockReason: 'This role has not been approved for the full insurance number.',
+    lockReason: 'Which roles may see the full insurance number is not decided yet.',
     mayBeUnheld: true,
   },
   { id: 'records.view', group: 'Clinical data', phi: true },

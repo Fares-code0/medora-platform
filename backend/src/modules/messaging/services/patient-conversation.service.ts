@@ -6,7 +6,7 @@
  * - **Whose thread it is.** The caller's own, for the record their account is
  *   linked to now. Anything else is 404 (ADR-022), never 403.
  * - **Closed.** Once the relationship, the doctor's employment or the account
- *   link ends, or the thread is read-only, nothing is added or edited (409
+ *   link ends, the doctor may no longer use messaging, or the thread is read-only, nothing is added or edited (409
  *   `conversation_closed`). The patient keeps reading the history.
  * - **Attachments.** None in a care thread, from either side. Files that carry
  *   results wait for the release decision (ADR-031).
@@ -40,7 +40,7 @@ import {
   type PatientThreadRow,
 } from '../repositories/patient-conversation.repository';
 
-import { conversationClosed } from './care-conversation.service';
+import { CareConversationService, conversationClosed } from './care-conversation.service';
 import { MessageService } from './message.service';
 
 @Injectable()
@@ -49,6 +49,7 @@ export class PatientConversationService {
     private readonly threads: PatientConversationRepository,
     private readonly conversations: ConversationRepository,
     private readonly care: CareTeamRepository,
+    private readonly careThreads: CareConversationService,
     private readonly messages: MessageService,
     private readonly scope: PatientSelfScopeService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
@@ -106,7 +107,7 @@ export class PatientConversationService {
     );
     if (member === undefined) throw AppException.notFound('Doctor not found on your care team');
 
-    const id = await this.conversations.createCareThread({
+    const id = await this.careThreads.open({
       authorId: user.id,
       otherId: member.userId,
       topic: body.topic,

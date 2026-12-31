@@ -197,6 +197,8 @@ export function toConversation(value: unknown, viewerId: string | null): Convers
     draft: readString(record, 'draft', what),
     lastActivityAt: readString(record, 'lastActivityAt', what),
     readOnly: readBoolean(record, 'readOnly', what),
+    // An API that does not send it has no conversations with patients.
+    withPatient: record['withPatient'] !== undefined && readBoolean(record, 'withPatient', what),
   };
 }
 

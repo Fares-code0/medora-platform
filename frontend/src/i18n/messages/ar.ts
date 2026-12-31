@@ -5643,6 +5643,8 @@ export const ar: Messages = {
   'messaging.list.noMatchBody': 'لا توجد محادثة أو رسالة تطابق هذا البحث.',
   'messaging.list.emptyBody': 'ستظهر المحادثات هنا عندما يراسلك فريق الرعاية.',
   'messaging.list.label': 'المحادثات: {folder}',
+  'messaging.withPatient.label': 'مع مريض',
+  'messaging.withPatient.notice': 'المريض يقرأ هذه المحادثة. لا يمكن إرسال الملفات هنا.',
   'messaging.list.pinned': 'مثبّتة',
   'messaging.list.starred': 'مميّزة بنجمة',
   'messaging.list.matches': {
@@ -6502,7 +6504,7 @@ export const ar: Messages = {
   'adminx.capability.patients.insurance.view_full.description':
     'الاطلاع على رقم التأمين الكامل للمريض. يُسجَّل كل كشف في سجل التدقيق.',
   'adminx.capability.patients.insurance.view_full.lock':
-    'لم يُعتمد هذا الدور للاطلاع على رقم التأمين كاملًا.',
+    'لم يُحدَّد بعد أيّ الأدوار يمكنه الاطلاع على رقم التأمين كاملًا.',
   'adminx.capability.records.view': 'عرض السجلات الطبية',
   'adminx.capability.records.view.description':
     'فتح محتوى السجلات والتشخيصات والمستندات السريرية المرفقة.',
