@@ -3,11 +3,14 @@ import { Module } from '@nestjs/common';
 import { AuthzKernelModule } from '../../shared/authz';
 import { DatabaseModule } from '../../shared/database';
 
+import { AdminReportsController } from './controllers/admin-reports.controller';
 import { AnalyticsController } from './controllers/analytics.controller';
 import { ReportsController } from './controllers/reports.controller';
+import { AdminReportRepository } from './repositories/admin-report.repository';
 import { AnalyticsRepository } from './repositories/analytics.repository';
 import { SavedReportRepository } from './repositories/saved-report.repository';
 import { SnapshotRepository } from './repositories/snapshot.repository';
+import { AdminReportService } from './services/admin-report.service';
 import { AnalyticsService } from './services/analytics.service';
 import { InsightService } from './services/insight.service';
 import { ReportDocumentService } from './services/report-document.service';
@@ -34,10 +37,14 @@ import { SnapshotService } from './services/snapshot.service';
  * **M21 owns the rest of §12**: the full `AnalyticsSnapshot`, insights,
  * saved and scheduled reports, and exports. It replaces the 501s and
  * keeps this alternate for `revenue` while the flag is off.
+ *
+ * `/admin/reports/*` (#289) is the administrators' aggregate reporting, on its
+ * own controller, service and repository: it shares no query with the
+ * doctor-own routes.
  */
 @Module({
   imports: [DatabaseModule, AuthzKernelModule],
-  controllers: [AnalyticsController, ReportsController],
+  controllers: [AnalyticsController, ReportsController, AdminReportsController],
   providers: [
     AnalyticsService,
     AnalyticsRepository,
@@ -48,6 +55,8 @@ import { SnapshotService } from './services/snapshot.service';
     ReportExportService,
     SavedReportRepository,
     ReportsJobs,
+    AdminReportService,
+    AdminReportRepository,
   ],
 })
 export class ReportsModule {}

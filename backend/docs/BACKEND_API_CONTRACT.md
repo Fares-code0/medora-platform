@@ -490,7 +490,7 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 
 ## 12. Reports & Analytics [MOCK-SEAM `reports/model/*`]
 
-**Tables:** DB §I1–I3. Doctor scope = own data only.
+**Tables:** DB §I1–I3. Doctor scope = own data only (12.1–12.5); 12.6 and 12.7 are the administrators' aggregates.
 
 | # | Method & Route | Description |
 |---|---|---|
@@ -499,6 +499,17 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 | 12.3 | Saved reports: `GET/POST /reports/saved` (name + filter snapshot) · `DELETE …/{id}` |
 | 12.4 | Scheduled: `GET/POST /reports/scheduled` (frequency daily/weekly/monthly, format, recipients) · `PATCH …/{id}` (pause/resume) · `DELETE` · `GET …/{id}/runs` (status sent/failed) — executor is a cron job; failures notify |
 | 12.5 | `POST /reports/export` `{ category, filters, format: csv\|excel\|pdf }` → sync CSV or async job → file + notification |
+| 12.6 | **Hospital report [BACKEND-ORIGINATED — #289]** `GET /admin/reports/hospital?from&to` → `HospitalReportView`. Role `admin`, `@HospitalScope`: the Hospital Admin's own assigned hospital, never one named by the client. A Platform Admin, an administrator without a resolved scope and every other role: 403 |
+| 12.7 | **Platform report [BACKEND-ORIGINATED — #289]** `GET /admin/reports/platform?from&to` → `PlatformReportView`. Role `admin`, `@PlatformScope`: platform-wide totals, never per hospital or per doctor. Each read writes one `hospital.operations_view` audit event (`operations_report`, `all_hospitals`) |
+
+**12.6 and 12.7: what the figures mean** (ADR-061 §9 D8, D9). Counts and rates only: no patient row, name, identifier or clinical figure.
+
+- **Range.** `from` and `to` are required days (`YYYY-MM-DD`), both included, at most 366 (#273); anything else is 422 with `fieldErrors`. They are the only filter; other parameters are ignored. Days are the hospital's (`hospitals.timezone`) in 12.6 and UTC in 12.7; `range.timezone` says which.
+- **`appointments`** counts by start time, whatever the status: `total`, `completed`, `cancelled`, `noShow`. A rescheduled appointment is one appointment, at its new time. Soft-deleted appointments are not counted. `started` counts the appointments whose start has passed, any status, and `noShowRate` is the share of them that are no-shows, a fraction of 1; `noShow` also counts one recorded earlier on its day, before its start (the definition of `noShowRate7d` in `GET /admin/appointments/summary`); it is `null` when `started` is 0.
+- **`patients.total`** is as of now, not of the range. 12.6 counts the hospital's medical records, one per patient, and a new registration is a record opened there in the range. 12.7 counts people, once however many hospitals they use, by registration date. Removed patients are not counted.
+- **`trend`** has every bucket of the range, empty ones included: days up to 62 days, months beyond (at most 13; the first and last cover only the days in the range).
+- **`departments`** groups by the catalogue department, `null` for appointments that name none. **`doctorWorkload`** in 12.6 lists doctors with an appointment in the range; a reassigned appointment counts for its current doctor only. In 12.7 it is two figures: `doctorsWithAppointments` and `averageAppointmentsPerDoctor`. Lists hold the 100 busiest, ties by name; `totalItems` is the full number.
+- **Legacy appointments without a hospital** are in no hospital's report; 12.7 includes them, so it can exceed the sum of the hospitals.
 
 ---
 
