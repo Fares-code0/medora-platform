@@ -7,6 +7,9 @@
  *  - erasing the account that last edited a platform-settings slice does not
  *    move the slice's revision (#389).
  *
+ * And the rollback of 20261231061000 (#410), which refuses while a role or an
+ * account still holds the permission it takes out of the ceiling.
+ *
  * It runs in a database of its own: the last part deletes an account and reads
  * the global settings rows, and each rollback script is executed for real.
  */
@@ -232,5 +235,41 @@ describe('platform_settings revision when the last editor is erased (#389)', () 
     await db.query('DELETE FROM users WHERE id = $1', [user]);
     expect((await slice()).revision).not.toBe(OLD_REVISION);
     await db.query(migration(name));
+  });
+});
+
+describe('the rollback of the full insurance number permission (#410)', () => {
+  const name = '20261231061000_insurance_view_full_ceiling';
+  const CODE = 'patients.insurance.view_full';
+  const inCeiling = async () =>
+    (await db.query<{ held: boolean }>(`SELECT $1 = ANY (app_rls.permission_ceiling('doctor')) AS held`, [CODE])).rows[0]!.held;
+  const attemptRollback = async () => {
+    const state = await sqlState(db.query(rollback(name)));
+    await db.query('ROLLBACK');
+    return state;
+  };
+
+  it('refuses while a role or an account holds it, and goes through once nobody does', async () => {
+    await db.query(
+      `INSERT INTO permissions (code, domain, updated_at) VALUES ($1, 'patients', now()) ON CONFLICT (code) DO NOTHING`,
+      [CODE],
+    );
+    const holders = [
+      ['role_permissions', `INSERT INTO role_permissions (role_id, permission_id)
+         SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'doctor' AND p.code = $1`],
+      ['user_permissions', `INSERT INTO user_permissions (user_id, permission_id, allowed)
+         SELECT (SELECT user_id FROM doctors LIMIT 1), p.id, true FROM permissions p WHERE p.code = $1`],
+    ] as const;
+    for (const [table, grant] of holders) {
+      expect((await db.query(grant, [CODE])).rowCount, table).toBe(1);
+      expect(await attemptRollback(), table).toBe('55000');
+      expect(await inCeiling()).toBe(true);
+      await db.query(`DELETE FROM ${table} WHERE permission_id = (SELECT id FROM permissions WHERE code = $1)`, [CODE]);
+    }
+
+    expect(await attemptRollback()).toBe('ok');
+    expect(await inCeiling()).toBe(false);
+    await db.query(migration(name));
+    expect(await inCeiling()).toBe(true);
   });
 });

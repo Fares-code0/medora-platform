@@ -5,8 +5,8 @@
 -- runs it as the owner with `psql -v ON_ERROR_STOP=1` and then records the
 -- change (see docs/multi-hospital/DATABASE_ROLES.md §5).
 --
--- Roll back the application first. REFUSES while a role holds the permission:
--- a custom role would then hold more than its ceiling. Revoke it first.
+-- Roll back the application first. REFUSES while a role or an account holds the
+-- permission: it would then hold more than its ceiling. Revoke it first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -14,8 +14,11 @@ DO $guard$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.role_permissions rp
                JOIN public.permissions p ON p.id = rp.permission_id
-              WHERE p.code = 'patients.insurance.view_full') THEN
-    RAISE EXCEPTION 'a role still holds patients.insurance.view_full; revoke it before rolling back'
+              WHERE p.code = 'patients.insurance.view_full')
+     OR EXISTS (SELECT 1 FROM public.user_permissions up
+                  JOIN public.permissions p ON p.id = up.permission_id
+                 WHERE p.code = 'patients.insurance.view_full' AND up.allowed) THEN
+    RAISE EXCEPTION 'a role or an account still holds patients.insurance.view_full; revoke it before rolling back'
       USING ERRCODE = '55000';
   END IF;
 END
