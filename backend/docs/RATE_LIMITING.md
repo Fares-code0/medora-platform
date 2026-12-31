@@ -22,7 +22,7 @@ counters").
 | OTP attempt cap and resend cooldown | the challenge / the account | PostgreSQL | Yes |
 | Reset-password and verification mail cooldowns (sent nothing, still 202) | the address | PostgreSQL | Yes |
 | **Per-client limit** (this document) | `req.ip` | Redis | **No — `RATE_LIMIT_ENABLED`** |
-| **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
+| **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
 | Per-user AI send bucket `ai_doctor`; per-address AI send bucket `patient_ai` | account / `req.ip` | Redis, memory behind it | **No — `RATE_LIMIT_ENABLED`**, not forced in production |
 
 The per-account controls stop one account being guessed. The per-client limit is what stops
@@ -117,7 +117,7 @@ the new defaults; nothing is inferred from the old values.
    **503 `rate_limit_unavailable`** with `Retry-After: 5`; never unlimited.
 
 Past the limit: **429 `rate_limited`** with `Retry-After`. Both bodies use the API section 0.3
-envelope (`code`, `message`, `retryAfterSeconds`). The web and patient clients read
+envelope (`code`, `message`); the wait is only in the header. The web and patient clients read
 `Retry-After`, which CORS exposes. A request retried with the same `Idempotency-Key` is charged
 again (the limiter runs before the idempotency replay).
 
@@ -235,7 +235,9 @@ failure the disabled default prevents.
 | Boot notices: production with the flag off warns, other environments only log, TRUST_PROXY warning kept, no secret in the text | `src/shared/rate-limit/rate-limit-boot.spec.ts`, `src/config/env.spec.ts` | Passing |
 | `patient_ai_thread`: per user, own window, protected (production, 503), not charged to `patient_ai` | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
 | `patient_ai_thread` over HTTP: create and delete 429 + `Retry-After`, per-user isolation, 401 not charged, send bucket not spent | `test/rate-limit-patient-ai.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
-| `account_link` and `patient_ai` limits over HTTP | No HTTP test exists (unit level only) | **Gap** |
+| `account_link` over HTTP: 429 + `Retry-After` past the limit, still 429 from another address, another staff account at the same address unaffected | `test/rate-limit-account-link.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
+| The limiter's 429 documented in `docs/openapi.json` on every `@RateLimited` route, and its 503 where a bucket is protected | `test/openapi-contract.e2e-spec.ts` | Passing |
+| `patient_ai` limit over HTTP | No HTTP test exists (unit level only) | **Gap** |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |
 
 ## AI send buckets: option A decided (#269, #249)

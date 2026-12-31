@@ -12,10 +12,12 @@ import {
   buildOpenApiDocument,
   collectControllers,
   diffSpecs,
+  discoverRoutes,
   operationKeys,
   loadResponseCatalog,
   renderDocument,
 } from '../src/openapi/openapi.generator';
+import { PROTECTED_BUCKETS, RATE_LIMIT_BUCKET, RateLimited, type RateLimitBucket } from '../src/shared/rate-limit';
 
 import { buildResponseCatalog, renderCatalog } from '../tools/openapi-responses';
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
@@ -217,6 +219,83 @@ describe('contract module coverage', () => {
       .flatMap((row) => row.unmatched)
       .sort();
     expect(unserved).toEqual([...KNOWN_UNSERVED].sort());
+  });
+});
+
+describe('rate-limit refusals are documented (#78)', () => {
+  interface Refusal {
+    readonly description: string;
+    readonly headers?: Record<string, { required?: boolean; schema: { type: string } }>;
+    readonly content?: unknown;
+  }
+  const responsesOf = (document: Record<string, unknown>, method: string, path: string) =>
+    (document['paths'] as Record<string, Record<string, { responses: Record<string, Refusal> }>>)[
+      path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')
+    ]![method.toLowerCase()]!.responses;
+
+  const expectRefusal = (refusal: Refusal | undefined, code: string, label: string): void => {
+    // Every 429 carries the header (AllExceptionsFilter); a 503 for another reason may not.
+    const required = code === 'rate_limited';
+    expect(refusal, label).toBeDefined();
+    expect(refusal!.description, label).toContain(`\`${code}\``);
+    expect(refusal!.headers?.['Retry-After'], label).toMatchObject({ required, schema: { type: 'integer' } });
+    expect(refusal!.content, label).toEqual({
+      'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+    });
+  };
+
+  it('documents 429 on exactly the rate-limited routes, and 503 on exactly the protected ones', () => {
+    const limited: string[] = [];
+    const guarded: string[] = [];
+    for (const route of discoverRoutes(collectControllers(AppModule))) {
+      const label = `${route.method} ${route.path}`;
+      const buckets = (Reflect.getMetadata(RATE_LIMIT_BUCKET, route.handler) ??
+        Reflect.getMetadata(RATE_LIMIT_BUCKET, route.controller) ??
+        []) as RateLimitBucket[];
+      const responses = responsesOf(generated, route.method, route.path);
+
+      if (buckets.length === 0) {
+        expect(responses, label).not.toHaveProperty('429');
+      } else {
+        limited.push(label);
+        expectRefusal(responses['429'], 'rate_limited', label);
+        for (const bucket of buckets) expect(responses['429']!.description, label).toContain(`\`${bucket}\``);
+      }
+      if (buckets.some((bucket) => PROTECTED_BUCKETS.includes(bucket))) {
+        guarded.push(label);
+        expectRefusal(responses['503'], 'rate_limit_unavailable', label);
+      } else {
+        expect(responses, label).not.toHaveProperty('503');
+      }
+    }
+    // Which routes carry which bucket is pinned by `rate-limit-route-inventory.spec.ts`.
+    expect(limited).toContain(`POST ${GLOBAL_PREFIX}/auth/login`);
+    expect(guarded).toContain(`POST ${GLOBAL_PREFIX}/patients/:patientId/account-link`);
+    expect(guarded.length).toBeLessThan(limited.length);
+  });
+
+  it('says which buckets are counted only while RATE_LIMIT_ENABLED is on', () => {
+    const { description } = responsesOf(generated, 'POST', `${GLOBAL_PREFIX}/patients/:patientId/account-link`)['429']!;
+    expect(description).toContain(
+      '`auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on)',
+    );
+    expect(description).toContain('`account_link` (per signed-in account; always counted in production');
+  });
+
+  it('reads a bucket declared on the controller, as the guard does', () => {
+    @RateLimited('auth')
+    @Controller('synthetic')
+    class LimitedController {
+      @Post()
+      send(): void {}
+    }
+    const responses = responsesOf(
+      buildOpenApiDocument([LimitedController], { version }),
+      'POST',
+      `${GLOBAL_PREFIX}/synthetic`,
+    );
+    expectRefusal(responses['429'], 'rate_limited', 'synthetic');
+    expect(responses).not.toHaveProperty('503');
   });
 });
 
