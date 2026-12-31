@@ -141,6 +141,8 @@ const CASES: readonly Case[] = [
         hospitalId: ID,
         from: undefined,
         to: undefined,
+        status: undefined,
+        now: new Date(),
       }),
     [{ startsAt: 'asc' }],
   ],

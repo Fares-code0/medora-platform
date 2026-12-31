@@ -18,6 +18,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 
+import type { PublishedSlotStatus } from '../dto/published-slot.schema';
+
 import { LIVE_STATUSES, type ScheduleTx } from './appointment.repository';
 import { transitionPendingRequests } from './reschedule-request-transition';
 
@@ -31,6 +33,22 @@ export interface OwnSlotRow {
   readonly withdrawnAt: Date | null;
   /** The live appointment holding the slot, if any. */
   readonly bookedBy: string | null;
+}
+
+/** The query form of the status `toView` shows, so a filtered page holds exactly those rows. */
+function hasStatus(status: PublishedSlotStatus, now: Date) {
+  const booked = { deletedAt: null, status: { in: [...LIVE_STATUSES] } };
+
+  switch (status) {
+    case 'withdrawn':
+      return { withdrawnAt: { not: null } };
+    case 'booked':
+      return { withdrawnAt: null, appointments: { some: booked } };
+    case 'past':
+      return { withdrawnAt: null, appointments: { none: booked }, startsAt: { lte: now } };
+    case 'published':
+      return { withdrawnAt: null, appointments: { none: booked }, startsAt: { gt: now } };
+  }
 }
 
 @Injectable()
@@ -107,6 +125,8 @@ export class PublishedSlotRepository {
     readonly hospitalId: string;
     readonly from: Date | undefined;
     readonly to: Date | undefined;
+    readonly status: PublishedSlotStatus | undefined;
+    readonly now: Date;
     readonly page: number;
     readonly pageSize: number;
   }): Promise<{ rows: readonly OwnSlotRow[]; totalItems: number }> {
@@ -121,6 +141,8 @@ export class PublishedSlotRepository {
               ...(criteria.to === undefined ? {} : { lt: criteria.to }),
             },
           }),
+      // Beside the window, not over it: both may restrict `startsAt`.
+      AND: criteria.status === undefined ? [] : [hasStatus(criteria.status, criteria.now)],
     };
 
     const [rows, totalItems] = await Promise.all([

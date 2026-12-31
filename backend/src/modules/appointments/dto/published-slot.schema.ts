@@ -60,10 +60,15 @@ const fromNotAfterTo = <T extends { from?: Date | undefined; to?: Date | undefin
   query: T,
 ): boolean => query.from === undefined || query.to === undefined || query.from <= query.to;
 
-/** `GET /me/published-slots?from&to&page&pageSize` — the doctor's own slots. */
+/** What a slot is to its doctor; the first that applies, in this order: withdrawn, booked, past, published. */
+export const PUBLISHED_SLOT_STATUSES = ['published', 'booked', 'withdrawn', 'past'] as const;
+export type PublishedSlotStatus = (typeof PUBLISHED_SLOT_STATUSES)[number];
+
+/** `GET /me/published-slots?from&to&status&page&pageSize` — the doctor's own slots. */
 export const publishedSlotListSchema = z
   .object({
     ...window,
+    status: z.enum(PUBLISHED_SLOT_STATUSES).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
   })
