@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from '@/api/client';
 import { activeHospitalKeys } from '@/api/endpoints/session';
+import { twoFactorKeys } from '@/api/endpoints/two-factor';
 import { useAuth, useToast } from '@/app/providers';
 import { AuthProvider } from '@/app/providers/AuthProvider';
 import { ToastProvider } from '@/app/providers/ToastProvider';
@@ -448,6 +449,19 @@ describe('a doctor whose active hospital changes mid-session', () => {
     await reread();
     await flush();
 
+    expect(client.getQueryData(UNUSED)).toEqual(['Synthetic Patient A']);
+    expect(readList).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cache when the two-factor status changes: that is not the scope', async () => {
+    const { client, readList } = await mountedAtCity();
+    const status = twoFactorKeys.forUser('dr-a');
+    for (const daysRemaining of [3, 2]) {
+      await act(() => client.fetchQuery({ queryKey: status, queryFn: () => ({ daysRemaining }) }));
+    }
+    await flush();
+
+    expect(client.getQueryData(status)).toEqual({ daysRemaining: 2 });
     expect(client.getQueryData(UNUSED)).toEqual(['Synthetic Patient A']);
     expect(readList).not.toHaveBeenCalled();
   });
