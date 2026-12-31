@@ -47,7 +47,8 @@ export type StaffPatchBody = z.infer<typeof staffPatchSchema>;
 export const DEPARTMENT_STATUS = ['active', 'inactive'] as const;
 
 export const departmentSchema = z.object({
-  name: name(120),
+  /** `departments.name` holds 80. */
+  name: name(80),
   description: z.string().trim().max(300).optional(),
   status: z.enum(DEPARTMENT_STATUS).default('active'),
   headStaffId: z.string().uuid().nullable().default(null),
