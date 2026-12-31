@@ -517,7 +517,7 @@ not a fleet-wide view.
 
 ### 3.3 Idempotence under duplicate execution
 
-Twelve schedules are runnable; four are registered but blocked and run nothing
+Fourteen schedules are runnable; four are registered but blocked and run nothing
 (`ai.usage-log-retention`, `appointments.satisfaction-survey-dispatch`,
 `platform-settings.backup-run`, `reports.scheduled-run`). "Safe" means a duplicate or concurrent
 second execution leaves the same end state, judged from the code; it is not a tested
@@ -527,8 +527,10 @@ property, except where a spec is cited elsewhere in the repository.
 |---|---|---|
 | `appointments.reschedule-request-sweep` | Safe | `PatientBookingRepository.retire` flips `pending` to `superseded` with a compare-and-set on `status='pending'` under a row lock, and writes the patient's in-app notice (`appointment.reschedule_request.expired` / `.superseded`, deduped per request) in the same transaction; the repository documents it as idempotent. The staff queue GET no longer writes: it lists stale rows as the sweep will store them (#83). Bounded batch |
 | `audit.retention-sweep` | Safe; a truly concurrent pair can fail one attempt, no data loss | `drop_audit_events_partition` returns silently when the partition is already gone (migration `20261125100000_audit_retention_maintenance_role`), so a repeat run is a no-op. `create_audit_events_partition` checks `to_regclass` and then creates (`20261125090000_audit_partition_hardening`), a check-then-create race: two concurrent creates can make one fail with "relation already exists", and a concurrent DROP after both passed the check can fail one too. The failed attempt is retried and then finds the work done. In production the runtime role is not entitled to drop, so drops are deferred to the maintenance CLI (`AuditRetentionService.sweep`) and the job mostly creates partitions |
+| `auth.mail-run` | Safe; no mail twice | Idle unless `AUTH_MAIL_QUEUE_ENABLED` is or was on (#537). `claimNext` takes one due row with `FOR UPDATE SKIP LOCKED`; the row is spent in the transaction that creates the link, before the relay is contacted, and only by the worker whose attempt is the current one. A crash before that is retried, a crash after it is recorded as `failed` and not sent again. See `AUTH_MAIL_QUEUE.md` |
 | `auth.refresh-successor-sweep` | Safe | One `UPDATE … FOR UPDATE SKIP LOCKED` that re-checks the predicate; clearing an already-NULL column is a no-op (`SessionService.clearLapsedSuccessors`) |
 | `doctors.license-expiry-warning` | Safe | Publishes to the outbox with `dedupeKey = license-expiry:<doctor>:<band>:<expiresOn>` and `createMany … skipDuplicates` (`LicenseExpiryService`, `PrismaOutbox`). Result counts are reported per run, not per distinct warning |
+| `idempotency.expiry-sweep` | Safe | Deletes stored `Idempotency-Key` responses past their window; the predicate is the time, so a repeat finds nothing (`IdempotencyStore.purgeExpired`, ADR-014) |
 | `jobs.dead-letter-retention-sweep` | Safe | Deletes `job_dead_letters` rows older than `DEAD_LETTER_RETENTION_DAYS` in bounded batches; the predicate is the age (ADR-051) |
 | `patients.link-code-purge` | Safe | Deletes expired codes, and spent ones when a retention is set, by age, so a repeat finds nothing (`PatientAccountLinkRepository.purgeLinkCodes`) |
 | `jobs.schedule-lease-retention-sweep` | Safe | Deletes finished or expired `job_schedule_leases` rows older than 7 days in bounded batches; the predicate is the age, so a repeat deletes nothing twice, and a live lease is never deleted (ADR-052) |
