@@ -52,8 +52,10 @@
 --    lab_orders, which is not under FORCE; the runtime role is no member of that
 --    owner and may only SELECT the view, PUBLIC nothing; no other view reads
 --    lab data, and no SECURITY DEFINER function the runtime role may execute
---    names a lab table except the three that answer yes or no about one file;
---    the staff-category policies of lab_orders and files are in place.
+--    names a lab table except the three that answer yes or no about one file.
+--    The view, the staff-category policies of lab_orders, its four children and
+--    files, and app_rls.lab_actor_ctx are compared as whole texts; the view is
+--    not security_invoker. A migration that changes one updates this file too.
 -- 7. appointments, patients and conversations keep their patient read arm;
 --    app_rls.clinical_visible keeps its patient branch.
 -- 8. patient_emergency_contacts: readable through the caller's own `patients`
@@ -360,11 +362,58 @@ BEGIN
     IF bad IS NOT NULL THEN
       RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): __RUNTIME_ROLE__ may execute a SECURITY DEFINER function that reads lab data: %', bad;
     END IF;
-    IF (SELECT count(*) FROM pg_policies
-         WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE' AND cmd = 'ALL'
-           AND (tablename, policyname) IN (('lab_orders', 'lab_orders_staff_category'), ('files', 'files_lab_attachment_category'))
-           AND qual ~ 'lab_actor_ctx\(' AND coalesce(with_check, qual) ~ 'lab_actor_ctx\(') <> 2 THEN
-      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): lab_orders_staff_category or files_lab_attachment_category is missing or changed';
+    -- The whole text, white space aside, the same on PostgreSQL 16 and 19: a
+    -- rule can keep its function's name and still be always true.
+    IF regexp_replace(replace(pg_get_viewdef('public.patient_lab_order_status'::regclass), 'public.', ''), '\s+', '', 'g')
+       <> 'SELECTo.id,o.public_id,o.patient_id,o.hospital_id,o.status,o.requested_at,o.collected_at,o.completed_at,'
+          || 't.nameAStest_name,t.categoryAStest_category,t.specimen_type'
+          || 'FROM(lab_ordersoJOINlab_test_cataloguetON((t.id=o.test_id)))'
+          || 'WHERE((o.deleted_atISNULL)AND(o.hospital_idISNOTNULL)AND(SELECTapp_rls.context_ok()AScontext_ok)'
+          || 'AND((SELECTapp_rls.scope()ASscope)=''patient''::text)'
+          || 'AND(o.patient_id=(SELECTapp_rls.current_patient_id()AScurrent_patient_id)));' THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is not the view of 20261231090000';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_class c, unnest(c.reloptions) o
+                WHERE c.oid = 'public.patient_lab_order_status'::regclass
+                  AND split_part(o, '=', 1) = 'security_invoker' AND split_part(o, '=', 2)::boolean) THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is a security_invoker view: a patient would see no row';
+    END IF;
+    SELECT string_agg(w.t || '.' || w.p, ', ' ORDER BY w.t, w.p) INTO bad
+      FROM (SELECT '(SELECTapp_rls.lab_actor_ctx((SELECTapp_rls.scope()ASscope),(SELECTapp_rls.current_user_id()AScurrent_user_id))ASlab_actor_ctx)' AS actor) a,
+           LATERAL (
+             SELECT 'lab_orders' AS t, 'lab_orders_staff_category' AS p, 'ALL' AS cmd,
+                    '(' || a.actor || 'ORapp_rls.has_controlled_category_access_ctx((SELECTapp_rls.current_user_id()AScurrent_user_id),patient_id,hospital_id,''labs''::text))' AS q,
+                    a.actor AS c
+             UNION ALL
+             SELECT 'files', 'files_lab_attachment_category', 'ALL',
+                    '(((kind)::text<>''lab_attachment''::text)OR((SELECTapp_rls.scope()ASscope)=''system''::text)'
+                    || 'OR(uploaded_by=(SELECTapp_rls.current_user_id()AScurrent_user_id))'
+                    || 'OR(((SELECTapp_rls.scope()ASscope)=''hospital''::text)AND' || a.actor || '))', NULL
+             UNION ALL
+             SELECT x, x || '_staff_category_' || lower(k), k,
+                    CASE WHEN k <> 'INSERT' THEN a.actor END, CASE WHEN k <> 'DELETE' THEN a.actor END
+               FROM unnest(ARRAY['lab_results', 'lab_specimens', 'lab_attachments', 'lab_timeline_events']) x,
+                    unnest(ARRAY['INSERT', 'UPDATE', 'DELETE']) k) w
+     WHERE NOT EXISTS (
+       SELECT 1 FROM pg_policies pol
+        WHERE pol.schemaname = 'public' AND pol.tablename = w.t AND pol.policyname = w.p
+          AND pol.permissive = 'RESTRICTIVE' AND pol.cmd = w.cmd AND pol.roles = '{public}'
+          AND regexp_replace(pol.qual, '\s+', '', 'g') IS NOT DISTINCT FROM w.q
+          AND regexp_replace(pol.with_check, '\s+', '', 'g') IS NOT DISTINCT FROM w.c);
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): staff-category policy missing or changed: %', bad;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_proc p
+       WHERE p.oid = to_regprocedure('app_rls.lab_actor_ctx(text,uuid)')
+         AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=pg_catalog']
+         AND p.proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.lab_orders'::regclass)
+         AND regexp_replace(p.prosrc, '\s+', '', 'g') =
+             'SELECTctx_scopeISDISTINCTFROM''hospital''OREXISTS('
+             || 'SELECT1FROMpublic.usersuJOINpublic.rolesrONr.id=u.role_idLEFTJOINpublic.rolesbONb.id=r.base_role_id'
+             || 'WHEREu.id=ctx_userANDu.status=''active''ANDu.deleted_atISNULL'
+             || 'AND(CASEWHENr.is_systemTHENr.codeELSEb.codeEND)IN(''doctor'',''laboratory''))') THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): app_rls.lab_actor_ctx is missing or not the function of 20261231090000';
     END IF;
     IF NOT has_function_privilege('__RUNTIME_ROLE__', 'app_rls.lab_actor_ctx(text,uuid)', 'EXECUTE')
        OR has_function_privilege('public', 'app_rls.lab_actor_ctx(text,uuid)', 'EXECUTE') THEN

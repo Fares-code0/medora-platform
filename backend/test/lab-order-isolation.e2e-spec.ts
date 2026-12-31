@@ -25,8 +25,9 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { Logger } from '@nestjs/common';
 import { Client, Pool, type PoolClient } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
@@ -639,6 +640,20 @@ const allOf = (...names: (keyof typeof order)[]): Record<string, unknown[]> => {
 const atA = (): Record<string, unknown[]> => allOf('p1A', 'p2A', 'p1Deleted');
 const atB = (): Record<string, unknown[]> => allOf('p1B', 'p3B');
 
+/** Replaces patient 1's access grants at hospital A by one of `person`. */
+async function grantAccess(person: Person, categories: string, ends: string): Promise<void> {
+  await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = $1', [id.patient1]);
+  await owner.query(
+    `INSERT INTO exceptional_access_grants
+       (kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories, reason, status,
+        requires_approval, approver_user_id, decided_at, reauthenticated_at, duration_minutes, starts_at, expires_at, updated_at)
+     SELECT 'EXCEPTIONAL', $1, $2::uuid, $3::uuid, h.id, $4::varchar[], 'Isolation test reason', 'ACTIVE', true, $5, now(), now(), 30,
+            now() - interval '20 minutes', now() + $6::interval, now()
+       FROM hospital_medical_records h WHERE h.patient_id = $3::uuid AND h.hospital_id = $2::uuid`,
+    [user[person], id.hospitalA, id.patient1, categories, user.doctorA, ends],
+  );
+}
+
 describe('lab orders, results, specimens, attachments, timeline and files: who reads', () => {
   it.each<[string, TenantContext, 'A' | 'B']>([
     ['a doctor of hospital A', doctorA, 'A'],
@@ -667,6 +682,25 @@ describe('lab orders, results, specimens, attachments, timeline and files: who r
     expect(await staffSees(context)).toEqual(Object.fromEntries([...LAB_TABLES, 'files'].map((t) => [t, []])));
   });
 
+  it.each([
+    ['suspended', `status = 'suspended'`],
+    ['locked', `status = 'locked'`],
+    ['inactive', `status = 'inactive'`],
+    ['deleted', 'deleted_at = now()'],
+  ])('a doctor or laboratory account that is %s reads and writes nothing', async (_name, change) => {
+    const people = [user.doctorA, user.laboratory];
+    await owner.query(`UPDATE users SET ${change} WHERE id = ANY($1::uuid[])`, [people]);
+    try {
+      for (const person of ['doctorA', 'laboratory'] as const) {
+        expect(await staffSees(staff(person)), person).toEqual(Object.fromEntries([...LAB_TABLES, 'files'].map((t) => [t, []])));
+        expect(await outcome(staff(person), `UPDATE lab_orders SET priority = 'stat'`), person).toBe('rows:0');
+      }
+    } finally {
+      await owner.query(`UPDATE users SET status = 'active', deleted_at = NULL WHERE id = ANY($1::uuid[])`, [people]);
+    }
+    expect(await staffSees(doctorA)).toEqual(atA());
+  });
+
   it('the system scope reads everything, so the zeros above are not empty tables', async () => {
     expect(await staffSees({ scope: 'system' })).toEqual(allOf('p1A', 'p1B', 'p2A', 'p3B', 'p1None', 'p1Deleted'));
   });
@@ -681,18 +715,7 @@ describe('lab orders, results, specimens, attachments, timeline and files: who r
   });
 
   it('a live controlled-access grant for labs opens that patient at that hospital only; another category or an ended grant does not', async () => {
-    const grant = async (categories: string, ends: string): Promise<void> => {
-      await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = $1', [id.patient1]);
-      await owner.query(
-        `INSERT INTO exceptional_access_grants
-           (kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories, reason, status,
-            requires_approval, approver_user_id, decided_at, reauthenticated_at, duration_minutes, starts_at, expires_at, updated_at)
-         SELECT 'EXCEPTIONAL', $1, $2::uuid, $3::uuid, h.id, $4::varchar[], 'Isolation test reason', 'ACTIVE', true, $5, now(), now(), 30,
-                now() - interval '20 minutes', now() + $6::interval, now()
-           FROM hospital_medical_records h WHERE h.patient_id = $3::uuid AND h.hospital_id = $2::uuid`,
-        [user.admin, id.hospitalA, id.patient1, categories, user.doctorA, ends],
-      );
-    };
+    const grant = (categories: string, ends: string): Promise<void> => grantAccess('admin', categories, ends);
     try {
       await grant('{labs}', '10 minutes');
       // The administrator of another hospital's scope and of this one alike.
@@ -823,6 +846,48 @@ describe('who writes', () => {
   });
 });
 
+describe('an access grant for labs reads and never writes', () => {
+  const statements = (target: Order): [string, string][] => [
+    ['order update', `UPDATE lab_orders SET priority = 'stat' WHERE id = '${target.id}'`],
+    ['result insert', `INSERT INTO lab_results (lab_order_id, analyte, value_text, unit, ref_text, updated_at)
+                       VALUES ('${target.id}', 'Na', '140', 'mmol/L', 'x', now())`],
+    ['result update', `UPDATE lab_results SET updated_at = now() WHERE lab_order_id = '${target.id}'`],
+    ['specimen update', `UPDATE lab_specimens SET volume = '2' WHERE lab_order_id = '${target.id}'`],
+    ['specimen delete', `DELETE FROM lab_specimens WHERE lab_order_id = '${target.id}'`],
+    ['attachment insert', `INSERT INTO lab_attachments (lab_order_id, name, kind, size_kb, file_id, updated_at)
+                           VALUES ('${target.id}', 'second', 'report', 1, '${target.file}', now())`],
+    ['attachment update', `UPDATE lab_attachments SET name = 'renamed' WHERE lab_order_id = '${target.id}'`],
+    ['attachment delete', `DELETE FROM lab_attachments WHERE lab_order_id = '${target.id}'`],
+    ['timeline insert', `INSERT INTO lab_timeline_events (lab_order_id, kind, actor) VALUES ('${target.id}', 'collected', 'x')`],
+    ['timeline update', `UPDATE lab_timeline_events SET actor = 'y' WHERE lab_order_id = '${target.id}'`],
+  ];
+  const run = async (context: TenantContext): Promise<Record<string, string>> => {
+    const results: Record<string, string> = {};
+    for (const [name, sql] of statements(order.p1A)) results[name] = await outcome(context, sql);
+    return results;
+  };
+
+  it.each(['nurse', 'pharmacy', 'reception', 'admin', 'doctorB'] as const)('%s with a grant', async (person) => {
+    try {
+      await grantAccess(person, '{labs}', '10 minutes');
+      // Their own upload, so that only the policy can refuse the attachment.
+      await owner.query('UPDATE files SET uploaded_by = $2 WHERE id = $1', [order.p1A.file, user[person]]);
+      const context = staff(person, person === 'doctorB' ? id.hospitalB : id.hospitalA);
+      // The control: the grant does show the order and what hangs on it.
+      const seen = await staffSees(context);
+      for (const table of LAB_TABLES) expect(seen[table], table).toContain(order.p1A.id);
+      for (const [name, result] of Object.entries(await run(context))) expect(result, name).toMatch(/^(rows:0|42501)$/);
+    } finally {
+      await owner.query('UPDATE files SET uploaded_by = NULL WHERE id = $1', [order.p1A.file]);
+      await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = $1', [id.patient1]);
+    }
+  });
+
+  it.each(['doctorA', 'laboratory', 'customDoctor'] as const)('the control: %s of the hospital writes with the same statements', async (person) => {
+    for (const [name, result] of Object.entries(await run(staff(person)))) expect(result, name).toBe('rows:1');
+  });
+});
+
 describe('the staff categories are the application’s', () => {
   it('app_rls.lab_actor_ctx admits exactly the categories whose ceiling holds labs.review', async () => {
     const people: Record<RoleCategory, Person> = {
@@ -841,6 +906,47 @@ describe('the staff categories are the application’s', () => {
 // ── The application's readers ────────────────────────────────────────────
 
 describe('the application reads the view', () => {
+  it('says so at start when it runs without the tenant context and the database refuses its patient context (development)', async () => {
+    const warnings = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const start = async (key: string | undefined, broken = false): Promise<string[]> => {
+      warnings.mockClear();
+      const db = new PrismaService(
+        new ConfigService({ ...loadEnv(), DATABASE_URL: isolated?.url ?? '', DATABASE_TENANT_CONTEXT: false, DATABASE_CONTEXT_KEY: key }),
+      );
+      if (broken) vi.spyOn(db, 'withContextOr').mockRejectedValue(new Error('driver text'));
+      try {
+        await db.onModuleInit();
+      } finally {
+        await db.$disconnect();
+      }
+      return warnings.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('lab orders'));
+    };
+    try {
+      const other = Buffer.alloc(32, 9).toString('base64');
+      for (const key of [undefined, other]) {
+        const lines = await start(key);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('DATABASE_CONTEXT_KEY');
+        expect(lines[0]).not.toContain(other);
+        expect(lines[0]).not.toContain(testContextKey().toString('base64'));
+      }
+      expect(await start(testContextKey().toString('base64'))).toEqual([]);
+
+      // A failing check does not stop the start and repeats no driver text.
+      const failed = await start(undefined, true);
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatch(/^Could not check/);
+      expect(failed[0]).not.toContain('driver text');
+
+      // No key installed, as in a plain development database: nothing to say.
+      await owner.query('DELETE FROM app_rls_private.context_key');
+      expect(await start(undefined)).toEqual([]);
+    } finally {
+      await installContextKey(owner);
+      warnings.mockRestore();
+    }
+  });
+
   const page = { skip: 0, take: 50 };
   const orderIds = (): string[] => Object.values(order).map((o) => o.id);
 

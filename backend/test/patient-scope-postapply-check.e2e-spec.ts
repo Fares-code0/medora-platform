@@ -241,12 +241,51 @@ describe('patient-scope post-apply check', { timeout: 120_000 }, () => {
       [
         'the staff-category policy of lab_orders is gone',
         'DROP POLICY lab_orders_staff_category ON public.lab_orders',
-        /check 6 failed \(#236\): lab_orders_staff_category or files_lab_attachment_category is missing/,
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
       ],
       [
         'the staff-category policy of the attachment files is gone',
         'DROP POLICY files_lab_attachment_category ON public.files',
-        /check 6 failed \(#236\): lab_orders_staff_category or files_lab_attachment_category is missing/,
+        /check 6 failed \(#236\): staff-category policy missing or changed: files\.files_lab_attachment_category$/,
+      ],
+      [
+        'the staff-category policy of lab_orders is always true',
+        `ALTER POLICY lab_orders_staff_category ON public.lab_orders
+           USING (true OR (SELECT app_rls.lab_actor_ctx((SELECT app_rls.scope()), (SELECT app_rls.current_user_id()))))`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
+      ],
+      [
+        'the staff-category policy of the attachment files is always true',
+        `ALTER POLICY files_lab_attachment_category ON public.files
+           USING (true OR (SELECT app_rls.lab_actor_ctx((SELECT app_rls.scope()), (SELECT app_rls.current_user_id()))))`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: files\.files_lab_attachment_category$/,
+      ],
+      [
+        'a staff-category policy applies to one role only',
+        `ALTER POLICY lab_orders_staff_category ON public.lab_orders TO pg_monitor`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
+      ],
+      [
+        'a write policy of a lab child table is gone',
+        'DROP POLICY lab_specimens_staff_category_update ON public.lab_specimens',
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_specimens\.lab_specimens_staff_category_update$/,
+      ],
+      [
+        'lab_actor_ctx always says yes',
+        `CREATE OR REPLACE FUNCTION app_rls.lab_actor_ctx(ctx_scope text, ctx_user uuid) RETURNS boolean
+           LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS 'SELECT true'`,
+        /check 6 failed \(#236\): app_rls\.lab_actor_ctx is missing or not the function of 20261231090000/,
+      ],
+      [
+        'the patient view runs with the caller’s rights',
+        'ALTER VIEW public.patient_lab_order_status SET (security_invoker = true)',
+        /check 6 failed \(#236\): patient_lab_order_status is a security_invoker view/,
+      ],
+      [
+        'the patient view keeps its words but not its rule',
+        `DO $$ BEGIN EXECUTE 'CREATE OR REPLACE VIEW public.patient_lab_order_status WITH (security_barrier = true) AS '
+           || replace(pg_get_viewdef('public.patient_lab_order_status'::regclass), 'o.deleted_at IS NULL', 'o.id IS NOT NULL'); END $$`,
+        /check 6 failed \(#236\): patient_lab_order_status is not the view of 20261231090000/,
       ],
       [
         'PUBLIC may execute the staff-category function',

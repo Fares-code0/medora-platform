@@ -13,7 +13,22 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+LOCK TABLE public.lab_orders, public.lab_results, public.lab_specimens, public.lab_attachments,
+  public.lab_timeline_events, public.files IN ACCESS EXCLUSIVE MODE;
+
 DROP POLICY IF EXISTS lab_orders_staff_category ON public.lab_orders;
+DO $children$
+DECLARE
+  t text;
+  c text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['lab_results', 'lab_specimens', 'lab_attachments', 'lab_timeline_events'] LOOP
+    FOREACH c IN ARRAY ARRAY['insert', 'update', 'delete'] LOOP
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_staff_category_' || c, t);
+    END LOOP;
+  END LOOP;
+END
+$children$;
 DROP POLICY IF EXISTS files_lab_attachment_category ON public.files;
 DROP FUNCTION IF EXISTS app_rls.lab_actor_ctx(text, uuid);
 

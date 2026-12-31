@@ -13,7 +13,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
+import type { PrismaService } from './prisma.service';
 
 const SRC = resolve(__dirname, '../..');
 
@@ -48,6 +50,10 @@ const REVIEWED: Readonly<Record<string, string>> = {
     'key rotation, operator command only (`npm run crypto:reencrypt`; no route, no caller input beyond a mode and a page size): it must read every envelope of every hospital and account, or it would report a rotation finished that is not; it writes back the same values under another key',
   'shared/crypto/reencryption.lock.ts':
     'the write connection of that command, one dedicated session outside the Prisma pool: takes the same signed `system` context inside the transaction of each write, after checking the backend, so it ends with that write',
+  'shared/crypto/index.ts': 'exports that lock to the two operator commands above and below; calls nothing',
+  'shared/crypto/crypto.module.ts': 'provides that lock to them; calls nothing',
+  'shared/database/patient-lab-order-status.ts':
+    "#236: reads of the patient's lab-order view; the context `withContextOr` sets when DATABASE_TENANT_CONTEXT is off is one patient's, resolved from the session, and its type admits no other scope",
   'modules/patients/services/insurance-encryption.service.ts':
     '#410, operator command only (`npm run insurance:encrypt`; no route, no caller input beyond two flags and a page size): encrypts the insurance number of every row; returns counts and row ids, never a number',
   'cli/retention-dry-run.command.ts':
@@ -132,7 +138,7 @@ const DEFINITIONS = new Set([
  * the call syntax `runAsSystem(`.
  */
 const SCOPE_CHOOSERS =
-  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemTransactionStatement)\b/;
+  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemTransactionStatement|withContextOr|ReencryptionLock)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -166,6 +172,8 @@ describe('RLS scope selection (F-15, F-12)', () => {
       'setTenantContext(ctx)',
       'withSystemScopeStatement(tx, () => x)',
       'systemTransactionStatement(env)',
+      'prisma.withContextOr(context, work)',
+      'constructor(private readonly lock: ReencryptionLock) {}',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",
@@ -184,6 +192,12 @@ describe('RLS scope selection (F-15, F-12)', () => {
       .sort();
 
     expect(found).toEqual(Object.keys(REVIEWED).sort());
+  });
+
+  // Checked by `npm run typecheck`: a wider type makes this file fail to compile.
+  it('lets withContextOr be given one patient and no other scope (#236)', () => {
+    type Given = Awaited<ReturnType<Parameters<PrismaService['withContextOr']>[0]>>;
+    expectTypeOf<Given>().toEqualTypeOf<{ readonly scope: 'patient'; readonly patientId: string } | undefined>();
   });
 
   it('names a tenant context setting only where the context is defined (F-12)', () => {

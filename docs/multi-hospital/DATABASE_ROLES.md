@@ -379,8 +379,9 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    `backend/prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql`.
 14. **Migration `20261231090000_lab_order_isolation` (#236).** Applies after step 13, in the same release, and
    needs no pre-apply check: it touches no row. It makes the view's rule hold for every role, cuts every grant
-   on it back to `SELECT` (none for PUBLIC), and adds the staff-category rule of `lab_orders` and of
-   lab-attachment files.
+   on it back to `SELECT` (none for PUBLIC), and adds the staff-category rule of `lab_orders`, of
+   writes to its four child tables and of lab-attachment files. It locks those six tables for the change (`lock_timeout`
+   5 s). A later migration that changes the view, one of these policies or `app_rls.lab_actor_ctx` must update check 6 too.
    - **`SELECT` only, in both install orders.** The default privileges of `provision-runtime-role.sql` reach a
      new view with write rights; the migration removes them. Provisioning after the migration, or again, ends
      at `SELECT` too. A new view needs the same two steps.
