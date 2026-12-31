@@ -44,10 +44,12 @@
 -- 5. The 15 denied parents' `_read` policies have no patient arm and keep the
 --    system and hospital arms.
 -- 6. The 4 lab children and patient_chronic_conditions read policies exclude
---    scope 'patient'; lab_orders_read admits a patient only with
---    hospital_id IS NOT NULL.
--- 7. appointments, lab_orders, patients and conversations keep their patient
---    read arm; app_rls.clinical_visible keeps its patient branch.
+--    scope 'patient'. lab_orders: once 20261231030200 (#236) is applied, no
+--    patient arm, a RESTRICTIVE deny policy, and the patient reads the view
+--    patient_lab_order_status (security barrier, the approved columns only);
+--    before it, a patient arm that requires hospital_id IS NOT NULL.
+-- 7. appointments, patients and conversations keep their patient read arm;
+--    app_rls.clinical_visible keeps its patient branch.
 -- 8. patient_emergency_contacts: readable through the caller's own `patients`
 --    row only (owner decision 2026-12-09), no patient-scope write path, no deny.
 -- #86 (20261208110000):
@@ -287,12 +289,37 @@ BEGIN
   END LOOP;
   SELECT coalesce(qual, '') INTO expr FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'lab_orders' AND policyname = 'lab_orders_read';
-  IF expr !~ 'WHEN ''patient''::text THEN \(\(patient_id = \( SELECT app_rls\.current_patient_id\(\) AS current_patient_id\)\) AND \(hospital_id IS NOT NULL\)\)' THEN
-    RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#84): lab_orders_read patient arm does not require hospital_id IS NOT NULL';
+  IF to_regclass('public.patient_lab_order_status') IS NULL THEN
+    IF expr !~ 'WHEN ''patient''::text THEN \(\(patient_id = \( SELECT app_rls\.current_patient_id\(\) AS current_patient_id\)\) AND \(hospital_id IS NOT NULL\)\)' THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#84): lab_orders_read patient arm does not require hospital_id IS NOT NULL';
+    END IF;
+  ELSE
+    IF expr = '' OR expr ~ 'current_patient_id' OR expr ~ '''patient''' THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): lab_orders_read is missing or still has a patient arm';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies
+                    WHERE schemaname = 'public' AND tablename = 'lab_orders' AND policyname = 'lab_orders_deny_patient_scope'
+                      AND permissive = 'RESTRICTIVE' AND cmd = 'ALL' AND qual ~ 'IS DISTINCT FROM ''patient''') THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): lab_orders_deny_patient_scope is missing or changed';
+    END IF;
+    IF NOT (SELECT coalesce(reloptions, '{}') && ARRAY['security_barrier=true', 'security_barrier=on']
+              FROM pg_class WHERE oid = 'public.patient_lab_order_status'::regclass) THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is not a security barrier view';
+    END IF;
+    IF pg_get_viewdef('public.patient_lab_order_status'::regclass)
+         !~ 'context_ok\(\)[\s\S]*scope\(\)[\s\S]*''patient''[\s\S]*patient_id = \( SELECT app_rls\.current_patient_id\(\)' THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status is not limited to the signed patient''s own rows';
+    END IF;
+    IF (SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute
+         WHERE attrelid = 'public.patient_lab_order_status'::regclass AND attnum > 0 AND NOT attisdropped)
+       IS DISTINCT FROM ARRAY['id', 'public_id', 'patient_id', 'hospital_id', 'status', 'requested_at',
+                              'collected_at', 'completed_at', 'test_name', 'test_category', 'specimen_type'] THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status has other columns than the approved ones';
+    END IF;
   END IF;
 
   -- 7 (#84) ───────────────────────────────────────────────────────────────
-  SELECT string_agg(x, ', ') INTO bad FROM unnest(ARRAY['appointments', 'lab_orders', 'patients']) x
+  SELECT string_agg(x, ', ') INTO bad FROM unnest(ARRAY['appointments', 'patients']) x
    WHERE NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = x
                        AND p.policyname = x || '_read' AND p.qual ~ 'current_patient_id');
   IF bad IS NOT NULL THEN

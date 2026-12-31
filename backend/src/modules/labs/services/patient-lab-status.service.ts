@@ -14,6 +14,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import type { LabStatus } from '../../../generated/prisma/enums';
 import { PatientSelfScopeService, principalOf } from '../../../shared/authz';
+import type { PatientLabOrderStatus } from '../../../shared/database';
 import { labCategoryToWire, labSpecimenTypeToWire } from '../dto/labs-enums';
 import type {
   PatientLabOrderPage,
@@ -21,10 +22,7 @@ import type {
   PatientLabStatus,
 } from '../dto/patient-lab-status.dto';
 import type { PatientLabStatusQuery } from '../dto/patient-lab-status.schema';
-import {
-  PatientLabStatusRepository,
-  type PatientLabStatusRow,
-} from '../repositories/patient-lab-status.repository';
+import { PatientLabStatusRepository } from '../repositories/patient-lab-status.repository';
 
 /** The contract's exact mapping. */
 export const PATIENT_LAB_STATUS: Readonly<Record<LabStatus, PatientLabStatus>> = {
@@ -56,7 +54,7 @@ export class PatientLabStatusService {
 
     const { rows, totalItems } = await this.orders.page(patientPublicId, query.page, query.pageSize);
     const names = await this.orders.hospitalNames(
-      rows.flatMap((row) => (row.hospitalId === null ? [] : [row.hospitalId])),
+      rows.map((row) => row.hospitalId),
     );
 
     return {
@@ -71,10 +69,10 @@ export class PatientLabStatusService {
 
 /** Built field by field — nothing is spread from the row. */
 export function toView(
-  row: PatientLabStatusRow,
+  row: PatientLabOrderStatus,
   names: ReadonlyMap<string, string>,
 ): PatientLabOrderView {
-  const name = row.hospitalId === null ? undefined : names.get(row.hospitalId);
+  const name = names.get(row.hospitalId);
   return {
     id: row.publicId,
     testName: row.test.name,
@@ -84,7 +82,7 @@ export function toView(
     requestedAt: row.requestedAt.toISOString(),
     collectedAt: row.collectedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
-    hospital: row.hospitalId === null || name === undefined ? null : { id: row.hospitalId, name },
+    hospital: name === undefined ? null : { id: row.hospitalId, name },
     results: { available: false, reason: 'release_policy_pending' },
   };
 }

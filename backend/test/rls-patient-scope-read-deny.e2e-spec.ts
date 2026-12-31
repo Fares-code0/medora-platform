@@ -18,6 +18,8 @@
  *  - the allowed tables: own rows visible, another patient's invisible;
  *  - NULL-hospital rows: lab_orders denied, appointments admitted (matches the
  *    application);
+ *  - lab orders (#236, migration 20261231030200): the table is denied, and the
+ *    view `patient_lab_order_status` gives the patient the status columns only;
  *  - `conversations_read` and `app_rls.clinical_visible` are unchanged;
  *  - the rollback file restores the previous catalog exactly, and re-applying
  *    the migration restores this one.
@@ -861,7 +863,6 @@ const ALLOWED = new Set([
   'appointments',
   'appointment_events',
   'appointment_reschedule_proposals',
-  'lab_orders',
   'patient_insurance',
 ]);
 /** Not named by #84 either way: unchanged, reported to the owner. */
@@ -875,6 +876,11 @@ const MIGRATION_SQL = readFileSync(
 );
 const ROLLBACK_SQL = readFileSync(
   join(__dirname, '../prisma/rollbacks', `${MIGRATION}.down.sql`),
+  'utf8',
+);
+
+const VIEW_ROLLBACK_SQL = readFileSync(
+  join(__dirname, '../prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql'),
   'utf8',
 );
 
@@ -903,9 +909,9 @@ describe('the role under test is a real enforcement boundary', () => {
     for (const table of TABLES) expect(keyOf[table.name], table.name).toBeDefined();
   });
 
-  it('covers every table of the issue (31 denied + chronic conditions and the HMR)', () => {
-    // 15 parents + 9 record_* + 4 prescription_* + 4 lab_* children + patient_chronic_conditions
-    expect(DENIED).toHaveLength(33);
+  it('covers every table of the issue (31 denied + chronic conditions and the HMR) and lab_orders (#236)', () => {
+    // 15 parents + 9 record_* + 4 prescription_* + 4 lab_* children + patient_chronic_conditions + lab_orders
+    expect(DENIED).toHaveLength(34);
   });
 });
 
@@ -1002,7 +1008,7 @@ describe('patient scope: the denied tables and their children', () => {
 });
 
 describe('patient scope: the allowed tables (own rows only)', () => {
-  it.each(['appointments', 'appointment_events', 'appointment_reschedule_proposals', 'lab_orders', 'patient_insurance'].map(
+  it.each(['appointments', 'appointment_events', 'appointment_reschedule_proposals', 'patient_insurance'].map(
     (n) => [n, byName(n)] as const,
   ))('%s: own rows visible, another patient never', async (_name, table) => {
     const sel = select(table);
@@ -1023,8 +1029,8 @@ describe('patient scope: the allowed tables (own rows only)', () => {
     expect(other.rows.map((r) => r['id'])).toEqual([id.patientA2]);
   });
 
-  it('patient A2 reads its own appointments, lab orders and insurance, and not patient A’s', async () => {
-    for (const name of ['appointments', 'lab_orders', 'patient_insurance']) {
+  it('patient A2 reads its own appointments and insurance, and not patient A’s', async () => {
+    for (const name of ['appointments', 'patient_insurance']) {
       const mine = await probe(otherPatientCtx, async (query) =>
         query(`SELECT id FROM ${name} WHERE patient_id = $1`, [id.patientA2]),
       );
@@ -1052,8 +1058,10 @@ describe('patient scope: rows with hospital_id IS NULL (#17)', () => {
     expect(
       await attempt(patientCtx, 'UPDATE lab_orders SET id = id WHERE id = $1 RETURNING *', [id0]),
     ).toEqual(NO_ROWS);
-    // The same patient's order with a hospital is still visible.
-    expect(await attempt(patientCtx, select(byName('lab_orders')).sql, select(byName('lab_orders')).params)).toEqual(ONE_ROW);
+    // Nor through the view, where the same patient's order with a hospital is visible.
+    const view = 'SELECT 1 FROM patient_lab_order_status WHERE id = $1';
+    expect(await attempt(patientCtx, view, [id0])).toEqual(NO_ROWS);
+    expect(await attempt(patientCtx, view, [parentId['lab_orders']])).toEqual(ONE_ROW);
     // Hospital scope never saw NULL-hospital rows.
     expect(await attempt(staffA, sql, [id0])).toEqual(NO_ROWS);
   });
@@ -1064,6 +1072,73 @@ describe('patient scope: rows with hospital_id IS NULL (#17)', () => {
     expect(await attempt(patientCtx, sql, [id0])).toEqual(ONE_ROW);
     expect(await attempt(otherPatientCtx, sql, [id0])).toEqual(NO_ROWS);
     expect(await attempt(staffA, sql, [id0])).toEqual(NO_ROWS);
+  });
+});
+
+describe('patient scope: lab orders through patient_lab_order_status only (#236)', () => {
+  const ids = async (context: Context): Promise<unknown[]> =>
+    (await probe(context, async (query) => query('SELECT id FROM patient_lab_order_status'))).rows.map((r) => r['id']);
+
+  it('has the approved columns and no other', async () => {
+    const rows = (
+      await owner.query<{ c: string }>(
+        `SELECT column_name AS c FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'patient_lab_order_status' ORDER BY ordinal_position`,
+      )
+    ).rows;
+    expect(rows.map((r) => r.c)).toEqual([
+      'id', 'public_id', 'patient_id', 'hospital_id', 'status', 'requested_at', 'collected_at', 'completed_at',
+      'test_name', 'test_category', 'specimen_type',
+    ]);
+  });
+
+  it('gives each patient their own orders and nobody else’s', async () => {
+    expect(await ids(patientCtx)).toEqual([parentId['lab_orders']]);
+    expect(await ids(otherPatientCtx)).toEqual([keyOfA2['lab_orders']?.['id']]);
+  });
+
+  it('leaves out a deleted order', async () => {
+    await owner.query('UPDATE lab_orders SET deleted_at = now() WHERE id = $1', [parentId['lab_orders']]);
+    try {
+      expect(await ids(patientCtx)).toEqual([]);
+    } finally {
+      await owner.query('UPDATE lab_orders SET deleted_at = NULL WHERE id = $1', [parentId['lab_orders']]);
+    }
+  });
+
+  it.each([
+    ['no context', {}],
+    ['a hospital', { scope: 'hospital', hospitalId: id.hospitalA, userId: id.docUser }],
+    ['the system', { scope: 'system' }],
+    ['a user with no patient record', { scope: 'self', userId: id.patientUser }],
+    ['a patient scope that names no patient', { scope: 'patient', userId: id.patientUser }],
+  ] as [string, Context][])('is empty for %s', async (_name, context) => {
+    expect(await ids(context)).toEqual([]);
+  });
+
+  it('is empty when the signed context was changed after signing', async () => {
+    const seen = await probe(otherPatientCtx, async (query) => {
+      await query(`SELECT set_config('app.patient_id', $1, true)`, [id.patientA]);
+      return query('SELECT id FROM patient_lab_order_status');
+    });
+    expect(seen.rows).toEqual([]);
+  });
+
+  it('shows a caller’s own condition no hidden row', async () => {
+    // Without security_barrier the condition could run first and raise on another patient's order.
+    const other = (keyOfA2['lab_orders'] as { id: string }).id;
+    expect(
+      await attempt(patientCtx, `SELECT 1 FROM patient_lab_order_status WHERE 1 / (id <> $1::uuid)::int = 1`, [other]),
+    ).toEqual(ONE_ROW);
+  });
+
+  it('cannot be written to', async () => {
+    for (const sql of [
+      `UPDATE patient_lab_order_status SET status = 'completed'`,
+      'DELETE FROM patient_lab_order_status',
+    ]) {
+      expect((await attempt(patientCtx, sql)).code, sql).not.toBe('ok');
+    }
   });
 });
 
@@ -1117,6 +1192,8 @@ describe('rollback and re-apply', () => {
   it('the rollback restores the previous catalog exactly; re-applying restores this one (rolled-back owner transaction)', async () => {
     await owner.query('BEGIN');
     try {
+      // Migrations roll back newest first: #236 replaced the lab_orders policy this one wrote.
+      await owner.query(withoutTransaction(VIEW_ROLLBACK_SQL));
       const applied = await snapshot();
       await owner.query(withoutTransaction(ROLLBACK_SQL));
       const rolledBack = await snapshot();

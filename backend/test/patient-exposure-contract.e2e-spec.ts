@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,6 @@ import {
   toDetail,
   toSummary,
 } from '../src/modules/appointments/services/patient-appointment.service';
-import { STATUS_SELECT } from '../src/modules/labs/repositories/patient-lab-status.repository';
 import { toView as toLabView } from '../src/modules/labs/services/patient-lab-status.service';
 import { maskPatientIdentity } from '../src/shared/phi';
 import { PROFILE_SELECT } from '../src/modules/users/repositories/self-profile.repository';
@@ -44,6 +43,7 @@ import {
  */
 
 const SCHEMA_DIR = join(__dirname, '..', 'prisma', 'schema');
+const MIGRATIONS_DIR = join(__dirname, '..', 'prisma', 'migrations');
 
 /** Scalar (non-relation) field names per model, parsed from the Prisma schema. */
 function scalarFields(): Map<string, Set<string>> {
@@ -122,15 +122,25 @@ describe('repository selects read only classified, non-withheld columns', () => 
   });
 
   it('lab status (ADR-050)', () => {
-    for (const column of selectedScalars(STATUS_SELECT)) {
-      expect(rule('LabOrder', column)?.treatment, `lab_orders.${column}`).toMatch(
-        /^(projected|join)$/,
-      );
+    // The view is the projection (#236): its last definition in the migrations.
+    const definitions = readdirSync(MIGRATIONS_DIR)
+      .sort()
+      .map((name) => join(MIGRATIONS_DIR, name, 'migration.sql'))
+      .filter((file) => existsSync(file))
+      .flatMap((file) => [
+        ...readFileSync(file, 'utf8').matchAll(/VIEW public\.patient_lab_order_status\b[^;]*?AS\s+SELECT ([\s\S]*?)\s+FROM/g),
+      ]);
+    const columns = definitions.at(-1)![1]!.split(',').map((column) => column.trim());
+    const ofOrder = columns.filter((column) => column.startsWith('o.')).map((column) => column.slice(2));
+    expect(ofOrder).toHaveLength(8);
+    for (const column of ofOrder) {
+      const field = column.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
+      expect(rule('LabOrder', field)?.treatment, `lab_orders.${column}`).toMatch(/^(projected|join)$/);
     }
-    expect(Object.keys(STATUS_SELECT.test.select).sort()).toEqual([
-      'category',
-      'name',
-      'specimenType',
+    expect(columns.filter((column) => !column.startsWith('o.'))).toEqual([
+      't.name AS test_name',
+      't.category AS test_category',
+      't.specimen_type',
     ]);
   });
 

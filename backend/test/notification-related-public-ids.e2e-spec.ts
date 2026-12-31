@@ -355,9 +355,12 @@ describe('notification related ids are public ids', () => {
     await notifyFor(patientUserId, rows.patient, {
       patientId: rows.patient,
       appointmentId: rows.appointment,
+      labOrderId: rows.lab,
     });
     const page = await feedOf(patientToken);
     expect(page.items[0]!.related['appointmentId']).toBe(ids.appointment);
+    // Their own order, through the view: a patient cannot read `lab_orders` (#236).
+    expect(page.items[0]!.related['labOrderId']).toBe(ids.lab);
     expect(page.items[0]!.related['patientId']).toBe(ptA);
     expect(JSON.stringify(page.items[0]!.related)).not.toMatch(UUID);
   });

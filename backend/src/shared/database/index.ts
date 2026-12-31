@@ -38,6 +38,12 @@ export {
   type UpdateAuditColumns,
 } from './audit-columns';
 export { lockHospitalRooms } from './hospital-rooms-lock';
+export {
+  countPatientLabOrders,
+  patientLabOrderPublicIds,
+  patientLabOrders,
+  type PatientLabOrderStatus,
+} from './patient-lab-order-status';
 export { withPatientPrescribingLock } from './patient-prescribing-lock';
 export { hospitalStampFor, type HospitalStamp, type StampClient } from './hospital-stamp';
 export {

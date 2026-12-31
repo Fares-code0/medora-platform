@@ -361,6 +361,13 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    from, the account's own name and the present time. Staff and system events are not touched. **A new
    patient reason code needs a migration as well as the application change.** Rollback:
    `backend/prisma/rollbacks/20261231030100_patient_cancel_event_shape.down.sql`.
+13. **Migration `20261231030200_patient_lab_order_status_view` (#236).** Applies after step 12 and needs no
+   pre-apply check: it creates one view and changes two policies of `lab_orders`, and touches no row. **Deploy
+   it together with the application version that reads the view.** An older application answers patients an
+   empty lab list until it is replaced; a newer one before the migration answers `GET /me/lab-orders` with an
+   error. The migration grants `SELECT` on the view to every role that may read `lab_orders`. Afterwards run
+   `patient-scope-postapply-check.sql` (check 6). Rollback: the application first, then
+   `backend/prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql`.
 
 ## Running the e2e suite as the runtime role (#136)
 

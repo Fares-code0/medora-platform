@@ -27,7 +27,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { NotificationCategory, NotificationPriority } from '../../../generated/prisma/enums';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
-import { PrismaService } from '../../../shared/database';
+import { patientLabOrderPublicIds, PrismaService } from '../../../shared/database';
 
 export interface FeedCriteria {
   readonly category?: NotificationCategory | undefined;
@@ -60,6 +60,7 @@ const FEED_SELECT = {
   patient: { select: { publicId: true, deletedAt: true } },
   record: { select: { publicId: true, deletedAt: true } },
   labOrder: { select: { publicId: true, deletedAt: true } },
+  labOrderId: true,
   prescription: { select: { publicId: true, deletedAt: true } },
   appointment: { select: { publicId: true, deletedAt: true } },
 } as const;
@@ -129,7 +130,28 @@ export class NotificationRepository {
       this.prisma.db.notification.count({ where }),
     ]);
 
-    return { rows, totalItems };
+    return { rows: await this.withOwnLabOrders(rows), totalItems };
+  }
+
+  /**
+   * A patient cannot read `lab_orders` (#236), so the join above is `null` for
+   * their own order too. Its public id comes from the view they may read; for
+   * any other recipient the view is empty and the row stays `null`.
+   */
+  private async withOwnLabOrders(
+    rows: readonly (FeedRow & { readonly labOrderId: string | null })[],
+  ): Promise<readonly FeedRow[]> {
+    const hidden = rows.flatMap((row) =>
+      row.labOrderId !== null && row.labOrder === null ? [row.labOrderId] : [],
+    );
+    if (hidden.length === 0) return rows;
+    const visible = await patientLabOrderPublicIds(this.prisma, [...new Set(hidden)]);
+    return rows.map((row) => {
+      const publicId = row.labOrderId === null ? undefined : visible.get(row.labOrderId);
+      return row.labOrder !== null || publicId === undefined
+        ? row
+        : { ...row, labOrder: { publicId, deletedAt: null } };
+    });
   }
 
   /** Returns how many rows moved — 0 for "not yours" and "no such row" alike. */
