@@ -40,6 +40,7 @@ export function AuthenticatorSetup({
   const [code, setCode] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [failures, setFailures] = useState(0);
 
   async function submit(value: string): Promise<void> {
     setFormError(null);
@@ -48,6 +49,8 @@ export function AuthenticatorSetup({
       await onSubmit(value);
     } catch (error) {
       setFormError(describeError(error));
+      setCode('');
+      setFailures((count) => count + 1);
     } finally {
       setSubmitting(false);
     }
@@ -101,13 +104,16 @@ export function AuthenticatorSetup({
         <div>
           <p className="mb-2 text-body-sm text-text-secondary">{t('invitation.codeLabel')}</p>
           <OtpInput
+            // Sending disables the cells, which drops the focus. A failure
+            // starts them again, empty and with the focus in the first one.
+            key={failures}
             value={code}
             onChange={setCode}
             onComplete={(value) => void submit(value)}
             disabled={submitting}
             invalid={formError !== null}
             // The key and the recovery codes come first; the title has the focus.
-            autoFocus={false}
+            autoFocus={failures > 0}
             aria-label={t('invitation.codeLabel')}
           />
         </div>

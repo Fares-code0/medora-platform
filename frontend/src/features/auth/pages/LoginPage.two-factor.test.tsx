@@ -131,7 +131,7 @@ describe('setting up two-factor from a refused sign-in', () => {
     for (const secret of [SECRET, TOKEN, 'a1b2c-3d4e5', PASSWORD]) expect(kept).not.toContain(secret);
   });
 
-  it('keeps the key on the screen after a wrong code', async () => {
+  it('keeps the key on the screen after a wrong code, and starts the code again', async () => {
     const { user } = await startSetup({
       'POST /auth/2fa/setup': () => envelope(ENROLMENT),
       'POST /auth/2fa/enable': () => json({ code: 'otp_invalid' }, 401),
@@ -140,6 +140,9 @@ describe('setting up two-factor from a refused sign-in', () => {
     await enterCode(user, '000000');
     expect(await screen.findByRole('alert')).toHaveTextContent('That code did not match.');
     expect(screen.getByText(SECRET)).toBeInTheDocument();
+    const cells = screen.getAllByRole('textbox');
+    for (const cell of cells) expect(cell).toHaveValue('');
+    expect(cells[0]).toHaveFocus();
   });
 
   it.each([
