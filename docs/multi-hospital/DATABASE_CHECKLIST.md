@@ -6,7 +6,8 @@ Phases 23, 24 and 28 (patient AI assistant, `BACKEND_CHECKLIST.md` §K)
 **Prerequisite:** ADR-042 accepted (Phase 20). All owner decisions needed here are FINAL
 (`OWNER_DECISIONS.md`), including OQ-01 = A. The only open item is OQ-02 (record-claim identity
 proofing, RA-030.1). It is deferred to implementation and affects claim tooling only.
-**Status:** NOT STARTED. Nothing below is implemented.
+**Status:** this is the original design checklist. An empty box does **not** mean that the work is missing: most of it has been built since,
+and the boxes were not updated. What exists today is in `backend/prisma/schema/`, `backend/docs/DATA_DICTIONARY.md` and `docs/DECISIONS.md`.
 
 ---
 
@@ -155,4 +156,4 @@ From the unified AI plan (`AI_INTEGRATION_CONTRACTS.md` §CA). They need the **D
 ## Quality gate
 
 `npm --prefix backend run typecheck && lint && test && build`, plus `db:check` / `db:deploy` on a clean
-PostgreSQL 16. `01-enums.prisma` changes also run the **patient-app** suite (CLAUDE.md).
+PostgreSQL 19 (CI uses 19; the restricted-role suite and the image check still use 16, the oldest version the API accepts). `01-enums.prisma` changes also run the **patient-app** suite (CLAUDE.md).
