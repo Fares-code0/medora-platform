@@ -2060,6 +2060,22 @@
       ],
       "type": "object"
     },
+    "ConversationParticipantView": {
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "boolean"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "self",
+        "userId"
+      ],
+      "type": "object"
+    },
     "ConversationView": {
       "additionalProperties": false,
       "properties": {
@@ -2093,6 +2109,9 @@
             "id": {
               "type": "string"
             },
+            "mine": {
+              "type": "boolean"
+            },
             "sentAt": {
               "type": "string"
             }
@@ -2101,6 +2120,7 @@
             "authorId",
             "body",
             "id",
+            "mine",
             "sentAt"
           ],
           "type": [
@@ -2114,6 +2134,12 @@
         "participantIds": {
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/ConversationParticipantView"
           },
           "type": "array"
         },
@@ -2151,6 +2177,7 @@
         "lastMessage",
         "muted",
         "participantIds",
+        "participants",
         "patientId",
         "pinned",
         "readOnly",
@@ -3904,10 +3931,10 @@
     "JsonArray": {
       "additionalProperties": false,
       "properties": {
-        "__@unscopables@41": {
+        "__@unscopables@78": {
           "additionalProperties": false,
           "properties": {
-            "__@unscopables@41": {
+            "__@unscopables@78": {
               "type": "boolean"
             },
             "length": {
@@ -3921,7 +3948,7 @@
         }
       },
       "required": [
-        "__@unscopables@41",
+        "__@unscopables@78",
         "length"
       ],
       "type": "object"
@@ -5387,6 +5414,9 @@
         "kind": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -5402,6 +5432,7 @@
         "editedAt",
         "id",
         "kind",
+        "mine",
         "sentAt",
         "status"
       ],
@@ -8305,6 +8336,9 @@
     "PatientProfileBundle": {
       "additionalProperties": false,
       "properties": {
+        "activeMedicationCount": {
+          "type": "number"
+        },
         "chronicConditions": {
           "items": {
             "type": "string"
@@ -8344,6 +8378,7 @@
         }
       },
       "required": [
+        "activeMedicationCount",
         "chronicConditions",
         "clinicalAlerts",
         "emergencyContacts",
@@ -8366,7 +8401,10 @@
           "type": "number"
         },
         "bloodType": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "dateOfBirth": {
           "type": "string"
@@ -10162,6 +10200,9 @@
         "id": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "signed": {
           "type": "boolean"
         },
@@ -10181,6 +10222,7 @@
         "authoredAt",
         "body",
         "id",
+        "mine",
         "signed",
         "signedAt",
         "title"
@@ -10766,6 +10808,9 @@
         "messageId": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -10781,6 +10826,7 @@
         "body",
         "conversationId",
         "messageId",
+        "mine",
         "sentAt",
         "topic"
       ],

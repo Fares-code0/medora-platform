@@ -19,7 +19,6 @@ import { Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { Prisma } from '../../../generated/prisma/client';
-import { AppException } from '../../../common/errors/app.exception';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
 
