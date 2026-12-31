@@ -23,9 +23,8 @@
  *   deprecation.
  *
  * **The backend does not send either header yet** — deprecation headers
- * are part of RM M41.2, which is untouched, the same milestone W-06 is
- * waiting on. So this is built, tested and inert: no header means no
- * notice and nothing on screen. When M41.2 lands and agrees these
+ * are part of RM M41.2, which is untouched. So this is built, tested and
+ * inert: no header means no notice and nothing on screen. When M41.2 lands and agrees these
  * spellings, the banner starts working with no client change.
  *
  * ── Failing quiet ────────────────────────────────────────────────────
