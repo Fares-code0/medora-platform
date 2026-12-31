@@ -23,6 +23,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
 import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import {
+  CANCEL_REASON_CODES,
+  PATIENT_CANCELLABLE,
+  patientCancelledReason,
+} from '../src/modules/appointments/services/patient-appointment.policy';
 import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -1008,7 +1013,7 @@ describe('patient scope (#69): no write to the clinical tree', () => {
 
 describe('patient scope (#69): the cancel transaction still works', () => {
   const apt = (): string => parentId['appointments'] as string;
-  const cancelUpdate = `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'Cancelled by the patient',
+  const cancelUpdate = `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'patient:other',
                                updated_by = $2, updated_at = now() WHERE id = $1 AND status = 'confirmed' AND starts_at > now()`;
   const cancelEvent = (
     actor: string | null,
@@ -1017,7 +1022,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     appointment = apt(),
   ) => ({
     sql: `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
-          VALUES ($1, $2, 'confirmed', $3, $4, 'Patient', 'Cancelled by the patient', '{"by":"patient"}')`,
+          VALUES ($1, $2, 'confirmed', $3, $4, 'Patient', 'patient:other', '{"by":"patient","reasonCode":"other"}')`,
     params: [appointment, action, toStatus, actor],
   });
 
@@ -1128,7 +1133,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       try {
         await query(
           `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
-           SELECT $1, 'cancel', 'confirmed', 'cancelled', $2, 'Patient', 'Cancelled by the patient', '{"by":"patient"}'
+           SELECT $1, 'cancel', 'confirmed', 'cancelled', $2, 'Patient', 'patient:other', '{"by":"patient","reasonCode":"other"}'
              FROM generate_series(1, 2)`,
           [apt(), id.patientUser],
         );
@@ -1148,7 +1153,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       `INSERT INTO appointments (id, public_id, patient_id, doctor_id, visit_type_id, starts_at, reason, status,
                                  cancelled_reason, updated_by, updated_at, hospital_id, hospital_medical_record_id,
                                  doctor_employment_id)
-       VALUES ($1, $2, $3, $4, $5, $6, 'rls race probe', 'cancelled', 'Cancelled by the patient', $7, now(), $8, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, $6, 'rls race probe', 'cancelled', 'patient:other', $7, now(), $8, $9, $10)`,
       [
         racedApt,
         `APT-R${TAG}`,
@@ -1245,6 +1250,82 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       ).rows[0];
     });
     expect(outcome).toEqual({ n: 2 });
+  });
+
+  // #174, owner decision L1: the patient's event carries an allowlisted set of fields and values
+  // (migration 20261231030100_patient_cancel_event_shape).
+  describe('the CANCEL event a patient writes has a fixed shape (#174, L1)', () => {
+    const EM_DASH_NOTE = 'patient:other — Travelling\nBack next week';
+
+    /** The patient's own cancel, then its event with one thing changed. */
+    async function cancelWith(
+      change: Partial<Record<'reason' | 'parentReason' | 'detail' | 'from' | 'name' | 'at', string | null>>,
+    ): Promise<string> {
+      const reason = change.reason === undefined ? 'patient:other' : change.reason;
+      return probe(patientCtx, async (query) => {
+        await query(
+          `UPDATE appointments SET status = 'cancelled', cancelled_reason = $2, updated_by = $3, updated_at = now() WHERE id = $1`,
+          [apt(), change.parentReason ?? reason ?? 'patient:other', id.patientUser],
+        );
+        try {
+          await query(
+            `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail, occurred_at)
+             VALUES ($1, 'cancel', $2::appointment_status, 'cancelled', $3, $4, $5, $6::jsonb, now() + $7::interval)`,
+            [
+              apt(),
+              change.from === undefined ? 'confirmed' : change.from,
+              id.patientUser,
+              change.name === undefined ? 'Patient' : change.name,
+              reason,
+              change.detail === undefined ? '{"by":"patient","reasonCode":"other"}' : change.detail,
+              change.at ?? '0',
+            ],
+          );
+          return 'ok';
+        } catch (error) {
+          return (error as { code?: string }).code ?? 'unknown';
+        }
+      });
+    }
+
+    it('accepts every reason code the application knows, with and without a note, and every cancellable status', async () => {
+      for (const code of CANCEL_REASON_CODES) {
+        const detail = JSON.stringify({ by: 'patient', reasonCode: code });
+        for (const note of [undefined, 'My own words']) {
+          expect(await cancelWith({ reason: patientCancelledReason(code, note), detail }), code).toBe('ok');
+        }
+      }
+      expect(await cancelWith({ reason: EM_DASH_NOTE })).toBe('ok');
+      for (const status of PATIENT_CANCELLABLE) {
+        const wire = status.toLowerCase().replaceAll('_', '-');
+        expect(await cancelWith({ from: wire }), wire).toBe('ok');
+      }
+      const name = (
+        await owner.query<{ n: string | null }>('SELECT display_name AS n FROM users WHERE id = $1', [id.patientUser])
+      ).rows[0]?.n;
+      expect(name).toBeTruthy();
+      expect(await cancelWith({ name: name! })).toBe('ok');
+    });
+
+    it.each([
+      ['an extra detail key', { detail: '{"by":"patient","reasonCode":"other","comment":"free text"}' }],
+      ['no reason code', { detail: '{"by":"patient"}' }],
+      ['an unknown reason code', { reason: 'patient:bored', detail: '{"by":"patient","reasonCode":"bored"}' }],
+      ['a code that is not a string', { detail: '{"by":"patient","reasonCode":["other"]}' }],
+      ['a reason with another code', { reason: 'patient:cost' }],
+      ['a reason that is free text', { reason: 'Cancelled by the clinic' }],
+      ['free text glued to the code', { reason: 'patient:other because' }],
+      ['no reason', { reason: null }],
+      ['a reason that differs from the appointment’s', { reason: 'patient:other', parentReason: 'patient:other — x' }],
+      ['a status it cannot be cancelled from', { from: 'completed' }],
+      ['no previous status', { from: null }],
+      ['somebody else’s name', { name: 'Dr X' }],
+      ['no name', { name: null }],
+      ['a time in the past', { at: '-1 day' }],
+      ['a time in the future', { at: '1 day' }],
+    ] as const)('refuses %s', async (_case, change) => {
+      expect(await cancelWith(change)).toBe('42501');
+    });
   });
 
   it('the no-second-event helper is not executable by PUBLIC and answers only for the caller’s own appointment', async () => {

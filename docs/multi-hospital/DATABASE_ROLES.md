@@ -353,6 +353,14 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    `lock_timeout`; if the timeout expires the migration aborts cleanly and can be re-run. Rollback:
    `backend/prisma/rollbacks/20261204150000_appointment_events_one_patient_cancel.down.sql`, shipped as a
    **new** migration together with removing the `@@unique` from `07-scheduling.prisma`.
+12. **Migration `20261231030100_patient_cancel_event_shape` (#174, owner decision L1 of 2026-12-10).** Applies
+   after step 11 and needs no pre-apply check: it adds one RESTRICTIVE insert policy,
+   `appointment_events_patient_cancel_shape`, and reads no stored row. In scope `patient` the CANCEL event
+   must carry exactly `{"by": "patient", "reasonCode": <known code>}`, a reason that starts with
+   `patient:<that code>` and equals the appointment's `cancelled_reason`, a status the patient may cancel
+   from, the account's own name and the present time. Staff and system events are not touched. **A new
+   patient reason code needs a migration as well as the application change.** Rollback:
+   `backend/prisma/rollbacks/20261231030100_patient_cancel_event_shape.down.sql`.
 
 ## Running the e2e suite as the runtime role (#136)
 
