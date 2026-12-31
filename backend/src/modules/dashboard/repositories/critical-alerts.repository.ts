@@ -94,17 +94,18 @@ export class CriticalAlertsRepository {
    * a conflict here would be a second implementation of a
    * patient-safety rule.
    */
-  todaysCriticalAlerts(
+  async todaysCriticalAlerts(
     doctorId: string,
     dayStart: Date,
     dayEnd: Date,
     slice?: AlertSlice,
   ): Promise<AlertRow[]> {
     const after = slice?.after;
+    const patientIds = await this.patientsSeen(doctorId, dayStart, dayEnd);
     return this.prisma.db.patientClinicalAlert.findMany({
       where: {
         AND: [
-          todaysAlerts(doctorId, dayStart, dayEnd),
+          alertsOf(doctorId, patientIds),
           after === undefined
             ? {}
             : { OR: [{ createdAt: { gt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] },
@@ -143,10 +144,27 @@ export class CriticalAlertsRepository {
   async countAlerts(doctorId: string, dayStart: Date, dayEnd: Date, from: Date): Promise<number> {
     const counts = await Promise.all([
       this.prisma.db.labOrder.count({ where: criticalLabs(doctorId) }),
-      this.prisma.db.patientClinicalAlert.count({ where: todaysAlerts(doctorId, dayStart, dayEnd) }),
+      this.patientsSeen(doctorId, dayStart, dayEnd).then((patientIds) =>
+        this.prisma.db.patientClinicalAlert.count({ where: alertsOf(doctorId, patientIds) }),
+      ),
       this.prisma.db.appointment.count({ where: movedUrgent(doctorId, from) }),
     ]);
     return counts.reduce((total, count) => total + count, 0);
+  }
+
+  /**
+   * The patients the doctor sees on that day, at the hospital they practise
+   * at. Read first, so that the alerts are found through their patient index:
+   * as one nested condition PostgreSQL reads every active critical alert of
+   * the hospital.
+   */
+  private async patientsSeen(doctorId: string, dayStart: Date, dayEnd: Date): Promise<string[]> {
+    const visits = await this.prisma.db.appointment.findMany({
+      where: { doctorId, startsAt: { gte: dayStart, lt: dayEnd }, ...atPractice(doctorId) },
+      select: { patientId: true },
+      distinct: ['patientId'],
+    });
+    return visits.map((visit) => visit.patientId);
   }
 }
 
@@ -161,23 +179,9 @@ function criticalLabs(doctorId: string): Prisma.LabOrderWhereInput {
   return { orderedBy: doctorId, hasCriticalResult: true, reviewedAt: null, ...atPractice(doctorId) };
 }
 
-function todaysAlerts(
-  doctorId: string,
-  dayStart: Date,
-  dayEnd: Date,
-): Prisma.PatientClinicalAlertWhereInput {
-  return {
-    active: true,
-    severity: 'CRITICAL',
-    // The alert is the doctor's current hospital's (F-01), on a patient
-    // they see there today.
-    ...atPractice(doctorId),
-    patient: {
-      appointments: {
-        some: { doctorId, deletedAt: null, startsAt: { gte: dayStart, lt: dayEnd }, ...atPractice(doctorId) },
-      },
-    },
-  };
+/** The alerts of the doctor's current hospital (F-01) on these patients. */
+function alertsOf(doctorId: string, patientIds: string[]): Prisma.PatientClinicalAlertWhereInput {
+  return { active: true, severity: 'CRITICAL', patientId: { in: patientIds }, ...atPractice(doctorId) };
 }
 
 function movedUrgent(doctorId: string, from: Date): Prisma.AppointmentWhereInput {
