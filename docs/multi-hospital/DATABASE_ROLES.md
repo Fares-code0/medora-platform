@@ -17,6 +17,7 @@ in CI/Compose. A superuser bypasses RLS always; a non-superuser owner bypasses i
 | **Owner / migration** (today `medora`) | `prisma migrate deploy`, seeds, DDL, ownership of all objects | Owns the schema objects; need not be a superuser in production | Everything on its objects; bypasses RLS as owner (required for migrations and seeds) |
 | **Runtime** (e.g. `medora_app`) | The application's `DATABASE_URL` | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`, `LOGIN` with a secret password; owns nothing | `USAGE` on `public`; `SELECT/INSERT/UPDATE/DELETE` on all tables; **only `SELECT/INSERT` on `audit_events`** (ADR-007 R2); `USAGE/SELECT` on sequences; functions only through `PUBLIC` plus explicit `EXECUTE` on `create_audit_events_partition` and the `app_rls` helpers — **no** blanket or default function grant, and **no** audit retention (H1); default privileges for future owner-created tables and sequences |
 | **Audit maintenance** (`medora_audit_maintenance` group + a login, e.g. `medora_audit_retention`) | Audit partition retention only, from `npm run audit:retention`, scheduled by operations | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`; owns nothing; never the application's `DATABASE_URL` | `SELECT` on `platform_settings` (the retention window); `EXECUTE` on `create_audit_events_partition` and `drop_audit_events_partition`; nothing else (template `prisma/roles/provision-audit-maintenance-role.sql`) |
+| **Backup** (e.g. `medora_backup`), optional | `pg_dump` for a scheduled backup, without the owner's password or a superuser (#111, #112). Given to the backup job only | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`, **`BYPASSRLS`**; owns nothing; read-only sessions by default | `pg_read_all_data` and nothing else: every row of every hospital, and the signing key, as a dump holds them. No write, no `EXECUTE` on our functions (template `prisma/roles/provision-backup-role.sql`; needs a superuser) |
 | Read-only | — | **Not created**: no current consumer needs it (reports run inside the application). Add only with a concrete user. | — |
 
 Not granted to the runtime role, on purpose: `CREATE` on the schema, `TRUNCATE`, `REFERENCES`, `TRIGGER`,
@@ -91,6 +92,11 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    role. Provision the audit maintenance role from `provision-audit-maintenance-role.sql`, give its
    login's URL to the scheduled `npm run audit:retention` as `AUDIT_MAINTENANCE_DATABASE_URL` (never to
    the application), and schedule it (daily is enough).
+   **3a. Backup role (proposed, for review by Security and the database lead).** Before the first scheduled backup, as a superuser:
+   `sed -e 's/__BACKUP_ROLE__/medora_backup/g' backend/prisma/roles/provision-backup-role.sql | psql "<administrator connection>" -X -v ON_ERROR_STOP=1`,
+   then its `LOGIN PASSWORD` through the secret channel. `pg_dump` stops with an error if the role loses `BYPASSRLS`; it never
+   leaves rows out silently. A provider without a superuser may not allow this role: then the owner role takes the backup.
+   `backend/test/backup-role.e2e-spec.ts` covers all of it.
 4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated).
    **4a. The migration ledger is read-only for the runtime role (#274).** The template revokes every
    privilege on `_conventions_reference` and leaves only `SELECT` on `_prisma_migrations` (the staging boot
