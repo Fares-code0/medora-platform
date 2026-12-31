@@ -1,9 +1,15 @@
 # Staging preparation (#235, #149)
 
-**Status, 2026-12-30: preparation only.** There is no staging environment. Nothing here creates, configures or deploys anything.
+**Status, 2026-12-31: prepared, not deployed.** No staging environment is recorded as running, and no run record is in `audit-reports/`.
+Nothing on this page creates, configures or deploys anything.
+
+**The chosen way is one server:** [`deploy/staging/README.md`](../../deploy/staging/README.md), merged on 2026-12-30, says that the owner chose one
+Hetzner server in Germany, and holds the scripts that set it up. That page is the way to install staging. This page is the list of what
+to decide, prepare and check around it, and the guide if separate providers are used later. If the two differ, the scripts win.
 
 The owner approved starting staging **with fictional data, once #522, #523, #524 and #525 are merged**
-([record](../../docs/DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). No provider, region, domain or budget was given.
+([record](../../docs/DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). All four are merged since 2026-12-30. The decision record
+itself names no provider, region, domain or budget; the server choice is written only in `deploy/staging/README.md`.
 Each deployment and each `db:deploy` on a shared database still needs its own go-ahead (#235).
 
 This page says what to choose, who supplies it, and in which order to check it. The detailed steps stay in the existing guides.
@@ -11,6 +17,7 @@ Paths such as `prisma/ops/` and `src/` are under `backend/`.
 
 | Topic | Guide |
 |---|---|
+| **Install and operate the one staging server** | [deploy/staging/README.md](../../deploy/staging/README.md) |
 | Migrations, first administrator, jobs, TLS, key rotation | [PRODUCTION_SETUP.md](PRODUCTION_SETUP.md) |
 | Database roles, signed context, deploy checks | [DATABASE_ROLES.md](../../docs/multi-hospital/DATABASE_ROLES.md) sections 5 to 7 |
 | Backup, restore, monitoring, PostgreSQL 19 | [BACKUP_RESTORE_RUNBOOK.md](../../docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md) |
@@ -21,26 +28,30 @@ Paths such as `prisma/ops/` and `src/` are under `backend/`.
 | Web app | [frontend/DEPLOYMENT.md](../../frontend/DEPLOYMENT.md) |
 | Patient app test build | [patient-app/docs/RELEASE.md](../../patient-app/docs/RELEASE.md) section 3.1 |
 
-## 1. Values still missing
+## 1. Values to supply
 
-| # | Value | Who | Needed for |
-|---|---|---|---|
-| 1 | Hosting provider for the API | Owner, with DevOps | #492 |
-| 2 | Region, for every service and for backups | Owner, with Privacy | all |
-| 3 | Domain and who manages its DNS. The examples use `medora.health`: confirm that we own it | Owner | #491, #492, #493 |
-| 4 | Monthly budget, and who gets the cost alert | Owner | all |
-| 5 | PostgreSQL 19 provider and connection limits | Owner, Shamail, DevOps | #488, #57 |
-| 6 | Redis provider, and the job setup: broker or one scheduler | DevOps, Backend | #489, #138 |
-| 7 | Mail provider and sender address | Owner, DevOps | #491 |
-| 8 | File storage provider and bucket, and where the virus scanner runs | DevOps | #490 |
-| 9 | Secret store, and who may read it | DevOps, Security | all |
-| 10 | Backup retention, and how much data loss and downtime is acceptable in staging | Owner, Shamail | #488 |
-| 11 | Number of API instances, and the proxy in front of them | DevOps | `TRUST_PROXY`, `RATE_LIMIT_MAX_INSTANCES` |
-| 12 | Where logs, metrics and alerts go, and who receives them | DevOps | section 7 |
-| 13 | Operator, rollback owner and date for each run | Owner | section 8 |
-| 14 | Tester list, and how long their data is kept | Owner, Privacy | #494 |
+The last column says what the one-server setup already answers. Everything else is still missing.
+
+| # | Value | Who | Needed for | One-server setup |
+|---|---|---|---|---|
+| 1 | Hosting provider for the API | Owner, with DevOps | #492 | One Hetzner server |
+| 2 | Region, for every service and for backups | Owner, with Privacy | all | Germany. Backups stay on the same server: a copy elsewhere is still missing |
+| 3 | Domain and who manages its DNS. The examples use `medora.health`: confirm that we own it | Owner | #491, #492, #493 | — |
+| 4 | Monthly budget, and who gets the cost alert | Owner | all | — |
+| 5 | PostgreSQL 19 provider and connection limits | Owner, Shamail, DevOps | #488, #57 | PostgreSQL 19 on the server. Limits are not set (#57) |
+| 6 | Redis provider, and the job setup: broker or one scheduler | DevOps, Backend | #489, #138 | Redis on the server; one API instance with inline schedules. Decides nothing for production |
+| 7 | Mail provider and sender address | Owner, DevOps | #491 | — |
+| 8 | File storage provider and bucket, and where the virus scanner runs | DevOps | #490 | MinIO and ClamAV on the server |
+| 9 | Secret store, and who may read it | DevOps, Security | all | Made on the server, readable by root only. A protected copy elsewhere is still missing |
+| 10 | Backup retention, and how much data loss and downtime is acceptable in staging | Owner, Shamail | #488 | 7 nightly database backups. The accepted loss and downtime are not decided |
+| 11 | Number of API instances, and the proxy in front of them | DevOps | `TRUST_PROXY`, `RATE_LIMIT_MAX_INSTANCES` | One API instance behind Caddy |
+| 12 | Where logs, metrics and alerts go, and who receives them | DevOps | section 7 | No alerting |
+| 13 | Operator, rollback owner and date for each run | Owner | section 8 | — |
+| 14 | Tester list, and how long their data is kept | Owner, Privacy | #494 | — |
 
 ## 2. Choosing providers
+
+For separate or later providers. The one-server setup needs only the server, the domain and the mail provider.
 
 Compare at least two offers per row. Ask for a written price for the same size and region; no price is given here.
 
@@ -61,6 +72,8 @@ could also use, so that the rehearsal is real. Privacy decides which regions are
 cookie is `SameSite=Strict` (`src/modules/auth/http/refresh-cookie.ts`), so sessions do not refresh across unrelated domains.
 
 ## 3. Environment variables
+
+On the one server, `staging.sh` writes these settings itself from `site.env`; use the tables to check the result or to set up other hosts.
 
 Names only; never write a value in Git, an issue or a chat. The source is `src/config/env.schema.ts`; `.env.example` explains each one.
 With `APP_ENV=staging` the API applies the production rules plus stricter ones (ADR-056), and names the variable that is wrong.
@@ -97,6 +110,7 @@ With `APP_ENV=staging` the API applies the production rules plus stricter ones (
 | `S3_FORCE_PATH_STYLE` | The default `true` suits MinIO. Use what the provider needs | DevOps |
 | `TRUST_PROXY` | Without it every client looks like the proxy. Check it before the next row | DevOps |
 | `RATE_LIMIT_ENABLED` | `true`. **In staging nothing is limited without it** | DevOps |
+| `PATIENT_APP_MINIMUM_VERSION` | The oldest patient app version still allowed to run, such as `1.4.0`; older apps are blocked. Unset, no version is blocked, and an app with a known fault cannot be stopped. A value that is not a version stops the API from starting. How to use it: `patient-app/docs/RELEASE.md` section 4.1 | Owner (version), DevOps |
 | `METRICS_TOKEN` | Without it `GET /api/v1/metrics` answers 404 | DevOps |
 | `RATE_LIMIT_MAX_INSTANCES` or `RATE_LIMIT_PROTECTED_FALLBACK` | With more than one instance. The choice is open (#100) | DevOps, Security |
 | `DATABASE_POOL_MAX`, `DATABASE_STATEMENT_TIMEOUT_MS` and the other `DATABASE_*` limits | From the provider's connection limit (#57). The defaults work for a first start | Shamail, DevOps |
@@ -113,7 +127,8 @@ With `APP_ENV=staging` the API applies the production rules plus stricter ones (
 | `DATA_ENCRYPTION_KEY_PREVIOUS`, `DATA_ENCRYPTION_WRITE_FORMAT` | Only for a key rotation |
 | `LINK_CODE_HMAC_SECRET` | Optional. Unset, it is derived from `JWT_SECRET` |
 | `COMMUNICATION_GRANT_TTL_MINUTES`, `LINK_CODE_SPENT_RETENTION_DAYS` | Waiting for an owner or privacy decision. Without the first, message-access grants are refused |
-| `SECURITY_*`, `MAINTENANCE_*`, `RETENTION_AUDIT_LOG_DAYS`, `DEAD_LETTER_RETENTION_DAYS`, `COMMUNICATION_REQUIRE_SECOND_ADMIN_APPROVAL`, `JWT_ACCESS_TTL`, `REFRESH_*`, `HOSPITAL_SCOPE_SHADOW_*`, the `RATE_LIMIT_*_MAX` and `RATE_LIMIT_*_WINDOW_SECONDS` values | The defaults are the documented values |
+| `SECURITY_STAFF_TWO_FACTOR_START` | Unset means staff two-factor is not mandatory. Set it only to the date the owner announced, on every instance: [STAFF_TWO_FACTOR.md](STAFF_TWO_FACTOR.md) |
+| The other `SECURITY_*`, `MAINTENANCE_*`, `RETENTION_AUDIT_LOG_DAYS`, `DEAD_LETTER_RETENTION_DAYS`, `COMMUNICATION_REQUIRE_SECOND_ADMIN_APPROVAL`, `JWT_ACCESS_TTL`, `REFRESH_*`, `HOSPITAL_SCOPE_SHADOW_*`, the `RATE_LIMIT_*_MAX` and `RATE_LIMIT_*_WINDOW_SECONDS` values | The defaults are the documented values |
 
 ### 3.4 For the operator only, never in the API's environment
 
@@ -147,7 +162,7 @@ These are built into the app and public. No secret may go here.
 ## 5. Fictional data only
 
 - No real patient, staff member or document, and no copy of a production database, not even a masked one.
-- PR #525 adds a guarded command, `npm run db:seed:staging`, with its own guide. **It is not in this branch.** It creates fictional hospitals, doctors, slots, patients and tester accounts.
+- `npm run db:seed:staging` is the guarded command for it ([STAGING_SEED.md](STAGING_SEED.md), #525). It creates fictional hospitals, doctors, slots, patients and tester accounts.
 - Do not run `npm run db:seed` in staging: its demo administrator would block `admin:bootstrap`.
 - Tell testers in writing to enter invented data only. Tester email addresses are real personal data: keep the list outside Git.
 - The web site must be marked as a test and closed to search engines (#493).
@@ -182,11 +197,14 @@ The numbers in the last row are suggestions. Mail reported as `up` only means th
 
 ## 8. Deployment and verification, in order
 
+On the one server, `staging.sh up` does the work of steps 2 to 10 and deploys the web app (step 13), `admin` does step 11, `seed` step 12, and
+`restore-check` the restore of step 18. The checks in the last column are still yours, and so are all the other steps.
+
 Each run needs the approval in #235. Record it with `audit-reports/TEMPLATE-235-deploy-run.md`. Stop at the first step that fails.
 
 | # | Step | Pass when |
 |---|---|---|
-| 1 | Merge #522 to #525. Note the exact `main` commit; use it for every step | CI is green on that commit |
+| 1 | Note the exact `main` commit; use it for every step | CI is green on that commit |
 | 2 | Create the services of section 2. Close public access | Wrong CA and wrong host are refused |
 | 3 | Create the owner role and an empty database. `ALTER DATABASE … SET timezone = 'UTC'` (runbook sections 4 and 12) | `SHOW TimeZone` gives UTC |
 | 4 | As the owner, from a checkout, with `APP_ENV=staging` and the TLS variables: `npm run db:deploy`, then `npm run db:status` (`PRODUCTION_SETUP.md` section 5) | Nothing pending or failed |
@@ -197,7 +215,7 @@ Each run needs the approval in #235. Record it with `audit-reports/TEMPLATE-235-
 | 9 | Build the image from the noted commit. Start **one** instance with the restricted role | It starts, with no unexplained warning. The key id in the log is the one from step 6 |
 | 10 | `GET /api/v1/health` and `GET /api/v1/ready` through the public address | 200 for both; `db`, `redis`, `storage` and `mail` are `up` |
 | 11 | `npm run admin:bootstrap -- --email <address> --confirm` inside the image | The mail arrives and the administrator signs in with a second factor |
-| 12 | Fictional data with the command from #525 | Two hospitals, slots and testers exist |
+| 12 | Fictional data with `npm run db:seed:staging` | Two hospitals, slots and testers exist |
 | 13 | Deploy the web app, then the preview build of the patient app | Mail links open the staging web app, with no sample data |
 | 14 | Proxy and limits: `RATE_LIMITING_RUNBOOK.md` section 7 | 429 with `Retry-After`; a second network is not affected |
 | 15 | Files: upload a clean file and the harmless EICAR test file | The first can be downloaded after its scan; the second never |

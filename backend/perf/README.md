@@ -1,11 +1,12 @@
 # `perf/` — load suite and synthetic dataset (RM M32)
 
-Two tools and nothing else:
+Three tools and nothing else:
 
 | Path                  | What it is                                                             |
 | --------------------- | ---------------------------------------------------------------------- |
 | `dataset/generate.ts` | Fills a **disposable** database with a synthetic clinic (no real data) |
 | `k6/medora.js`        | The k6 suite: smoke, load, stress, badge-herd and soak profiles        |
+| `database-load.sh`    | What the database does meanwhile: sessions, lock waits, commits, cache |
 
 What was measured with them, and on what, is in [`docs/PERFORMANCE.md`](../docs/PERFORMANCE.md).
 The nightly run is [`.github/workflows/perf-nightly.yml`](../../.github/workflows/perf-nightly.yml).
@@ -87,6 +88,12 @@ docker rm -f medora-perf-db medora-perf-redis
 
 Medium generates in about three minutes and small in about 20 seconds on a 4-vCPU machine.
 
+**Several hospitals (#119).** `--hospitals N` spreads the same doctors and patients over N hospitals (default 1).
+Doctor number _i_ works at hospital _i_ mod N. A patient belongs to the hospital of their main doctor; a second doctor
+at another hospital gives them a second record there. With 1 every count and its spread is the same as before the option existed (`compare/fingerprint.sql`), so
+the nightly run and its baseline are unaffected. **No multi-hospital result has been measured yet**: take one on a quiet
+machine, with 1 and with N hospitals in turn, as the restricted role, and record it in `docs/PERFORMANCE.md`.
+
 **Skewed, not uniform.** Patients are spread across doctors by a power law
 (`⌊n^U⌋ − 1`), so a few doctors carry thousands of patients and most carry a few hundred. At
 medium: min 150, median 256, max 3,792 primary patients per doctor. 15% of patients also have a
@@ -155,6 +162,19 @@ Before the scenarios start, `setup()` checks that the signed-in doctors see thei
 the auditor sees the ledger. Row-Level Security answers a wrong tenant context with `200` and no
 rows, which the scenarios' status checks would accept, so an unexpectedly empty list stops the run.
 The dataset's last doctor has no appointments or prescriptions of their own, by construction.
+
+## The database during a run
+
+k6 sees only the API. Beside it, as a login with `pg_monitor`:
+
+```bash
+OUT=perf/results/database-load bash perf/database-load.sh "postgresql://perf:perf@localhost:55432/medora_perf_medium" 180
+```
+
+It takes one sample a second and prints active sessions (median, p95, maximum), lock waits and the longest one, waits inside
+the server, commits per second, deadlocks, cache hits and temporary files; the samples go to a CSV file. Waits shorter than
+a second can be missed. No limit is set on any of these numbers: none has been agreed (#119, #151). Processor and memory
+come from the host, for example `docker stats`.
 
 ## What the nightly runs as (#246)
 

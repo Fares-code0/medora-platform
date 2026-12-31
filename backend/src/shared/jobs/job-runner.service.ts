@@ -76,6 +76,27 @@ export class JobTimeoutError extends Error {
   }
 }
 
+/**
+ * A scheduled run lost its slot lease (#138): no renewal succeeded for a whole
+ * TTL, so another replica may start the next slot. The run ends, as at a timeout.
+ */
+export class JobLeaseLostError extends Error {
+  readonly code = 'job_lease_lost';
+
+  constructor(job: string) {
+    super(`Job \`${job}\` lost its slot lease.`);
+    this.name = 'JobLeaseLostError';
+  }
+}
+
+interface AttemptContext {
+  readonly attempt: number;
+  readonly trigger: JobTrigger;
+  readonly correlationId: string;
+  readonly now: Date;
+  readonly leaseLost?: AbortSignal | undefined;
+}
+
 export interface RunReport {
   readonly job: string;
   readonly attempts: number;
@@ -102,27 +123,25 @@ export class JobRunner {
    * Runs outside any request store (audit F5): this is the BullMQ worker's
    * entry point, and the in-process loop's per-attempt step.
    */
-  attempt(
-    job: RunnableJob,
-    context: { attempt: number; trigger: JobTrigger; correlationId: string; now: Date },
-  ): Promise<JobOutcome> {
+  attempt(job: RunnableJob, context: AttemptContext): Promise<JobOutcome> {
     return runOutsideRequestScope(() => this.attemptOnce(job, context));
   }
 
-  private async attemptOnce(
-    job: RunnableJob,
-    context: { attempt: number; trigger: JobTrigger; correlationId: string; now: Date },
-  ): Promise<JobOutcome> {
+  private async attemptOnce(job: RunnableJob, context: AttemptContext): Promise<JobOutcome> {
     const startedAt = Date.now();
     this.metrics.started(job.name, context.now);
 
     try {
-      const outcome = await this.withTimeout(job, {
-        now: context.now,
-        attempt: context.attempt,
-        trigger: context.trigger,
-        correlationId: context.correlationId,
-      });
+      const outcome = await this.withTimeout(
+        job,
+        {
+          now: context.now,
+          attempt: context.attempt,
+          trigger: context.trigger,
+          correlationId: context.correlationId,
+        },
+        context.leaseLost,
+      );
       const durationMs = Date.now() - startedAt;
 
       this.metrics.succeeded(job.name, durationMs, outcome);
@@ -227,18 +246,24 @@ export class JobRunner {
    * It resolves rather than throwing even when the job dies — a driver
    * that propagated would turn a failed sweep into an unhandled
    * rejection in a timer callback, which takes the process down.
+   *
+   * `leaseLost` ends the run early: the attempt in hand fails with
+   * `JobLeaseLostError`, its database access ends, and there is no retry.
    */
   runToCompletion(
     job: RunnableJob,
     trigger: JobTrigger,
     hooks: RunHooks = REAL_HOOKS,
     correlationId: string = randomUUID(),
+    leaseLost?: AbortSignal,
   ): Promise<RunReport> {
     // A job is independent of whatever started it — a manual run or replay
     // is enqueued from an HTTP request — so it must not inherit that
     // request's AsyncLocalStorage store (audit F5, #24). Entered here, for
     // both drivers; every attempt and backoff below runs outside it too.
-    return runOutsideRequestScope(() => this.attempts(job, trigger, hooks, correlationId));
+    return runOutsideRequestScope(() =>
+      this.attempts(job, trigger, hooks, correlationId, leaseLost),
+    );
   }
 
   private async attempts(
@@ -246,13 +271,22 @@ export class JobRunner {
     trigger: JobTrigger,
     hooks: RunHooks,
     correlationId: string,
+    leaseLost?: AbortSignal,
   ): Promise<RunReport> {
     let lastError: unknown = null;
+    let made = 0;
 
     for (let attempt = 1; attempt <= job.retry.attempts; attempt += 1) {
       const delay = backoffDelayMs(job.retry, attempt);
 
       if (delay > 0) await hooks.sleep(delay);
+
+      // Lost while waiting to retry: no attempt was started, so none is counted.
+      if (made > 0 && leaseLost?.aborted === true) {
+        lastError = new JobLeaseLostError(job.name);
+        break;
+      }
+      made = attempt;
 
       try {
         const outcome = await this.attempt(job, {
@@ -260,24 +294,26 @@ export class JobRunner {
           trigger,
           correlationId,
           now: hooks.clock(),
+          leaseLost,
         });
 
         return { job: job.name, attempts: attempt, outcome, deadLetter: null };
       } catch (error) {
         lastError = error;
+        if (leaseLost?.aborted === true) break;
       }
     }
 
     const deadLetter = await this.deadLetter({
       job: job.name,
-      attempts: job.retry.attempts,
+      attempts: made,
       error: lastError,
       correlationId,
       trigger,
       failedAt: hooks.clock(),
     });
 
-    return { job: job.name, attempts: job.retry.attempts, outcome: null, deadLetter };
+    return { job: job.name, attempts: made, outcome: null, deadLetter };
   }
 
   /**
@@ -290,8 +326,13 @@ export class JobRunner {
   private async withTimeout(
     job: RunnableJob,
     context: { now: Date; attempt: number; trigger: JobTrigger; correlationId: string },
+    leaseLost?: AbortSignal,
   ): Promise<JobOutcome> {
+    // Lost before the first attempt: the handler is not started.
+    if (leaseLost?.aborted === true) throw new JobLeaseLostError(job.name);
+
     let timer: NodeJS.Timeout | undefined;
+    let onLeaseLost: (() => void) | undefined;
     // F-14: the race below abandons a handler at its timeout but cannot stop
     // it. Aborting ends its database access as well: every further statement
     // under its `system` context is refused before it reaches the database
@@ -303,6 +344,11 @@ export class JobRunner {
         abort.abort();
         reject(new JobTimeoutError(job.name, job.timeoutMs));
       }, job.timeoutMs);
+      onLeaseLost = () => {
+        abort.abort();
+        reject(new JobLeaseLostError(job.name));
+      };
+      leaseLost?.addEventListener('abort', onLeaseLost, { once: true });
     });
 
     try {
@@ -317,6 +363,7 @@ export class JobRunner {
       ]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      if (onLeaseLost !== undefined) leaseLost?.removeEventListener('abort', onLeaseLost);
     }
   }
 }

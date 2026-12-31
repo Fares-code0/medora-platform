@@ -8,6 +8,7 @@
 | | |
 |---|---|
 | Status | **DRAFT** (unreviewed, unsigned) |
+| Later changes | Section 9 lists what differed at `604032df` (2026-12-31) |
 | Issue | #148 (data inventory and end-to-end data-flow map; the first acceptance criterion) |
 | Generated from | commit `3a7f22a7` (`main`), 2026-12-09 |
 | Scope | `backend/prisma/schema/*.prisma`, the migrated database catalog, and the code paths named in each section |
@@ -704,3 +705,21 @@ Each item is something the inventory found that needs a decision or evidence. No
 - **Hospital ownership:** 44 tables have a `hospital_id` column in the catalog.
 - **Sensitivity labels:** the "Data categories" column was derived independently of Appendix A's sensitivity label; where they differ (for example a table Appendix A calls PHI that this document lists as operational), the stricter reading was kept and the table was flagged health-adjacent. The owner should treat Appendix A as the controlling label until reviewed.
 - **Not performed:** any query that reads row values; any run against a production or shared database.
+
+## 9. What changed since this was generated (checked at `604032df`, 2026-12-31)
+
+The queries of section 2 were run again on a clean installation. Sections 1 to 8 above still describe `3a7f22a7`; where they
+differ, this table is right.
+
+| Item | Sections 1 to 8 | At `604032df` |
+|---|---|---|
+| Tables in `public` | 139 | 139, the same tables |
+| Tables in `app_rls_private` | 2 | 3. New: `iana_timezone_cache` (`name`, `verified_at`), a list of valid time zone names. No personal data |
+| Tables with RLS on | 118 | 134 |
+| Tables without RLS | 21 | 5: `_conventions_reference`, `_prisma_migrations`, `departments`, `document_templates`, `insurance_providers`. None is about a person |
+| Tables with a direct `hospital_id` | 44 | 48 |
+| Columns encrypted by the application | 5 | 5, the same columns |
+| `retention_policies` with an action or a period | 0 of 21 | 0 of 21 |
+
+So **G-11 no longer applies**: `doctor_specialties` has RLS now. The other gaps were not reviewed again here. The draft requirements
+matrix is [REQUIREMENTS_MATRIX.md](REQUIREMENTS_MATRIX.md).

@@ -28,7 +28,7 @@ outage, queue backlog and dead letters, AI-provider outage, and a failed backup 
 3. In tickets and chat use the request id, job name and dead-letter id. Never paste patient data, message
    text, tokens or raw log dumps.
 
-**No alerting, dashboard or tracing exists in this repository** (#150). An incident is noticed by a user report,
+**No alert, dashboard or tracing is connected** (#150). Proposed alert rules are in [`ALERTS.md`](ALERTS.md). An incident is noticed by a user report,
 a `/ready` probe, a manual read of `/metrics`, or the log.
 
 The checks below use these commands. `/metrics` and the job counters describe **one instance**: query each one.

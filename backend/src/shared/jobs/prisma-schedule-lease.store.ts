@@ -68,7 +68,7 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
       UPDATE job_schedule_leases
       SET expires_at = now() + make_interval(secs => ${ttl}::double precision / 1000)
       WHERE job_name = ${job} AND slot_start = ${slot} AND owner_instance = ${owner}
-        AND finished_at IS NULL`);
+        AND finished_at IS NULL AND expires_at > now()`);
 
     return count === 1;
   }

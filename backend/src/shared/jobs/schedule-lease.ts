@@ -22,7 +22,9 @@
  * 4. **Expiry is the crash detector.** The owner renews its lease while the
  *    run lasts (`renew`) and marks it finished at the end (`finish`). A
  *    crashed owner stops renewing; its lease stops blocking rule 2 at most
- *    `ttlMs` after its last renewal, and the next slot after that runs.
+ *    `ttlMs` after its last renewal, and the next slot after that runs. An
+ *    expired lease cannot be renewed: an owner that is alive but could not
+ *    renew ends its run, so it does not overlap the next one.
  *
  * A slot that no replica claims (every scheduler was down at that instant,
  * or rule 2 or 3 refused it) is **skipped, not caught up**: the next slot

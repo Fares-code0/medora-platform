@@ -562,6 +562,7 @@ the replica that got a row back runs. Rules:
 | No late catch-up | A claim is refused for a slot older than one already claimed for that job. |
 | Crash detection | The owner renews `expires_at` every 10 s (TTL 30 s, database clock) and sets `finished_at` at the end. A crashed owner's lease stops blocking at most 30 s after its last renewal; the first slot after that runs. |
 | Missed slots | A slot nobody claimed (every scheduler down, or refused by the rules above) is **skipped, not caught up**. Every registered sweep selects its work by predicate, so the next run picks it up; for a daily job that is the next day. |
+| Lost lease | No renewal succeeded for a whole TTL (30 s), so another replica may start the next slot. The run ends as it does at a timeout (§3.2): `signal` aborts, further database statements are refused, no retry, and a dead letter `JobLeaseLostError job_lease_lost` if the database can be reached. An expired lease cannot be renewed. |
 | Database unreachable | The claim throws and the replica runs nothing (fail closed). |
 | Manual runs and replays | No slot, no lease; unchanged (per-process guard only). |
 
@@ -579,7 +580,8 @@ documentation, and what is unknown):
 | Missed interval (outage) | **Tested**: slots during a gap are skipped; a late fire for one is refused | **Tested**: one overdue occurrence runs on recovery (worker gap and broker SIGKILL); the rest are skipped |
 | Long run past its interval | **Tested**: lease renewed past 3 TTLs; the next slot is skipped on every replica (no overlap); the slot after runs once | Documented: different replicas can run consecutive occurrences concurrently; not tested |
 | Broker or database down at boot | Documented, not tested here: `PrismaService` connects eagerly at boot, so with the database down the API does not boot (unchanged). Database down later: claims throw and nothing runs | **Tested**: boot continues after 10 s; schedules register when Redis returns |
-| Handler timeout | Documented: `withTimeout` ends the handler's database access, not the handler (§3.2); the lease is marked finished when the run (with retries) settles, so a timed-out handler still running is not covered by the lease after that | Same; not tested |
+| Handler timeout | **Tested** (`job-runner.spec.ts`, `tenant-context.spec.ts`): the run ends at `timeoutMs`, `signal` aborts and further database statements are refused. Work outside the database can go on, and the lease no longer covers it | The same code runs the attempt |
+| Lease lost (renewals fail for a TTL) | **Tested**: the run is ended; the other replica starts the next slot only after that | Not applicable; see "Lock expiry" in §3.2 |
 
 **Retention.** `jobs.schedule-lease-retention-sweep` (hourly) deletes finished or expired leases
 whose slot is older than 7 days, in batches of 1000 (at most 100 per run). A live lease is never
