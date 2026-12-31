@@ -5816,6 +5816,7 @@ export const en = {
   'adminx.roles.error.codeShort': 'Use at least 2 characters',
   'adminx.roles.error.codeLong': 'Keep it under 30 characters',
   'adminx.roles.error.codePattern': 'Letters, digits, underscore and hyphen; start with a letter',
+  'adminx.roles.error.codeReserved': 'This code is reserved; choose another',
   'adminx.roles.error.codeTaken': 'A role with the code "{code}" already exists',
   'adminx.roles.error.labelShort': 'Name the role',
   'adminx.roles.error.labelLong': 'Keep it under 60 characters',

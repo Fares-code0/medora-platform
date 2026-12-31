@@ -19,6 +19,9 @@ export type RoleDraftErrors = Partial<Record<keyof RoleDraft, string>>;
 
 const CODE_PATTERN = /^[a-z][a-z0-9_-]*$/i;
 
+/** Not a role: the audit log uses this word for events nobody signed in caused. */
+const RESERVED_CODE = 'system';
+
 /** The server normalises a code rather than rejecting it for case. */
 export function normalizeRoleCode(code: string): string {
   return code.trim().toLowerCase();
@@ -34,6 +37,8 @@ export function validateRoleDraft(
   else if (code.length > 30) errors.code = say('adminx.roles.error.codeLong');
   else if (!CODE_PATTERN.test(code)) {
     errors.code = say('adminx.roles.error.codePattern');
+  } else if (normalizeRoleCode(code) === RESERVED_CODE) {
+    errors.code = say('adminx.roles.error.codeReserved');
   } else if (existingCodes.some((existing) => existing.toLowerCase() === code.toLowerCase())) {
     errors.code = say('adminx.roles.error.codeTaken', { code: normalizeRoleCode(code) });
   }

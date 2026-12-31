@@ -6266,6 +6266,7 @@ export const ar: Messages = {
   'adminx.roles.error.codeShort': 'استخدم حرفين على الأقل',
   'adminx.roles.error.codeLong': 'اجعله أقل من 30 حرفًا',
   'adminx.roles.error.codePattern': 'أحرف لاتينية وأرقام وشرطة سفلية وشرطة؛ ابدأ بحرف',
+  'adminx.roles.error.codeReserved': 'هذا الرمز محجوز؛ اختر رمزًا آخر',
   'adminx.roles.error.codeTaken': 'يوجد بالفعل دور بالرمز "{code}"',
   'adminx.roles.error.labelShort': 'أدخل اسم الدور',
   'adminx.roles.error.labelLong': 'اجعله أقل من 60 حرفًا',
