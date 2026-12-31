@@ -82,6 +82,12 @@ to after that release has run, and the release must be rolled forward instead.
    and an older checkout must never be used to run migrations against a newer schema.
 7. **Record** the time, the tags used, and the reason, in the incident record (`INCIDENT_RESPONSE.md`).
 
+**Migrations that rule out an application-only rollback.** They break the rule in §2 on purpose:
+
+| Migration | What the earlier build does against it | So |
+|---|---|---|
+| `20261231030200_patient_lab_order_status_view` (#236) | A patient's lab list is empty, and the patient assistant is told that no lab test is on file. No other patient's rows appear | Stop patient traffic, deploy, start the new build, then open traffic. To go back, run its rollback file together with the earlier build. No shared environment ran an earlier build when this was written (2026-12-31); check that again before the first deployment |
+
 Rolling back the application does **not** undo applied migrations. That is intended: the expand phase
 was written so the old code runs against the new schema.
 
