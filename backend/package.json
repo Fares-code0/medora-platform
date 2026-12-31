@@ -39,6 +39,7 @@
     "openapi:generate": "nest build && node dist/cli/openapi-generate.js",
     "openapi:check": "nest build && node dist/cli/openapi-generate.js --check",
     "openapi:responses": "tsx tools/openapi-responses.ts",
+    "ai:evaluate": "tsx tools/ai-evaluate.ts",
     "crypto:reencrypt": "node dist/cli/reencrypt-envelopes.js",
     "audit:retention": "node dist/cli/audit-retention.js",
     "retention:dry-run": "node dist/cli/retention-dry-run.js",
