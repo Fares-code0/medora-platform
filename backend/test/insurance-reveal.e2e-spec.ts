@@ -335,38 +335,66 @@ function captureLogs(): string[] {
   return lines;
 }
 
-describe('the number appears nowhere else', () => {
-  it('not in a list, a detail, an export, a search, a notification or an error', async () => {
-    const id = records[0]!.publicId;
-    const paths: readonly [Session, string, number][] = [
-      [holder, `/patients/${id}`, 200],
-      [holder, '/patients?pageSize=100', 200],
-      [holder, '/patients/export', 200],
-      // The number is no search key. A doctor finds nobody; the masked directory refuses the term.
-      [holder, `/patients?q=${PART}`, 200],
-      [reception, `/patients?q=${PART}`, 422],
-      // A part of the number, because a search answer repeats the caller's own term.
-      [holder, `/search?q=${PART}`, 200],
-      [reception, '/patients?pageSize=100', 200],
-      [reception, `/search?q=${PART}`, 403],
-      [patient, '/me/insurance', 200],
-      [patient, '/me/profile', 200],
-      [patient, '/notifications?pageSize=100', 200],
-      [holder, '/notifications?pageSize=100', 200],
-      [admin, `/audit-events?q=patient_insurance`, 200],
-      [plain, `/patients/${id}/insurance/reveal`, 404],
-    ];
-    for (const [caller, path, status] of paths) {
-      const response = await call(harness, 'get', path, caller);
-      expect(response.status, `${path} ${response.text}`).toBe(status);
-      expect(response.text, path).not.toContain(NUMBER);
-      // The number is not searchable: a part of it finds nobody.
-      if (path.includes(PART)) expect(response.text, path).not.toContain(id);
-      if (path.startsWith('/audit')) expect(response.text).toContain('patient_insurance.reveal');
+/** Every other answer that could carry the number, for the row as it is stored now. */
+async function sweepResponses(): Promise<void> {
+  const id = records[0]!.publicId;
+  const paths: readonly [Session, string, number][] = [
+    [holder, `/patients/${id}`, 200],
+    [holder, '/patients?pageSize=100', 200],
+    [holder, '/patients/export', 200],
+    // The number is no search key. A doctor finds nobody; the masked directory refuses the term.
+    [holder, `/patients?q=${PART}`, 200],
+    [reception, `/patients?q=${PART}`, 422],
+    // A part of the number, because a search answer repeats the caller's own term.
+    [holder, `/search?q=${PART}`, 200],
+    [reception, '/patients?pageSize=100', 200],
+    [reception, `/search?q=${PART}`, 403],
+    [patient, '/me/insurance', 200],
+    [patient, '/me/profile', 200],
+    [patient, '/notifications?pageSize=100', 200],
+    [holder, '/notifications?pageSize=100', 200],
+    [admin, `/audit-events?q=patient_insurance`, 200],
+    [plain, `/patients/${id}/insurance/reveal`, 404],
+  ];
+  for (const [caller, path, status] of paths) {
+    const response = await call(harness, 'get', path, caller);
+    expect(response.status, `${path} ${response.text}`).toBe(status);
+    expect(response.text, path).not.toContain(NUMBER);
+    // Nor the stored form of it, under either name.
+    for (const stored of [sealed.policyNumberHash, 'policyNumberEnc', 'policyNumberHash', 'policy_number_']) {
+      expect(response.text, path).not.toContain(stored);
     }
-    const masked = dataOf<{ insurance: { policyNumberLast4: string } }>(await call(harness, 'get', '/me/insurance', patient));
-    expect(masked.insurance.policyNumberLast4).toBe(NUMBER.slice(-4));
-  });
+    // The number is not searchable: a part of it finds nobody.
+    if (path.includes(PART)) expect(response.text, path).not.toContain(id);
+    if (path.startsWith('/audit')) expect(response.text).toContain('patient_insurance.reveal');
+  }
+  const masked = dataOf<{ insurance: { policyNumberLast4: string } }>(await call(harness, 'get', '/me/insurance', patient));
+  expect(masked.insurance.policyNumberLast4).toBe(NUMBER.slice(-4));
+}
+
+/** The rows other features store, and the insurance row itself once it is encrypted. */
+async function sweepTables(encrypted: boolean): Promise<void> {
+  // A key on the request is not honoured: a stored replay would keep the number.
+  await reveal(holder, records[0]!.publicId).set('Idempotency-Key', 'insurance-reveal-1');
+  const tables = await harness.prisma.$queryRaw<{ table_name: string }[]>`
+    SELECT table_name FROM information_schema.tables
+     WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+       AND (table_name LIKE 'notification%' OR table_name LIKE 'idempotency%' OR table_name LIKE 'outbox%'
+            OR table_name IN ('audit_events', 'patient_insurance'))`;
+  expect(tables.length).toBeGreaterThanOrEqual(4);
+  expect(tables.map((each) => each.table_name)).toContain('patient_insurance');
+  for (const { table_name: table } of tables) {
+    if (table === 'patient_insurance' && !encrypted) continue;
+    const [row] = await harness.prisma.$queryRawUnsafe<{ n: bigint }[]>(
+      `SELECT count(*) AS n FROM "${table}" t WHERE t::text LIKE $1`,
+      `%${NUMBER}%`,
+    );
+    expect(Number(row?.n), table).toBe(0);
+  }
+}
+
+describe('the number appears nowhere else', () => {
+  it('not in a list, a detail, an export, a search, a notification or an error', sweepResponses);
 
   it('not in the logs of a reveal that succeeds, is refused or fails', async () => {
     const lines = captureLogs();
@@ -388,24 +416,7 @@ describe('the number appears nowhere else', () => {
     expect(log).not.toContain(JUSTIFIED.reason);
   });
 
-  it('not in the insurance row, a stored notification, audit row or idempotency record', async () => {
-    // A key on the request is not honoured: a stored replay would keep the number.
-    await reveal(holder, records[0]!.publicId).set('Idempotency-Key', 'insurance-reveal-1');
-    const tables = await harness.prisma.$queryRaw<{ table_name: string }[]>`
-      SELECT table_name FROM information_schema.tables
-       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-         AND (table_name LIKE 'notification%' OR table_name LIKE 'idempotency%' OR table_name LIKE 'outbox%'
-              OR table_name IN ('audit_events', 'patient_insurance'))`;
-    expect(tables.length).toBeGreaterThanOrEqual(4);
-    expect(tables.map((each) => each.table_name)).toContain('patient_insurance');
-    for (const { table_name: table } of tables) {
-      const [row] = await harness.prisma.$queryRawUnsafe<{ n: bigint }[]>(
-        `SELECT count(*) AS n FROM "${table}" t WHERE t::text LIKE $1`,
-        `%${NUMBER}%`,
-      );
-      expect(Number(row?.n), table).toBe(0);
-    }
-  });
+  it('not in the insurance row, a stored notification, audit row or idempotency record', () => sweepTables(true));
 });
 
 describe('a number that cannot be opened', () => {
@@ -458,5 +469,11 @@ describe('a row that is not encrypted yet', () => {
       expect(response.status, JSON.stringify(response.body)).toBe(200);
       expect(dataOf<{ policyNumber: string }>(response).policyNumber).toBe(NUMBER);
     }
+  });
+
+  // The state of every row until an operator has run the backfill.
+  it('shows and stores the number nowhere else either', async () => {
+    await sweepResponses();
+    await sweepTables(false);
   });
 });

@@ -49,7 +49,7 @@ export const OWNER_CONNECTION_SPECS: Readonly<Record<string, string>> = {
   'database.e2e-spec.ts':
     'proves the owner-side DatabaseModule/Prisma wiring and migrations are applied',
   'envelope-key-rotation.e2e-spec.ts':
-    'rotates keys in a fresh isolated database where the runtime role is not provisioned; rotation is an owner operation',
+    'rotates keys in a fresh isolated database where the runtime role is not provisioned; insurance-encryption.e2e-spec.ts rotates as that role',
   'seed-reference-data.e2e-spec.ts':
     'runs the owner-only seed against the database and asserts its rows',
   'multihospital-seed.e2e-spec.ts':
@@ -91,9 +91,9 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
   'staging-boot-checks.e2e-spec.ts':
     'boots PrismaService itself under APP_ENV=staging: the owner connection must be REFUSED (the point of the test), an unreachable URL must fail sanitised, and the runtime role (E2E_RUNTIME_DATABASE_URL) is the control that boots',
   'envelope-key-rotation-hardening.e2e-spec.ts':
-    'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+    'owner client on a fresh isolated database where the runtime role is not provisioned (insurance-encryption.e2e-spec.ts rotates as that role)',
   'envelope-key-rotation-safety.e2e-spec.ts':
-    'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+    'owner client on a fresh isolated database where the runtime role is not provisioned (insurance-encryption.e2e-spec.ts rotates as that role)',
   'insurance-encryption.e2e-spec.ts':
     'owner client and a runtime role of its own (tenant context on) on an isolated database: each command runs as both, and is refused when Row-Level Security would hide rows',
   'db-perf-query-shape.e2e-spec.ts':

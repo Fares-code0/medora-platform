@@ -9,7 +9,7 @@ import {
   ENCRYPT_INSURANCE_EXIT as EXIT,
   runEncryptInsuranceCommand,
 } from '../src/cli/encrypt-insurance.command';
-import { runReencryptCommand } from '../src/cli/reencrypt-envelopes.command';
+import { EXIT as ROTATE_EXIT, runReencryptCommand } from '../src/cli/reencrypt-envelopes.command';
 import { ConfigService, type Env } from '../src/config';
 import { InsuranceNumberRepository } from '../src/modules/patients/repositories/insurance-number.repository';
 import { InsuranceEncryptionService } from '../src/modules/patients/services/insurance-encryption.service';
@@ -21,6 +21,7 @@ import {
   policyNumberDigests,
   ReencryptionLock,
   sealPolicyNumber,
+  sessionRefreshSuccessorAad,
 } from '../src/shared/crypto';
 import { PrismaService, runAsSystem } from '../src/shared/database';
 import { installContextKey } from './support/context-key';
@@ -590,6 +591,69 @@ describe.each(['owner', 'runtime'] as const)('rotating the key as the %s role', 
     await expect(insert({ sealed: [envelope, 'POL-1'] })).rejects.toMatchObject({ code: '23505' });
   });
 
+  it('reaches every other encrypted column too', async () => {
+    const { envelope } = build(connection);
+    const { prisma } = build('owner');
+    const tag = randomUUID().slice(0, 12);
+    const role = await prisma.role.findFirstOrThrow({ where: { code: 'doctor' } });
+    const { id: userId } = await prisma.user.create({
+      data: {
+        publicId: `usr_ins_${tag}`,
+        firstName: 'Rotation',
+        lastName: tag,
+        displayName: `Rotation ${tag}`,
+        email: `${tag}@insurance-encryption.test`,
+        phone: '+15550000000',
+        roleId: role.id,
+        termsAcceptedAt: new Date(),
+        privacyAcceptedAt: new Date(),
+      },
+    });
+    await prisma.userCredential.create({
+      data: {
+        userId,
+        passwordHash: 'not-a-hash',
+        totpSecretEnc: envelope.encrypt('totp'),
+        recoveryCodesEnc: envelope.encrypt('codes'),
+      },
+    });
+    const platform = await prisma.platformIntegration.create({
+      data: { name: `Rotation ${randomUUID()}`, configEnc: envelope.encrypt('config') },
+    });
+    const personal = { userId, integration: 'ZOOM' as const };
+    await prisma.userIntegration.create({
+      data: { ...personal, oauthTokensEnc: envelope.encrypt('tokens') },
+    });
+    const sessionId = randomUUID();
+    await prisma.session.create({
+      data: {
+        id: sessionId,
+        userId,
+        refreshTokenHash: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        successorTokenCt: envelope.encrypt('successor', sessionRefreshSuccessorAad(sessionId)),
+      },
+    });
+    await insert({ sealed: [envelope, 'POL-1'] });
+    try {
+      const rotating = build(connection, { key: K2, previous: [K1] });
+      const columns = rotating.rotation.coveredColumns;
+      expect(columns).toHaveLength(6);
+      const dry = await rotateCli(rotating, '--dry-run');
+      const run = await rotateCli(rotating, '--confirm');
+      expect(run.code, run.output).toBe(0);
+      for (const column of columns) {
+        expect(dry.output).toContain(`${column}: 1 scanned · 0 already current · 1 to re-seal`);
+        expect(run.output).toContain(`${column}: 1 scanned · 0 already current · 1 re-sealed`);
+        expect(run.output).toContain(`${column}: 1 scanned · 1 conforming`);
+      }
+    } finally {
+      await prisma.session.delete({ where: { id: sessionId } });
+      await prisma.userIntegration.delete({ where: { userId_integration: personal } });
+      await prisma.platformIntegration.delete({ where: { id: platform.id } });
+    }
+  });
+
   it('a row copied to another patient or another row does not open', async () => {
     const { envelope } = build(connection);
     const row = await rowOf(await insert({ sealed: [envelope, 'POL-1'] }));
@@ -610,11 +674,8 @@ describe('a connection that Row-Level Security filters', () => {
     expect(encrypt.code).toBe(EXIT.refused);
     expect(encrypt.output).toContain('Row-Level Security');
     for (const mode of ['--dry-run', '--confirm']) {
-      const rotate = await rotateCli(blind, mode).then(
-        ({ code, output }) => ({ code, output }),
-        (error: unknown) => ({ code: 1, output: String(error) }),
-      );
-      expect(rotate.code).not.toBe(0);
+      const rotate = await rotateCli(blind, mode);
+      expect(rotate.code).toBe(ROTATE_EXIT.pooled);
       expect(rotate.output).toContain('Row-Level Security');
     }
     expect(await table()).toEqual(before);

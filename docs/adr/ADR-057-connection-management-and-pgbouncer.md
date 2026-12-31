@@ -46,7 +46,8 @@ booking/availability (`isTransactionUnavailable`, `isPoolExhausted`); elsewhere 
 * `PrismaService` now builds the `pg.Pool` itself (passed to the adapter with `disposeExternalPool`) so
   `totalCount/idleCount/waitingCount` can be read (`poolStats()`).
 * `application_name` per process kind: API `medora-api`; CLIs `medora-audit-retention`, `medora-bootstrap-admin`,
-  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`); seeds
+  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`) and, since #410,
+  `medora-encrypt-insurance`; seeds
   `medora-seed`; ownership backfill `medora-backfill`.
 * Not added (no authority): any change to the existing defaults, any role-level `statement_timeout` /
   `lock_timeout`, booking `lock_timeout` 5 s to 2 s.
