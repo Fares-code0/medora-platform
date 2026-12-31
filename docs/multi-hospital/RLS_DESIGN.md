@@ -94,9 +94,11 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
   | Events of a page of 20 appointments | 0.2 / 0.3 ms | 0.2 / 0.5 ms |
   | Newest 50 results of one analyte, no parent condition | 0.1 / 2,060 ms | 0.04 / 1,077 ms |
 
-  Every query the application runs on these children starts from the parent, so the policy costs under 2 ms
-  and no index or copied `hospital_id` is needed. **A new query must do the same:** without a condition on the
-  parent, PostgreSQL checks every parent row of the database first, whatever the `LIMIT` (last line).
+  A query that starts from the parent pays under 2 ms, so no copied `hospital_id` is needed. A query on the
+  child alone can be slow (last line): PostgreSQL may check every parent row of the database first, whatever
+  the `LIMIT`. The doctor dashboard had two such reads of `record_notes`, by author: 440 and 471 ms with
+  400,000 notes. Migration `20261231030300_record_notes_author_indexes` gives them an index, and both take
+  8 ms. **A new query on a child table needs a condition on its parent, or an index that finds few rows.**
 - Two-level children (`message_attachments` → `messages` → `conversations`) chain two lookups.
 
 ### 3.3 Hospital operational data (policy: `hospital_id = context` for staff; separate read policies for discovery) — 17 tables
