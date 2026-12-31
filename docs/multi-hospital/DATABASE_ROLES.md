@@ -94,7 +94,8 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    the application), and schedule it (daily is enough).
    **3a. Backup role (proposed, for review by Security and the database lead).** Before the first scheduled backup, as a superuser:
    `sed -e 's/__BACKUP_ROLE__/medora_backup/g' backend/prisma/roles/provision-backup-role.sql | psql "<administrator connection>" -X -v ON_ERROR_STOP=1`,
-   then its `LOGIN PASSWORD` through the secret channel. `pg_dump` stops with an error if the role loses `BYPASSRLS`; it never
+   then its `LOGIN PASSWORD` through the secret channel. It is one transaction, and it refuses a name whose role is a superuser, owns
+   anything, may write anything or is a member of another role. `pg_dump` stops with an error if the role loses `BYPASSRLS`; it never
    leaves rows out silently. A provider without a superuser may not allow this role: then the owner role takes the backup.
    `backend/test/backup-role.e2e-spec.ts` covers all of it.
 4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated).
