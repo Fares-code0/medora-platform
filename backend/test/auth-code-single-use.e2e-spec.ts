@@ -240,6 +240,29 @@ describe('a code is accepted once', () => {
     expect((await credentialOf(email)).totpLastStep).toBeNull();
   });
 
+  it('a secret sealed again after the check refuses the code once, and takes it the next time', async () => {
+    const { email, secret } = await enrolled('amelia');
+    await forgetUsedCode(harness, email);
+    const { userId } = await credentialOf(email);
+    const twoFactor = harness.app.get(TwoFactorService);
+    // What a key rotation writes: the same secret in a new envelope.
+    const totpSecretEnc = harness.app.get(EnvelopeService).encrypt(secret);
+    const use = () => runAsSystem(async () => await twoFactor.useCode(userId, totpCode(secret, 1)));
+
+    const during = await raceOnRow(
+      harness.prisma,
+      'user_credentials',
+      userId,
+      [use],
+      (tx) => tx.userCredential.update({ where: { userId }, data: { totpSecretEnc } }),
+      'user_id',
+    );
+
+    expect(during).toEqual([false]);
+    expect(await use()).toBe(true);
+    expect(await use()).toBe(false);
+  });
+
   it('replacing the authenticator uses up both codes', async () => {
     const { email, token, secret } = await enrolled('amelia');
     const current = totpCode(secret, 1);
