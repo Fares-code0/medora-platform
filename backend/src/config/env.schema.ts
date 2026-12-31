@@ -487,8 +487,8 @@ export const envSchema = z.object({
    * The operator's attestation that **exactly one process** runs with
    * `JOBS_ENABLED=true` while `JOBS_DRIVER=inline` (#138).
    *
-   * Inline timers are process-local, so every replica with jobs enabled
-   * fires every schedule. In `APP_ENV=production` an inline, enabled
+   * Inline timers are process-local; since ADR-052 a slot lease in PostgreSQL
+   * lets one replica run each tick. In `APP_ENV=production` an inline, enabled
    * configuration is refused at boot (`productionRules`) unless this is
    * `true`. Setting it does not make anything safe by itself — it only
    * records that a person decided the topology; nothing in the process can
@@ -776,14 +776,14 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
   // messages differs; production's text is unchanged.
   const where: string = env.APP_ENV;
 
-  // #138: inline timers fire on every replica. Refuse the combination that
-  // silently multiplies every sweep unless the operator has declared it.
+  // #138: inline timers fire on every replica; the slot lease (ADR-052) then
+  // lets one run each tick. The operator must still declare the topology.
   if (env.JOBS_ENABLED && env.JOBS_DRIVER === 'inline' && !env.JOBS_INLINE_SINGLE_INSTANCE) {
     ctx.addIssue({
       code: 'custom',
       path: ['JOBS_DRIVER'],
       message:
-        'is `inline` with JOBS_ENABLED=true in ' + where + ', which fires every schedule on every replica. ' +
+        'is `inline` with JOBS_ENABLED=true in ' + where + ' without a declared scheduler topology. ' +
         'Choose one supported topology: (a) JOBS_DRIVER=bullmq on every replica; ' +
         '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
         'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +

@@ -455,7 +455,7 @@ firing, undeclared: only reachable outside production). The same object is logge
 by `JobsBootstrap` (a warning for `unsafe-unknown`). It is **this instance's** configuration,
 not a fleet-wide view.
 
-### 3.2 BullMQ behaviour (bullmq 6.3.8)
+### 3.2 BullMQ behaviour (bullmq 6.7.16)
 
 - **One logical schedule.** `registerSchedulers` calls `upsertJobScheduler(job.name, …)`, keyed
   by the job name, with `startDate = nextRunAfter(…)` for interval jobs. N replicas upserting
@@ -466,7 +466,7 @@ not a fleet-wide view.
   ("two replicas over many short intervals…").
 - **Retries.** Each job is added with `attempts = retry.attempts` and a custom backoff computed
   by `backoffDelayMs`. The broker owns the retry loop; only the final failure writes the
-  kernel's (process-local) dead letter on the instance that observed it.
+  kernel's dead letter, a PostgreSQL row that every replica lists (ADR-051).
 - **Redis down mid-run.** The worker and queue use ioredis, which reconnects. The `error`
   listener logs `The job broker reported an error` and the API keeps serving requests. **Tested**
   (#138, against a private `redis-server` killed with SIGKILL for four 250 ms intervals and
@@ -484,6 +484,14 @@ not a fleet-wide view.
   `BROKER_START_WAIT_MS` (10 s), logs `The job broker did not answer at boot…` and lets the API
   boot; the registration stays pending and completes when Redis comes up (the test starts Redis
   afterwards and sees the scheduler appear). Redis being unreachable is also visible on `/health`.
+- **Redis down at shutdown.** **Tested** (#138): BullMQ's `close()` does not settle while Redis is
+  unreachable. `BullmqJobQueue.stop()` checks the broker every `BROKER_STOP_WAIT_MS` (2 s); after
+  two checks in a row without an answer (at most 7 s) it logs `The job broker did not answer at
+  shutdown…` and lets the shutdown go on. A job cut off this way counts as stalled once Redis is
+  back with its data (below). While Redis answers, `stop()` still waits for the running job.
+- **Manual runs and replays.** **Tested** (#138): `POST …/jobs/{name}/run` and `…/replay` answer 503
+  `service_unavailable` while Redis is down, and on an instance with `JOBS_ENABLED=false`; a replay
+  stays available. Send them to an instance that runs jobs.
 - **Lock expiry and stalled jobs.** The worker uses BullMQ's defaults (`lockDuration` 30 s,
   renewed at half that, `stalledInterval` 30 s, `maxStalledCount` 1). A worker that dies or
   whose event loop stalls beyond the lock has its job treated as stalled and re-delivered to
@@ -491,20 +499,25 @@ not a fleet-wide view.
   safe under duplicate execution; see 3.3. **Tested** with `lockDuration` 500 ms and
   `stalledInterval` 250 ms: replica A's worker was force-closed mid-job, replica B received the
   same job id after the lock expired, the handler ran twice, and the job completed once (not
-  failed). A job stalled more than `maxStalledCount` times is failed (BullMQ's documented
-  behaviour; not tested).
-- **Per-attempt timeout.** `JobRunner.withTimeout` races the handler against `timeoutMs` but
-  does not cancel it. A timed-out handler can keep running while the retry starts, under either
-  driver, so overlap is possible even on a single instance for a slow handler.
+  failed).
+- **Stalled more than `maxStalledCount` times.** **Tested**: a manual run or replay whose worker
+  died twice does not run a third time; the next worker fails it (`job stalled more than allowable
+  limit`) into the broker's failed set and writes one dead letter, whatever retries were left. A
+  **scheduled** occurrence is never failed for stalling: it is re-delivered every time.
+- **Per-attempt timeout.** At `timeoutMs`, `JobRunner.withTimeout` fails the attempt and aborts its
+  `signal`. With `DATABASE_TENANT_CONTEXT=true` (required in production) every further database
+  statement of the handler is refused and an open transaction rolls back; without it the handler
+  keeps its database access. Work outside the database (a mail being sent) goes on either way unless
+  the handler watches the signal, and can overlap the retry under either driver.
 - **Overlap guard.** Inline has a per-job, per-process overlap guard (`InlineJobQueue.running`),
   and since ADR-052 a cross-replica one for scheduled runs (the slot lease, §3.4).
   BullMQ runs one job at a time per worker (`concurrency` 1), but different replicas' workers
   can run different occurrences of one job concurrently if a run outlasts its interval.
-- **Metrics and dead letters are process-local** under both drivers (`processLocal: true`).
+- **Metrics are process-local** under both drivers (`processLocal: true`); dead letters are not (ADR-051).
 
 ### 3.3 Idempotence under duplicate execution
 
-Nine schedules are runnable; four are registered but blocked and run nothing
+Twelve schedules are runnable; four are registered but blocked and run nothing
 (`ai.usage-log-retention`, `appointments.satisfaction-survey-dispatch`,
 `platform-settings.backup-run`, `reports.scheduled-run`). "Safe" means a duplicate or concurrent
 second execution leaves the same end state, judged from the code; it is not a tested
@@ -516,6 +529,8 @@ property, except where a spec is cited elsewhere in the repository.
 | `audit.retention-sweep` | Safe; a truly concurrent pair can fail one attempt, no data loss | `drop_audit_events_partition` returns silently when the partition is already gone (migration `20261125100000_audit_retention_maintenance_role`), so a repeat run is a no-op. `create_audit_events_partition` checks `to_regclass` and then creates (`20261125090000_audit_partition_hardening`), a check-then-create race: two concurrent creates can make one fail with "relation already exists", and a concurrent DROP after both passed the check can fail one too. The failed attempt is retried and then finds the work done. In production the runtime role is not entitled to drop, so drops are deferred to the maintenance CLI (`AuditRetentionService.sweep`) and the job mostly creates partitions |
 | `auth.refresh-successor-sweep` | Safe | One `UPDATE … FOR UPDATE SKIP LOCKED` that re-checks the predicate; clearing an already-NULL column is a no-op (`SessionService.clearLapsedSuccessors`) |
 | `doctors.license-expiry-warning` | Safe | Publishes to the outbox with `dedupeKey = license-expiry:<doctor>:<band>:<expiresOn>` and `createMany … skipDuplicates` (`LicenseExpiryService`, `PrismaOutbox`). Result counts are reported per run, not per distinct warning |
+| `jobs.dead-letter-retention-sweep` | Safe | Deletes `job_dead_letters` rows older than `DEAD_LETTER_RETENTION_DAYS` in bounded batches; the predicate is the age (ADR-051) |
+| `patients.link-code-purge` | Safe | Deletes expired codes, and spent ones when a retention is set, by age, so a repeat finds nothing (`PatientAccountLinkRepository.purgeLinkCodes`) |
 | `jobs.schedule-lease-retention-sweep` | Safe | Deletes finished or expired `job_schedule_leases` rows older than 7 days in bounded batches; the predicate is the age, so a repeat deletes nothing twice, and a live lease is never deleted (ADR-052) |
 | `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
 | `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
@@ -525,9 +540,9 @@ property, except where a spec is cited elsewhere in the repository.
 
 `auth.refresh-successor-sweep` also runs on every instance regardless of topology: `SuccessorRetentionService` (ADR-045, RA-045.2) performs the same sweep independently of `JOBS_ENABLED` and `JOBS_DRIVER`, which is why the job's own duplicate runs are harmless (`auth.jobs.ts` header).
 
-No handler was found whose duplicate execution corrupts state. The two items flagged above
-(`notifications.event-drain` loss window, `notifications.delivery-run` double send after a crash)
-exist with a single instance too and are not caused by the topology.
+No handler was found whose duplicate execution corrupts state. The double send of
+`notifications.delivery-run` after a crash exists with a single instance too and is not caused by
+the topology.
 
 ### 3.4 Inline slot leases (#138, ADR-052)
 
@@ -564,7 +579,7 @@ documentation, and what is unknown):
 | Missed interval (outage) | **Tested**: slots during a gap are skipped; a late fire for one is refused | **Tested**: one overdue occurrence runs on recovery (worker gap and broker SIGKILL); the rest are skipped |
 | Long run past its interval | **Tested**: lease renewed past 3 TTLs; the next slot is skipped on every replica (no overlap); the slot after runs once | Documented: different replicas can run consecutive occurrences concurrently; not tested |
 | Broker or database down at boot | Documented, not tested here: `PrismaService` connects eagerly at boot, so with the database down the API does not boot (unchanged). Database down later: claims throw and nothing runs | **Tested**: boot continues after 10 s; schedules register when Redis returns |
-| Handler timeout | Documented: `withTimeout` does not cancel the handler; the lease is marked finished when the run (with retries) settles, so a timed-out handler still running is not covered by the lease after that | Same; not tested |
+| Handler timeout | Documented: `withTimeout` ends the handler's database access, not the handler (§3.2); the lease is marked finished when the run (with retries) settles, so a timed-out handler still running is not covered by the lease after that | Same; not tested |
 
 **Retention.** `jobs.schedule-lease-retention-sweep` (hourly) deletes finished or expired leases
 whose slot is older than 7 days, in batches of 1000 (at most 100 per run). A live lease is never

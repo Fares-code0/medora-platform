@@ -216,7 +216,8 @@ export interface JobQueuePort {
   /**
    * Hands a job to the driver. Resolves when the driver has **accepted**
    * it, not when the handler finished — a caller that awaited completion
-   * would turn a background job into a synchronous request.
+   * would turn a background job into a synchronous request. Rejects when
+   * the driver has nowhere to put it.
    */
   enqueue(name: string, trigger: JobTrigger): Promise<void>;
   /** Begins consuming, and registers the repeatable schedules. */
