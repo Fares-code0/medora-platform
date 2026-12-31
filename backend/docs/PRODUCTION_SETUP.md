@@ -467,7 +467,7 @@ role. No environment had been encrypted when this was written (2026-12-31).
 | 4. Encrypt | `npm run insurance:encrypt -- --confirm` until **exit 0**. The plain numbers stay | The previous build still works, and the rollback file loses nothing |
 | 5. Check | Open an insurance number that step 4 encrypted through the API, and compare it with the plain one. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
 | 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0**. Add `--number-read-through-api` only if the run says that it could not check the key and step 5 was right | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
-| 7. Clean up | As the owner of the table: `VACUUM (ANALYZE) public.patient_insurance;`. Removes the plain numbers from the dead rows and the planner statistics. The runtime role may not run it | — |
+| 7. Clean up | As the owner of the table: `VACUUM (FULL, ANALYZE) public.patient_insurance;`. Writes the table's file again without the plain numbers and renews the planner statistics. It locks the table while it runs. The runtime role may not run it | — |
 
 Take step 6 only when no earlier build will serve again. After it, `DATA_ENCRYPTION_KEY` is the only
 way to read the numbers: if it is lost, they are lost.
@@ -508,9 +508,9 @@ What the command does:
 | 4 | Refused: wrong key, hidden rows, or a transaction-mode pooler. Nothing was written |
 | 5 | Stopped by a signal. What was written is complete |
 
-Clearing the column does not reach copies made before it. Dead row versions and the planner statistics
-(`pg_stats`, visible to the owner) hold plain numbers until step 7: `VACUUM` alone leaves the statistics,
-and automatic analyze may never reach a small table. Backups, WAL archives and replicas' files hold them
+Clearing the column does not reach copies made before it. The table's file and the planner statistics
+(`pg_stats`, visible to the owner) hold plain numbers until step 7. A `VACUUM` without `FULL` frees that space
+but does not overwrite it, so a file-level backup made later would still contain them. Backups, WAL archives and replicas' files hold them
 until they expire.
 
 The rules above are held by `test/insurance-encryption.e2e-spec.ts`, as the owner and as the runtime

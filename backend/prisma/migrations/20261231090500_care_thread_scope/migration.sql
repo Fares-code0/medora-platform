@@ -1,5 +1,5 @@
 -- migration-risk: reviewed
--- risk: no table, column, row, index or constraint is changed; two helper functions are dropped, four function bodies are replaced with the same signatures, three functions, a view the runtime role cannot use and two insert triggers are added, one policy is dropped, three are altered and nine restrictive policies are added, all for conversations with a patient
+-- risk: no table, column, row, index or constraint is changed; two helper functions are dropped, six function bodies are replaced with the same signatures, three functions, a view the runtime role cannot use and two insert triggers are added, one policy is dropped, three are altered and nine restrictive policies are added, all for conversations with a patient
 -- lock-impact: short ACCESS EXCLUSIVE on conversations, conversation_participants, conversation_shared_links, messages, message_attachments and message_flags for the policy and trigger changes, no scan; lock_timeout 5s
 -- rehearsal: disposable PostgreSQL 19 and 16: fresh install, rollback and re-apply, and the messaging e2e as the owner and as the restricted runtime role
 --
@@ -15,6 +15,8 @@
 --     grant (ADR-006), until the privacy owner and Security have decided. It
 --     does not read who takes part either. The oversight list needs the row in
 --     `conversations`, so that one stays visible to it.
+--   * An account is not shown to the other party's account for having such a
+--     conversation, except in the conversation's own hospital or record.
 --   * Who treats whom is a view in `app_rls_private`, which the runtime role
 --     cannot use. The helpers below answer about conversations or a patient
 --     the caller names; none lists them.
@@ -113,6 +115,8 @@ BEGIN
   SELECT t.with_patient, t.patient_id, t.hospital_id INTO c FROM public.conversations t WHERE t.id = p_conversation;
   IF NOT FOUND THEN RETURN false; END IF;
   IF NOT c.with_patient THEN RETURN true; END IF;
+  -- One at a time: two callers at once must not each miss the other's row.
+  PERFORM 1 FROM public.conversations t WHERE t.id = p_conversation FOR NO KEY UPDATE;
   RETURN COALESCE(
         (app_rls.scope() IS NOT DISTINCT FROM 'system' OR app_rls.may_open_care_thread(c.patient_id, c.hospital_id))
     AND (EXISTS (SELECT 1 FROM public.patients p
@@ -300,6 +304,39 @@ CREATE POLICY message_flags_care_thread ON public.message_flags AS RESTRICTIVE
     (SELECT app_rls.scope()) = 'system'
     OR CASE WHEN (SELECT app_rls.scope()) = 'platform' THEN NOT app_rls.message_in_care_thread(message_id)
             ELSE EXISTS (SELECT 1 FROM public.messages m WHERE m.id = message_id) END);
+
+-- Accounts (`users_read`): "takes part in a conversation with me" counts a care
+-- thread only in its own hospital or patient record. As in 20261206164000 the one
+-- clause is changed in place, in the function the policy calls and in its twin.
+DO $identity$
+DECLARE
+  f record;
+  shared text;
+  def text;
+BEGIN
+  FOR f IN
+    SELECT * FROM (VALUES
+      ('app_rls.identity_user_visible(uuid)'::regprocedure,
+       'app_rls.scope()', 'app_rls.current_hospital_id()', 'app_rls.current_user_id()', 'app_rls.current_patient_id()'),
+      ('app_rls.identity_user_visible_ctx(text, uuid, uuid, uuid, uuid)'::regprocedure,
+       'ctx_scope', 'ctx_hospital', 'ctx_user', 'ctx_patient')) AS v(fn, scope, hospital, account, patient)
+  LOOP
+    shared := format('WHERE mine.user_id = %s AND theirs.user_id = p_user', f.account);
+    def := pg_get_functiondef(f.fn);
+    IF (length(def) - length(replace(def, shared, ''))) <> length(shared) THEN
+      RAISE EXCEPTION '% does not have the expected conversation clause', f.fn;
+    END IF;
+    -- CREATE OR REPLACE keeps the owner and the grants.
+    EXECUTE replace(def, shared, shared || format($clause$
+                    AND EXISTS (SELECT 1 FROM public.conversations c
+                                 WHERE c.id = mine.conversation_id
+                                   AND (NOT c.with_patient
+                                     OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
+                                     OR (%1$s = 'patient' AND c.patient_id = %3$s)))$clause$,
+      f.scope, f.hospital, f.patient));
+  END LOOP;
+END
+$identity$;
 
 DROP FUNCTION app_rls.care_thread_party(uuid, uuid, uuid);
 DROP FUNCTION app_rls.care_team_member(uuid, uuid, uuid);

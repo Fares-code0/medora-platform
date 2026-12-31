@@ -207,6 +207,14 @@ describe('patient-scope post-apply check', { timeout: 120_000 }, () => {
         'ALTER TABLE public.lab_orders FORCE ROW LEVEL SECURITY',
         /check 6 failed \(#236\): patient_lab_order_status and lab_orders must have one owner/,
       ],
+      ...(['lab_results', 'lab_specimens', 'lab_attachments', 'lab_timeline_events', 'files'] as const).map(
+        (table) =>
+          [
+            `Row-Level Security is off on ${table}`,
+            `ALTER TABLE public.${table} DISABLE ROW LEVEL SECURITY`,
+            new RegExp(`check 6 failed \\(#236\\): Row-Level Security is off on: ${table}$`),
+          ] as const,
+      ),
       [
         'the runtime role is a member of the owner',
         `DO $$ BEGIN EXECUTE format('GRANT %I TO ${ROLE}', current_user); END $$`,

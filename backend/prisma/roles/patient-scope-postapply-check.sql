@@ -331,6 +331,12 @@ BEGIN
          WHERE v.oid = 'public.patient_lab_order_status'::regclass AND o.oid = 'public.lab_orders'::regclass) THEN
       RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): patient_lab_order_status and lab_orders must have one owner, with Row-Level Security on lab_orders enabled and not forced';
     END IF;
+    SELECT string_agg(relname, ', ' ORDER BY relname) INTO bad FROM pg_class
+     WHERE oid IN ('public.lab_results'::regclass, 'public.lab_specimens'::regclass, 'public.lab_attachments'::regclass,
+                   'public.lab_timeline_events'::regclass, 'public.files'::regclass) AND NOT relrowsecurity;
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): Row-Level Security is off on: %', bad;
+    END IF;
     IF pg_has_role('__RUNTIME_ROLE__', (SELECT relowner FROM pg_class WHERE oid = 'public.lab_orders'::regclass), 'MEMBER') THEN
       RAISE EXCEPTION 'patient-scope post-apply check 6 failed (#236): __RUNTIME_ROLE__ is a member of the owner of lab_orders';
     END IF;

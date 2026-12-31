@@ -165,6 +165,36 @@ CREATE POLICY conversation_participants_care_thread ON public.conversation_parti
   FOR INSERT WITH CHECK (
     (SELECT app_rls.scope()) = 'system' OR app_rls.care_thread_admits(conversation_id, user_id));
 
+-- The exact clause of the migration, taken out again.
+DO $identity$
+DECLARE
+  f record;
+  added text;
+  def text;
+BEGIN
+  FOR f IN
+    SELECT * FROM (VALUES
+      ('app_rls.identity_user_visible(uuid)'::regprocedure,
+       'app_rls.scope()', 'app_rls.current_hospital_id()', 'app_rls.current_patient_id()'),
+      ('app_rls.identity_user_visible_ctx(text, uuid, uuid, uuid, uuid)'::regprocedure,
+       'ctx_scope', 'ctx_hospital', 'ctx_patient')) AS v(fn, scope, hospital, patient)
+  LOOP
+    added := format($clause$
+                    AND EXISTS (SELECT 1 FROM public.conversations c
+                                 WHERE c.id = mine.conversation_id
+                                   AND (NOT c.with_patient
+                                     OR (%1$s = 'hospital' AND c.hospital_id = %2$s)
+                                     OR (%1$s = 'patient' AND c.patient_id = %3$s)))$clause$,
+      f.scope, f.hospital, f.patient);
+    def := pg_get_functiondef(f.fn);
+    IF position(added IN def) = 0 THEN
+      RAISE EXCEPTION '% does not have the clause of 20261231090500', f.fn;
+    END IF;
+    EXECUTE replace(def, added, '');
+  END LOOP;
+END
+$identity$;
+
 DROP FUNCTION IF EXISTS app_rls.message_in_care_thread(uuid);
 DROP FUNCTION IF EXISTS app_rls.may_open_care_thread(uuid, uuid);
 DROP FUNCTION IF EXISTS app_rls.readable_threads_ctx(text, uuid, uuid, uuid, uuid[]);

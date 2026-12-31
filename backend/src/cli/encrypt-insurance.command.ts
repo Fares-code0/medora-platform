@@ -159,7 +159,7 @@ export function describeEncryption(report: EncryptionReport): string[] {
   if (report.clearRefused && report.plainRemaining > 0) lines.push('For the reason above, no plain number was removed.');
   if (counts.cleared > 0) {
     lines.push(
-      'Last step, as the owner of the table: VACUUM (ANALYZE) public.patient_insurance. Until then its dead rows and planner statistics can still hold plain numbers.',
+      'Last step, as the owner of the table: VACUUM (FULL, ANALYZE) public.patient_insurance. Until then its file and planner statistics can still hold plain numbers.',
     );
   }
   return lines;

@@ -346,7 +346,7 @@ describe('the migration', () => {
   });
 });
 
-describe('the planner statistics', () => {
+describe('the planner statistics and the table file', () => {
   it('hold no plain number once the last step of the runbook has run', async () => {
     const built = build('runtime');
     for (let index = 0; index < 10; index++) await insert({ plain: `POL-STAT-${String(index)}` });
@@ -356,15 +356,24 @@ describe('the planner statistics', () => {
           `SELECT count(*)::int AS n FROM pg_stats s WHERE tablename = 'patient_insurance' AND s::text LIKE '%POL-STAT-%'`,
         )
       ).rows[0]!.n;
+    const inFile = async () => {
+      await owner.query('CHECKPOINT');
+      const { rows } = await owner.query<{ found: boolean }>(
+        `SELECT position(convert_to('POL-STAT-', 'UTF8') IN pg_read_binary_file(pg_relation_filepath('public.patient_insurance'))) > 0 AS found`,
+      );
+      return rows[0]!.found;
+    };
     await owner.query('ANALYZE patient_insurance');
     expect((await encryptCli(built, '--confirm')).code).toBe(EXIT.done);
     const { code, output } = await encryptCli(built, ...CLEAR_AFTER_CHECK);
     expect(code, output).toBe(EXIT.done);
-    expect(output).toContain('VACUUM (ANALYZE) public.patient_insurance');
+    expect(output).toContain('VACUUM (FULL, ANALYZE) public.patient_insurance');
     expect(await inStatistics()).toBeGreaterThan(0);
+    expect(await inFile()).toBe(true);
 
-    await owner.query('VACUUM (ANALYZE) public.patient_insurance');
+    await owner.query('VACUUM (FULL, ANALYZE) public.patient_insurance');
     expect(await inStatistics()).toBe(0);
+    expect(await inFile()).toBe(false);
   });
 });
 

@@ -323,6 +323,67 @@ describe('a care thread, seen by the database', () => {
     expect(await start(id.doctorUser, id.consultantUser)).toBe(DENIED);
   });
 
+  it('has one doctor, also when two are added at the same moment', async () => {
+    const thread = randomUUID();
+    await owner.query(
+      `INSERT INTO conversations (id, kind, with_patient, patient_id, hospital_id, hospital_medical_record_id, updated_at)
+       VALUES ($1, 'direct', true, $2, $3, $4, now())`,
+      [thread, id.patient, id.hospitalA, id.record],
+    );
+    await owner.query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [thread, id.patientUser]);
+    const [first, second] = [await pool.connect(), await pool.connect()];
+    const add = 'INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)';
+    try {
+      for (const client of [first, second]) {
+        await client.query('BEGIN');
+        const signed = contextStatement({ scope: 'patient', patientId: id.patient, userId: id.patientUser });
+        await client.query(signed.text, signed.values);
+      }
+      await first.query(add, [thread, id.doctorUser]);
+      const late = second.query(add, [thread, id.consultantUser]).then(
+        () => 'added',
+        (error: { code?: string }) => error.code,
+      );
+      // It waits for the first one, or is answered already; either way it must not get in.
+      await Promise.race([late, new Promise((resolve) => setTimeout(resolve, 300))]);
+      await first.query('COMMIT');
+      expect(await late).toBe(DENIED);
+    } finally {
+      for (const client of [first, second]) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+      await owner.query('DELETE FROM conversations WHERE id = $1', [thread]);
+    }
+  });
+
+  it('shows the account of the other party only in its own hospital and record', async () => {
+    const seesAccount = (context: Context, user: string) => attempt(context, 'SELECT 1 FROM users WHERE id = $1', [user]);
+    const elsewhere: Context = { ...doctor, hospitalId: id.hospitalB };
+    expect(await seesAccount(doctor, id.patientUser)).toBe(1);
+    expect(await seesAccount(elsewhere, id.patientUser)).toBe(0);
+    expect(await seesAccount({ scope: 'hospital', userId: id.doctorUser }, id.patientUser)).toBe(0);
+    // The patient's side: with a doctor of a hospital that has no record of the patient, only the thread can show the account.
+    const thread = randomUUID();
+    expect(await seesAccount(patient, id.foreignUser)).toBe(0);
+    await owner.query(
+      `INSERT INTO conversations (id, kind, with_patient, patient_id, hospital_id, hospital_medical_record_id, updated_at)
+       VALUES ($1, 'direct', true, $2, $3, $4, now())`,
+      [thread, id.patient, id.hospitalA, id.record],
+    );
+    try {
+      await owner.query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2), ($1, $3)', [
+        thread, id.patientUser, id.foreignUser,
+      ]);
+      expect(await seesAccount(patient, id.foreignUser)).toBe(1);
+      expect(await seesAccount({ ...patient, patientId: id.otherPatient }, id.foreignUser)).toBe(0);
+    } finally {
+      await owner.query('DELETE FROM conversations WHERE id = $1', [thread]);
+    }
+    // A conversation between colleagues shows its people, whatever the hospital.
+    expect(await seesAccount({ ...colleague, hospitalId: id.hospitalB }, id.doctorUser)).toBe(1);
+  });
+
   it('is opened by a party only', async () => {
     expect(await opens(patient, true)).toBe(1);
     expect(await opens(doctor, true)).toBe(1);
@@ -833,7 +894,8 @@ describe('the rollback files', () => {
       await owner.query<{ line: string }>(
         `SELECT p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || has_function_privilege($1, p.oid, 'EXECUTE') AS line
            FROM pg_proc p WHERE p.pronamespace IN ('app_rls'::regnamespace, 'app_rls_private'::regnamespace, 'public'::regnamespace)
-            AND (p.proname LIKE '%care_thread%' OR p.proname LIKE '%care_team%' OR p.proname LIKE 'is_conversation_participant%' OR p.proname LIKE 'readable_threads%')
+            AND (p.proname LIKE '%care_thread%' OR p.proname LIKE '%care_team%' OR p.proname LIKE 'is_conversation_participant%' OR p.proname LIKE 'readable_threads%'
+                 OR p.proname LIKE 'identity_user_visible%')
          UNION ALL
          SELECT polrelid::regclass::text || ' ' || polname || ' ' || coalesce(pg_get_expr(polqual, polrelid), '-') || ' '
                 || coalesce(pg_get_expr(polwithcheck, polrelid), '-') FROM pg_policy WHERE polname LIKE '%care_thread%'
