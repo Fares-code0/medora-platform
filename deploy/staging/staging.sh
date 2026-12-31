@@ -113,6 +113,8 @@ S
   { echo "$common"
     cat "$s/bucket.env"
     grep -E '^SMTP_(HOST|PORT|USER|PASSWORD|FROM)=' "$SITE"
+    # Optional. An empty or missing line leaves the setting off, so nothing is passed.
+    grep -E '^(PATIENT_APP_MINIMUM_VERSION|SECURITY_STAFF_TWO_FACTOR_START)=.' "$SITE" || true
     grep -E '^(JWT_SECRET|DATA_ENCRYPTION_KEY|DATABASE_CONTEXT_KEY|METRICS_TOKEN)=' "$app"
     cat << S
 PORT=3000

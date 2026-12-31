@@ -1,5 +1,7 @@
 # Staging on one server
 
+What to prepare, who supplies it and the full list of checks: [`backend/docs/STAGING_PREPARATION.md`](../../backend/docs/STAGING_PREPARATION.md).
+
 Staging only, **fictional data only**. Nothing here is for production, and a working staging does not approve a production release.
 
 The owner approved starting staging on 2026-12-30 and chose one Hetzner server in Germany. Everything runs on it in containers:
@@ -10,7 +12,7 @@ Only ports 80 and 443 are published. The Vercel demo is not touched.
 
 | Needed | Detail |
 |---|---|
-| Code | #522, #523, #524 and #525 merged. The fictional data command is in #525 |
+| Code | #522, #523, #524 and #525: merged on 2026-12-30. Use `main` |
 | Server | Ubuntu 24.04, x86, 8 GB of memory or more, 80 GB of disk, an SSH key |
 | Domain | Three DNS **A** records to the server: `app.`, `api.` and `files.` in front of your staging name. No AAAA record: IPv6 visitors would share one address, and so one sign-in limit |
 | Mail | A provider's SMTP login (port 465 or 587) and a sender domain verified there with SPF, DKIM and DMARC |
@@ -46,6 +48,7 @@ Keep a protected copy of `/etc/medora-staging/secrets/` away from the server. Wi
 | Is it healthy? | `./staging.sh status` |
 | Read logs or metrics | `./staging.sh logs api`, `./staging.sh metrics` |
 | New appointment slots after 14 days | `./staging.sh seed` |
+| Set the oldest allowed patient app version, or the announced staff two-factor date | Fill in the optional line in `site.env`, then `./staging.sh up`. An edit of `api.env` is lost: every run writes that file again |
 
 ## Choices to know about
 
