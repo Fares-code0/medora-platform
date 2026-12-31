@@ -171,6 +171,50 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
     );
   });
 
+  it('sends one Idempotency-Key per entry: the same on a retry, new for the next hospital', async () => {
+    granted.add('settings.manageSystem');
+    const created = { ...NILE, id: '6f1c1f0e-1d0a-4b1e-9a51-0c1f3c0a0009', name: 'Sinai Hospital' };
+    let attempts = 0;
+    const api = stubApi({
+      'GET /hospitals': () => page([NILE]),
+      // The first answer is lost after the server stored the hospital.
+      'POST /hospitals': () => {
+        attempts += 1;
+        return attempts === 1
+          ? new Response('<html>Bad gateway</html>', { status: 502 })
+          : json(envelope(created), 201);
+      },
+      [`GET /hospitals/${created.id}`]: () => envelope(created),
+    });
+    renderSection();
+    await screen.findByText('Nile General', {}, LOAD);
+    const enter = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add hospital' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add a hospital' });
+      await userEvent.type(within(dialog).getByLabelText(/Hospital name/), name);
+      return within(dialog).getByRole('button', { name: 'Add hospital' });
+    };
+    const keys = () => writes(api.requests).map((request) => request.headers['Idempotency-Key']);
+
+    const add = await enter('Sinai Hospital');
+    await userEvent.click(add);
+    await screen.findByText('The outcome is not known', {}, LOAD);
+    await userEvent.click(add);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a hospital' })).toBeNull());
+    expect(keys()).toEqual([expect.any(String), keys()[0]]);
+
+    // A second hospital with the very same details is a new entry.
+    const details = await screen.findByRole('dialog', { name: 'Hospital details' });
+    await userEvent.click(within(details).getByRole('button', { name: /close/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Hospital details' })).toBeNull(),
+    );
+    await userEvent.click(await enter('Sinai Hospital'));
+    await waitFor(() => expect(writes(api.requests)).toHaveLength(3), LOAD);
+    expect(keys()[2]).toEqual(expect.any(String));
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
   it('keeps the dialog open and marks the field when the server refuses with a 422', async () => {
     granted.add('settings.manageSystem');
     stubApi({

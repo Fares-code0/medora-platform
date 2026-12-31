@@ -289,11 +289,138 @@ describe('LiveAnnouncementsSection', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
 
     expect(await screen.findByText('Fire drill (moved)', {}, LOAD)).toBeInTheDocument();
-    // Untouched fields stay out: no If-Match here, so re-sending them would
-    // undo another administrator's concurrent change.
+    // Untouched fields stay out.
     expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({
       title: 'Fire drill (moved)',
     });
+  });
+});
+
+/** #534: an edit names the version it was made on, and a stale one is refused. */
+describe('LiveAnnouncementsSection when the notice changed after it was opened', () => {
+  const BEFORE = '2026-12-01T08:00:00.000Z';
+  const AFTER = '2026-12-01T09:00:00.000Z';
+  const tag = (iso: string) => `W/"${String(Date.parse(iso))}"`;
+  const patches = (api: ReturnType<typeof stubApi>) =>
+    api.requests.filter((request) => request.method === 'PATCH');
+
+  /** The server as it is after a colleague changed the body and the priority. */
+  function staleServer(theirs: Record<string, unknown>) {
+    let changed = false;
+    return stubApi({
+      'GET /administration/announcements': () =>
+        envelope([row({ updatedAt: BEFORE, ...(changed ? { updatedAt: AFTER, ...theirs } : {}) })]),
+      'PATCH /administration/announcements/a1': ({ headers, body }) => {
+        if (headers['If-Match'] !== tag(AFTER)) {
+          changed = true;
+          return json({ code: 'precondition_failed', message: 'Server English' }, 412);
+        }
+        return envelope(row({ ...theirs, ...(body as object), updatedAt: AFTER }));
+      },
+    });
+  }
+
+  it('keeps the typed text over the latest version, and the next save is accepted', async () => {
+    const api = staleServer({ body: 'Assembly point moved.', priority: 'high' });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }, LOAD));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit announcement' });
+    const title = within(drawer).getByLabelText(/Title/);
+    await userEvent.clear(title);
+    await userEvent.type(title, 'My title');
+    const save = within(drawer).getByRole('button', { name: 'Save changes' });
+    await userEvent.click(save);
+
+    expect(await within(drawer).findByRole('alert', {}, LOAD)).toHaveTextContent(
+      /changed after you opened it.*Your changes were not saved/,
+    );
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ variant: 'error', title: 'Could not save the announcement' }),
+    );
+    expect(within(drawer).getByLabelText(/Title/)).toHaveValue('My title');
+    expect(within(drawer).getByLabelText(/Message/)).toHaveValue('Assembly point moved.');
+
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({ variant: 'success', title: 'Announcement updated' }),
+    );
+    // The first named the version that was opened, the second the latest one,
+    // and neither sent the colleague's fields back.
+    expect(patches(api).map(({ headers, body }) => [headers['If-Match'], body])).toEqual([
+      [tag(BEFORE), { title: 'My title' }],
+      [tag(AFTER), { title: 'My title' }],
+    ]);
+  });
+
+  it('shows the saved value of a field that both changed', async () => {
+    staleServer({ title: 'Their title' });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }, LOAD));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit announcement' });
+    const title = within(drawer).getByLabelText(/Title/);
+    await userEvent.clear(title);
+    await userEvent.type(title, 'My title');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    const alert = await within(drawer).findByRole('alert', {}, LOAD);
+    expect(within(alert).getByText('Their title')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText(/Title/)).toHaveValue('My title');
+  });
+
+  it('takes an edit that is already stored as saved', async () => {
+    // The first attempt landed and its answer was lost.
+    staleServer({ title: 'My title' });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }, LOAD));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit announcement' });
+    const title = within(drawer).getByLabelText(/Title/);
+    await userEvent.clear(title);
+    await userEvent.type(title, 'My title');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({ variant: 'success', title: 'Announcement updated' }),
+    );
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to pin over a change, says so, and pins the version it then shows', async () => {
+    const api = staleServer({ body: 'Assembly point moved.' });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Pin' }, LOAD));
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({
+        variant: 'error',
+        title: 'Could not save the announcement',
+        description:
+          'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+      }),
+    );
+    expect(screen.getByText('Assembly point moved.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pin' }));
+    await waitFor(() => expect(patches(api)).toHaveLength(2));
+    expect(patches(api)[1]?.headers['If-Match']).toBe(tag(AFTER));
+  });
+
+  it('says when the notice is gone', async () => {
+    let gone = false;
+    stubApi({
+      'GET /administration/announcements': () => envelope(gone ? [] : [row({ updatedAt: BEFORE })]),
+      'PATCH /administration/announcements/a1': () => {
+        gone = true;
+        return json({ code: 'stale_write' }, 409);
+      },
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Pin' }, LOAD));
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          description: 'That record is no longer on the platform. Refresh and try again.',
+        }),
+      ),
+    );
   });
 });
 

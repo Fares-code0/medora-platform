@@ -10,6 +10,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The row's version, and the tag the server gives it (`optimistic-concurrency.ts`). */
+const AT = '2026-12-01T08:00:00.000Z';
+const TAG = 'W/"1796112000000"';
+
 function view(overrides: Record<string, unknown> = {}) {
   return {
     id: 't1',
@@ -18,6 +22,7 @@ function view(overrides: Record<string, unknown> = {}) {
     description: 'Default layout',
     usageCount: 12,
     archived: false,
+    updatedAt: AT,
     ...overrides,
   };
 }
@@ -54,9 +59,10 @@ describe('httpTemplatesService', () => {
       'PATCH /administration/document-templates/t%2F1': () => envelope(view({ archived: true })),
     });
 
-    const row = await httpTemplatesService.update('t/1', { archived: true });
+    const row = await httpTemplatesService.update('t/1', { archived: true }, AT);
 
     expect(api.unmatched).toEqual([]);
+    expect(api.requests[0]?.headers['If-Match']).toBe(TAG);
     expect(api.requests[0]?.body).toEqual({ archived: true });
     expect(row.archived).toBe(true);
   });

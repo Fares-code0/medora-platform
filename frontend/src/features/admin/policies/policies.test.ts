@@ -10,6 +10,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The row's version, and the tag the server gives it (`optimistic-concurrency.ts`). */
+const AT = '2026-12-01T08:00:00.000Z';
+const TAG = 'W/"1796112000000"';
+
 function view(overrides: Record<string, unknown> = {}) {
   return {
     id: 'p1',
@@ -42,8 +46,9 @@ describe('httpPoliciesService', () => {
     const api = stubApi({
       'PATCH /administration/policies/p%2F1': () => envelope(view({ title: 'New' })),
     });
-    const row = await httpPoliciesService.update('p/1', { title: 'New' });
+    const row = await httpPoliciesService.update('p/1', { title: 'New' }, AT);
     expect(api.unmatched).toEqual([]);
+    expect(api.requests[0]?.headers['If-Match']).toBe(TAG);
     expect(api.requests[0]?.body).toEqual({ title: 'New' });
     expect(row.title).toBe('New');
   });
@@ -85,7 +90,7 @@ describe('httpPoliciesService', () => {
     await expect(
       httpPoliciesService.create({ title: 'T', category: 'C', summary: 'S' }),
     ).rejects.toMatchObject({ kind: 'validation' });
-    await expect(httpPoliciesService.update('p1', { title: 'N' })).rejects.toMatchObject({
+    await expect(httpPoliciesService.update('p1', { title: 'N' }, AT)).rejects.toMatchObject({
       kind: 'not_found',
     });
   });

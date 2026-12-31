@@ -54,6 +54,7 @@ import {
 import { workspaceFor } from '@/routes/workspaces';
 
 import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../error-boundary/ErrorPages';
+import { TwoFactorDeadlineNotice } from '../TwoFactorDeadlineNotice';
 
 import { RequireAuth, RequirePermission, RequireRole } from './guards';
 import { LegacyAdministrationRoute } from './LegacyAdministrationRoute';
@@ -564,7 +565,14 @@ function staffWorkspace(
         path: workspaceFor(role).root,
         element: (
           <ShellBadgesProvider>
-            <Suspense fallback={<AreaFallback />}>{wrap(<AppShell config={config} />)}</Suspense>
+            <Suspense fallback={<AreaFallback />}>{
+              wrap(
+                <AppShell
+                  config={config}
+                  notice={<TwoFactorDeadlineNotice href={workspaceFor(role).settings('security')} />}
+                />,
+              )
+            }</Suspense>
           </ShellBadgesProvider>
         ),
         children: [
@@ -731,7 +739,12 @@ export const appRoutes: readonly RouteObject[] = [
                   <ShellBadgesProvider>
                     <Suspense fallback={<AreaFallback />}>
                       <DoctorSearchProvider>
-                        <AppShell config={doctorNavigation} />
+                        <AppShell
+                          config={doctorNavigation}
+                          notice={
+                            <TwoFactorDeadlineNotice href={routes.doctor.settings('security')} />
+                          }
+                        />
                       </DoctorSearchProvider>
                     </Suspense>
                   </ShellBadgesProvider>

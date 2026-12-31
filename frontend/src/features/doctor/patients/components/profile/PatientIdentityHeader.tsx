@@ -48,12 +48,15 @@ const ALLERGY_ITEM_KEY: Record<AllergySeverity, MessageKey> = {
 export interface PatientIdentityHeaderProps {
   patient: Patient;
   allergies: readonly AllergyRecord[];
+  /** The chronic conditions could not be read, so an export must not print none. */
+  conditionsUnavailable?: boolean | undefined;
   onViewRecord: () => void;
 }
 
 export function PatientIdentityHeader({
   patient,
   allergies,
+  conditionsUnavailable = false,
   onViewRecord,
 }: PatientIdentityHeaderProps) {
   const t = useT();
@@ -155,13 +158,13 @@ export function PatientIdentityHeader({
                   id: 'print',
                   label: t('patients.header.print'),
                   icon: Printer,
-                  onSelect: () => printDataset(patientSummaryDataset(patient, allergies)),
+                  onSelect: () => printDataset(patientSummaryDataset(patient, allergies, conditionsUnavailable)),
                 },
                 {
                   id: 'export',
                   label: t('ui.exportPdf'),
                   icon: FileText,
-                  onSelect: () => exportPdf(patientSummaryDataset(patient, allergies)),
+                  onSelect: () => exportPdf(patientSummaryDataset(patient, allergies, conditionsUnavailable)),
                 },
                 // Was a `mailto:` carrying the patient's name and MRN in the
                 // subject: nothing recorded, nothing routed, and PHI handed

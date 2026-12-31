@@ -167,6 +167,18 @@ describe('LiveRoomsSection', () => {
     ).toBeInTheDocument();
   });
 
+  it('says to activate a department when the hospital has only inactive ones', async () => {
+    stubApi({
+      'GET /administration/rooms': () => envelope([]),
+      [`GET ${DEPARTMENTS}`]: () => pageOf([department('d1', 'Cardiology', { status: 'INACTIVE' })]),
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add room' }, LOAD));
+    expect(
+      await screen.findByText(/no active departments yet\. Activate one on the Departments page/),
+    ).toBeInTheDocument();
+  });
+
   it('offers no Retry for departments the server refuses to list', async () => {
     stubApi({
       'GET /administration/rooms': () => envelope([row()]),

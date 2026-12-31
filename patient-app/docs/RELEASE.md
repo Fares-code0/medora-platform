@@ -181,8 +181,11 @@ Four properties to know before using it:
 - **It gates everything below it, including sign-in.** That is the point: a
   build gets withdrawn for how it handles a session or clinical data, and
   letting it authenticate first is letting it do that thing.
-- **Emergency is not behind it.** Verify this on the day; it is the property
-  that matters most and the one a refactor could quietly break.
+- **It blocks Emergency too, on purpose.** The blocking screen replaces every
+  screen and tells the patient to call their local emergency number from the
+  phone's own dialler (`UpgradeGate.tsx`; `gate-emergency.test.tsx` checks it).
+  Raise the minimum only with that in mind. **Clinical and Product have not
+  confirmed this behaviour yet; ask them before the first use.**
 - **It works only where the API sends it (#500).** An API image from before that
   change ignores the variable. **Not yet tried on a hosted API with a real
   build** (needs #492); do that check before relying on it.

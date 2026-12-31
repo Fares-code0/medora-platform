@@ -38,7 +38,7 @@ import appConfig from '../../../app.json';
  * the safe direction when it cannot be read is to ignore it.
  */
 
-/** The header the operator sets to raise the floor. Pending RM M41.2. */
+/** The header the operator sets to raise the floor (`docs/RELEASE.md` §4.1). */
 export const MINIMUM_VERSION_HEADER = 'X-Minimum-App-Version';
 
 export interface AppVersion {

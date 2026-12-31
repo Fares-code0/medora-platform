@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, RefreshCcw, ShieldCheck } from 'lucide-react';
 
+import { createEntryKeys } from '@/api/entry-keys';
 import { useCan, useToast } from '@/app/providers';
 import { StatusBadge, type StatusKind } from '@/components/patterns';
 import {
@@ -110,10 +111,16 @@ export function HospitalsSection() {
     placeholderData: keepPreviousData,
   });
 
+  // Pressing Create again after a lost answer must not add a second hospital.
+  const [entryKeys] = useState(createEntryKeys);
+  const closeCreate = () => {
+    entryKeys.forget();
+    setCreating(false);
+  };
   const create = useMutation({
-    mutationFn: (body: HospitalChanges) => service.create(body),
+    mutationFn: (body: HospitalChanges) => service.create(body, entryKeys.keyFor(body)),
     onSuccess: async (hospital) => {
-      setCreating(false);
+      closeCreate();
       toast({ variant: 'success', title: t('admin.hospitals.toast.created') });
       await queryClient.invalidateQueries({ queryKey: hospitalsKeys.root });
       setSelectedId(hospital.id);
@@ -302,7 +309,7 @@ export function HospitalsSection() {
         hospital={null}
         submitting={create.isPending}
         error={create.error}
-        onClose={() => setCreating(false)}
+        onClose={closeCreate}
         onSubmit={(body) => create.mutate(body)}
       />
     </SectionShell>
