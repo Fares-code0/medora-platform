@@ -8,6 +8,8 @@
 -- Deploy the application version from before the columns FIRST: the version that
 -- knows them reads them. Refuses while any key is bound to a hospital: without
 -- its binding, a key could no longer be told from one that belongs to nobody.
+-- The rule that a revoked key stays revoked goes with the trigger; every
+-- `revoked_at` keeps its value.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
