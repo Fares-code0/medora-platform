@@ -218,7 +218,8 @@ describe('platform_settings revision when the last editor is erased (#389)', () 
     expect((await slice()).revision).not.toBe(OLD_REVISION);
   });
 
-  it('moves the revision when an editor saves the same value again', async () => {
+  // The API writes nothing for an unchanged value; this is the table alone.
+  it('moves the revision when only the editor changes', async () => {
     const user = await editedBy();
     await db.query(`UPDATE platform_settings SET updated_by = $1 WHERE key = 'branding'`, [user]);
     expect((await slice()).revision).not.toBe(OLD_REVISION);

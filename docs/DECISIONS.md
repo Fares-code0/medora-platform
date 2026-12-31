@@ -5916,5 +5916,5 @@ The first three fields were decided on 2026-12-10. The other four were answered 
 | Appointment `notes` | Only what the patient wrote. Hidden when the author is not known |
 | Event `reason` | No free text (the owner's words: "hide free text"; omit the field unless a closed category is approved). The only value returned is the code the patient chose when cancelling. No other category is approved |
 | `bloodType` | Only when verified. Nothing records a verification yet, so the patient gets `null` |
-| Lab `testName` | Allowed, in the status list only |
+| Lab `testName` | Allowed as part of the status view, never with a result. The patient assistant's context carries the same status view (ADR-050) |
 

@@ -158,8 +158,6 @@ export class LabResultService {
         entered: graded.length,
         critical: graded.filter((result) => isCriticalFlag(result.flag)).length,
         hasCriticalResult: entered.hasCriticalResult,
-        // Entering a value clears the order's review; the trail says so.
-        reviewReopened: current.reviewedAt !== null,
       },
     });
 

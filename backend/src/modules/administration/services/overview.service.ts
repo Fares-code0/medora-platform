@@ -27,7 +27,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
-import { HospitalOperationalAccess } from '../../../shared/authz';
+import { AdminScopeService, HospitalOperationalAccess } from '../../../shared/authz';
 import { OverviewRepository } from '../repositories/overview.repository';
 
 function percent(part: number, whole: number): number {
@@ -41,15 +41,19 @@ export class OverviewService {
   constructor(
     private readonly overview: OverviewRepository,
     private readonly access: HospitalOperationalAccess,
+    private readonly scopes: AdminScopeService,
   ) {}
 
   /**
    * The overview aggregates every hospital's appointments, queue, waiting
    * room, doctors and rooms, so it is a Platform Admin's cross-hospital read
-   * (OD-07, #283): audited metadata-only, once, before the counts run. An
-   * administrator without a platform scope is refused here as at the guard.
+   * (OD-07, #283): audited metadata-only, once, before the counts run. Any
+   * other administrator is refused here as at the guard.
    */
   async build(actor: AuthenticatedUser, now: Date = new Date()) {
+    // The counts run under system scope, so this is checked here and not only
+    // by the route guard: `readFilter` alone accepts a Hospital Admin.
+    await this.scopes.requirePlatform(actor);
     await this.access.readFilter(actor, undefined, 'operations_overview');
 
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

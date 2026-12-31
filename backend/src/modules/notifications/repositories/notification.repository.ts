@@ -243,7 +243,7 @@ export class NotificationRepository {
    * API §10.4 — "must be O(1)-cheap", because this is the 10–15 s
    * foreground poll.
    *
-   * Two indexed aggregates, run concurrently, returning integers. No row
+   * Two indexed aggregates in one statement, returning integers. No row
    * is loaded and nothing is serialized beyond two numbers.
    */
   async badgeCounts(recipientId: string): Promise<{ notifications: number; messages: number }> {

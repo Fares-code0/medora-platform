@@ -111,12 +111,11 @@ export class LabResultRepository {
   }): Promise<{ readonly hasCriticalResult: boolean } | null> {
     return this.prisma.$transaction(async (tx) => {
       // First, so its row lock holds off a release, a cancellation or a
-      // second batch until this one commits. It also reopens the review:
-      // whoever reviewed the order has not seen the values entered now.
-      // Both columns, for `lab_orders_reviewed_by_iff_reviewed`.
+      // second batch until this one commits. An earlier review stays as it
+      // is: whether a new value reopens it is the Clinical Lead's decision.
       const claimed = await tx.labOrder.updateMany({
         where: { id: input.orderId, status: 'PROCESSING', deletedAt: null },
-        data: { reviewedAt: null, reviewedBy: null },
+        data: { status: 'PROCESSING' },
       });
       if (claimed.count === 0) return null;
 

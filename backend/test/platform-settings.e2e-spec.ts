@@ -497,6 +497,33 @@ describe('M24.2 — a slice write, per slice', () => {
     expect(conflict.fields).toContain('tagline');
   });
 
+  it('keeps the revision when the same value is saved again (#389)', async () => {
+    const value = {
+      productName: 'Medora',
+      tagline: `Same value ${String(Date.now())}`,
+      loginWelcome: '',
+      showPoweredBy: true,
+    };
+    await patchSlice('branding', value);
+    const before = (await document()).revisions['branding'];
+
+    // Another key order: the stored document has its own.
+    const again = await patch('/branding', {
+      updatedAt: before,
+      value: Object.fromEntries(Object.entries(value).reverse()),
+    });
+    expect(again.status).toBe(200);
+    expect((await document()).revisions['branding']).toBe(before);
+
+    // So an editor who opened the page before that save is not refused.
+    const other = await patch('/branding', {
+      updatedAt: before,
+      value: { ...value, tagline: 'A real change' },
+    });
+    expect(other.status).toBe(200);
+    expect((await document()).revisions['branding']).not.toBe(before);
+  });
+
   it('lets exactly one of two simultaneous saves win', async () => {
     // The staleness check cannot decide this on its own — both requests
     // read the same revision and both pass it. What separates them is

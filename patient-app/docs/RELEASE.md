@@ -190,6 +190,11 @@ Four properties to know before using it:
   change ignores the variable. **Not yet tried on a hosted API with a real
   build** (needs #492); do that check before relying on it.
 
+**Order for the change in #79.** The API now answers `bloodType: null` on the
+patient profile. A build from before 2026-12-31 refuses that and shows an error on
+the profile screen. **Give testers the new build first, then deploy the API.**
+Raising the minimum version is a poor substitute, because it also blocks Emergency.
+
 ### 4.2 Withdraw the build from the stores
 
 Removing a build from sale stops *new* installs and *does nothing* about the

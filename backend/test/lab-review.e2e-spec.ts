@@ -593,42 +593,6 @@ describe('the review status on the order itself', () => {
     expect(dataOf<LabOrderView>(await get(harness, doctorToken, `/${order.id}`)).review).toBeNull();
   });
 
-  it('is unreviewed again when a value is entered after the review', async () => {
-    const order = await orderTest(harness, doctorToken, patientId);
-    await toProcessing(harness, doctorToken, order.id);
-    const enter = (value: string) =>
-      post(harness, doctorToken, `/${order.id}/results`, {
-        results: [{ analyte: 'Potassium', value }],
-      }).expect(200);
-
-    await enter('4.2');
-    await post(harness, doctorToken, `/${order.id}/review`, {}).expect(200);
-    const before = dataOf<SummaryView>(await get(harness, doctorToken, '/summary').expect(200));
-
-    // The reviewer saw 4.2; nobody has seen 7.2.
-    const audited = vi.spyOn(harness.app.get<AuditDispatcher>(AUDIT_DISPATCHER), 'record');
-    expect(dataOf<LabOrderView>(await enter('7.2')).review).toBeNull();
-    expect(
-      audited.mock.calls
-        .map(([event]) => event)
-        .filter((event) => event.action === 'lab_result.enter')
-        .map((event) => event.metadata),
-    ).toEqual([expect.objectContaining({ reviewReopened: true })]);
-    const completed = dataOf<LabOrderView>(
-      await post(harness, doctorToken, `/${order.id}/transition`, { to: 'completed' }).expect(200),
-    );
-    expect(completed.reviewStatus).toBe('unreviewed');
-
-    const after = dataOf<SummaryView>(await get(harness, doctorToken, '/summary').expect(200));
-    expect(after.unreviewed).toBe(before.unreviewed + 1);
-    expect(after.criticalUnreviewed).toBe(before.criticalUnreviewed + 1);
-
-    await post(harness, doctorToken, `/${order.id}/review`, {
-      acknowledgedResultIds: criticalIds(completed),
-      note: 'Called the ward.',
-    }).expect(200);
-  });
-
   it('filters the worklist by review status', async () => {
     const response = await get(harness, doctorToken, '?reviewStatus=unreviewed&pageSize=100');
     expect(response.status).toBe(200);
