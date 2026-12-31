@@ -247,6 +247,8 @@ describe('Idempotency-Key is documented (ADR-014)', () => {
     expect([...documented].filter(([, required]) => required).map(([key]) => key).sort()).toEqual([
       'POST /api/v1/me/appointments',
       'POST /api/v1/me/appointments/{appointmentId}/reschedule-requests',
+      'POST /api/v1/me/conversations',
+      'POST /api/v1/me/conversations/{conversationId}/messages',
     ]);
   });
 });
