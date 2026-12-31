@@ -455,6 +455,37 @@ describe('POST /me/appointments/:id/cancel', () => {
     expect(topics).not.toContain('appointment.cancelled');
   });
 
+  // Migration 20261231030100 (#174) lets a patient session store an event of
+  // exactly this shape and no other, so the two must not drift apart.
+  it.each([
+    ['with a note', { reasonCode: 'schedule_conflict', note: 'Work trip' }, 'patient:schedule_conflict — Work trip'],
+    ['without a note', { reasonCode: 'feeling_better' }, 'patient:feeling_better'],
+  ])('writes one history event of the shape the database requires, %s', async (_case, body, reason) => {
+    const me = await patient(1);
+    // The account's name signs the event, never the chart's.
+    await harness.prisma.user.update({ where: { id: me.userId }, data: { displayName: 'Account Name 174' } });
+    const detail = await booked(me, await publishSlot(doctorA));
+    await request(harness.server)
+      .post(`${ME_APPOINTMENTS}/${detail.id}/cancel`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .send(body)
+      .expect(200);
+
+    const events = await harness.prisma.appointmentEvent.findMany({
+      where: { appointment: { publicId: detail.id }, toStatus: 'CANCELLED' },
+      select: { fromStatus: true, reason: true, detail: true, actorName: true, actorId: true },
+    });
+    expect(events).toEqual([
+      {
+        fromStatus: 'PENDING',
+        reason,
+        detail: { by: 'patient', reasonCode: body.reasonCode },
+        actorName: 'Account Name 174',
+        actorId: me.userId,
+      },
+    ]);
+  });
+
   it('refuses after the start (409) and on a terminal appointment (409)', async () => {
     const me = await patient(1);
     const visitType = await harness.prisma.visitType.findFirstOrThrow({ select: { id: true } });

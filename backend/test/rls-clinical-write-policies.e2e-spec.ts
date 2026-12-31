@@ -1618,6 +1618,50 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     },
   );
 
+  // Migration 20261231080000: the trigger function runs with the writer's rights, so its row lock and its
+  // UPDATE both have to pass the policies of `lab_orders`.
+  it('two overlapping result writes by hospital A staff leave the critical flag right', async () => {
+    const order = parentId['lab_orders'] as string;
+    const writers = new Pool({ connectionString: runtimeUrl(), max: 2 });
+    const [first, second] = [await writers.connect(), await writers.connect()];
+    const write = (client: typeof first, analyte: string, flag: string) =>
+      client.query(
+        `INSERT INTO lab_results (lab_order_id, analyte, value_text, value_numeric, unit, ref_text, flag, updated_at)
+         VALUES ($1, $2, '7.1', 7.1, 'mmol/L', '3.5-5.1', $3::lab_result_flag, now())`,
+        [order, analyte, flag],
+      );
+    const flag = async () =>
+      (await owner.query<{ f: boolean }>('SELECT has_critical_result AS f FROM lab_orders WHERE id = $1', [order])).rows[0]?.f;
+    try {
+      expect(await flag()).toBe(false);
+      for (const client of [first, second]) {
+        await client.query('BEGIN');
+        await setContext((sql, params) => client.query(sql, params), staffA);
+      }
+      const pid = (await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      await write(first, 'Overlap potassium', 'critical-high');
+      const waiting = write(second, 'Overlap sodium', 'normal');
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i += 1) {
+        const wait = await owner.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [pid]);
+        blocked = wait.rowCount !== 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(blocked).toBe(true);
+      await first.query('COMMIT');
+      await waiting;
+      await second.query('COMMIT');
+      expect(await flag()).toBe(true);
+    } finally {
+      for (const client of [first, second]) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+      await writers.end();
+      await owner.query(`DELETE FROM lab_results WHERE lab_order_id = $1 AND analyte LIKE 'Overlap %'`, [order]);
+    }
+  });
+
   it('hospital B, with no grant, neither sees nor writes hospital A’s rows', async () => {
     for (const table of TABLES.filter((t) => t.kind !== 'identity')) {
       expect(await attempt(staffB, select(table).sql, select(table).params), table.name).toEqual(

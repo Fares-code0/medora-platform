@@ -525,6 +525,26 @@ describe('M24.2 — a slice write, per slice', () => {
     expect((await document()).revisions['branding']).not.toBe(before);
   });
 
+  it('keeps the revision when the last editor’s account is deleted (#389)', async () => {
+    const value = (tagline: string) => ({ productName: 'Medora', tagline, loginWelcome: '', showPoweredBy: true });
+    const leaving = await signUpAdmin('platform-leaving-admin');
+    const older = (await document()).revisions['branding'];
+    await patch('/branding', { updatedAt: older, value: value('Last work') }, leaving).expect(200);
+    const opened = (await document()).revisions['branding'];
+    const editor = async () =>
+      (await harness.prisma.platformSetting.findUniqueOrThrow({ where: { key: 'branding' }, select: { updatedBy: true } }))
+        .updatedBy;
+    expect(await editor()).not.toBeNull();
+
+    await harness.prisma.user.delete({ where: { email: testEmail('platform-leaving-admin') } });
+
+    expect(await editor()).toBeNull();
+    expect((await document()).revisions['branding']).toBe(opened);
+    // A page opened before that save is still stale; one opened after it is not.
+    await patch('/branding', { updatedAt: older, value: value('Stale') }).expect(409);
+    await patch('/branding', { updatedAt: opened, value: value('Next editor') }).expect(200);
+  });
+
   it('lets exactly one of two simultaneous saves win', async () => {
     // The staleness check cannot decide this on its own — both requests
     // read the same revision and both pass it. What separates them is
