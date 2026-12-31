@@ -18,6 +18,7 @@ import {
   registrationBody,
   testEmail,
 } from './auth-app';
+import { nextCode } from './totp';
 
 export const PASSWORD = 'Medora123!';
 const REGISTER = '/api/v1/auth/register';
@@ -89,7 +90,7 @@ export async function seedAdminToken(
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
   return { email, token: dataOf<{ accessToken: string }>(verified).accessToken, userId: user.id };
 }
 

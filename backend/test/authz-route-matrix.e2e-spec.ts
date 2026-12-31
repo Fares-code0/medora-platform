@@ -32,6 +32,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * RM M34.2 — every **real** route × every role × the permission it needs.
@@ -436,7 +437,7 @@ async function createAccount(role: Role): Promise<Account> {
     token = dataOf<{ accessToken: string }>(
       await request(harness.server)
         .post(`${PREFIX}/auth/otp/verify`)
-        .send({ otpToken, code: currentCode(secret) }),
+        .send({ otpToken, code: nextCode(secret) }),
     ).accessToken;
   } else {
     if (role !== 'doctor' && role !== 'patient') await setRole(user.id, role);

@@ -35,6 +35,7 @@ import {
   type PatientRecord,
 } from './support/patient-fixture';
 import { body as mailBody } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 import { ConfigService } from '../src/config';
 import { Prisma } from '../src/generated/prisma/client';
 import { PatientAccountLinkRepository } from '../src/modules/patients/repositories/patient-account-link.repository';
@@ -146,7 +147,7 @@ async function admin(
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken: otp, code: currentCode(secret) }),
+      .send({ otpToken: otp, code: nextCode(secret) }),
   ).accessToken;
 }
 

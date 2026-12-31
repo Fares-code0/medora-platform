@@ -17,6 +17,7 @@ import {
   recordPatientAt,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The Administration Center — API §18, RM M23.
@@ -126,7 +127,7 @@ async function signUpAdmin(local: string, hospitalId?: string): Promise<string> 
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

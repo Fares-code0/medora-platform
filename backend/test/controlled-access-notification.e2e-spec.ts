@@ -25,6 +25,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 const PASSWORD = 'Medora123!';
 const REASON = 'Patient arrived unconscious, allergic history unknown SECRETREASONTEXT';
@@ -114,7 +115,7 @@ async function admin(
   const token = dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: otp, code: currentCode(secret) }),
+      .send({ otpToken: otp, code: nextCode(secret) }),
   ).accessToken;
   return { userId: user.id, token };
 }

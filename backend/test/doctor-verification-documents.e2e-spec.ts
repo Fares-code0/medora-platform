@@ -20,6 +20,7 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * `GET/POST /me/verification-documents` — frontend checklist NEW-46.
@@ -151,7 +152,7 @@ async function adminToken(local: string): Promise<string> {
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<{ accessToken: string }>(verified).accessToken;
 }

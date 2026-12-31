@@ -20,6 +20,7 @@ import {
   seedPatient,
 } from './support/lab-fixture';
 import { FUTURE_MONDAY } from './support/future-dates';
+import { nextCode } from './support/totp';
 
 /**
  * RM M32.3 — "no N+1 on the top-10 endpoints (query-count assertions)".
@@ -139,7 +140,7 @@ async function adminToken(): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

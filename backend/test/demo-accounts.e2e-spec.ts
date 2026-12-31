@@ -28,6 +28,7 @@ import {
 } from './support/auth-app';
 import { createTestDoctor, destroyTestDoctor } from './support/doctor-fixture';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { forgetUsedCode } from './support/totp';
 
 /**
  * The local demo accounts (`prisma/seed/demo-accounts.ts`,
@@ -443,6 +444,9 @@ describe('provisioned accounts sign in through the real API', () => {
       .send({ email, password: settings.password, rememberMe: false });
     const body = dataOf<{ requiresOtp?: boolean; otpToken?: string }>(response);
     if (body.requiresOtp !== true) return response;
+
+    // A demo account outlives this file, so a rerun may still be in the half minute of its last code (#413).
+    await forgetUsedCode(harness, email);
 
     return request(harness.server)
       .post(OTP_VERIFY)

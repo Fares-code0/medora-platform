@@ -687,7 +687,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     - the CA file is set and readable;
     - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
 
-    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none), and `NODE_ENV=production` alone does not count.
+    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none). `NODE_ENV=production` with no `APP_ENV` counts as production once there is a database URL (#398).
   - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
 
     ```bash
@@ -695,7 +695,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
 - **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
-  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The application refuses to start in that case (#398), and the Prisma CLI does not count it.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The Prisma CLI does the same, and the application refuses to start in that case (#398).
   - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
   - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
 

@@ -508,6 +508,13 @@ export const envSchema = z.object({
    */
   REFRESH_SUCCESSOR_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(60).default(30),
 
+  /**
+   * Sends verification, password-reset, invitation and recovery-code mails from
+   * the `auth.mail-run` job instead of inside the request (#537). Off until
+   * Security approves it. Needs an instance with JOBS_ENABLED=true.
+   */
+  AUTH_MAIL_QUEUE_ENABLED: booleanish.default(false),
+
   // ── Client address and rate limiting (M37.2) ───────────────────────
   /**
    * Which proxy hops' `X-Forwarded-For` to believe. Empty trusts none, and

@@ -21,6 +21,7 @@ import {
   seedPatient,
   toProcessing,
 } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * RM M41.2 — "timestamps all UTC in contract tests".
@@ -165,7 +166,7 @@ async function adminToken(): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

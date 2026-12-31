@@ -5,6 +5,7 @@ import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TokenKind } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { RESEND_COOLDOWN_SECONDS } from './otp-challenge.service';
 import {
@@ -47,6 +48,7 @@ export class EmailVerificationService {
     private readonly identity: IdentityRepository,
     private readonly tokens: VerificationTokenService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
@@ -91,6 +93,8 @@ export class EmailVerificationService {
 
   private async resendAsSystem(email: string): Promise<void> {
     const user = await this.identity.findByEmail(email.trim());
+    // The same work for every address (#537); the worker decides what is sent.
+    if (this.mailQueue.enabled) return this.mailQueue.request('verify_email', user?.id ?? null);
     if (user === null) return;
     if (user.emailVerifiedAt !== null) return;
 

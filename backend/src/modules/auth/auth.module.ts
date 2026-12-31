@@ -21,6 +21,7 @@ import { AdminBootstrapService } from './services/admin-bootstrap.service';
 import { AdminInvitationService } from './services/admin-invitation.service';
 import { AuthJobs } from './services/auth.jobs';
 import { SuccessorRetentionService } from './services/successor-retention.service';
+import { AuthMailQueueService } from './services/auth-mail-queue.service';
 import { AuthMailService } from './services/auth-mail.service';
 import { CredentialLockoutService } from './services/credential-lockout.service';
 import { EmailVerificationService } from './services/email-verification.service';
@@ -92,6 +93,7 @@ import { jwtOptions } from './jwt-options';
     OtpChallengeService,
     VerificationTokenService,
     AuthMailService,
+    AuthMailQueueService,
     RegistrationService,
     LoginService,
     RefreshService,

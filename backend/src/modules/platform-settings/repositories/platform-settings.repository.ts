@@ -268,12 +268,18 @@ export class PlatformSettingsRepository {
   }
 
   /** By prefix, which is unique — the lookup the verifier needs. */
-  credentialFor(
-    prefix: string,
-  ): Promise<{ id: string; keyHash: string; revokedAt: Date | null } | null> {
+  credentialFor(prefix: string) {
     return this.prisma.db.apiKey.findUnique({
       where: { prefix },
-      select: { id: true, keyHash: true, revokedAt: true },
+      select: {
+        id: true,
+        keyHash: true,
+        revokedAt: true,
+        expiresAt: true,
+        scopes: true,
+        hospital: { select: { id: true, status: true, deletedAt: true } },
+        owner: { select: { id: true, status: true, deletedAt: true } },
+      },
     });
   }
 
