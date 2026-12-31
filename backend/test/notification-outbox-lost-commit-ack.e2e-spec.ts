@@ -64,7 +64,9 @@ beforeAll(async () => {
   doctorRowId = (
     await harness.prisma.doctor.findFirstOrThrow({ where: { userId: doctorUserId }, select: { id: true } })
   ).id;
-}, 60_000);
+  // Other files' backlog first (#257), so that the case below only has its own 5 s of work.
+  while ((await dispatch.drain()).claimed > 0);
+}, 90_000);
 
 afterAll(async () => {
   if (harness === undefined) return;

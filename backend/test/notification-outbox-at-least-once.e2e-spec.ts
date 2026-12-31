@@ -192,8 +192,11 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Other files' backlog first, as `patient-lab-notifications` does (#257): it
+  // can be hundreds of events, more than one case can process in its own 5 s.
+  while ((await dispatch.drain()).claimed > 0);
   await harness.prisma.notification.deleteMany({ where: { recipientId: { in: [doctorUserId, patientUserId] } } });
-});
+}, 60_000);
 
 afterEach(() => {
   vi.restoreAllMocks();
