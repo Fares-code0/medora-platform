@@ -446,6 +446,14 @@ SELECT to_regprocedure('app_rls.context_ok()') IS NOT NULL AS installed,
 ```
 
 ```sql
+-- Does the signature check still have its three length rules? (expected since 20261231090100: true, true, true)
+SELECT position('octet_length(v_parts[2]) <> 16' in prosrc) > 0 AS key_id_16,
+       position('octet_length(v_parts[3]) > 12' in prosrc) > 0 AS expiry_12,
+       position('octet_length(v_parts[4]) <> 64' in prosrc) > 0 AS mac_64
+  FROM pg_proc WHERE oid = to_regprocedure('app_rls.context_ok()');
+```
+
+```sql
 -- Key ids installed (compare with the id in the application's boot log; the key itself is never printed)
 SELECT key_id, installed_at, retired_at FROM app_rls_private.context_key ORDER BY installed_at;
 ```

@@ -88,6 +88,12 @@ to after that release has run, and the release must be rolled forward instead.
 |---|---|---|
 | `20261231030200_patient_lab_order_status_view` (#236) | A patient's lab list is empty, and the patient assistant is told that no lab test is on file. No other patient's rows appear | Stop patient traffic, deploy, start the new build, then open traffic. To go back, run its rollback file together with the earlier build. No shared environment ran an earlier build when this was written (2026-12-31); check that again before the first deployment |
 
+`20261231090100_context_ok_length_checks` rules out nothing: it changes how `app_rls.context_ok()` checks the
+form of a signature, not what it accepts, so any build runs with it and without it. Its rollback file
+restores the previous function text exactly and can run while the application is serving; the check is only
+slower again. To see which text a database has, use the query in
+[`DATABASE_INCIDENTS.md`](../../docs/runbooks/DATABASE_INCIDENTS.md) that lists its three length rules.
+
 Rolling back the application does **not** undo applied migrations. That is intended: the expand phase
 was written so the old code runs against the new schema.
 
