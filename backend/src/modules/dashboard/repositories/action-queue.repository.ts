@@ -229,7 +229,8 @@ export class ActionQueueRepository {
    *
    * A conversation with a patient (#203) counts only while the doctor may
    * still answer it: on the patient's care team, at the hospital where they
-   * practise now. The same rule as the messaging module's `visibleTo`.
+   * practise now (the messaging module's `visibleTo`), and the patient's
+   * account is still linked.
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
@@ -259,6 +260,11 @@ export class ActionQueueRepository {
          AND newest.author_id <> ${userId}::uuid
          AND (NOT c.with_patient
               OR (c.hospital_id = ${employment?.hospitalId ?? null}::uuid
+                  AND EXISTS (
+                    SELECT 1 FROM patients pt
+                      JOIN conversation_participants other
+                        ON other.conversation_id = c.id AND other.user_id = pt.user_id
+                     WHERE pt.id = c.patient_id AND pt.deleted_at IS NULL)
                   AND EXISTS (
                     SELECT 1 FROM patient_doctor_assignments a
                      WHERE a.patient_id = c.patient_id

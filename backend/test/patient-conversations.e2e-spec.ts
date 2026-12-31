@@ -844,6 +844,26 @@ describe('when the relationship ends', () => {
     }
   });
 
+  it('account unlinked: the thread leaves the action queue of the doctor, who can no longer answer', async () => {
+    const id = await opened('closing queue');
+    await harness.prisma.conversation.update({
+      where: { id },
+      data: { lastActivityAt: new Date(Date.now() - 30 * 3_600_000) },
+    });
+    const waiting = async (): Promise<number> =>
+      dataOf<{ counts: { staleMessages: number } }>(await get(own, '/dashboard/doctor/action-queue')).counts
+        .staleMessages;
+    const before = await waiting();
+    expect(before).toBeGreaterThan(0);
+    await link(records[0]!, null);
+    try {
+      expect(await waiting()).toBe(before - 1);
+    } finally {
+      await link(records[0]!, patient.userId);
+      await harness.prisma.conversation.delete({ where: { id } });
+    }
+  });
+
   it('account unlinked: that account sees nothing, and the next account does not inherit it', async () => {
     const id = await opened('closing four');
     await post(own, `/conversations/${id}/messages`, { body: 'answer' });

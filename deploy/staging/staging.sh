@@ -262,6 +262,11 @@ health() {
   return "$rc"
 }
 
+restore_check_cleanup() {
+  compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
+  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check'
+}
+
 # Restores the newest backup into a second database, compares every table, drops it.
 restore_check() {
   local file rc=0
@@ -271,10 +276,10 @@ restore_check() {
     matches_checksum "$file" || die "the newest backup does not match its checksum, or has none. The API was not stopped. Find out why, then run: staging.sh backup"
   fi
   say "Restore check. The API stops while it runs"
+  # Whatever fails from here on, the API comes back and no readable copy stays behind.
+  trap 'restore_check_cleanup || true; start' EXIT
   compose stop api
   # The comparison needs a dump of the database as it is now, so it is made after the stop.
-  # Whatever fails from here on, the API comes back.
-  trap start EXIT
   backup; file="$(newest_backup)"
   matches_checksum "$file"
   openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$MEDORA_ETC/secrets/backup-key" -in "$file" |
@@ -283,8 +288,7 @@ restore_check() {
     -e SRC_DB=medora -e DST_DB=medora_restore_check -e DROP_DST=1 -e OWNER=medora_owner -e SUPERUSER=postgres \
     -e RUNTIME_ROLE=medora_app -e 'PREFLIGHT_ARGS=-v target_major=19 -v allow_no_statement_timeout=1' \
     -e DUMP=/tmp/check.dump -e OUT=/tmp/restore-check postgres bash /prisma/ops/restore-drill.sh || rc=$?
-  compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
-  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check'
+  restore_check_cleanup
   trap - EXIT
   start
   [ "$rc" = 0 ] || die "the restore check FAILED"
