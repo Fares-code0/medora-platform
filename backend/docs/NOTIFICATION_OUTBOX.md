@@ -9,8 +9,9 @@ Tests: `test/notification-outbox-at-least-once.e2e-spec.ts`,
 `src/modules/notifications/services/notification.jobs.spec.ts`,
 `test/notification-fanout.e2e-spec.ts`, `test/outbox-last-error-masking.e2e-spec.ts`.
 
-No schema change was made. The design uses only the existing columns:
-`status` (CHECK `pending | delivered | failed`), `attempts`, `delivered_at`, `last_error`.
+Columns used: `status` (CHECK `pending | delivered | failed`), `attempts`, `delivered_at`,
+`last_error`, and since migration `20261231030000` (#335) `next_attempt_at` and
+`notifications.source_event_id`.
 
 ## Lifecycle
 
@@ -19,8 +20,9 @@ No schema change was made. The design uses only the existing columns:
    no event. `dedupe_key` collapses a republished event.
 2. **Claim an attempt.** The `notifications.event-drain` job (every minute, 60 s timeout,
    `system` RLS scope) calls `drain()`. `claimNext` takes the next unlocked `pending` row
-   (`FOR UPDATE SKIP LOCKED`, ordered by `attempts` then `created_at`) and increments
-   `attempts` in a statement that commits on its own. The row **stays `pending`**.
+   (`FOR UPDATE SKIP LOCKED`, ordered by `attempts` then `created_at`) whose
+   `next_attempt_at` is empty or past. It increments `attempts` and stores the next
+   `next_attempt_at` in a statement that commits on its own. The row **stays `pending`**.
    If the row has already used `OUTBOX_MAX_ATTEMPTS` (5) attempts, the claim moves it to
    `failed` with a fixed `last_error` instead (see "Crash loops" below).
 3. **Resolve.** The audience, recipients and channel preferences are read outside any
@@ -49,9 +51,9 @@ That behaviour is unchanged.
 | Property | Guarantee |
 |---|---|
 | An event whose fan-out did not complete (crash, deploy, job timeout, DB error) | **At-least-once attempt.** It stays `pending` and is retried by a later run, up to 5 attempts. |
-| Notifications per (event, recipient) | **Exactly once when the fan-out commits; none when it doesn't.** The notification rows and the `delivered` flip are one transaction, so a retry never finds a partial fan-out. |
+| Notifications per (event, recipient) | **Exactly once when the fan-out commits; none when it doesn't.** The notification rows and the `delivered` flip are one transaction, so a retry never finds a partial fan-out. A unique index on (`source_event_id`, `recipient_id`) holds the same rule on the rows, so an event that is processed twice notifies nobody twice. |
 | Concurrent drains (several replicas) | **No duplicate.** Only the holder of the row lock writes. Another drain skips the locked row, or finds it no longer `pending` and writes nothing. |
-| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. No backoff is stored, because there is no `next_attempt_at` column. |
+| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. The stored wait is 20 s (`OUTBOX_RETRY_DELAY_SECONDS`), below the interval, so it does not change the spacing. |
 | Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count, the oldest goes first. |
 | Dead letter | `status = 'failed'`, masked `last_error`, an error log line (below), and the counts `deadLettered` / `criticalDeadLettered` in the job outcome. |
 | Per-channel external send (email, push) | At-least-once, by `notification-delivery.service.ts`: see "Per-channel sending". |
@@ -74,25 +76,18 @@ at its next abort check.
 
 ### Residual risks
 
-- **No durable dedupe key on `notifications`.** "Exactly once per recipient" rests on the
-  row lock plus the atomic commit. It does not rest on a unique key. If a future change
-  wrote notifications outside the event's transaction, duplicates would become possible
-  again. The Database request below would make this structural.
+- **Older rows.** A notification written before migration `20261231030000` has no
+  `source_event_id`, so an event delivered before it is not protected by the unique index.
 - **Commit acknowledgement lost.** If the `COMMIT` reaches the database but the client
   never hears back, the event is already `delivered`, and nothing is duplicated. The
   failure record finds the row no longer `pending` and returns `superseded`. That run's
   outcome does not count it as `failed`, `retried` or `deadLettered`
   (`test/notification-outbox-lost-commit-ack.e2e-spec.ts`).
-- **A small window between claim and lock.** Two drains can both spend an attempt on the
-  same row: drain B's claim can land after drain A's claim commits but before A's
-  transaction locks the row. Only one of them writes, so no duplicate results. However,
-  `attempts` can over-count by one. In the worst case, an event that was already on its
-  last attempt is dead-lettered by the other drain's claim and never gets that attempt.
-  It is then visible as `failed`, and an operator can requeue it.
 - **The retry window is short.** Five attempts a minute apart cover a deploy or a failover
   of a few minutes. A longer database outage stops the claim too, so attempts are not
   spent while the database is down. An outage of a dependency the fan-out reads is
-  different: there, attempts are spent. A longer backoff needs a column (below).
+  different: there, attempts are spent. Longer waits need only another value for
+  `OUTBOX_RETRY_DELAY_SECONDS`; for critical alerts that is a clinical and operational decision (#270).
 - **Rows already `failed` before this change** were dead-lettered after a single attempt,
   under the old at-most-once code. They are not requeued automatically.
 
@@ -154,25 +149,26 @@ SELECT id, topic, attempts, last_error, created_at
 FROM domain_events WHERE status = 'failed' ORDER BY created_at DESC LIMIT 50;
 
 -- Requeue one event after the cause is fixed: the next drain attempts it again.
-UPDATE domain_events SET status = 'pending', attempts = 0, last_error = NULL
+UPDATE domain_events SET status = 'pending', attempts = 0, last_error = NULL, next_attempt_at = NULL
 WHERE id = '<uuid>' AND status = 'failed';
 ```
 
 Requeueing a `failed` row is safe. A dead-lettered fan-out committed nothing, so the
-retry cannot duplicate a notification. **Never requeue a `delivered` row**: that would
-notify everyone again.
+retry cannot duplicate a notification.
 
-## Database request (optional hardening, not required for the guarantee above)
+Requeueing a `delivered` row (set `delivered_at = NULL` too) notifies only recipients who have
+no notification from that event yet. **Do not do it for an event delivered before migration
+`20261231030000`**: its notifications do not name the event, so everyone would be notified again.
+A recipient whose notification was deleted since would also be notified again.
 
-1. `notifications.source_event_id uuid NULL REFERENCES domain_events(id)` with a unique
-   index on `(source_event_id, recipient_id)` (partial: `WHERE source_event_id IS NOT
-   NULL`). This makes the dedupe per (event, recipient) structural. The fan-out could then
-   use `ON CONFLICT DO NOTHING`, and a future non-transactional fan-out would stay
-   idempotent.
-2. `domain_events.next_attempt_at timestamptz NULL`, with the claim filtering on
-   `next_attempt_at IS NULL OR next_attempt_at <= now()`. This gives a real exponential
-   backoff and a longer retry window, for example 5 attempts over about 30 minutes.
-3. Optionally, `domain_events.claimed_at timestamptz NULL`. It is for diagnostics only.
-   The row lock already serves as the lease.
+## The database's part (#335)
 
-No change to the `status` CHECK is needed.
+- `notifications.source_event_id` names the event. Only the `system` scope may set it (a
+  restrictive policy), and a trigger keeps it unchanged. Deleting the event sets it to NULL and
+  keeps the notification.
+- `notifications_source_event_recipient_key` is unique on (`source_event_id`, `recipient_id`).
+  The fan-out inserts with `ON CONFLICT DO NOTHING` and writes no delivery rows for a recipient
+  who is skipped.
+- `domain_events_pending_claim_idx` serves the claim's order over the pending rows only.
+- Rollback: deploy a build that does not use the columns, then run
+  `prisma/rollbacks/20261231030000_outbox_source_event_next_attempt.down.sql`.

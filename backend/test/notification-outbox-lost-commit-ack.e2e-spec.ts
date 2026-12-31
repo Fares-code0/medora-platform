@@ -37,7 +37,7 @@ let doctorUserId = '';
 let doctorRowId = '';
 
 type WriteArgs = [unknown, unknown, { id: string }, unknown];
-type Write = (...args: WriteArgs) => Promise<void>;
+type Write = (...args: WriteArgs) => Promise<boolean>;
 type Transaction = (work: unknown, options?: unknown) => Promise<unknown>;
 
 beforeAll(async () => {
@@ -102,7 +102,7 @@ describe('a fan-out whose COMMIT acknowledgement is lost (#270)', () => {
     const write = writer.write.bind(raw);
     vi.spyOn(writer, 'write').mockImplementation(async (...args: WriteArgs) => {
       current = args[2].id;
-      await write(...args);
+      return write(...args);
     });
 
     const prisma = (raw as unknown as { prisma: { $transaction: Transaction } }).prisma;

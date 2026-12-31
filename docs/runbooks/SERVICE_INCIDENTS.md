@@ -162,7 +162,7 @@ away so that they are informed another way; do not wait for the technical fix. I
 
 **Do not**
 - replay everything in a loop, or replay before the cause is fixed;
-- requeue a `delivered` notification event: everyone is notified again;
+- requeue a `delivered` notification event: read the [outbox guide](../../backend/docs/NOTIFICATION_OUTBOX.md) first, an older one notifies everyone again;
 - delete dead letters or queue keys by hand (dead letters expire after `DEAD_LETTER_RETENTION_DAYS`, default 30);
 - set `JOBS_INLINE_SINGLE_INSTANCE=true` on several instances to get past the boot check.
 

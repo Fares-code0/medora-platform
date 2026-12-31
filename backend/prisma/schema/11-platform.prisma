@@ -208,13 +208,19 @@ model DomainEvent {
   attempts    Int       @default(0)
   deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
   lastError   String?   @map("last_error")
+  /// The earliest time of the next attempt; NULL means now (#335).
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  notifications Notification[]
 
   /// The dispatcher's access pattern: oldest pending first, claimed with
   /// FOR UPDATE SKIP LOCKED so two instances never build the same
   /// notification twice.
   @@index([status, createdAt])
+  /// #335: the claim's own order, over the pending rows only.
+  @@index([attempts, createdAt], where: raw("((status)::text = 'pending'::text)"), map: "domain_events_pending_claim_idx")
   hospitalId String? @map("hospital_id") @db.Uuid
   hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
   @@index([hospitalId, createdAt], map: "domain_events_hospital_created_idx")

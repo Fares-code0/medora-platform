@@ -30,7 +30,10 @@
  *   fan-out, no duplicate per recipient);
  * · two drains (two replicas) cannot both commit a fan-out: only the lock
  *   holder writes, and the other skips the locked row or finds it no longer
- *   `pending`. The guarantee is the database's, not process memory's.
+ *   `pending`. The guarantee is the database's, not process memory's;
+ * · a unique index on (source event, recipient) holds the same rule on the
+ *   rows themselves (#335), so an event put back to `pending` after it was
+ *   delivered notifies nobody a second time.
  *
  * Attempts are counted before the fan-out (`DomainEventRepository.
  * claimNext`), so even a failure that never reaches a `catch` is bounded;
@@ -225,7 +228,8 @@ export class NotificationDispatchService {
    * `delivered` in one transaction that holds the event's row lock.
    *
    * Returns the notifications written; zero when the event turned out to be
-   * held or already delivered by another drain.
+   * held or already delivered by another drain. A recipient who already has
+   * this event's notification is not counted.
    */
   private async fanOut(event: ClaimedEvent, rule: NotificationRule): Promise<number> {
     const targets = await this.resolve(event, rule);
@@ -251,12 +255,13 @@ export class NotificationDispatchService {
     const written = await this.prisma.$transaction(async (tx) => {
       if (!(await this.events.lockPending(tx, event.id))) return null;
 
+      let count = 0;
       for (const write of planned) {
-        await this.write(tx, write, event, rule);
+        if (await this.write(tx, write, event, rule)) count += 1;
       }
       await this.events.markDelivered(tx, event.id);
 
-      return planned.length;
+      return count;
     }, FAN_OUT_TX);
 
     if (written === null) return 0;
@@ -279,13 +284,16 @@ export class NotificationDispatchService {
    * A notification with no delivery rows would read as "never
    * attempted" on every channel, which is the ambiguity the `skipped`
    * status exists to remove — so the two writes share the transaction.
+   *
+   * Returns false, writing nothing, when this recipient already has a
+   * notification from this event (#335).
    */
   private async write(
     tx: Prisma.TransactionClient,
     { target, channels }: PlannedWrite,
     event: ClaimedEvent,
     rule: NotificationRule,
-  ): Promise<void> {
+  ): Promise<boolean> {
     // A notification about a lab order or an appointment inherits that
     // row's hospital stamp (§2.7; a Phase 22 trigger requires the pointer
     // and its target to share a scope).
@@ -305,9 +313,12 @@ export class NotificationDispatchService {
     // writing a notification for someone else may not read it back under
     // Row-Level Security (the recipient alone reads it).
     const notification = { id: randomUUID() };
-    await tx.notification.createMany({
+    const { count } = await tx.notification.createMany({
+      // The unique index decides, not a read before the write.
+      skipDuplicates: true,
       data: {
         id: notification.id,
+        sourceEventId: event.id,
         ...(scope?.hospitalId == null ? {} : { hospitalId: scope.hospitalId }),
         ...(scope?.hospitalMedicalRecordId == null
           ? {}
@@ -329,6 +340,7 @@ export class NotificationDispatchService {
         ...(target.appointmentId === null ? {} : { appointmentId: target.appointmentId }),
       },
     });
+    if (count === 0) return false;
 
     await tx.notificationDelivery.createMany({
       data: channels.map((decision) => ({
@@ -338,6 +350,7 @@ export class NotificationDispatchService {
         ...(decision.reason === null ? {} : { error: decision.reason }),
       })),
     });
+    return true;
   }
 
   /** The row, or the column defaults for a user who never saved any. */

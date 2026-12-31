@@ -355,6 +355,45 @@ describe('notification_deliveries need system or the recipient (F-09)', () => {
   });
 });
 
+describe('only the relay says which event a notification came from (#335)', () => {
+  const event = randomUUID();
+  const INSERT = `INSERT INTO notifications (id, recipient_id, title, body, category, kind, sender, source_event_id)
+                  VALUES (gen_random_uuid(), $1, $2, 'b', 'system', 'update', 'Medora', $3)`;
+
+  beforeAll(async () => {
+    await owner.query(`INSERT INTO domain_events (id, topic, payload) VALUES ($1, $2, '{}')`, [event, `${TOPIC}.source`]);
+  });
+  afterAll(async () => {
+    await owner.query('DELETE FROM notifications WHERE title = $1', [TOPIC]);
+    await owner.query('DELETE FROM domain_events WHERE id = $1', [event]);
+  });
+
+  it('refuses any other scope that names one, so it cannot take the pair first', async () => {
+    const row = [ids.doctorUserA, TOPIC, event];
+    expect(await code(hospitalA(), INSERT, row)).toBe('42501');
+    expect(await code({ scope: 'self', userId: ids.doctorUserA }, INSERT, row)).toBe('42501');
+    // The same write without an event is still accepted.
+    expect(await code(hospitalA(), INSERT, [ids.doctorUserA, TOPIC, null])).toBe('ok');
+  });
+
+  it('accepts system once per recipient, and the recipient cannot change it but can read the notice', async () => {
+    const system = { scope: 'system' };
+    const recipient = { scope: 'self', userId: ids.doctorUserA };
+    expect(await code(system, INSERT, [ids.doctorUserA, TOPIC, event])).toBe('ok');
+    expect(await code(system, INSERT, [ids.doctorUserA, TOPIC, event])).toBe('23505');
+    const mine = 'WHERE recipient_id = $1 AND title = $2';
+    expect(
+      await code(recipient, `UPDATE notifications SET source_event_id = gen_random_uuid() ${mine}`, [ids.doctorUserA, TOPIC]),
+    ).toBe('42501');
+    expect(
+      await rows(recipient, `UPDATE notifications SET read_at = now() ${mine} AND source_event_id IS NOT NULL`, [
+        ids.doctorUserA,
+        TOPIC,
+      ]),
+    ).toBe(1);
+  });
+});
+
 describe('the first participant of an empty conversation is its creator (F-10)', () => {
   const join_ = (context: Context, userId: string) =>
     code(context, 'INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [ids.conversation, userId]);

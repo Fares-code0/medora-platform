@@ -3,9 +3,8 @@
  *
  * ## At-least-once, with the fan-out committed exactly once
  *
- * An event is processed in three short steps, none of which needs a column
- * the table does not already have (`status` is CHECK-closed to
- * `pending | delivered | failed`; `attempts` and `last_error` exist):
+ * An event is processed in three short steps (`status` is CHECK-closed to
+ * `pending | delivered | failed`):
  *
  * 1. **Claim an attempt** (`claimNext`, its own committed statement). The
  *    oldest unlocked `pending` row is taken `FOR UPDATE SKIP LOCKED` and its
@@ -29,11 +28,13 @@
  *    and stays `pending` otherwise. Guarded on `status = 'pending'`, so it
  *    never overwrites a row another drain delivered in the meantime.
  *
- * Without a `next_attempt_at` column there is no stored backoff. The drain
- * attempts an event at most once per run, and the run is scheduled every
- * minute, so the retry spacing is the job interval; the claim orders by
- * `attempts` first so a repeatedly failing event never runs ahead of fresh
- * ones. See `backend/docs/NOTIFICATION_OUTBOX.md`.
+ * The claim also stores when the next attempt may start (`next_attempt_at`,
+ * #335), so the wait holds however the attempt ends, a crash included. It is
+ * shorter than the job interval, so the spacing is still the job's: a run
+ * every minute, one attempt per run. The claim orders by `attempts` first, so
+ * a repeatedly failing event never runs ahead of fresh ones. One notification
+ * per (event, recipient) is held by a unique index as well, whatever becomes
+ * of the event's status. See `backend/docs/NOTIFICATION_OUTBOX.md`.
  *
  * Raw SQL where Prisma cannot express it (`FOR UPDATE SKIP LOCKED`, the
  * CASE on the row's own value) — ADR-023 §4's rule exactly.
@@ -52,6 +53,17 @@ import { sanitizeDeadLetterError } from '../../../shared/jobs';
  * of retrying a transient fault (a deploy, a lock timeout, a failover).
  */
 export const OUTBOX_MAX_ATTEMPTS = 5;
+
+/**
+ * How long after an attempt starts the next one may start (#335).
+ *
+ * Below the drain's one-minute interval on purpose: attempts stay about a
+ * minute apart, as before. What it adds is that a second drain cannot spend
+ * another attempt between a claim and the lock its fan-out takes. Longer or
+ * growing waits for critical alerts are a clinical and operational decision
+ * (#270); this is the one place that sets them.
+ */
+export const OUTBOX_RETRY_DELAY_SECONDS = 20;
 
 /**
  * The `last_error` of a row dead-lettered because its attempts ran out
@@ -105,7 +117,8 @@ export class DomainEventRepository {
    * so the caller can count and report it.
    *
    * `exclude` holds the events this drain run already attempted: an event is
-   * tried at most once per run, so the job interval is the retry spacing.
+   * tried at most once per run. An event whose `next_attempt_at` is still
+   * ahead is not due; the time is the database's clock on both sides.
    * Ordered by `attempts` first, so a failing event never runs ahead of a
    * fresh one, then oldest first.
    */
@@ -115,6 +128,7 @@ export class DomainEventRepository {
         SELECT id
         FROM domain_events
         WHERE status = 'pending'
+          AND (next_attempt_at IS NULL OR next_attempt_at <= now())
           AND NOT (id = ANY(${[...exclude]}::uuid[]))
         ORDER BY attempts, created_at
         FOR UPDATE SKIP LOCKED
@@ -123,7 +137,9 @@ export class DomainEventRepository {
       UPDATE domain_events AS e
       SET attempts = CASE WHEN e.attempts >= ${max} THEN e.attempts ELSE e.attempts + 1 END,
           status = CASE WHEN e.attempts >= ${max} THEN 'failed' ELSE 'pending' END,
-          last_error = CASE WHEN e.attempts >= ${max} THEN ${OUTBOX_EXHAUSTED_ERROR} ELSE e.last_error END
+          last_error = CASE WHEN e.attempts >= ${max} THEN ${OUTBOX_EXHAUSTED_ERROR} ELSE e.last_error END,
+          next_attempt_at = CASE WHEN e.attempts >= ${max} THEN NULL
+                                 ELSE now() + make_interval(secs => ${OUTBOX_RETRY_DELAY_SECONDS}::double precision) END
       FROM next
       WHERE e.id = next.id
       RETURNING e.id, e.topic, e.payload, e.correlation_id AS "correlationId",
