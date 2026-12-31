@@ -41,6 +41,12 @@ import { PrismaService, runAsSystem } from '../database';
 
 import { ScheduleLeaseStore } from './schedule-lease';
 
+/**
+ * As long as a plain statement waits for a pooled connection by default, not
+ * Prisma's 2 s, so that a busy pool alone does not cost a run its lease.
+ */
+const RENEWAL_TRANSACTION = { maxWait: 5_000 } as const;
+
 @Injectable()
 export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
   constructor(private readonly prisma: PrismaService) {
@@ -100,7 +106,7 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
           )`;
 
           return count === 1;
-        }),
+        }, RENEWAL_TRANSACTION),
     );
   }
 

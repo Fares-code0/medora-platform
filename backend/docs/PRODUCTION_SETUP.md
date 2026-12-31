@@ -548,7 +548,8 @@ the topology.
 
 Source: `src/shared/jobs/schedule-lease.ts`, `prisma-schedule-lease.store.ts`,
 `inline-job-queue.ts`; migration `20261204160000_job_schedule_leases`; tests
-`test/schedule-lease.e2e-spec.ts`.
+`test/schedule-lease.e2e-spec.ts` (PostgreSQL) and `inline-job-queue.spec.ts` (outages, on a
+simulated clock with a simulated store).
 
 Each inline timer fire is for a **slot**: the instant on the epoch grid that `nextRunAfter`
 computed, which every replica computes identically. Before running, the replica inserts
@@ -571,18 +572,19 @@ Claims and renewals of one job are serialized by a transaction-scoped advisory l
 commit, never held during a run) so that the overlap, late-slot and newer-slot checks see each
 other's rows. All of them read through the primary key `(job_name, slot_start)`.
 
-**What can still overlap.** Only one case: a replica cannot reach the database for longer than its
-lease (30 s after its last renewal), another replica can, and a newer slot falls due. The other
-replica then runs that slot, and the first one cannot know it yet:
+**What can still overlap.** A run overlaps a newer one when all of its replica's renewals fail until
+the lease expires (30 s after the last good one), another replica can reach the database, and a
+newer slot falls due. The other replica then runs that slot, and the first one cannot know it yet:
 
-- while the first one is cut off, its run goes on. It cannot write to the database either, but work
-  outside it (an email, a stored file, a call to a provider) can happen beside the newer run;
-- once it can reach the database again, it learns the truth at its next renewal. Until then, at most
-  10 s plus the time that renewal takes, its database statements can overlap the newer run too. A
-  retry asks first, and starts beside the newer run only if the answer takes longer than 10 s or
-  the database cannot be reached.
+- while its renewals fail, the older run goes on. If the database is out of reach for that replica,
+  its statements fail too, but work outside the database (an email, a stored file, a call to a
+  provider) can happen beside the newer run. If only the renewals fail, for example because every
+  pooled connection is busy, its statements can overlap too;
+- the first renewal that gets an answer ends the older run. Renewals start every 10 s, so after the
+  database is reachable again this takes at most 10 s plus the time of that renewal. A retry asks
+  first, and starts beside the newer run only without an answer within 10 s.
 
-If nobody can reach the database, nobody can claim a slot, so nothing overlaps. With one replica
+If no replica can reach the database, none can claim a slot, so nothing overlaps. With one replica
 this cannot happen at all. §3.3 says why a second run of each job is safe.
 
 **Behaviour matrix** (what is proven by a test, what is documented from the code or BullMQ's
