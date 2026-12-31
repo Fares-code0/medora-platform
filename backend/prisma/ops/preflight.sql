@@ -76,6 +76,7 @@ DECLARE
   v_fail      text[] := ARRAY[]::text[];
   v_warn      text[] := ARRAY[]::text[];
   v_list      text;
+  v_one_side  text;
   v_n         bigint;
   v_txt       text;
   v_src       text;
@@ -330,9 +331,12 @@ BEGIN
   -- ── 8c. Collation version ───────────────────────────────────────────────
   -- Text indexes sorted by another version of the C library or ICU miss rows and
   -- accept duplicates (runbook §11.1). Both versions are NULL where the library
-  -- reports none (musl), and this check then says nothing.
-  SELECT string_agg(format('%s recorded %s, in use %s', what, coalesce(recorded, 'none'), coalesce(actual, 'none')), '; ' ORDER BY what)
-    INTO v_list
+  -- reports none (musl), and this check then says nothing. When only one side has
+  -- a version, PostgreSQL refuses to record the one in use ("invalid collation
+  -- version change"), so only a restore into a new cluster clears it.
+  SELECT string_agg(line, '; ' ORDER BY line) FILTER (WHERE recorded IS NOT NULL AND actual IS NOT NULL),
+         string_agg(line, '; ' ORDER BY line) FILTER (WHERE recorded IS NULL OR actual IS NULL)
+    INTO v_list, v_one_side
     FROM (SELECT 'database ' || datname AS what, datcollversion AS recorded,
                  pg_catalog.pg_database_collation_actual_version(oid) AS actual
             FROM pg_catalog.pg_database WHERE datname = current_database()
@@ -343,10 +347,15 @@ BEGIN
            WHERE t.relnamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('public', 'app_rls', 'app_rls_private'))
              -- `default` is the database's own collation, checked above.
              AND c.collprovider <> 'd') v
+   CROSS JOIN LATERAL format('%s recorded %s, in use %s', what, coalesce(recorded, 'none'), coalesce(actual, 'none')) AS line
    WHERE recorded IS DISTINCT FROM actual;
   IF v_list IS NOT NULL THEN
-    v_fail := v_fail || ('collation version changed: text indexes may be wrong, REINDEX first (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_list);
-  ELSE
+    v_fail := v_fail || ('collation version changed: text indexes may be wrong, REINDEX first, then REFRESH the version (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_list);
+  END IF;
+  IF v_one_side IS NOT NULL THEN
+    v_fail := v_fail || ('collation version missing on one side: text indexes may be wrong, and PostgreSQL refuses REFRESH here, so REINDEX cannot clear this. Make a logical dump and restore it into a new cluster (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_one_side);
+  END IF;
+  IF v_list IS NULL AND v_one_side IS NULL THEN
     RAISE NOTICE 'INFO collation version: %', coalesce(pg_catalog.pg_database_collation_actual_version(
       (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())), 'not reported by the C library');
   END IF;

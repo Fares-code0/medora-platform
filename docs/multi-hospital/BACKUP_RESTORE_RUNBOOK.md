@@ -373,11 +373,15 @@ Do this with the application stopped, before it is started again:
     WHERE collprovider <> 'd' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid);
    ```
 
+   Compare the new server's `recorded` with its `in_use` first, and then its `in_use` with the old one's:
+
    | Result | Do |
    |---|---|
-   | The old `in_use`, the new `recorded` and the new `in_use` are all the same version, and the second query returns nothing | Nothing. Go on with §11 |
-   | Any of them differs (PostgreSQL usually also warns `collation version mismatch` at each connection) | Steps 2 to 4 |
-   | The old or the new `in_use` is empty: that C library reports no version (Alpine images) | Steps 2 to 4, unless the image is unchanged |
+   | All three are the same version, and the second query returns nothing | Nothing. Go on with §11 |
+   | New `recorded` and new `in_use` are two different versions (PostgreSQL usually also warns `collation version mismatch` at each connection) | Steps 2 to 4 |
+   | On the new server **only one** of the two is empty, for example data files of a Debian image under an Alpine one, or the reverse | Not steps 2 to 4: PostgreSQL refuses step 3 here. Follow "Only one side has a version" below |
+   | New `recorded` and new `in_use` are equal (or both empty), but the old `in_use` is not the same | Steps 2 and 4. There is no version to correct |
+   | All three are empty: that C library reports no version (Alpine images) | Nothing if the image is unchanged, otherwise steps 2 and 4 |
 
    The new server alone does not prove anything: after a `pg_upgrade` from an Alpine image to a Debian one, `recorded` and `in_use`
    were equal, there was no warning, and an index lookup missed 1,611 of 1,880 rows (2026-12-31 rehearsal).
@@ -388,7 +392,7 @@ Do this with the application stopped, before it is started again:
    reindexdb -U "$SUPERUSER" -d medora --jobs 4
    ```
 
-3. Record the version in use, for each database (and collation) that step 1 listed:
+3. Record the version in use, for each database (and collation) where step 1 showed two different versions:
 
    ```sql
    ALTER DATABASE medora REFRESH COLLATION VERSION;
@@ -399,8 +403,20 @@ Do this with the application stopped, before it is started again:
 4. Prove it: `pg_amcheck -U "$SUPERUSER" -d medora --install-missing --heapallindexed` prints no error and exits 0. Then
    `DROP EXTENSION amcheck;`, which the first command installed and the fingerprints (§6) would show as a difference.
 
-`preflight.sql` fails while the two versions of the new server differ. It cannot see an upgrade from or to an image that reports no
-version, or step 3 run without step 2.
+**Only one side has a version.** `REFRESH` then stops with `ERROR: invalid collation version change`, for a database and for a
+collation, on PostgreSQL 16 and 19. `preflight.sql` keeps failing also after a correct REINDEX, and that is intended: the server
+can no longer notice a later change. The way forward is a logical dump and restore:
+
+- Dump the old server if it still runs, otherwise the new one (§2). `pg_dump` copies the rows of a table without reading its
+  indexes, so a damaged index hides none.
+- Restore into a **new, empty cluster** that the new image itself initialised (§4 and §5). Do not use a copy of the old
+  data files. The restore builds every index again and records the version in use.
+- A unique index that cannot be built shows a duplicate which the old index had let in. Resolve that row with its owner on the source, then
+  dump again.
+- Then continue with step 4 and the `preflight.sql` of the restore.
+
+`preflight.sql` fails while the two versions of the new server differ or only one of them exists. It cannot see an upgrade from or to an
+image that reports no version when both sides look equal, or step 3 run without step 2.
 
 ## 12. Production deployment prerequisites
 

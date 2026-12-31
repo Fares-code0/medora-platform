@@ -48,7 +48,7 @@ SUPERUSER, BYPASSRLS, CREATEROLE/CREATEDB/REPLICATION, owns tables, member of an
 role that owns tables or is SUPERUSER/BYPASSRLS, may CREATE in `public`, has no
 `idle_in_transaction_session_timeout` or no `statement_timeout`; PUBLIC holds
 CREATE on schema `public`; a table has policies but RLS disabled; a NOT VALID
-constraint never validated; an INVALID index; the recorded collation version differs from the one in use (runbook §11.1); signed tenant context installed
+constraint never validated; an INVALID index; the recorded collation version differs from the one in use, or only one of the two exists (runbook §11.1); signed tenant context installed
 (`app_rls_private.context_key`) but no active key; audit partition for the
 current or next UTC month missing; audit partitions not contiguous (bounds are
 computed in the session time zone, so partitions made under different zones

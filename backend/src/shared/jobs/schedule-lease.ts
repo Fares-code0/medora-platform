@@ -22,9 +22,12 @@
  * 4. **Expiry is the crash detector.** The owner renews its lease while the
  *    run lasts (`renew`) and marks it finished at the end (`finish`). A
  *    crashed owner stops renewing; its lease stops blocking rule 2 at most
- *    `ttlMs` after its last renewal, and the next slot after that runs. An
- *    expired lease cannot be renewed: an owner that is alive but could not
- *    renew ends its run, so it does not overlap the next one.
+ *    `ttlMs` after its last renewal, and the next slot after that runs.
+ * 5. **An expired lease belongs to whoever takes it first.** Its owner takes it
+ *    again by renewing (an outage, not a crash), or another replica claims a
+ *    newer slot. Never both: the store serializes the two. An owner that finds
+ *    a newer slot has lost the lease for good and ends its run. What can
+ *    overlap until it finds out is in PRODUCTION_SETUP §3.4.
  *
  * A slot that no replica claims (every scheduler was down at that instant,
  * or rule 2 or 3 refused it) is **skipped, not caught up**: the next slot
@@ -53,7 +56,11 @@ export abstract class ScheduleLeaseStore {
    */
   abstract claim(job: string, slot: Date, owner: string, ttlMs: number): Promise<boolean>;
 
-  /** Extends `owner`'s unfinished lease. `false` if it no longer holds it. */
+  /**
+   * Extends `owner`'s unfinished lease, also one that has expired. `false` once
+   * a newer slot of the job was claimed, or if `owner` holds no such lease.
+   * Throws when the store is unreachable: that says nothing about the lease.
+   */
   abstract renew(job: string, slot: Date, owner: string, ttlMs: number): Promise<boolean>;
 
   /** Marks `owner`'s lease finished, so it no longer blocks the next slot. */

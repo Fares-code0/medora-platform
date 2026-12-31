@@ -548,7 +548,8 @@ the topology.
 
 Source: `src/shared/jobs/schedule-lease.ts`, `prisma-schedule-lease.store.ts`,
 `inline-job-queue.ts`; migration `20261204160000_job_schedule_leases`; tests
-`test/schedule-lease.e2e-spec.ts`.
+`test/schedule-lease.e2e-spec.ts` (PostgreSQL) and `inline-job-queue.spec.ts` (outages, on a
+simulated clock with a simulated store).
 
 Each inline timer fire is for a **slot**: the instant on the epoch grid that `nextRunAfter`
 computed, which every replica computes identically. Before running, the replica inserts
@@ -562,12 +563,29 @@ the replica that got a row back runs. Rules:
 | No late catch-up | A claim is refused for a slot older than one already claimed for that job. |
 | Crash detection | The owner renews `expires_at` every 10 s (TTL 30 s, database clock) and sets `finished_at` at the end. A crashed owner's lease stops blocking at most 30 s after its last renewal; the first slot after that runs. |
 | Missed slots | A slot nobody claimed (every scheduler down, or refused by the rules above) is **skipped, not caught up**. Every registered sweep selects its work by predicate, so the next run picks it up; for a daily job that is the next day. |
-| Lost lease | No renewal succeeded for a whole TTL (30 s), so another replica may start the next slot. The run ends as it does at a timeout (§3.2): `signal` aborts, further database statements are refused, no retry, and a dead letter `JobLeaseLostError job_lease_lost` if the database can be reached. An expired lease cannot be renewed. |
+| Expired lease | It belongs to whoever takes it first, never to both. Its owner takes it again by renewing (every 10 s, and once before each retry) as long as nobody claimed a newer slot. So a database outage alone ends no run, and the retries of §3.2 can still ride it out. |
+| Lost lease | Another replica claimed a newer slot after the lease expired. The run ends as it does at a timeout (§3.2): `signal` aborts, further database statements are refused, no retry, and a dead letter `JobLeaseLostError job_lease_lost` if it can be stored (otherwise only the log line and the metric remain). |
 | Database unreachable | The claim throws and the replica runs nothing (fail closed). |
 | Manual runs and replays | No slot, no lease; unchanged (per-process guard only). |
 
-Claims of one job are serialized by a transaction-scoped advisory lock (released at commit, never
-held during a run) so that the overlap and late-slot checks see each other's rows.
+Claims and renewals of one job are serialized by a transaction-scoped advisory lock (released at
+commit, never held during a run) so that the overlap, late-slot and newer-slot checks see each
+other's rows. All of them read through the primary key `(job_name, slot_start)`.
+
+**What can still overlap.** A run overlaps a newer one when all of its replica's renewals fail until
+the lease expires (30 s after the last good one), another replica can reach the database, and a
+newer slot falls due. The other replica then runs that slot, and the first one cannot know it yet:
+
+- while its renewals fail, the older run goes on. If the database is out of reach for that replica,
+  its statements fail too, but work outside the database (an email, a stored file, a call to a
+  provider) can happen beside the newer run. If only the renewals fail, for example because every
+  pooled connection is busy, its statements can overlap too;
+- the first renewal that gets an answer ends the older run. Renewals start every 10 s, so after the
+  database is reachable again this takes at most 10 s plus the time of that renewal. A retry asks
+  first, and starts beside the newer run only without an answer within 10 s.
+
+If no replica can reach the database, none can claim a slot, so nothing overlaps. With one replica
+this cannot happen at all. §3.3 says why a second run of each job is safe.
 
 **Behaviour matrix** (what is proven by a test, what is documented from the code or BullMQ's
 documentation, and what is unknown):
@@ -581,7 +599,8 @@ documentation, and what is unknown):
 | Long run past its interval | **Tested**: lease renewed past 3 TTLs; the next slot is skipped on every replica (no overlap); the slot after runs once | Documented: different replicas can run consecutive occurrences concurrently; not tested |
 | Broker or database down at boot | Documented, not tested here: `PrismaService` connects eagerly at boot, so with the database down the API does not boot (unchanged). Database down later: claims throw and nothing runs | **Tested**: boot continues after 10 s; schedules register when Redis returns |
 | Handler timeout | **Tested** (`job-runner.spec.ts`, `tenant-context.spec.ts`): the run ends at `timeoutMs`, `signal` aborts and further database statements are refused. Work outside the database can go on, and the lease no longer covers it | The same code runs the attempt |
-| Lease lost (renewals fail for a TTL) | **Tested**: the run is ended; the other replica starts the next slot only after that | Not applicable; see "Lock expiry" in §3.2 |
+| Database outage longer than the lease, nobody else took it | **Tested**: the run continues, takes its lease again and completes; a failed attempt is retried (outages of 4 to 19, 9 to 21, 4 to 25, 4 to 40 and 4 to 60 s) | Not applicable; see "Lock expiry" in §3.2 |
+| Lease taken by another replica during an outage | **Tested**: the older run ends at its first renewal after the outage, or before its next retry; a renewal and a claim that race have exactly one winner | Not applicable |
 
 **Retention.** `jobs.schedule-lease-retention-sweep` (hourly) deletes finished or expired leases
 whose slot is older than 7 days, in batches of 1000 (at most 100 per run). A live lease is never

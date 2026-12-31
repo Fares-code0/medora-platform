@@ -77,8 +77,8 @@ export class JobTimeoutError extends Error {
 }
 
 /**
- * A scheduled run lost its slot lease (#138): no renewal succeeded for a whole
- * TTL, so another replica may start the next slot. The run ends, as at a timeout.
+ * A scheduled run lost its slot lease (#138): the lease expired and another
+ * replica has claimed a newer slot. The run ends, as at a timeout.
  */
 export class JobLeaseLostError extends Error {
   readonly code = 'job_lease_lost';
