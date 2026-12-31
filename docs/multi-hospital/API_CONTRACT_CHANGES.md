@@ -104,16 +104,17 @@ limiting is recommended (AF-20).
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/patient/discovery/search?q&specialtyId&departmentId&hospitalId&clinicId&locationId&near=lat,lng&sort=distance\|rating\|nextAvailable&page` | Comparison rows: `{ hospital, clinic?, location, doctor, specialty, department?, distanceKm?, rating: {average, count} \| null, nextAvailableSlot?, insurance: { covered: boolean } \| null }` |
+| GET | `/patient/discovery/search?q&specialtyId&hospitalDepartmentId&hospitalId&clinicId&locationId&near=lat,lng&sort=distance\|rating\|nextAvailable&page` | Comparison rows: `{ hospital, clinic?, location, doctor, specialty, department?, distanceKm?, rating: {average, count} \| null, nextAvailableSlot?, insurance: { covered: boolean } \| null }` |
 | GET | `/patient/hospitals`, `/patient/hospitals/:id` | Hospital profile: clinics, locations (address, coordinates for distance), departments, specialties, accepted insurance |
 | GET | `/patient/doctors`, `/patient/doctors/:id` | Extends today's routes; one active hospital per doctor; ratings/reviews (non-clinical) |
 | GET | `/patient/specialties` | Unchanged |
 | GET | `/patient/doctors/:id/reviews` | Public-to-patients review text, moderated, with no clinical content (OD-10) |
 
-Department (#328): on `/patient/discovery/search`, `departmentId` is the **hospital's own** department
-(`/patient/hospitals/:id` → `departments[].id`). On `/patient/doctors` the same filter is
-`hospitalDepartmentId`, and `departmentId` there is the catalogue department. A catalogue id sent to
-the search matches nothing: 200 with an empty page.
+Department (#328): `hospitalDepartmentId` is the **hospital's own** department
+(`/patient/hospitals/:id` → `departments[].id`) on `/patient/discovery/search` and on `/patient/doctors`.
+The search also takes `departmentId`, its first name for the same filter: deprecated, kept for one
+release after clients can send the new name, then removed. On `/patient/doctors`, `departmentId` is the
+catalogue department. A catalogue id sent to the search matches nothing: 200 with an empty page.
 
 Distance: `near` is supplied by the client per request and **not stored**. `distanceKm` is present only
 when the location has coordinates (TECHNICAL RECOMMENDATION).
