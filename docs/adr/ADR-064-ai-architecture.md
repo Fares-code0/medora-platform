@@ -350,8 +350,8 @@ scenario set, and approved pass marks.
 
 The banner at the top still applies: no provider account, live call or real patient data, and generation stays off.
 
-**Implementation note on D16, 2026-12-31.** The row above is the owner's decision in the owner's words; this note says how the
-code meets it and does not narrow it. In production, and in staging, the send routes and the thread create and delete routes of
+**Implementation note on D16, 2026-12-31.** The row above is how the owner's approval of "production rate limiting" (2026-12-30) was
+recorded; this note says how the code meets it and does not narrow it. In production, and in staging, the send routes and the thread create and delete routes of
 both assistants are counted per account whatever `RATE_LIMIT_ENABLED` says, and answer 503 when nothing can count. Production and
 staging also refuse to start when `AI_PROVIDER` is set and the flag is off, with or without `AI_API_KEY`. The rest of the API
 follows the flag: production starts without it and logs a warning, because the per-address limit needs a verified proxy first

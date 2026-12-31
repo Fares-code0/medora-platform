@@ -5819,7 +5819,7 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
 | Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
 | New-hospital departments, P1 to P4 | [The written proposal](multi-hospital/DEPARTMENT_PROVISIONING_AT_ONBOARDING.md) | P5, the unique index: Shamail | #265 |
-| AI send limits | The rate limiter is required in production. (Corrected 2026-12-31: commit `bb0a975b` had narrowed this to "once an AI provider is configured". That was never the owner's decision) | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
+| AI send limits | The rate limiter is required in production. (Corrected 2026-12-31: commit `bb0a975b` had narrowed this to "once an AI provider is configured". That was never the owner's decision). Today it covers the AI routes only: without an AI provider, production still starts with the general limiter off and logs a warning, until the proxy is verified (#316) | Conversation cap, cost ceiling, other values and off switches (ADR-064, D16): owner and Security | #269 |
 | Role code `system` | Reserve it: no role may be created with this code | An existing role that already uses it, if any. Found with #414 | none yet |
 | Dependency deferral | Extend it, with a date and an owner. See the [risk register](../backend/docs/DEPENDENCY_RISK_REGISTER.md) | No date was given; the implementer proposed one. No major upgrade is approved | #373 |
 | `database/` folder | Remove it. This replaces "may remain" in ADR-061 item 15. Prisma stays the only source | Nothing else is removed | #108, #109, #117 |
@@ -5844,6 +5844,7 @@ sign-up and password emails (#537).
 ### Decide after staging
 
 The owner approved **deciding these after staging**. That is a postponement: none of them is approved or refused, and nothing is to be built.
+(Changed on 2026-12-31: these last words were not the owner's. See [item 13](#reconciliation-with-the-owners-own-list-of-22-2026-12-31).)
 
 | Topic | Issue |
 |---|---|
@@ -5913,7 +5914,7 @@ The first three fields were decided on 2026-12-10. The other four were answered 
 | Field | Rule |
 |---|---|
 | Appointment `notes` | Only what the patient wrote. Hidden when the author is not known |
-| Event `reason` | Only the closed code. No free text |
+| Event `reason` | No free text (the owner's words: "hide free text"; omit the field unless a closed category is approved). The only value returned is the code the patient chose when cancelling. No other category is approved |
 | `bloodType` | Only when verified. Nothing records a verification yet, so the patient gets `null` |
 | Lab `testName` | Allowed, in the status list only |
 
