@@ -224,5 +224,9 @@ describe('staging.sh backup and health', { timeout: 60_000 }, () => {
     rmSync(join(folder, 'nodump'));
     expect(code, output).not.toBe(0);
     expect(api).toEqual(['stop', 'up']);
+    // Nor does it leave a readable copy of the data in the container.
+    const calls = readFileSync(file('../calls'), 'utf8');
+    expect(calls).toContain('rm -rf /tmp/check.dump');
+    expect(calls).toContain('DROP DATABASE IF EXISTS medora_restore_check');
   });
 });

@@ -388,7 +388,22 @@ describe('a role that is not a backup role', { timeout: 90_000 }, () => {
     expect(await state()).toEqual(before);
   });
 
-  it('accepts an existing role that has none of these', async () => {
+  it.each([
+    ['an ordinary login that may only read', 'GRANT SELECT ON public.patients TO $'],
+    ['one that only has BYPASSRLS', 'ALTER ROLE $ BYPASSRLS'],
+    ['one that only reads all data', 'GRANT pg_read_all_data TO $'],
+  ])('refuses %s: it does not become the backup role', async (_what, change) => {
+    await owner.query(change.replace('$', OTHER));
+    const before = await state();
+    const { code, output } = await provision();
+    expect(output).toContain('was not made by this script');
+    expect(code).toBe(3);
+    expect(await state()).toEqual(before);
+  });
+
+  it('renews a role that has both backup rights and none of these problems', async () => {
+    await owner.query(`ALTER ROLE ${OTHER} BYPASSRLS`);
+    await owner.query(`GRANT pg_read_all_data TO ${OTHER}`);
     const { code, output } = await provision();
     expect(code, output).toBe(0);
     expect(await state()).toMatchObject([

@@ -17,10 +17,12 @@
 -- secret channel. Give the password to the backup job only, never to the
 -- application. Idempotent: safe to re-run on the role it made.
 --
--- One transaction. It stops with an error and changes nothing when the name
--- belongs to a role that is a superuser, owns anything, may write anything or is
--- a member of another role. Choose another name then, or drop that role first;
--- do not take its rights away only to pass, because somebody uses them.
+-- One transaction. It makes a new role, or renews the one it made. It stops with
+-- an error and changes nothing when the name belongs to any other role: one that
+-- does not have both backup rights yet (BYPASSRLS and pg_read_all_data), is a
+-- superuser, owns anything, may write anything or is a member of another role.
+-- Choose another name then; do not change that role only to pass, because
+-- somebody uses it.
 --
 -- Why BYPASSRLS: pg_dump turns `row_security` off, and PostgreSQL then refuses
 -- to read a table with policies for any other role than its owner. It is the
@@ -34,11 +36,14 @@ DO $create_role$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '__BACKUP_ROLE__') THEN
     CREATE ROLE __BACKUP_ROLE__ NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS INHERIT;
+    -- SELECT on every table and sequence, and USAGE on every schema, present and
+    -- future. Nothing to maintain when a migration adds a table.
+    GRANT pg_read_all_data TO __BACKUP_ROLE__;
   END IF;
 END
 $create_role$;
 
--- Before anything is changed: is this a role that may read every hospital?
+-- Before an existing role is changed: is it the backup role?
 DO $check$
 DECLARE
   v_role    oid := (SELECT oid FROM pg_roles WHERE rolname = '__BACKUP_ROLE__');
@@ -52,6 +57,12 @@ DECLARE
 BEGIN
   IF (SELECT rolsuper FROM pg_roles WHERE oid = v_role) THEN
     RAISE EXCEPTION 'the role __BACKUP_ROLE__ is a superuser, so it cannot be the backup role. Nothing was changed';
+  END IF;
+
+  -- An ordinary login must not get to read every hospital because of its name.
+  IF NOT (SELECT rolbypassrls FROM pg_roles WHERE oid = v_role)
+     OR NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = v_role AND m.roleid = 'pg_read_all_data'::regrole) THEN
+    v_problem := v_problem || 'it exists already and was not made by this script'::text;
   END IF;
 
   -- In every database of the server.
@@ -110,10 +121,6 @@ $check$;
 
 -- Asserted on every run, so that attributes that were widened by hand are narrowed again.
 ALTER ROLE __BACKUP_ROLE__ NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS INHERIT;
-
--- SELECT on every table and sequence, and USAGE on every schema, present and
--- future. Nothing to maintain when a migration adds a table.
-GRANT pg_read_all_data TO __BACKUP_ROLE__;
 
 -- Not granted, on purpose: any write, EXECUTE on the application's functions,
 -- pg_read_server_files, pg_monitor, or membership of another Medora role.

@@ -174,7 +174,8 @@ export class MessageService {
         userId,
       );
     } catch (error) {
-      if (!(await this.care.isOpen(conversationId))) throw conversationClosed();
+      // When this check fails too, the first error is the one to report.
+      if (!(await this.care.isOpen(conversationId).catch(() => true))) throw conversationClosed();
       throw error;
     }
   }

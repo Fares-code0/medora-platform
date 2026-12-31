@@ -41,7 +41,8 @@ for a mail gets through about 28 in a run (calculated, not measured); the rest w
   seconds after the attempt began, so one or two minutes later. After 5 attempts in all the row is
   `failed`. A worker that wakes up after another one took its request sends nothing.
 - **Cooldown:** one link per account and kind in 30 seconds, checked when sending, one worker at a time
-  for each account.
+  for each account. It counts from the last link that was created, also when the mail server refused
+  that mail. A second request handled in the same run is then skipped, so the user has to ask again.
 - **Lifetime:** unchanged (verification 24 hours, reset 1 hour, invitation 7 days). The first two are
   counted from the send; the invitation's end date is set when it is created. A request that waited
   longer than its link would have lasted is not sent.

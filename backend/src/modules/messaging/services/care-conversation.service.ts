@@ -86,7 +86,11 @@ export class CareConversationService {
     try {
       return await this.conversations.createCareThread(thread);
     } catch (error) {
-      if (!(await this.care.areParties(thread.patientId, thread.hospitalId, [thread.authorId, thread.otherId]))) {
+      const stillParties = await this.care
+        .areParties(thread.patientId, thread.hospitalId, [thread.authorId, thread.otherId])
+        // When this fails too, the first error is the one to report.
+        .catch(() => true);
+      if (!stillParties) {
         throw conversationClosed('The care relationship has just ended; the conversation was not started');
       }
       throw error;
