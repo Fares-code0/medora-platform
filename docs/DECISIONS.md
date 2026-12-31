@@ -5862,3 +5862,56 @@ Earlier decisions on these topics (for example OD-001 for #410 and OD-003 for #4
 - **ADR-063: not accepted.** Clinical, Pharmacy, Security and Database must still approve it.
 - **ADR-064:** owner's part accepted; still Proposed as a whole.
 - No new ADR was needed, so the next number does not change.
+
+### Reconciliation with the owner's own list of 22 (2026-12-31)
+
+**Source.** On 2026-12-31 the original list was supplied, together with the owner's answer to it: "All 22 items are APPROVED", "Do not leave backend work pending
+additional product decisions from me", "Keep #554 blocked until its performance issue is resolved" and "No unauthorized merges or deployments".
+Where this table and the record above differ, this table wins. **Approving a topic does not approve details that nobody wrote down**: those are listed as open.
+
+| # | The owner's item | Row above | Still open, and who decides |
+|---:|---|---|---|
+| 1 | One item is handled privately and is not described here | none; it was missing | Security and the owner |
+| 2 | Private repository, branch protection, independent reviews | Repository settings | The owner does this in GitHub. The repository was still public on 2026-12-31 (#315) |
+| 3 | Assign Clinical, Security and technical reviewers | Clinical lead and independent reviewers | Names: owner |
+| 4 | Optional `If-Match` for policies, announcements and templates, 412 for an old version | `If-Match` on administration edits | nothing |
+| 5 | Unsent emails keep their delivery attempts | Notification emails that were never tried | Retry time of critical emails: #491 |
+| 6 | Background processing for sign-up and password emails, **subject to Security** | Sign-up and password emails | Security: attempts, expiry, older links (#537) |
+| 7 | 90-day slot limit | Slot publishing horizon | Publishing by reception: ADR-063 |
+| 8 | Staff two-factor rollout | Two-factor for all staff | Start date and staff without a phone: owner. Recovery route and enrolment protection: Security. It stays off. "Authenticator app first" describes what is built; it does not cancel the SMS part of OD-004, which is not built |
+| 9 | Concurrent bookings and `Retry-After` | Many bookings of one slot at once | nothing |
+| 10 | New-hospital proposals P1 to P4 | New-hospital departments | P5, the unique index: Database Lead. Whether P4 also covers the staff directory and rooms: owner (#265) |
+| 11 | Reuse of deleted account emails and licence numbers | Removed email addresses and licence numbers | nothing in the backend |
+| 12 | Reserve the role code `system` | Role code `system` | nothing |
+| 13 | "Decide the remaining" messaging, reception booking, export, insurance, API key and push requirements | Decide after staging | See the note below |
+| 14 | ADR-064: AI architecture, provider evaluation, **production rate limiting** | AI architecture; AI send limits | D1: backend lead and AI engineer. D2: Security. The other D items: ADR-064 |
+| 15 | PostgreSQL 19, with the Database Lead | Production PostgreSQL version | The Database Lead's agreement is not recorded (#267) |
+| 16 | Remove the old database export | `database/` folder | nothing |
+| 17 | Owner and review date for deferred dependency risks | Dependency deferral | The date 2027-01-29 is the implementer's proposal: owner |
+| 18 | Staging with made-up data, after the required pull requests | Staging | Each deployment needs its own go-ahead |
+| 19 | Staging provider, region, domain, budget, Redis, mail and storage | Staging | One server at Hetzner in Germany is written in [deploy/staging](../deploy/staging/README.md). Domain, budget, mail and storage accounts: owner and DevOps |
+| 20 | Draft pull requests may become ready for review | none; it was missing | nothing |
+| 21 | Keep #554 blocked | Performance check | #175 |
+| 22 | Close eight issues already fixed on `main`, once their criteria are confirmed | none; it was missing | The eight were not named. Each issue is judged by its own criteria |
+
+**Why 24 rows for 22 items.** The record above split some items (13 became six rows, 14 became two) and left out items 1, 20 and 22. No row was invented, but two went
+further than the owner's words, and are corrected here:
+
+- **Item 13.** The words "after staging" and "nothing is to be built" were not the owner's. The approval says to decide the *remaining* requirements. So a feature may be
+  built as far as an earlier decision fixes it (for example OD-001 for #410 and OD-003 for #411). Missing values and rules are still missing and are not invented.
+- **Item 14.** The rate limiter is required in production. A later commit had narrowed that to "once an AI provider is configured"; the row is restored.
+
+**AI group 1.** ADR-064 asks for a separate go-ahead for each work group. Item 14 and the owner's "proceed with the authorized ... architecture work" are read here as that go-ahead,
+for group 1 only. This is a reading, not a quotation: the owner should correct it if it is wrong. No provider, live call or patient data is authorized.
+
+### Patient-facing fields, completing the matrix of 2026-12-10 (#79)
+
+The first three fields were decided on 2026-12-10. The other four were answered by the owner on 2026-12-09 and were only in the comments of #79 and in ADR-054.
+
+| Field | Rule |
+|---|---|
+| Appointment `notes` | Only what the patient wrote. Hidden when the author is not known |
+| Event `reason` | Only the closed code. No free text |
+| `bloodType` | Only when verified. Nothing records a verification yet, so the patient gets `null` |
+| Lab `testName` | Allowed, in the status list only |
+
