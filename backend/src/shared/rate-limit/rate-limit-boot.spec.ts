@@ -30,7 +30,12 @@ describe('rateLimitBootNotices (#78)', () => {
     expect(notice?.level).toBe('warn');
     expect(notice?.message).toContain('event=rate_limit_general_disabled');
     expect(notice?.message).toContain('RATE_LIMIT_ENABLED=true');
-    expect(notice?.message).toContain('patient_ai');
+    const [unlimited, counted] = (notice?.message ?? '').split('NOT rate limited');
+    expect(unlimited).toContain('auth');
+    for (const bucket of ['patient_ai', 'ai_doctor', 'ai_doctor_thread']) {
+      expect(unlimited).not.toContain(bucket);
+      expect(counted).toContain(bucket);
+    }
     expect(notice?.message).toContain('docs/RATE_LIMITING.md');
   });
 

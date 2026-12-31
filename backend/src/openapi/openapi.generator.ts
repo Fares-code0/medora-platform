@@ -32,6 +32,7 @@ import {
   ROLES_METADATA,
 } from '../shared/authz/authz.decorators';
 import {
+  AI_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
   RATE_LIMIT_BUCKET,
@@ -463,8 +464,9 @@ function describeBucket(bucket: RateLimitBucket): string {
   const key = PRINCIPAL_KEYED_BUCKETS.includes(bucket) ? 'per signed-in account' : 'per client address';
   const only =
     bucket === 'patient_directory_search' ? '; only a request with `q` from a role other than doctor' : '';
+  const forced = (AI_BUCKETS as readonly RateLimitBucket[]).includes(bucket) ? 'production and staging' : 'production';
   const when = PROTECTED_BUCKETS.includes(bucket)
-    ? 'always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on'
+    ? `always counted in ${forced}, elsewhere only while \`RATE_LIMIT_ENABLED\` is on`
     : 'counted only while `RATE_LIMIT_ENABLED` is on';
   return `\`${bucket}\` (${key}${only}; ${when})`;
 }

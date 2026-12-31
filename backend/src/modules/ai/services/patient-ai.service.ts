@@ -25,6 +25,9 @@
  *
  * ## A send, in order
  *
+ * 0. Over the send limit, or nothing can count it (#269): refused, unless the
+ *    message matches the red-flag check. Then the fixed escalation answer is
+ *    sent and nothing is stored, so the limit still bounds what is written.
  * 1. Ownership (404).
  * 2. **Red-flag pre-check** — deterministic, before anything else that could
  *    fail. On a match: the question and a fixed, localised escalation answer
@@ -98,7 +101,8 @@ export type PatientAiStreamEvent =
   | { readonly type: 'delta'; readonly text: string }
   | {
       readonly type: 'done';
-      readonly messageId: string;
+      /** `null` for an emergency answer sent past the rate limit: it is not stored. */
+      readonly messageId: string | null;
       readonly status: string;
       readonly error: string | null;
       readonly escalated: boolean;
@@ -186,8 +190,12 @@ export class PatientAiService {
     conversationId: string,
     input: SendPatientMessageInput,
     signal: AbortSignal,
+    limitRefusal?: AppException,
   ): AsyncGenerator<PatientAiStreamEvent> {
     requirePatient(user);
+    const emergency = detectRedFlag(input.content) !== null;
+    if (limitRefusal !== undefined && !emergency) throw limitRefusal;
+
     const header = await this.conversations.header(user.id, conversationId);
     if (header === null) throw notFound();
 
@@ -197,7 +205,12 @@ export class PatientAiService {
 
     // 2. The red-flag pre-check, before the gateway and before the
     //    configuration check: an emergency is answered on every deployment.
-    if (detectRedFlag(input.content) !== null) {
+    if (emergency && limitRefusal !== undefined) {
+      yield { type: 'delta', text: ESCALATION_MESSAGE[locale] };
+      yield { type: 'done', messageId: null, status: 'complete', error: null, escalated: true };
+      return;
+    }
+    if (emergency) {
       await this.conversations.appendMessage({
         conversationId,
         role: 'USER',

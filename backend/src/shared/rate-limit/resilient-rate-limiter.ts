@@ -69,7 +69,7 @@ export class ResilientRateLimiter implements RateLimiter, OnModuleDestroy {
     /**
      * A separate memory store for the `PROTECTED_BUCKETS` (default: the same
      * as `memory`). Its capacity is then never spent by address-keyed
-     * traffic (`auth`, `patient_ai`), so an anonymous flood from many
+     * traffic (`auth`), so an anonymous flood from many
      * addresses during a Redis outage cannot make per-user protected
      * buckets answer 503 for everyone.
      */

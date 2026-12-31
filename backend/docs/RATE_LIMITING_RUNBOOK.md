@@ -49,8 +49,9 @@ rate_limit_unavailable` with `Retry-After: 5`; **pass** = the request is let thr
 | `POST /me/reschedule-requests/:requestId/withdraw` | `patient_reschedule_withdraw` | patient account | after auth | counted in all three | as above | 503 | 10 / 60 s (`RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_*`) | same e2e and guard spec |
 | `POST /me/ai/conversations` and `DELETE /me/ai/conversations/:conversationId` (patient AI thread create / delete) | `patient_ai_thread` (one shared allowance for both) | patient account | after auth | counted in all three | as above | 503 | 10 / 60 s (`RATE_LIMIT_PATIENT_AI_THREAD_*`; values **pending Security confirmation**) | `test/rate-limit-patient-ai.e2e-spec.ts`, `rate-limit.guard.spec.ts` |
 | `GET /patients` and `GET /patients/export` with `q` (every role but doctor) | `patient_directory_search` (one shared allowance for both) | staff account | after auth | counted in all three | as above | 503 | 100 / 3600 s (`RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_*`; values **pending owner/Security confirmation**) | guard spec; `test/rate-limit-patient-directory.e2e-spec.ts` |
-| `POST /me/ai/conversations/:conversationId/messages` (patient AI send) | `patient_ai` | **client address** (not per account) | before auth | **not counted** / **not counted** / counted | memory, full max per instance | **pass** | 20 / 60 s (the `auth` numbers) | guard spec ("does not enforce the address buckets in production while the flag is off", "stay as they were"). **No HTTP test of the patient send limit**. Decision pending (section 8) |
-| `POST /ai/conversations/:conversationId/messages` (clinician AI send) | `ai_doctor` | clinician account | after auth | **not counted** / **not counted** / counted | memory, full max per instance | **pass** | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_*`) | `test/ai-doctor-limits.e2e-spec.ts`; guard spec ("is not protected"). Decision pending (section 8) |
+| `POST /me/ai/conversations/:conversationId/messages` (patient AI send) | `patient_ai` | patient account | after auth | counted in all three, **and in staging** | memory, `floor(max/N)`; `refuse`: 503 | 503. An emergency message still gets the fixed answer, stored nowhere | 20 / 60 s (`RATE_LIMIT_PATIENT_AI_*`; values **pending Security confirmation**) | `test/rate-limit-ai-enforced.e2e-spec.ts`, guard spec |
+| `POST /ai/conversations/:conversationId/messages` (clinician AI send) | `ai_doctor` | clinician account | after auth | counted in all three, **and in staging** | as above | 503 | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_*`; values **pending Security confirmation**) | `test/ai-doctor-limits.e2e-spec.ts`, `test/rate-limit-ai-enforced.e2e-spec.ts`, guard spec |
+| `POST /ai/conversations` and `DELETE /ai/conversations/:conversationId` (clinician AI thread create / delete) | `ai_doctor_thread` (one shared allowance for both) | clinician account | after auth | counted in all three, **and in staging** | as above | 503 | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_THREAD_*`; values **pending Security confirmation**) | same |
 
 Notes that apply to every row:
 
@@ -79,7 +80,6 @@ control" lists only what was found and cited; absence of an entry means none was
 | `GET /search`, `GET /messages/search`, `GET /patient/discovery/search` | Search | None found |
 | `POST /conversations`, `POST /conversations/:conversationId/messages` | Staff messaging | None found |
 | `GET /medical-records/export`, `GET /medical-records/:recordId/export`, `GET /prescriptions/export`, `GET /lab-orders/export`, `POST /reports/export`, `POST /audit-events/export` | Bulk exports | Permission-gated; no rate limit |
-| `POST /ai/conversations`, `DELETE /ai/conversations/:conversationId` (clinician AI thread create / delete) | The patient equivalents are limited (`patient_ai_thread`); the clinician ones are not | `ai.use` permission. **Not tracked by #269 as written (patient routes only)**; raised in the report as a question for the owner, no change made here |
 
 Whether any of the unlimited routes **should** be limited is a product/Security decision. This
 runbook records the fact; it does not recommend adding limiters.
@@ -98,10 +98,10 @@ All are read once at boot; changing one needs a restart (or redeploy) of every i
 
 | Variable | Production value | Safe range / rule | Boot behaviour if wrong | Status |
 |---|---|---|---|---|
-| `APP_ENV` | `production` | one of `development`, `test`, `staging`, `production` | Invalid value refuses boot, and so does a missing one with `NODE_ENV=production` (#398). **Only `production` forces the protected buckets on**; `staging` does not (see 7.1) | verified in code |
+| `APP_ENV` | `production` | one of `development`, `test`, `staging`, `production` | Invalid value refuses boot, and so does a missing one with `NODE_ENV=production` (#398). **`production` forces the protected buckets on; `staging` forces only the four assistant buckets** (see 7.1) | verified in code |
 | `REDIS_URL` | the **one** Redis every API instance shares | valid URL (required for all environments, `env.schema.ts:109`) | missing/invalid refuses boot. Unreachable Redis does **not** refuse boot: it triggers the fallback | verified in code |
 | `TRUST_PROXY` | from the topology (section 2); empty only if clients connect to the API directly | empty/`false`/`0` = none; positive integer = hop count; comma list of addresses/CIDRs/`loopback`/`linklocal`/`uniquelocal`; **`true` is refused** | invalid value or `true` refuses boot (`config/trust-proxy.ts:36-61`, `env.schema.ts:454-463`) | verified in code; **production value unverified** |
-| `RATE_LIMIT_ENABLED` | `true`, after `TRUST_PROXY` is verified | `true`/`false`/`1`/`0` only | other strings refuse boot. **Unset = `false`**; that refuses boot only in production and staging with an AI provider configured (section 8) | verified in code; **production value unverified** |
+| `RATE_LIMIT_ENABLED` | `true`, after `TRUST_PROXY` is verified | `true`/`false`/`1`/`0` only | other strings refuse boot. **Unset = `false`**; that refuses boot only in production and staging with `AI_PROVIDER` set (section 8) | verified in code; **production value unverified** |
 | `RATE_LIMIT_AUTH_MAX` / `_WINDOW_SECONDS` | keep `20` / `60` unless Security decides otherwise | positive integers | n/a | engineering guardrail, not a product rule |
 | `RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX` / `_WINDOW_SECONDS` | `5` / `60` | positive integers | n/a | owner decision 2026-12-10 (#78) |
 | `RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX` / `_WINDOW_SECONDS` | `10` / `60` | | | owner decision 2026-12-10 |
@@ -129,7 +129,7 @@ proxy rule. The only signals are log warnings (section 4).
 
 ## 2. `TRUST_PROXY`: requirements and how to choose the value
 
-The per-address buckets (`auth`, `patient_ai`) key on `req.ip`. Express derives `req.ip` from
+The per-address bucket (`auth`) keys on `req.ip`. Express derives `req.ip` from
 `X-Forwarded-For` only for hops `TRUST_PROXY` names (`common/http/trust-proxy.ts`, applied in
 `main.ts:54`); otherwise it is the TCP peer. The same `req.ip` feeds audit rows and `login_events`.
 
@@ -176,7 +176,7 @@ Order on a Redis failure, per request (`resilient-rate-limiter.ts`):
 2. Redis cannot answer: this instance's memory counts the same key. Protected buckets use their own
    memory pool, so address-keyed traffic cannot fill it.
 3. Memory cannot count (50 000-key cap full of live counters, or an exception): `unavailable`.
-   Protected bucket: **503**. `auth`, `patient_ai`, `ai_doctor`: **let through**.
+   Protected bucket: **503**. `auth`: **let through**.
 
 Counters are **not** copied back to Redis on recovery; a restart or a new instance starts with an
 empty memory counter. A state change is logged once per pool (section 4) and reported on the
@@ -192,7 +192,7 @@ production. The repository does not pick one. Both are implemented and tested; t
 | | A. `partition` (default; set `RATE_LIMIT_MAX_INSTANCES=N`) | B. `refuse` (`RATE_LIMIT_PROTECTED_FALLBACK=refuse`) |
 |---|---|---|
 | While Redis is down and memory works | Each instance admits `floor(max / N)` per window from memory; requests over that get 429 | Every protected-bucket request is answered **503 `rate_limit_unavailable`**, `Retry-After: 5` |
-| Booking, cancel, reschedule, withdraw, account link, patient AI thread create/delete | **Stay available**, within the reduced per-instance budget | **Unavailable for the whole outage** |
+| Booking, cancel, reschedule, withdraw, account link, both assistants' sends and thread create/delete | **Stay available**, within the reduced per-instance budget | **Unavailable for the whole outage** |
 | Is it fail-closed? | Only when **no** counter can answer. With memory working it admits requests that Redis never verified | Yes, fully |
 | Bound on abuse during the outage | At most `max` per window **if** N is a true upper bound of distinct serving processes. Exceeded if more processes serve the user (rolling deploy surge, restarts, scale-out): tested limitation in `multi-instance.spec.ts` ("KNOWN LIMITATION"). Fixed-window edges allow roughly 2x `max` over a sliding window | Zero admitted without Redis |
 | Needs a value | `RATE_LIMIT_MAX_INSTANCES` (1..64, at most the smallest protected `*_MAX`, so 5 with defaults). Unset in production = N of 1 = **each instance admits the full max** (boot warns) | None |
@@ -218,7 +218,7 @@ beyond the limit numbers (`rate-limit-boot.spec.ts`, last case).
 
 | Level | Text contains | Meaning | Expected in a correct production deployment |
 |---|---|---|---|
-| warn | `event=rate_limit_general_disabled` | `RATE_LIMIT_ENABLED` is off in production: `auth`, `patient_ai`, `ai_doctor` are **not limited** (`rate-limit-boot.ts:58`) | **Absent.** Present = deployment defect (#316) |
+| warn | `event=rate_limit_general_disabled` | `RATE_LIMIT_ENABLED` is off in production: `auth` is **not limited** (`rate-limit-boot.ts:58`) | **Absent.** Present = deployment defect (#316) |
 | log | `Credential routes limited to 20 requests per 60 s per client address.` | The flag is on | Present |
 | warn | `TRUST_PROXY is unset: the limit keys on the TCP peer.` | Flag on, no trusted proxy (`rate-limit-boot.ts:83`) | Absent unless the API is directly exposed on purpose. (Also printed for `TRUST_PROXY=0`/`false`) |
 | warn | `event=rate_limit_retired_variable` | `RATE_LIMIT_PATIENT_BOOKING_MAX` and/or `_WINDOW_SECONDS` still set (`rate-limit-boot.ts:43`) | Absent. Remove the variables and set the per-route ones |
@@ -253,7 +253,7 @@ only after the first observation.
 | `medora_rate_limit_refused_total` | `bucket`, `source` = `redis` / `memory` | 429s over the limit. Refuse-mode 503s are not counted here | a low trickle | a sudden step on one bucket (abuse or a client bug), or on `auth` right after enabling the flag (wrong `TRUST_PROXY`) |
 | `medora_rate_limit_max_instances` | none | The configured `RATE_LIMIT_MAX_INSTANCES` | equals the configured value on **every** pod | any pod that differs (a mixed rollout breaks the bound) |
 
-Bucket label values (exact, after #314): `auth`, `patient_ai`, `ai_doctor`,
+Bucket label values (exact, after #314): `auth`, `patient_ai`, `ai_doctor`, `ai_doctor_thread`,
 `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`,
 `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search`. The retired label
 `bucket="patient_booking"` no longer exists: **any dashboard or alert that filters on it must be
@@ -270,7 +270,7 @@ switch: all settings are environment variables read at boot.
 
 | Symptom | Action | Notes |
 |---|---|---|
-| Sign-in answers 429 for everyone shortly after enabling the flag (wrong `TRUST_PROXY`, balancer address shared) | Set `RATE_LIMIT_ENABLED=false` and restart every instance; **or** correct `TRUST_PROXY` per section 2 and restart. Block abusive sources at the edge in the meantime (`INCIDENT_RESPONSE.md` section 3.5) | Returning to `false` restores the state before the change: credential routes and AI sends **unlimited**; the protected buckets remain on. Record that this is the unprotected state |
+| Sign-in answers 429 for everyone shortly after enabling the flag (wrong `TRUST_PROXY`, balancer address shared) | Set `RATE_LIMIT_ENABLED=false` and restart every instance; **or** correct `TRUST_PROXY` per section 2 and restart. Block abusive sources at the edge in the meantime (`INCIDENT_RESPONSE.md` section 3.5) | Returning to `false` restores the state before the change: credential routes **unlimited**; the protected buckets remain on. Record that this is the unprotected state |
 | Protected routes answer 503 `rate_limit_unavailable` | Check Redis first (`medora_rate_limit_backend`, `/ready`). If it is the deliberate `refuse` mode, restore Redis, or switch to `RATE_LIMIT_PROTECTED_FALLBACK=partition` with `RATE_LIMIT_MAX_INSTANCES` set (owner approval: this lowers the guarantee) and restart | A change of mode needs the owner/Security decision recorded (section 3.1) |
 | Boot refused after changing `RATE_LIMIT_MAX_INSTANCES` | The value exceeded a protected `*_MAX` (the error names it). Lower the value, or raise the named `*_MAX` | Boot fails before the instance serves traffic |
 | A limit is too tight for real users | Raise the specific `*_MAX` (owner/Security approval for the booking values; they are recorded owner decisions), restart | Redis windows already open keep their TTL; nothing to flush |
@@ -293,8 +293,7 @@ and post a summary on #78, #269 and #316.
 ### 7.1 Environment
 
 - [ ] `APP_ENV=production` on every instance (the protected buckets are forced on **only** in
-      production; a `staging` environment with the flag unset counts nothing and opens no Redis
-      connection, so a Redis drill in staging needs `RATE_LIMIT_ENABLED=true`).
+      production; a `staging` environment with the flag unset counts only the four assistant buckets, so a Redis drill in staging needs `RATE_LIMIT_ENABLED=true`).
 - [ ] Values of section 1 recorded (no secrets), including the topology answers of section 2.
 - [ ] `METRICS_TOKEN` set; the scraper can read `/api/v1/metrics` from every instance.
 
@@ -350,21 +349,24 @@ and post a summary on #78, #269 and #316.
 
 ## 8. AI send routes (#269, #249, #73)
 
-**Decided by the owner (2026-12-30): option A, the limiter is required in production.** It is
-enforced at boot, not only by a release checklist: production and staging refuse to start when an
-AI provider is configured (`AI_PROVIDER` and `AI_API_KEY` both set) and `RATE_LIMIT_ENABLED` is
-not `true`. Without a provider nothing changes: no send can reach a model, so a deployment whose
-`TRUST_PROXY` is not verified yet (#316) still starts. Option B is not chosen, so what the table
-says about option A still holds: `patient_ai` is counted per address, and both buckets let a send
-through when no counter can answer. The boot refusal goes one step
-beyond the table, which describes option A as a checklist item; the table and the recommendation
-are kept as they were decided on.
+> **Current state, 2026-12-31.** The owner's decision: "The rate limiter is required in production".
+> For the assistants it no longer depends on configuration. `patient_ai`, `patient_ai_thread`,
+> `ai_doctor` and `ai_doctor_thread` are counted per account in production and staging whatever
+> `RATE_LIMIT_ENABLED` says, and answer 503 when no counter can answer (option B below). Production and
+> staging also refuse to start when `AI_PROVIDER` is set and `RATE_LIMIT_ENABLED` is not `true`, with
+> or without `AI_API_KEY` (option A). With no provider named nothing is refused, so a deployment whose
+> `TRUST_PROXY` is not verified yet (#316) still starts. In production a patient message that describes
+> an emergency still gets the fixed emergency answer past the limit.
+>
+> **Consequence for operations:** if Redis is down, the assistants work from the per-instance share
+> (`partition`) or answer 503 (`refuse`), like booking (section 3.1).
+>
+> The options and the recommendation below are the record of what was compared and describe the state
+> before this change.
 
-`patient_ai` (patient AI send, per client address) and `ai_doctor` (clinician AI send, per account)
-are **not** protected buckets. In production with `RATE_LIMIT_ENABLED` unset or `false` they are not
-counted at all, and when enabled they fail open if no counter can answer. Before any model
-provider is enabled (#73) each send is a billable call. Thread create/delete (`patient_ai_thread`)
-is already protected; that part is done.
+Before the change `patient_ai` (per client address) and `ai_doctor` (per account) were not protected
+buckets: they were counted only while `RATE_LIMIT_ENABLED` was on, and let a send through when no
+counter could answer. Once a model provider is enabled (#73) each send is a billable call.
 
 | Option | Effect | Cost / risk |
 |---|---|---|
@@ -378,8 +380,8 @@ the AI sends should be protected. Whether sends should fail closed on a Redis ou
 and Security's call, because it ties AI availability to Redis.
 
 Still open under #269 (values, not mechanism): the per-patient conversation cap (hard 409 at N live threads,
-auto-archive, or none), of which nothing is implemented, and confirmation of the
-`patient_ai_thread` values, owner Product/Security.
+auto-archive, or none), of which nothing is implemented, and confirmation of the values of the four
+assistant buckets, owner Product/Security.
 
 ---
 
@@ -391,8 +393,8 @@ auto-archive, or none), of which nothing is implemented, and confirmation of the
 | Route-to-bucket mapping and the "no limiter" list | Verified, pinned by `rate-limit-route-inventory.spec.ts` |
 | Over HTTP: auth 429, booking 429, patient AI thread 429, `ai_doctor` 429, isolation, 401 not charged | Verified by the e2e specs named above (PostgreSQL + Redis) |
 | `account_link` limit over HTTP: 429, `Retry-After`, isolation between staff accounts | Verified by `test/rate-limit-account-link.e2e-spec.ts` (PostgreSQL + Redis) |
-| `patient_ai` limit over HTTP | **Not covered by an HTTP test**; unit level only |
+| Both assistants' limits over HTTP with the flag off, as production and staging: 429, 503, emergency answer | Verified by `test/rate-limit-ai-enforced.e2e-spec.ts` |
 | Production flag, `TRUST_PROXY`, `RATE_LIMIT_MAX_INSTANCES`, fallback mode, Redis topology | **Unverified**: not in the repository |
 | Behaviour of the real production proxy's `X-Forwarded-For` | **Unverified** |
 | Alerts and dashboards for the five metrics | **Do not exist in the repository**; external state unverified |
-| Fallback mode, `patient_ai_thread` values, conversation cap | **Decisions pending** |
+| Fallback mode, the values of the four assistant buckets, conversation cap | **Decisions pending** |

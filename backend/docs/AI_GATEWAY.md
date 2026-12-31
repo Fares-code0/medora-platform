@@ -30,6 +30,9 @@ Security's (ADR-064 D11, D12), and the scenarios need a clinical reviewer before
 
 ## Limits
 
-Production and staging refuse to start with a provider configured and `RATE_LIMIT_ENABLED` off
-([RATE_LIMITING_RUNBOOK.md](RATE_LIMITING_RUNBOOK.md) section 8). Conversation caps, token budgets
+The owner requires the rate limiter in production. In production and staging every send, thread create
+and thread delete of both assistants is counted per account, whatever `RATE_LIMIT_ENABLED` says, and is
+503 when nothing can count. Both also refuse to start with `AI_PROVIDER` set and the flag off, with or
+without a key ([RATE_LIMITING_RUNBOOK.md](RATE_LIMITING_RUNBOOK.md) section 8). An emergency message
+from a patient still gets the fixed emergency answer. Conversation caps, token budgets
 and cost ceilings are not decided (ADR-064 D16) and not implemented.

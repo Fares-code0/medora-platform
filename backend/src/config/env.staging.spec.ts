@@ -115,6 +115,7 @@ describe('APP_ENV=staging (ADR-056)', () => {
     ['AI_PROVIDER', { AI_PROVIDER: 'mock', AI_API_KEY: 'k' }, 'mock provider'],
     ['AI_API_KEY', { AI_PROVIDER: 'openai-compatible' }, 'required'],
     ['RATE_LIMIT_ENABLED', { AI_PROVIDER: 'some-provider', AI_API_KEY: 'k' }, 'must be true in staging'],
+    ['RATE_LIMIT_ENABLED', { AI_PROVIDER: 'some-provider' }, 'must be true in staging'],
     ['SMS_PROVIDER', { SMS_PROVIDER: 'fake' }, 'mock provider'],
     ['DATABASE_URL', { DATABASE_URL: 'postgresql://medora:medora-dev-secret@db:5432/medora' }, 'placeholder'],
   ])('refuses a staging-only unsafe %s (%#)', (variable, overrides, fragment) => {
@@ -155,6 +156,8 @@ describe('APP_ENV=staging (ADR-056)', () => {
       APP_PUBLIC_URL: 'http://app.medora.health',
       CORS_ORIGINS: 'http://app.medora.health',
       AI_PROVIDER: 'mock',
+      // Asked in production too, of any provider (#269).
+      RATE_LIMIT_ENABLED: 'true',
     });
     expect(loadEnv().APP_ENV).toBe('production');
   });
