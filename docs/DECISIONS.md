@@ -5814,7 +5814,7 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 |---|---|---|---|
 | `If-Match` on administration edits (ADR-055, decision 3) | For hospital policies, announcements **and** document templates. The header is optional. An old version answers 412 with the current version, and nothing is saved. Without the header nothing changes | Making the header mandatory (ADR-055, decision 1). Every other route in ADR-055 "Outside the initial rollout". The web forms need Frontend work | #534 |
 | Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: Shamail (#335) | #491, follow-up to #523 |
-| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off | #537 |
+| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off. Built on 2026-12-31 and off (`AUTH_MAIL_QUEUE_ENABLED=false`) | #537 |
 | Slot publishing horizon | Enforce the 90-day limit (ADR-061 §2 item 3), together with a small web change | Publishing by reception, generated slots and withdrawal by a Hospital Admin: ADR-063 (D5, D9, D13), still Proposed | #72 |
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
 | Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
@@ -5826,8 +5826,8 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 
 **Built on 2026-12-30**, waiting for human review: #534, one email at a time, the slot limit (#72), `Retry-After` (#281), departments P1 to P4
 (#265), the AI limiter rule (#269), the role code `system`, the dependency date (#373), and removing `database/`. Two-factor for all staff
-(#404) is built and **stays off** until the owner's date is set ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). **Not built:** stored
-sign-up and password emails (#537).
+(#404) is built and **stays off** until the owner's date is set ([guide](../backend/docs/STAFF_TWO_FACTOR.md)). Stored
+sign-up and password emails (#537) are built and **stay off** until Security approves the rules.
 
 ### Approved as direction
 
@@ -5918,3 +5918,18 @@ The first three fields were decided on 2026-12-10. The other four were answered 
 | `bloodType` | Only when verified. Nothing records a verification yet, so the patient gets `null` |
 | Lab `testName` | Allowed as part of the status view, never with a result. The patient assistant's context carries the same status view (ADR-050) |
 
+### What was built in the batch of 2026-12-31
+
+These are implementation records. They decide nothing new, and all of it waits for human review.
+
+- **Patient messages (#203, ADR-061 item 39).** The care team of a patient is the doctors with a live assignment, under an active employment at an active hospital,
+  verified, in practice, with an active account. A conversation between a patient and that team is marked when it is created and never changes kind. It closes when the
+  assignment, the employment or the account link ends; the patient keeps the history. Attachments are refused. Platform oversight sees that such a conversation exists,
+  not its topic. The limit is 20 in 60 seconds per account, pending Security confirmation.
+- **Full insurance number (#410, OD-001).** The permission `patients.insurance.view_full` is in no role. Its ceiling is the doctor; that is the implementer's reading.
+  An administrator who manages roles can grant it, so the Product Owner and the privacy owner should name the roles first.
+- **Custom roles (#134).** The session names a custom role's base role in `baseRole`. It selects a workspace and grants nothing.
+- **API keys (#411, OD-003).** A key is bound to one hospital in the database, and a verifier exists. No route accepts a key. Scope names, longest lifetime, limits, who
+  may issue one and how long both keys work in a rotation: Security and Product.
+- **Two-factor codes (#413).** Each code works once. The reuse of a refresh token is not covered; it needs its own ADR.
+- **Doctors and patients API (#328).** `hospitalDepartmentId` is the name; the old name `departmentId` stays and means the same.

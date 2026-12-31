@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 132 (latest `20261231080300_platform_settings_revision_on_erasure`).
+Migrations: 134 (latest `20261231080300_platform_settings_revision_on_erasure`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1631 |
+| Columns | 1637 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -411,17 +411,34 @@ Tenant class: **Internal/system** · Sensitivity: **Secret** · RLS: on, 2 polic
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `last_used_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `revoked_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `expires_at` | timestamp(3) with time zone | null |  |  | Can only move earlier. |
+| `hospital_id` | uuid | null |  | FK → hospitals | OD-003 (#411): the one hospital this key belongs to. NULL only on a key issued before that rule, which is never accepted. A CHECK makes hospital, owner, scopes and end date all present or all absent, and the trigger `api_keys_binding_guard` keeps them as they were issued. |
+| `owner_id` | uuid | null |  | FK → users | The account the key acts for (`created_by` is only who issued it). |
+| `rotated_from_id` | uuid | null |  | FK → api_keys, UNIQUE | The key this one replaces. |
+| `scopes` | text[] | null |  |  | What the key may do. The names are not decided yet (#411). |
 
 Constraints:
 
+- CHECK `api_keys_binding_complete`: `CHECK ((num_nulls(hospital_id, owner_id, scopes, expires_at) = ANY (ARRAY[0, 4])) AND (rotated_from_id IS NULL OR hospital_id IS NOT NULL))`
+- CHECK `api_keys_scopes_not_empty`: `CHECK (cardinality(scopes) > 0)`
 - FK `api_keys_created_by_fkey`: `FOREIGN KEY (created_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `api_keys_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- FK `api_keys_owner_id_fkey`: `FOREIGN KEY (owner_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- FK `api_keys_rotated_from_id_fkey`: `FOREIGN KEY (rotated_from_id) REFERENCES api_keys(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `api_keys_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
+- `CREATE INDEX api_keys_hospital_id_idx ON public.api_keys USING btree (hospital_id)`
 - `CREATE INDEX api_keys_live_idx ON public.api_keys USING btree (prefix) WHERE (revoked_at IS NULL)`
+- `CREATE INDEX api_keys_owner_id_idx ON public.api_keys USING btree (owner_id)`
 - `CREATE UNIQUE INDEX api_keys_pkey ON public.api_keys USING btree (id)`
 - `CREATE UNIQUE INDEX api_keys_prefix_key ON public.api_keys USING btree (prefix)`
+- `CREATE UNIQUE INDEX api_keys_rotated_from_id_key ON public.api_keys USING btree (rotated_from_id)`
+
+Triggers:
+
+- `api_keys_binding_guard`: `CREATE TRIGGER api_keys_binding_guard BEFORE INSERT OR UPDATE ON api_keys FOR EACH ROW EXECUTE FUNCTION api_keys_binding_guard()`
 
 ### `appointment_events`
 
@@ -5181,10 +5198,12 @@ Tenant class: **Internal/system** · Sensitivity: **Secret** · RLS: on, 5 polic
 | `recovery_codes_enc` | bytea | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `totp_last_step` | integer | null |  |  | The 30-second time step of the last authenticator code this account used (#413): a code is accepted only for a later one. NULL until a code is used with the current secret. `totp-claim.ts` is the one writer. |
 
 Constraints:
 
 - CHECK `user_credentials_failed_attempts_non_negative`: `CHECK (failed_attempts >= 0)`
+- CHECK `user_credentials_totp_last_step_non_negative`: `CHECK (totp_last_step >= 0)`
 - FK `user_credentials_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - PK `user_credentials_pkey`: `PRIMARY KEY (user_id)`
 
