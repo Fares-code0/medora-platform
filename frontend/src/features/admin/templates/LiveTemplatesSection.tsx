@@ -21,8 +21,7 @@ import { cn } from '@/utils/cn';
 import { AsyncSection } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
-import { adminRefusal } from '../refusal';
-import { rebase, StaleWriteError, writeOrReread } from '../stale-write';
+import { editRefusal, rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   TEMPLATE_DESCRIPTION_MAX,
@@ -156,7 +155,7 @@ export function LiveTemplatesSection() {
   };
 
   const failed = (error: unknown, titleKey: MessageKey = 'admin.templates.toast.saveFailed') => {
-    toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
+    toast({ variant: 'error', title: t(titleKey), description: editRefusal(error) });
     // A failure does not prove nothing was stored: show the server's list,
     // not a guess, so a second attempt is not a blind duplicate. A stale edit
     // has read it already.

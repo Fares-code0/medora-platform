@@ -1,6 +1,8 @@
 import { formatLocale, translate } from '@/i18n';
 import { isApiError } from '@/types/api';
 
+import { adminRefusal } from './refusal';
+
 /**
  * Edits guarded by `If-Match` (#534): announcements, policies and document
  * templates. An edit is refused when the row changed after this screen read
@@ -27,6 +29,13 @@ export class StaleWriteError<T> extends Error {
     );
     this.name = 'StaleWriteError';
   }
+}
+
+/** `adminRefusal` for these three screens: a stale write is said in the UI language. */
+export function editRefusal(error: unknown): string {
+  return isStaleWrite(error)
+    ? translate(formatLocale(), 'admin.refusal.stale')
+    : adminRefusal(error);
 }
 
 /** Runs one edit. When it is refused as stale, reads the list again first. */

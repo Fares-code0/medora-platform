@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { rebase } from './stale-write';
+import { editRefusal, rebase } from './stale-write';
 
 describe('rebase (#534)', () => {
   const opened = { title: 'Hand hygiene', category: 'Infection', summary: 'Wash hands.' };
@@ -25,5 +25,21 @@ describe('rebase (#534)', () => {
     const typed = { ...opened, summary: ' Mine ' };
     const latest = { ...opened, summary: 'Mine' };
     expect(rebase(typed, opened, latest)).toMatchObject({ both: [], saved: true });
+  });
+});
+
+describe('editRefusal', () => {
+  it('says in its own words that a row changed since it was opened (#534)', () => {
+    for (const code of ['precondition_failed', 'stale_write']) {
+      expect(editRefusal({ kind: 'conflict', code, detail: 'Server English' })).toBe(
+        'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+      );
+    }
+  });
+
+  it('leaves every other refusal in the words the server gave', () => {
+    expect(editRefusal({ kind: 'conflict', code: 'conflict', detail: 'Already archived' })).toBe(
+      'Already archived.',
+    );
   });
 });

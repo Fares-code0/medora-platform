@@ -14,9 +14,8 @@ import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
-import { adminRefusal } from '../refusal';
 import type { OwnedSectionProps } from '../rooms/rooms';
-import { rebase, StaleWriteError, writeOrReread } from '../stale-write';
+import { editRefusal, rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   ANNOUNCEMENT_PRIORITIES,
@@ -157,7 +156,7 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
     toast({
       variant: 'error',
       title: t('admin.announcements.toast.saveFailed'),
-      description: adminRefusal(error),
+      description: editRefusal(error),
     });
     // A failure does not prove nothing was stored (a write can land and its
     // answer be lost or unreadable): show the server's list, not a guess, so

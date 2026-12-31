@@ -2,8 +2,6 @@ import { contextRefusalOf, writeRefusal } from '@/api/write-refusal';
 import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError, type ApiError } from '@/types/api';
 
-import { isStaleWrite } from './stale-write';
-
 /**
  * 403 `hospital_scope_required`: the caller holds the capability, but the
  * route is a hospital function and the session is not scoped to one hospital
@@ -43,7 +41,6 @@ export function adminRefusal(error: unknown): string {
   if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
   const shared = writeRefusal(error);
   if (shared !== undefined) return shared;
-  if (isStaleWrite(error)) return say('admin.refusal.stale');
   switch (error.kind) {
     case 'conflict':
       return sentence(error.detail);

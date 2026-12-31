@@ -21,9 +21,8 @@ import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
-import { adminRefusal } from '../refusal';
 import type { OwnedSectionProps } from '../rooms/rooms';
-import { rebase, StaleWriteError, writeOrReread } from '../stale-write';
+import { editRefusal, rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   POLICY_LIMITS,
@@ -145,7 +144,7 @@ export function LivePoliciesSection(props: OwnedSectionProps) {
   const failed =
     (titleKey: 'admin.policies.toast.saveFailed' | 'admin.policies.toast.removeFailed') =>
     (error: unknown) => {
-      toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
+      toast({ variant: 'error', title: t(titleKey), description: editRefusal(error) });
       // A failure does not prove nothing was stored: show the server's list.
       // A stale edit has read it already.
       if (!(error instanceof StaleWriteError)) void query.refetch();
