@@ -167,6 +167,9 @@ export const en = {
   'otp.recovery.error.generic': 'We could not verify the recovery code. Please try again.',
 
   // Lock screen
+  'lock.soon.title': 'This session is about to lock',
+  'lock.soon.body':
+    'You have not used Medora for almost an hour. Press a key or click to keep working.',
   'lock.title': 'Session locked',
   'lock.subtitle': 'Enter your password to continue where you left off.',
   'lock.unlock': 'Unlock',

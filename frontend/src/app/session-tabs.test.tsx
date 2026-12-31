@@ -540,6 +540,38 @@ describe('the 60-minute limit', () => {
     await expect(read(tab)).resolves.toBeDefined();
   });
 
+  it('warns in the last minute, until somebody uses the session', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(59 * MINUTE - 1_000);
+    expect(tab.auth.lockingSoon).toBe(false);
+    await pass(1_000);
+    expect(tab.auth.lockingSoon).toBe(true);
+
+    await tab.type();
+    expect(tab.auth.lockingSoon).toBe(false);
+    await pass(59 * MINUTE);
+    expect(tab.auth.lockingSoon).toBe(true);
+    await pass(MINUTE);
+    expect(tab.auth.status).toBe('locked');
+    expect(tab.auth.lockingSoon).toBe(false);
+  });
+
+  it('takes the warning away in every tab when one of them is used', async () => {
+    const used = await openTab();
+    const idle = await openTab();
+    await used.signIn('dr-a');
+    await idle.signIn('dr-a');
+    await pass(59 * MINUTE + 1_000);
+    expect(idle.auth.lockingSoon).toBe(true);
+    await used.type();
+    await pass(1_000);
+    expect(idle.auth.lockingSoon).toBe(false);
+    // An hour from that use, not from this tab's own last one.
+    await pass(MINUTE);
+    expect(idle.auth.status).toBe('authenticated');
+  });
+
   it('does not count polling, and tells the server of nothing', async () => {
     const tab = await openTab();
     await tab.signIn('dr-a');

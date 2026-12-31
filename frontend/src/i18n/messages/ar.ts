@@ -156,6 +156,9 @@ export const ar: Messages = {
   'otp.recovery.error.generic': 'تعذّر التحقّق من رمز الاسترداد. حاول مرة أخرى.',
 
   // Lock screen
+  'lock.soon.title': 'ستُقفل هذه الجلسة بعد قليل',
+  'lock.soon.body':
+    'لم تستخدم ميدورا منذ ساعة تقريبًا. اضغط أي مفتاح أو انقر لمتابعة العمل.',
   'lock.title': 'الجلسة مقفلة',
   'lock.subtitle': 'أدخل كلمة المرور لمتابعة ما كنت تعمل عليه.',
   'lock.unlock': 'إلغاء القفل',
