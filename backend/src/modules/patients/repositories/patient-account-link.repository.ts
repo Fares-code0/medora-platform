@@ -13,9 +13,11 @@
  * `SessionService.revokeAllFor` and the hospital-staffing repository do.
  */
 
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
+import { AppException } from '../../../common/errors/app.exception';
+import { EnvelopeService, openPolicyNumber, PolicyNumberUnreadableError } from '../../../shared/crypto';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface LinkTarget {
@@ -51,6 +53,14 @@ export type UnlinkOutcome =
   | { readonly kind: 'patient_gone' };
 
 const PATIENT_ROLE = 'patient';
+
+/** What `openPolicyNumber` needs of a `patient_insurance` row. */
+const STORED_POLICY_NUMBER = {
+  id: true,
+  patientId: true,
+  policyNumber: true,
+  policyNumberEnc: true,
+} as const satisfies Prisma.PatientInsuranceSelect;
 
 /** Rows deleted per statement by the link-code purge (#87). */
 export const LINK_CODE_PURGE_BATCH = 500;
@@ -101,7 +111,12 @@ export function clinicalRelationshipAt(patientColumn: Prisma.Sql, hospitalId: st
 
 @Injectable()
 export class PatientAccountLinkRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(PatientAccountLinkRepository.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly envelope: EnvelopeService,
+  ) {}
 
   /** The caller's own linked record, or `null`. Deactivated records do not count. */
   ownRecord(userId: string): Promise<{ publicId: string; fullName: string } | null> {
@@ -431,7 +446,8 @@ export class PatientAccountLinkRepository {
    * The whole policy number of the insurance `insuranceOf` shows, with `record`
    * writing the audit row in the same transaction (#410). `record` throwing
    * rolls back, so the number is never returned unrecorded. `null` when there
-   * is none on file, and then nothing is recorded.
+   * is none on file, and then nothing is recorded. The number is opened first:
+   * one that cannot be opened is not disclosed, so no reveal is recorded.
    */
   revealInsuranceWithin(
     patientId: string,
@@ -441,34 +457,61 @@ export class PatientAccountLinkRepository {
       const row = await tx.patientInsurance.findFirst({
         where: { patientId, deletedAt: null, patient: { is: { deletedAt: null } } },
         orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
-        select: { policyNumber: true, patient: { select: { publicId: true } } },
+        select: { ...STORED_POLICY_NUMBER, patient: { select: { publicId: true } } },
       });
       if (row === null) return null;
 
+      const policyNumber = this.policyNumberOf(row);
       await record(tx, row.patient.publicId);
 
-      return row.policyNumber;
+      return policyNumber;
     });
   }
 
   /** The caller's insurance on file: the active policy, else the latest one. */
-  insuranceOf(patientId: string): Promise<{
+  async insuranceOf(patientId: string): Promise<{
     policyNumber: string;
     plan: string | null;
     validUntil: Date | null;
     isActive: boolean;
     provider: { name: string };
   } | null> {
-    return this.prisma.db.patientInsurance.findFirst({
+    const row = await this.prisma.db.patientInsurance.findFirst({
       where: { patientId, deletedAt: null },
       orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
       select: {
-        policyNumber: true,
+        ...STORED_POLICY_NUMBER,
         plan: true,
         validUntil: true,
         isActive: true,
         provider: { select: { name: true } },
       },
     });
+    if (row === null) return null;
+
+    return {
+      policyNumber: this.policyNumberOf(row),
+      plan: row.plan,
+      validUntil: row.validUntil,
+      isActive: row.isActive,
+      provider: row.provider,
+    };
+  }
+
+  /**
+   * The stored number, or a 500 that says it cannot be read. The log names the
+   * row, so an operator can find it. Neither carries any part of the number.
+   */
+  private policyNumberOf(row: Parameters<typeof openPolicyNumber>[1]): string {
+    try {
+      return openPolicyNumber(this.envelope, row);
+    } catch (error) {
+      if (!(error instanceof PolicyNumberUnreadableError)) throw error;
+      this.logger.error(error.message);
+      throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, {
+        message: 'The insurance number on file cannot be read',
+        code: 'internal_error',
+      });
+    }
   }
 }

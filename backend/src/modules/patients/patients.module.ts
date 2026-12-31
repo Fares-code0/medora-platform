@@ -7,10 +7,12 @@ import { PatientAccountLinkController } from './controllers/patient-account-link
 import { PatientInsuranceController } from './controllers/patient-insurance.controller';
 import { PatientSelfLinkController } from './controllers/patient-self-link.controller';
 import { PatientTabsController } from './controllers/patient-tabs.controller';
+import { InsuranceNumberRepository } from './repositories/insurance-number.repository';
 import { PatientRepository } from './repositories/patient.repository';
 import { PatientAccountLinkRepository } from './repositories/patient-account-link.repository';
 import { PatientTabsRepository } from './repositories/patient-tabs.repository';
 import { PatientService } from './services/patient.service';
+import { InsuranceEncryptionService } from './services/insurance-encryption.service';
 import { InsuranceRevealService } from './services/insurance-reveal.service';
 import { PatientAccountLinkService } from './services/patient-account-link.service';
 import { PatientTabsService } from './services/patient-tabs.service';
@@ -71,6 +73,8 @@ import { PatientsJobs } from './services/patients.jobs';
     PatientAccountLinkService,
     PatientAccountLinkRepository,
     InsuranceRevealService,
+    InsuranceNumberRepository,
+    InsuranceEncryptionService,
     PatientsJobs,
   ],
 })

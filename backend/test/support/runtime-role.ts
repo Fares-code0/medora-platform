@@ -94,6 +94,8 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
   'envelope-key-rotation-safety.e2e-spec.ts':
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+  'insurance-encryption.e2e-spec.ts':
+    'owner client and a runtime role of its own (tenant context on) on an isolated database: each command runs as both, and is refused when Row-Level Security would hide rows',
   'db-perf-query-shape.e2e-spec.ts':
     'owner client that only records the SQL Prisma generates (query shape, EXPLAIN); asserts no RLS behaviour',
   'db-privilege-session-timezone.e2e-spec.ts':

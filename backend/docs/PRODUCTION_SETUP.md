@@ -170,7 +170,7 @@ administrator exists.
 | **First administrator's second factor** | `user_credentials.totp_secret_enc`, recovery codes `recovery_codes_enc` (AES-256-GCM under `DATA_ENCRYPTION_KEY`) | Shown once at phase 1. Store the recovery codes offline | — |
 | **Bootstrap invitation link** | `admin_invitations.token_hash` (SHA-256; the raw token exists only in the mail or the printed output) | Single use, seven days. Superseded by reissuing; see *If a bootstrap link leaks* | — |
 | `JWT_SECRET` | Environment (≥ 32 characters; production refuses the example placeholder) | Rotate on a schedule and on suspicion. Generate with `openssl rand -base64 48` | Every **access token** signed with the old value is refused at once. Refresh tokens are opaque random values stored hashed, not JWTs, so sessions continue: the next refresh mints an access token under the new key. Rotate on every instance at once |
-| `DATA_ENCRYPTION_KEY` | Environment (base64 of exactly 32 bytes) | **Rotate with the procedure in §2.1**, never by replacing the value alone. Generate with `openssl rand -base64 32` | Encrypts every stored TOTP secret, recovery-code set and integration credential. Replacing it without §2.1 makes all of them undecryptable: every account with two-factor authentication — every administrator — is locked out. With §2.1 there is no lockout window |
+| `DATA_ENCRYPTION_KEY` | Environment (base64 of exactly 32 bytes) | **Rotate with the procedure in §2.1**, never by replacing the value alone. Generate with `openssl rand -base64 32` | Encrypts every stored TOTP secret, recovery-code set and integration credential, and the insurance numbers that §2.2 has encrypted. Replacing it without §2.1 makes all of them undecryptable: every account with two-factor authentication — every administrator — is locked out, and an insurance number whose plain copy was removed is lost. With §2.1 there is no lockout window |
 | Database, SMTP, S3, Redis credentials | Environment | Per provider | Restart the API with the new values |
 
 Generate secrets on the deployment's own machine, never commit them, and never reuse the
@@ -289,7 +289,7 @@ Exit codes:
 | 3 | Another re-encryption holds the lock (PostgreSQL advisory lock); nothing was done | Wait for it to finish (`--status`) |
 | 4 | The audit ledger could not record the run. If the start could not be recorded, nothing was written. If the outcome could not be recorded, the rewrites stand but are unverified on record | Restore the ledger, then rerun |
 | 5 | Stopped by SIGTERM or SIGINT, between rows. The outcome is recorded as `reencrypt_failed` with status `interrupted` and its counts, where the ledger allowed it | Rerun |
-| 6 | The connection behaves like a transaction-mode pooler; nothing was done | Use a direct or session-mode `DATABASE_URL` |
+| 6 | The connection behaves like a transaction-mode pooler, or Row-Level Security would hide rows from it; nothing was done | Use a direct or session-mode `DATABASE_URL`, and the API's own `DATABASE_TENANT_CONTEXT` and `DATABASE_CONTEXT_KEY` |
 
 **A dry run never authorizes retiring a key (R4).** It exits 0 when its own read-only pass
 found every value conforming, writes nothing, is not audited, and tells you to run `--confirm`
@@ -305,6 +305,14 @@ holder that does not identify itself is assumed to be none of the listed runs. A
 started and never recorded an outcome stays listed permanently; the ledger is append-only.
 It makes `--status` exit 1 only until a later run completes, because that run's
 verification pass has re-read every value since.
+
+#### Which database role it runs as
+
+Run it with the API's own environment, so as the runtime role: production and staging refuse to
+start as the owner. Row-Level Security filters that role, so the command reads and writes under
+the signed `system` context, on the Prisma connections and on the lock's own. It checks first that
+no row of an encrypted table is hidden from it, and stops with exit 6 if one could be. It never
+reports a table it cannot see as clean.
 
 #### Locking, connections and timeouts (R2, R3, R8)
 
@@ -413,10 +421,74 @@ under a new key. If only the key leaked, that is the containment. If the databas
 well, the TOTP secrets and recovery-code digests must be treated as disclosed: users
 re-enrol and receive new recovery codes (`INCIDENT_RESPONSE.md` §3.3).
 
+**Insurance numbers move with the key.** `patient_insurance.policy_number_hash` is derived from the
+same key as `policy_number_enc`, and the re-seal writes both in one statement. Rotate only with a
+build that has this column: an earlier one leaves the insurance numbers under the old key and still
+exits 0. The first `insurance:encrypt` (§2.2) and a rotation exclude each other; finish one first.
+
 The column list is in `EnvelopeReencryptionService`, and
 `test/envelope-key-rotation.e2e-spec.ts` fails if the schema gains a `bytea` column that the
 list does not cover. The regressions for the review's findings F1–F7 are in
 `test/envelope-key-rotation-hardening.e2e-spec.ts`.
+
+### 2.2 Encrypting the stored insurance numbers (#410)
+
+`patient_insurance.policy_number` was plain text. The number now belongs in `policy_number_enc`
+(AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to its row and patient), with a keyed digest in
+`policy_number_hash` so the database still refuses the same number twice for one patient.
+
+**The migration encrypts nothing, because the database has no key. Until an operator has run the
+command below, existing numbers are still plain text.** The API reads both forms, the encrypted one
+first. If a stored ciphertext does not open, the request fails and the log names the row; the plain
+column is not used in its place.
+
+`npm run insurance:encrypt` runs from the build, with the API's own environment and as the runtime
+role. No environment had been encrypted when this was written (2026-12-31).
+
+| Step | Do | Going back |
+|---|---|---|
+| 1. Migrate | `db:deploy`. Adds the columns; the previous build still works | The rollback file loses nothing |
+| 2. Deploy | This build on every instance | The previous build still works |
+| 3. Preview | `npm run insurance:encrypt`. Writes nothing | — |
+| 4. Encrypt | `npm run insurance:encrypt -- --confirm` until **exit 0**. The plain numbers stay | The previous build still works, and the rollback file loses nothing |
+| 5. Check | Open one insurance number through the API. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
+| 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0** | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
+
+Take step 6 only when no earlier build will serve again. After it, `DATA_ENCRYPTION_KEY` is the only
+way to read the numbers: if it is lost, they are lost.
+
+What the command does:
+
+- **Encrypt.** One row at a time, each in its own transaction: encrypt, store, read back, open and
+  compare. If the result differs, that row is rolled back and the run stops.
+- **Clear**, only with both flags, and only if no row needs a person. Each ciphertext is opened and
+  compared again before the plain number next to it is removed.
+- **It leaves alone, counts and names by `patient_insurance.id`:** a number the patient already has on
+  another live policy, a ciphertext no configured key opens, and a ciphertext that says something
+  other than the plain number. A person has to correct these rows; then run it again.
+- **It refuses to start (exit 4)** if `DATA_ENCRYPTION_KEY` opens none of the encrypted values already
+  stored, or if Row-Level Security would hide rows from it. If nothing is encrypted yet, it cannot
+  check the key and says so: step 5 is then the check.
+- **Safe to stop and to rerun.** SIGTERM and SIGINT stop it between two rows. It does not touch
+  `updated_at`. It holds the lock of §2.1, so it never overlaps a rotation or another run.
+- **Output and audit are counts and row ids, never a number.** A real run writes
+  `patient_insurance.encrypt_started` before its first write, then `patient_insurance.encrypted` or
+  `patient_insurance.encrypt_failed`.
+
+| Code | Meaning |
+|---|---|
+| **0** | Every number is encrypted and was opened; with `--clear-plain`, no plain number is left. True when the run ended |
+| 1 | Work remains (always so for a dry run that finds plain rows), rows need a person, or the run failed |
+| 2 | Usage error; nothing was done |
+| 3 | A re-encryption or another run holds the lock; nothing was done |
+| 4 | Refused: wrong key, hidden rows, or a transaction-mode pooler. Nothing was written |
+| 5 | Stopped by a signal. What was written is complete |
+
+Clearing the column does not reach copies made before it: backups, WAL archives, replicas' files, and
+dead row versions until `VACUUM`. Those hold plain numbers until they expire.
+
+The rules above are held by `test/insurance-encryption.e2e-spec.ts`, as the owner and as the runtime
+role. It has never been run against a real environment.
 
 ---
 
@@ -757,7 +829,7 @@ connection. Development, test and CI keep cleartext Redis, MinIO and mail.
 - **What it covers:** the cache, the permission cache, the rate limiter, the job queue and its worker, the
   health checks, uploads and downloads, and the cache invalidation at the end of `db:seed:production` and
   `db:seed`. The seeds refuse before they write anything, and `NODE_ENV=production` alone counts as production
-  for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `audit:retention`, `retention:dry-run`)
+  for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `insurance:encrypt`, `audit:retention`, `retention:dry-run`)
   validate the whole environment, so they need these values too.
 - **Mail (#496):** the relay is not contacted at boot. One that offers no TLS, or whose certificate is untrusted or
   does not name `SMTP_HOST`, receives neither credentials nor a message: each email fails, the readiness check

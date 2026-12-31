@@ -46,6 +46,7 @@ describe('starting with NODE_ENV=production (#398)', () => {
     ['the API', 'src/main.ts', []],
     ['admin:bootstrap', 'src/cli/bootstrap-admin.ts', ['--email', 'admin@medora.test', '--confirm']],
     ['crypto:reencrypt', 'src/cli/reencrypt-envelopes.ts', ['--dry-run']],
+    ['insurance:encrypt', 'src/cli/encrypt-insurance.ts', []],
     ['audit:retention', 'src/cli/audit-retention.ts', ['--dry-run']],
     ['retention:dry-run', 'src/cli/retention-dry-run.ts', []],
   ])('%s refuses a missing APP_ENV, naming it and no value', (_name, entry, args) => {

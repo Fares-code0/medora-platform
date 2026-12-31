@@ -9,7 +9,8 @@ export const REENCRYPT_USAGE = [
   'Usage: npm run crypto:reencrypt -- (--dry-run | --confirm | --status) [--batch-size <n>]',
   '',
   'Re-seals every stored envelope (TOTP secrets, recovery codes, integration',
-  'credentials) under the current DATA_ENCRYPTION_KEY and verifies them. See',
+  'credentials, insurance numbers) under the current DATA_ENCRYPTION_KEY and',
+  'verifies them. See',
   'docs/PRODUCTION_SETUP.md §2.1 for the rotation order and its preconditions.',
   '',
   '  --dry-run         Report what would be re-sealed. Writes nothing, and never',
@@ -23,7 +24,8 @@ export const REENCRYPT_USAGE = [
   'Exit codes: 0 verified at the time of the pass (point-in-time) · 1 values',
   'remain, a stale writer was seen, or the run failed part-way · 2 usage ·',
   '3 another re-encryption is running · 4 the audit ledger could not record it',
-  '· 5 interrupted by a signal · 6 unsupported connection pooling, nothing done.',
+  '· 5 interrupted by a signal · 6 unsupported connection pooling, or',
+  'Row-Level Security would hide rows from it: nothing done.',
   '--status: 1 a started run has no outcome and no complete run since · 0 otherwise.',
 ].join('\n');
 

@@ -528,8 +528,12 @@ inside a request reuses only that request's own signed context, for at most 300 
 * PUBLIC executes no `app_rls` function; the roles with USAGE on `app_rls` do.
 * Hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`, once per
   database and again after a restore. See "What `harden-database.sql` needs" below.
-* Maintenance — audit retention, partitions outside the window, re-encryption, backfills, key
+* Maintenance — audit retention, partitions outside the window, the ownership backfill, key
   installation — runs under the owner or the audit maintenance role, never the runtime role.
+  Two commands are different because they need the application's `DATA_ENCRYPTION_KEY`:
+  `crypto:reencrypt` and `insurance:encrypt` start the application, which refuses the owner in
+  production and staging. They run as the runtime role under the signed `system` context, and stop
+  if Row-Level Security would hide a row from them.
 
 ### What `harden-database.sql` needs (#488)
 

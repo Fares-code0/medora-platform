@@ -1,0 +1,584 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { Client } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  ENCRYPT_INSURANCE_EXIT as EXIT,
+  runEncryptInsuranceCommand,
+} from '../src/cli/encrypt-insurance.command';
+import { runReencryptCommand } from '../src/cli/reencrypt-envelopes.command';
+import { ConfigService, type Env } from '../src/config';
+import { InsuranceNumberRepository } from '../src/modules/patients/repositories/insurance-number.repository';
+import { InsuranceEncryptionService } from '../src/modules/patients/services/insurance-encryption.service';
+import { TransactionalAuditWriter } from '../src/shared/audit';
+import {
+  EnvelopeReencryptionService,
+  EnvelopeService,
+  openPolicyNumber,
+  policyNumberDigests,
+  ReencryptionLock,
+  sealPolicyNumber,
+} from '../src/shared/crypto';
+import { PrismaService, runAsSystem } from '../src/shared/database';
+import { installContextKey } from './support/context-key';
+import {
+  closeThenDrop,
+  createIsolatedDatabase,
+  type IsolatedDatabase,
+} from './support/isolated-database';
+import {
+  applyRoleStatement,
+  dropTestRole,
+  withRoleProvisioningLock,
+} from './support/role-provisioning-lock';
+
+/**
+ * #410 — the insurance number at rest: the migration and its rollback, the
+ * backfill (`npm run insurance:encrypt`), the unique rule and the rotation of
+ * the key.
+ *
+ * The commands run twice, as the owner and as the restricted runtime role:
+ * production refuses to start as the owner, so the second is what an operator
+ * has. A database of its own, because every run walks the whole table.
+ */
+const PRISMA = join(__dirname, '../prisma');
+const MIGRATION = '20261231090200_patient_insurance_number_encryption';
+const migrationSql = readFileSync(join(PRISMA, 'migrations', MIGRATION, 'migration.sql'), 'utf8');
+const rollbackSql = readFileSync(join(PRISMA, 'rollbacks', `${MIGRATION}.down.sql`), 'utf8');
+
+const SHARED_URL = process.env['DATABASE_URL'] ?? '';
+const ROLE = `medora_insurance_${randomUUID().slice(0, 8)}`;
+const PASSWORD = randomUUID();
+const K1 = Buffer.alloc(32, 0x31).toString('base64');
+const K2 = Buffer.alloc(32, 0x32).toString('base64');
+const WRONG = Buffer.alloc(32, 0x33).toString('base64');
+const LONG_AGO = '2025-01-01T00:00:00.000Z';
+
+type Connection = 'owner' | 'runtime';
+
+let isolated: IsolatedDatabase | undefined;
+let owner: Client;
+const clients = new Map<string, PrismaService>();
+let patients: string[] = [];
+let providerId = '';
+
+interface Setup {
+  readonly key?: string;
+  readonly previous?: readonly string[];
+  readonly tenantContext?: boolean;
+}
+
+function configOf(connection: Connection, { key = K1, previous = [], tenantContext = true }: Setup): ConfigService {
+  const url = new URL(isolated!.url);
+  if (connection === 'runtime') {
+    url.username = ROLE;
+    url.password = PASSWORD;
+  }
+  return new ConfigService({
+    DATABASE_URL: url.toString(),
+    DATABASE_TENANT_CONTEXT: tenantContext,
+    DATABASE_CONTEXT_KEY: process.env['DATABASE_CONTEXT_KEY'],
+    DATA_ENCRYPTION_KEY: key,
+    DATA_ENCRYPTION_KEY_PREVIOUS: [...previous],
+    DATA_ENCRYPTION_WRITE_FORMAT: 'keyed',
+  } as unknown as Env);
+}
+
+/** The services as the CLI's application context wires them. */
+function build(connection: Connection, setup: Setup = {}) {
+  const config = configOf(connection, setup);
+  const id = `${connection}:${String(setup.tenantContext ?? true)}`;
+  const prisma = clients.get(id) ?? new PrismaService(config);
+  clients.set(id, prisma);
+  const envelope = new EnvelopeService(config);
+  const lock = new ReencryptionLock(config);
+  const audit = new TransactionalAuditWriter();
+  const rotation = new EnvelopeReencryptionService(prisma, envelope, audit, lock);
+  const numbers = new InsuranceNumberRepository(prisma, envelope);
+  const encryption = new InsuranceEncryptionService(prisma, numbers, envelope, rotation, lock, audit);
+  return { prisma, envelope, lock, rotation, numbers, encryption };
+}
+type Built = ReturnType<typeof build>;
+
+const nothing = () => Promise.resolve();
+
+async function encryptCli(built: Built, ...args: string[]) {
+  const lines: string[] = [];
+  const write = (line: string) => void lines.push(line);
+  const code = await runEncryptInsuranceCommand(
+    args,
+    () => Promise.resolve({ service: built.encryption, close: nothing }),
+    { log: write, error: write },
+  );
+  return { code, output: lines.join('\n') };
+}
+
+async function rotateCli(built: Built, ...args: string[]) {
+  const lines: string[] = [];
+  const write = (line: string) => void lines.push(line);
+  const code = await runReencryptCommand(
+    args,
+    () => Promise.resolve({ service: built.rotation, close: nothing }),
+    { log: write, error: write },
+  );
+  return { code, output: lines.join('\n') };
+}
+
+interface Row {
+  id: string;
+  patient_id: string;
+  policy_number: string | null;
+  policy_number_enc: Buffer | null;
+  policy_number_hash: string | null;
+  updated_at: Date;
+}
+
+const table = async (): Promise<Row[]> =>
+  (await owner.query<Row>('SELECT * FROM patient_insurance ORDER BY id')).rows;
+const rowOf = async (id: string): Promise<Row> => (await table()).find((row) => row.id === id)!;
+
+interface NewRow {
+  readonly patient?: number;
+  readonly plain?: string | null;
+  /** Sealed with this envelope. */
+  readonly sealed?: readonly [EnvelopeService, string];
+  readonly deleted?: boolean;
+}
+
+async function insert({ patient = 0, plain = null, sealed, deleted = false }: NewRow): Promise<string> {
+  const id = randomUUID();
+  const patientId = patients[patient]!;
+  const values = sealed && sealPolicyNumber(sealed[0], { insuranceId: id, patientId }, sealed[1]);
+  await owner.query(
+    `INSERT INTO patient_insurance
+       (id, patient_id, provider_id, policy_number, policy_number_enc, policy_number_hash, updated_at, deleted_at, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false)`,
+    [
+      id,
+      patientId,
+      providerId,
+      plain,
+      values?.policyNumberEnc ?? null,
+      values?.policyNumberHash ?? null,
+      LONG_AGO,
+      deleted ? LONG_AGO : null,
+    ],
+  );
+  return id;
+}
+
+const numberIn = (envelope: EnvelopeService, row: Row): string =>
+  openPolicyNumber(envelope, {
+    id: row.id,
+    patientId: row.patient_id,
+    policyNumber: row.policy_number,
+    policyNumberEnc: row.policy_number_enc,
+  });
+
+async function sqlState(sql: string, values: unknown[] = []): Promise<string> {
+  try {
+    await owner.query(sql, values);
+    return 'ok';
+  } catch (error) {
+    await owner.query('ROLLBACK');
+    return (error as { code?: string }).code ?? String(error);
+  }
+}
+
+const auditTypes = async (): Promise<string[]> =>
+  (
+    await owner.query<{ event_type: string }>(
+      `SELECT event_type FROM audit_events WHERE event_type LIKE 'patient_insurance.encrypt%' ORDER BY occurred_at`,
+    )
+  ).rows.map((row) => row.event_type);
+
+beforeAll(async () => {
+  isolated = await createIsolatedDatabase(SHARED_URL, 'insurance');
+  owner = new Client({ connectionString: isolated.url });
+  await owner.connect();
+  await installContextKey(owner);
+  const ownerRole = (await owner.query<{ r: string }>('SELECT current_user AS r')).rows[0]!.r;
+  const template = readFileSync(join(PRISMA, 'roles/provision-runtime-role.sql'), 'utf8')
+    .replaceAll('__RUNTIME_ROLE__', ROLE)
+    .replaceAll('__OWNER_ROLE__', ownerRole);
+  await withRoleProvisioningLock(owner, async () => {
+    await applyRoleStatement(owner, template);
+    await owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`);
+  });
+  patients = (
+    await owner.query<{ id: string }>('SELECT id FROM patients ORDER BY public_id LIMIT 3')
+  ).rows.map((row) => row.id);
+  providerId = (
+    await owner.query<{ id: string }>(
+      `INSERT INTO insurance_providers (id, code, name, updated_at)
+       VALUES (gen_random_uuid(), 'e2e-encryption', 'E2E Insurance Encryption', now()) RETURNING id`,
+    )
+  ).rows[0]!.id;
+}, 300_000);
+
+afterAll(async () => {
+  for (const client of clients.values()) await client.$disconnect();
+  try {
+    await withRoleProvisioningLock(owner, () => dropTestRole(owner, ROLE));
+  } finally {
+    await closeThenDrop(owner, isolated);
+  }
+}, 60_000);
+
+beforeEach(async () => {
+  await owner.query('DELETE FROM patient_insurance');
+  await owner.query(`UPDATE user_credentials SET totp_secret_enc = NULL, recovery_codes_enc = NULL`);
+});
+
+describe('the migration', () => {
+  it('installs over existing rows without changing them, and rolls back while every number is plain', async () => {
+    const id = await insert({ plain: 'POL-1' });
+    const both = await insert({ patient: 1, plain: 'POL-2', sealed: [build('owner').envelope, 'POL-2'] });
+
+    await owner.query(rollbackSql);
+    const old = await table();
+    expect(old.map((row) => row.policy_number).sort()).toEqual(['POL-1', 'POL-2']);
+    expect(old[0]).not.toHaveProperty('policy_number_enc');
+    expect(await sqlState('UPDATE patient_insurance SET policy_number = NULL')).toBe('23502');
+
+    await owner.query(migrationSql);
+    for (const each of [id, both]) {
+      expect(await rowOf(each)).toMatchObject({ policy_number_enc: null, updated_at: new Date(LONG_AGO) });
+    }
+  });
+
+  it('refuses to roll back while a number exists only encrypted, a removed policy included', async () => {
+    await insert({ sealed: [build('owner').envelope, 'POL-1'], deleted: true });
+    expect(await sqlState(rollbackSql)).toBe('P0001');
+    expect((await table())[0]!.policy_number_enc).not.toBeNull();
+  });
+
+  it('refuses a row without a number, half sealed, or with a malformed digest', async () => {
+    const id = await insert({ plain: 'POL-1' });
+    const set = (assignment: string) => sqlState(`UPDATE patient_insurance SET ${assignment} WHERE id = $1`, [id]);
+    expect(await set('policy_number = NULL')).toBe('23514');
+    expect(await set(`policy_number_enc = '\\x00'`)).toBe('23514');
+    expect(await set(`policy_number_hash = repeat('a', 64)`)).toBe('23514');
+    expect(await set(`policy_number_enc = '\\x00', policy_number_hash = 'POL-1'`)).toBe('23514');
+    expect(await set(`policy_number_enc = '\\x00', policy_number_hash = repeat('a', 64)`)).toBe('ok');
+  });
+
+  it('moves updated_at for a real change only', async () => {
+    const id = await insert({ plain: 'POL-1' });
+    const changed = async (assignment: string) => {
+      await owner.query(`UPDATE patient_insurance SET ${assignment} WHERE id = $1`, [id]);
+      return (await rowOf(id)).updated_at.toISOString() !== LONG_AGO;
+    };
+    expect(await changed(`policy_number_enc = '\\x00', policy_number_hash = repeat('a', 64)`)).toBe(false);
+    expect(await changed('policy_number = NULL')).toBe(false);
+    expect(await changed(`plan = 'Gold'`)).toBe(true);
+  });
+});
+
+describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role', (connection) => {
+  it('connects as the role it names', async () => {
+    const [row] = await build(connection).prisma.$queryRaw<{ filtered: boolean }[]>`
+      SELECT row_security_active('public.patient_insurance') AS filtered`;
+    expect(row?.filtered).toBe(connection === 'runtime');
+  });
+
+  it('changes nothing in a dry run, which is the default', async () => {
+    const built = build(connection);
+    await insert({ plain: 'POL-1' });
+    await insert({ patient: 1, plain: 'POL-2', deleted: true });
+    const [before, audited] = [await table(), await auditTypes()];
+
+    const { code, output } = await encryptCli(built);
+    expect(code).toBe(EXIT.incomplete);
+    expect(output).toContain('2 to encrypt');
+    expect(output).toContain('2 row(s) without an encrypted number');
+    expect(await table()).toEqual(before);
+    expect(await auditTypes()).toEqual(audited);
+
+    // The clearing flag alone does nothing at all.
+    expect((await encryptCli(built, '--clear-plain')).code).toBe(EXIT.usage);
+    expect(await table()).toEqual(before);
+  });
+
+  it('encrypts every row and keeps the plain number, then clears it only when told', async () => {
+    const built = build(connection);
+    const numbers = ['POL-1', ' pol-1 ', 'رقم-٧٧', 'POL-1'];
+    const ids = [
+      await insert({ plain: numbers[0]! }),
+      await insert({ plain: numbers[1]! }),
+      await insert({ patient: 1, plain: numbers[2]!, deleted: true }),
+      await insert({ patient: 2, plain: numbers[3]! }),
+    ];
+    const audited = (await auditTypes()).length;
+
+    const first = await encryptCli(built, '--confirm', '--batch-size', '1');
+    expect(first.code, first.output).toBe(EXIT.done);
+    expect(first.output).toContain('4 encrypted');
+    for (const [index, id] of ids.entries()) {
+      const row = await rowOf(id);
+      expect(row.policy_number).toBe(numbers[index]);
+      expect(numberIn(built.envelope, { ...row, policy_number: null })).toBe(numbers[index]);
+      expect(row.updated_at.toISOString()).toBe(LONG_AGO);
+    }
+    // Two patients with one number cannot be matched by their digests.
+    expect((await rowOf(ids[0]!)).policy_number_hash).not.toBe((await rowOf(ids[3]!)).policy_number_hash);
+
+    // A rerun has nothing left to write.
+    const sealed = await table();
+    const again = await encryptCli(built, '--confirm');
+    expect(again.code).toBe(EXIT.done);
+    expect(again.output).toContain('0 encrypted · 4 already encrypted and verified');
+    expect(await table()).toEqual(sealed);
+
+    const cleared = await encryptCli(built, '--confirm', '--clear-plain');
+    expect(cleared.code, cleared.output).toBe(EXIT.done);
+    expect(cleared.output).toContain('4 plain number(s) removed');
+    const after = await table();
+    expect(after).toEqual(sealed.map((row) => ({ ...row, policy_number: null })));
+    for (const [index, id] of ids.entries()) {
+      expect(numberIn(built.envelope, await rowOf(id))).toBe(numbers[index]);
+    }
+    expect((await encryptCli(built, '--confirm', '--clear-plain')).code).toBe(EXIT.done);
+
+    // Counts and a run id: no number in the output, the ledger or the row.
+    const ledger = await owner.query<{ text: string }>(
+      `SELECT e::text AS text FROM audit_events e WHERE event_type LIKE 'patient_insurance.encrypt%'`,
+    );
+    expect((await auditTypes()).slice(audited)).toEqual(
+      Array.from({ length: 4 }, () => ['patient_insurance.encrypt_started', 'patient_insurance.encrypted']).flat(),
+    );
+    const rows = await owner.query<{ text: string }>('SELECT p::text AS text FROM patient_insurance p');
+    const everything = [
+      first.output,
+      again.output,
+      cleared.output,
+      ...ledger.rows.map((row) => row.text),
+      ...rows.rows.map((row) => row.text),
+    ].join('\n');
+    for (const number of numbers) {
+      expect(everything).not.toContain(number);
+      expect(everything).not.toContain(Buffer.from(number).toString('hex'));
+    }
+  });
+
+  it('writes nothing under a key that opens none of the stored values', async () => {
+    const right = build(connection);
+    await insert({ sealed: [right.envelope, 'POL-1'] });
+    await insert({ patient: 1, plain: 'POL-2' });
+    const before = await table();
+    for (const wrong of [
+      build(connection, { key: WRONG }),
+      // Mid-rotation: readable through the previous key, but nothing is under the new one yet.
+      build(connection, { key: K2, previous: [K1] }),
+    ]) {
+      const { code, output } = await encryptCli(wrong, '--confirm', '--clear-plain');
+      expect(code).toBe(EXIT.refused);
+      expect(output).toContain('DATA_ENCRYPTION_KEY opens none');
+      expect(await table()).toEqual(before);
+    }
+  });
+
+  it('leaves what needs a person alone, names the row and then clears nothing', async () => {
+    const built = build(connection);
+    const good = await insert({ plain: 'POL-1' });
+    const lost = await insert({
+      patient: 1,
+      plain: 'POL-2',
+      sealed: [build(connection, { key: WRONG }).envelope, 'POL-2'],
+    });
+    const different = await insert({ patient: 2, plain: 'POL-3', sealed: [built.envelope, 'POL-4'] });
+    // The patient has the number already, encrypted; the other row is still plain.
+    const holder = await insert({ patient: 2, sealed: [built.envelope, 'POL-5'] });
+    const duplicate = await insert({ patient: 2, plain: 'POL-5' });
+    const before = await table();
+
+    const { code, output } = await encryptCli(built, '--confirm', '--clear-plain');
+    expect(code).toBe(EXIT.incomplete);
+    expect(output).toContain('1 duplicate(s) · 1 mismatched · 1 unreadable');
+    expect(output).toContain('No plain number was removed');
+    for (const id of [lost, different, duplicate]) expect(output).toContain(id);
+    for (const id of [good, holder]) expect(output).not.toContain(id);
+    expect(output).not.toContain('POL-');
+    expect((await table()).filter((row) => row.id !== good)).toEqual(before.filter((row) => row.id !== good));
+    expect(await rowOf(good)).toMatchObject({ policy_number: 'POL-1' });
+    expect((await rowOf(good)).policy_number_enc).not.toBeNull();
+  });
+
+  it('does not run beside a key rotation or another run, and stops between rows when asked', async () => {
+    const built = build(connection);
+    await insert({ plain: 'POL-1' });
+    const before = await table();
+    const held = await built.lock.acquire();
+    try {
+      expect((await encryptCli(built, '--confirm')).code).toBe(EXIT.locked);
+    } finally {
+      await held?.release();
+    }
+    const code = await runEncryptInsuranceCommand(
+      ['--confirm'],
+      () => Promise.resolve({ service: built.encryption, close: nothing }),
+      { log: () => undefined, error: () => undefined },
+      AbortSignal.abort(),
+    );
+    expect(code).toBe(EXIT.interrupted);
+    expect((await auditTypes()).at(-1)).toBe('patient_insurance.encrypt_failed');
+    expect(await table()).toEqual(before);
+  });
+
+  it('waits for a writer of the same patient, then sees the number that writer stored', async () => {
+    const built = build(connection);
+    const id = await insert({ plain: 'POL-1' });
+    const other = randomUUID();
+    let run: ReturnType<typeof encryptCli> | undefined;
+    await runAsSystem(() =>
+      built.prisma.$transaction(
+        async (tx) => {
+          await built.numbers.lock(tx, patients[0]!);
+          run = encryptCli(built, '--confirm');
+          await expect
+            .poll(
+              async () =>
+                (
+                  await owner.query(
+                    `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+                  )
+                ).rowCount,
+              { timeout: 10_000 },
+            )
+            .toBe(1);
+          await tx.patientInsurance.create({
+            data: {
+              id: other,
+              patientId: patients[0]!,
+              providerId,
+              isActive: false,
+              ...sealPolicyNumber(built.envelope, { insuranceId: other, patientId: patients[0]! }, 'POL-1'),
+            },
+          });
+        },
+        { timeout: 20_000 },
+      ),
+    );
+    const result = await run!;
+    expect(result.output).toContain('1 duplicate(s)');
+    expect((await rowOf(id)).policy_number_enc).toBeNull();
+  });
+
+  it('counts a duplicate that only the unique index saw', async () => {
+    const built = build(connection);
+    const id = await insert({ plain: 'POL-1' });
+    // A writer that takes no lock and commits while the run is writing.
+    await owner.query('BEGIN');
+    await insert({ sealed: [built.envelope, 'POL-1'] });
+    const run = encryptCli(built, '--confirm');
+    const watcher = new Client({ connectionString: isolated!.url });
+    await watcher.connect();
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await watcher.query(
+                `SELECT 1 FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted
+                    AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`,
+              )
+            ).rowCount,
+          { timeout: 10_000 },
+        )
+        .toBe(1);
+    } finally {
+      await watcher.end();
+      await owner.query('COMMIT');
+    }
+    const result = await run;
+    expect(result.code).toBe(EXIT.incomplete);
+    expect(result.output).toContain('1 duplicate(s)');
+    expect(result.output).toContain(id);
+    expect((await rowOf(id)).policy_number_enc).toBeNull();
+  });
+});
+
+describe('the unique rule', () => {
+  it('refuses the same number twice for one patient, encrypted twice', async () => {
+    const { envelope } = build('owner');
+    await insert({ sealed: [envelope, 'POL-1'] });
+    await expect(insert({ sealed: [envelope, 'POL-1'] })).rejects.toMatchObject({ code: '23505' });
+    // Another patient, another number, and a removed policy are no duplicates.
+    await insert({ patient: 1, sealed: [envelope, 'POL-1'] });
+    await insert({ sealed: [envelope, 'POL-2'] });
+    await insert({ sealed: [envelope, 'POL-1'], deleted: true });
+  });
+
+  it('finds a number held in plain text, or under the previous key', async () => {
+    const built = build('runtime', { key: K2, previous: [K1] });
+    const holds = (patient: number, number: string) =>
+      runAsSystem(() =>
+        built.prisma.$transaction((tx) => built.numbers.rowHolding(tx, patients[patient]!, number)),
+      );
+    const plain = await insert({ plain: 'POL-1' });
+    const underOld = await insert({ sealed: [build('owner').envelope, 'POL-2'] });
+    await insert({ sealed: [built.envelope, 'POL-3'], deleted: true });
+    expect(await holds(0, 'POL-1')).toBe(plain);
+    expect(await holds(0, 'POL-2')).toBe(underOld);
+    expect(await holds(0, 'POL-3')).toBeNull();
+    expect(await holds(1, 'POL-1')).toBeNull();
+  });
+});
+
+describe.each(['owner', 'runtime'] as const)('rotating the key as the %s role', (connection) => {
+  it('moves the number and its digest together, so the unique rule outlives the old key', async () => {
+    const old = build(connection);
+    const id = await insert({ sealed: [old.envelope, 'POL-1'] });
+    const removed = await insert({ sealed: [old.envelope, 'POL-1'], deleted: true });
+
+    const rotating = build(connection, { key: K2, previous: [K1] });
+    const dry = await rotateCli(rotating, '--dry-run');
+    expect(dry.output).toContain('patient_insurance.policy_number_enc: 2 scanned · 0 already current · 2 to re-seal');
+    const result = await rotateCli(rotating, '--confirm');
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain('patient_insurance.policy_number_enc: 2 scanned · 0 already current · 2 re-sealed');
+
+    const { envelope } = build(connection, { key: K2 });
+    for (const each of [id, removed]) {
+      const row = await rowOf(each);
+      expect(numberIn(envelope, row)).toBe('POL-1');
+      expect(row.policy_number_hash).toBe(policyNumberDigests(envelope, row.patient_id, 'POL-1')[0]);
+      expect(row.updated_at.toISOString()).toBe(LONG_AGO);
+    }
+    await expect(insert({ sealed: [envelope, 'POL-1'] })).rejects.toMatchObject({ code: '23505' });
+  });
+
+  it('a row copied to another patient or another row does not open', async () => {
+    const { envelope } = build(connection);
+    const row = await rowOf(await insert({ sealed: [envelope, 'POL-1'] }));
+    expect(numberIn(envelope, row)).toBe('POL-1');
+    expect(() => numberIn(envelope, { ...row, patient_id: patients[1]! })).toThrow('cannot be opened');
+    expect(() => numberIn(envelope, { ...row, id: randomUUID() })).toThrow('cannot be opened');
+    // And the plain column next to it is not a way around that.
+    expect(() => numberIn(envelope, { ...row, id: randomUUID(), policy_number: 'POL-1' })).toThrow('cannot be opened');
+  });
+});
+
+describe('a connection that Row-Level Security filters', () => {
+  it('is refused by both commands instead of reporting an empty, clean table', async () => {
+    const blind = build('runtime', { tenantContext: false });
+    await insert({ plain: 'POL-1' });
+    const before = await table();
+    const encrypt = await encryptCli(blind, '--confirm', '--clear-plain');
+    expect(encrypt.code).toBe(EXIT.refused);
+    expect(encrypt.output).toContain('Row-Level Security');
+    for (const mode of ['--dry-run', '--confirm']) {
+      const rotate = await rotateCli(blind, mode).then(
+        ({ code, output }) => ({ code, output }),
+        (error: unknown) => ({ code: 1, output: String(error) }),
+      );
+      expect(rotate.code).not.toBe(0);
+      expect(rotate.output).toContain('Row-Level Security');
+    }
+    expect(await table()).toEqual(before);
+  });
+});

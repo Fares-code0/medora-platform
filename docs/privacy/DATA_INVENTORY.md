@@ -718,8 +718,14 @@ differ, this table is right.
 | Tables with RLS on | 118 | 134 |
 | Tables without RLS | 21 | 5: `_conventions_reference`, `_prisma_migrations`, `departments`, `document_templates`, `insurance_providers`. None is about a person |
 | Tables with a direct `hospital_id` | 44 | 48 |
-| Columns encrypted by the application | 5 | 5, the same columns |
+| Columns encrypted by the application | 5 | 5, the same columns. A sixth since #410, see below |
 | `retention_policies` with an action or a period | 0 of 21 | 0 of 21 |
+
+**`patient_insurance.policy_number` (#410).** Migration `20261231090200` adds `policy_number_enc` (AES-256-GCM envelope, bound
+to the row and the patient) and `policy_number_hash` (keyed digest, for the duplicate check). This is the sixth column of G-08
+and of section 1. **Rows that existed before stay in plain text until an operator has run `npm run insurance:encrypt`**
+(`backend/docs/PRODUCTION_SETUP.md` §2.2); no environment is recorded as done. Backups made before that keep the plain number.
+The provider, the plan and the validity date stay plain.
 
 So **G-11 no longer applies**: `doctor_specialties` has RLS now. The other gaps were not reviewed again here. The draft requirements
 matrix is [REQUIREMENTS_MATRIX.md](REQUIREMENTS_MATRIX.md).

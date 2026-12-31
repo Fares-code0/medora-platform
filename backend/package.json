@@ -41,6 +41,7 @@
     "openapi:responses": "tsx tools/openapi-responses.ts",
     "ai:evaluate": "tsx test/support/run-ai-evaluation.ts",
     "crypto:reencrypt": "node dist/cli/reencrypt-envelopes.js",
+    "insurance:encrypt": "node dist/cli/encrypt-insurance.js",
     "audit:retention": "node dist/cli/audit-retention.js",
     "retention:dry-run": "node dist/cli/retention-dry-run.js",
     "db:reset": "prisma migrate reset --force",

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Logger as NestPinoLogger, PinoLogger } from 'nestjs-pino';
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
@@ -5,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import type { Prisma } from '../src/generated/prisma/client';
 import { type AuditEvent, TransactionalAuditWriter } from '../src/shared/audit';
+import { EnvelopeService, sealPolicyNumber } from '../src/shared/crypto';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -28,7 +31,8 @@ import { nextCode } from './support/totp';
  * only: a permitted doctor's reveal and the patient's own, after a password.
  * A doctor reaches the patient by the chart rule (DR-05: in standing at the
  * patient's hospital), which is why one holder below has no assignment.
- * Every other surface, log line and error is searched for it here.
+ * Every other surface, log line and error is searched for it here. The number
+ * on file is encrypted; a row the backfill has not reached is at the end.
  */
 const API = '/api/v1';
 const PASSWORD = 'Medora123!';
@@ -70,6 +74,8 @@ function rememberLogDestination(): void {
 let harness: AuthHarness;
 let failing: AuthHarness;
 let records: PatientRecord[] = [];
+let insuranceId = '';
+let sealed: ReturnType<typeof sealPolicyNumber>;
 let admin: Session;
 let holder: Session; // doctor at A, granted
 let plain: Session; // doctor at A, not granted
@@ -176,8 +182,11 @@ beforeAll(async () => {
     update: {},
     select: { id: true },
   });
+  insuranceId = randomUUID();
+  const owner = { insuranceId, patientId: records[0]!.id };
+  sealed = sealPolicyNumber(harness.app.get(EnvelopeService), owner, NUMBER);
   await harness.prisma.patientInsurance.create({
-    data: { patientId: records[0]!.id, providerId: provider.id, policyNumber: NUMBER, plan: 'Gold' },
+    data: { id: insuranceId, patientId: owner.patientId, providerId: provider.id, ...sealed, plan: 'Gold' },
   });
 
   admin = await platformAdmin();
@@ -314,19 +323,19 @@ describe('when the reveal cannot be recorded', () => {
   });
 });
 
-describe('the number appears nowhere else', () => {
-  function captureLogs(): string[] {
-    const lines: string[] = [];
-    for (const target of [...logDestinations, process.stdout, process.stderr] as Destination[]) {
-      const write = target.write.bind(target);
-      vi.spyOn(target, 'write').mockImplementation((chunk: unknown, ...rest: unknown[]) => {
-        lines.push(chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : String(chunk));
-        return write(chunk, ...rest);
-      });
-    }
-    return lines;
+function captureLogs(): string[] {
+  const lines: string[] = [];
+  for (const target of [...logDestinations, process.stdout, process.stderr] as Destination[]) {
+    const write = target.write.bind(target);
+    vi.spyOn(target, 'write').mockImplementation((chunk: unknown, ...rest: unknown[]) => {
+      lines.push(chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : String(chunk));
+      return write(chunk, ...rest);
+    });
   }
+  return lines;
+}
 
+describe('the number appears nowhere else', () => {
   it('not in a list, a detail, an export, a search, a notification or an error', async () => {
     const id = records[0]!.publicId;
     const paths: readonly [Session, string, number][] = [
@@ -379,21 +388,75 @@ describe('the number appears nowhere else', () => {
     expect(log).not.toContain(JUSTIFIED.reason);
   });
 
-  it('not in a stored notification, audit row or idempotency record', async () => {
+  it('not in the insurance row, a stored notification, audit row or idempotency record', async () => {
     // A key on the request is not honoured: a stored replay would keep the number.
     await reveal(holder, records[0]!.publicId).set('Idempotency-Key', 'insurance-reveal-1');
     const tables = await harness.prisma.$queryRaw<{ table_name: string }[]>`
       SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
          AND (table_name LIKE 'notification%' OR table_name LIKE 'idempotency%' OR table_name LIKE 'outbox%'
-              OR table_name = 'audit_events')`;
-    expect(tables.length).toBeGreaterThanOrEqual(3);
+              OR table_name IN ('audit_events', 'patient_insurance'))`;
+    expect(tables.length).toBeGreaterThanOrEqual(4);
+    expect(tables.map((each) => each.table_name)).toContain('patient_insurance');
     for (const { table_name: table } of tables) {
       const [row] = await harness.prisma.$queryRawUnsafe<{ n: bigint }[]>(
         `SELECT count(*) AS n FROM "${table}" t WHERE t::text LIKE $1`,
         `%${NUMBER}%`,
       );
       expect(Number(row?.n), table).toBe(0);
+    }
+  });
+});
+
+describe('a number that cannot be opened', () => {
+  it('is an error that names no number, records no reveal, and is not replaced by the plain column', async () => {
+    const PLAIN = 'PLN-5550-1212-8844';
+    const elsewhere = { insuranceId: randomUUID(), patientId: records[1]!.id };
+    const copied = sealPolicyNumber(harness.app.get(EnvelopeService), elsewhere, NUMBER);
+    const store = (data: Prisma.PatientInsuranceUpdateInput) =>
+      harness.prisma.patientInsurance.update({ where: { id: insuranceId }, data });
+    const [byStaff, byPatient] = [await revealsBy(holder.userId), await revealsBy(patient.userId)];
+    try {
+      // Another row's ciphertext, next to a plain number that differs.
+      await store({ ...copied, policyNumber: PLAIN });
+      const lines = captureLogs();
+      for (const response of [
+        await reveal(holder, records[0]!.publicId),
+        await revealOwn(patient),
+        await call(harness, 'get', '/me/insurance', patient),
+      ]) {
+        expect(response.status, JSON.stringify(response.body)).toBe(500);
+        expect(errorBody(response).message).toBe('The insurance number on file cannot be read');
+        for (const number of [NUMBER, PLAIN]) {
+          expect(response.text).not.toContain(number);
+          expect(response.text).not.toContain(number.slice(-4));
+        }
+      }
+      const log = lines.join('\n');
+      expect(log).toContain(insuranceId);
+      expect(log).not.toContain(NUMBER);
+      expect(log).not.toContain(PLAIN);
+      expect(await revealsBy(holder.userId)).toHaveLength(byStaff.length);
+      expect(await revealsBy(patient.userId)).toHaveLength(byPatient.length);
+    } finally {
+      await store({ ...sealed, policyNumber: null });
+    }
+  });
+});
+
+describe('a row that is not encrypted yet', () => {
+  it('answers exactly as an encrypted one', async () => {
+    const encrypted = await call(harness, 'get', '/me/insurance', patient);
+    await harness.prisma.patientInsurance.update({
+      where: { id: insuranceId },
+      data: { policyNumber: NUMBER, policyNumberEnc: null, policyNumberHash: null },
+    });
+    const masked = await call(harness, 'get', '/me/insurance', patient);
+    expect(dataOf(masked)).toEqual(dataOf(encrypted));
+    expect(masked.text).not.toContain(NUMBER);
+    for (const response of [await reveal(holder, records[0]!.publicId), await revealOwn(patient)]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      expect(dataOf<{ policyNumber: string }>(response).policyNumber).toBe(NUMBER);
     }
   });
 });

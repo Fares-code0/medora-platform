@@ -60,6 +60,12 @@ const IDENTIFIER_PATHS = [
   'name',
   'photoUrl',
   'policyNumber',
+  'policy_number',
+  // The insurance number at rest: ciphertext and lookup digest (#410).
+  'policyNumberEnc',
+  'policy_number_enc',
+  'policyNumberHash',
+  'policy_number_hash',
   // #55: patient-identifying DTO fields that had no entry. Bodies are never
   // serialised (layer 1 above); these cover an object that strays in anyway.
   'patientName',

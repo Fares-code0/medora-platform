@@ -16,6 +16,7 @@ export {
   isLockNotGranted,
   isDatabaseBusy,
   isPoolExhausted,
+  isRawUniqueViolation,
   isUniqueViolation,
   isCheckViolation,
   isUnknownTimezoneRefusal,
@@ -56,6 +57,9 @@ export {
   runInTenantScope,
   runWithTenantContext,
   setTenantContext,
+  SYSTEM_SESSION_RENEW_MS,
+  type SystemSessionStatements,
+  systemSessionStatements,
   type TenantContext,
   type TenantScope,
 } from './tenant-context';

@@ -51,6 +51,16 @@ export function isUniqueViolation(error: unknown, field?: string): boolean {
   return columns !== undefined && columnsInclude(columns, field);
 }
 
+/**
+ * `isUniqueViolation` for a raw statement: Prisma reports it as `P2010`, with
+ * SQLSTATE `23505` in `meta`, and not as `P2002`.
+ */
+export function isRawUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const meta = error.meta as { driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
+  return error.code === 'P2010' && meta?.driverAdapterError?.cause?.originalCode === '23505';
+}
+
 /** The columns the violated index covers, in whichever shape is present. */
 export function conflictingFields(error: Prisma.PrismaClientKnownRequestError): readonly string[] {
   const meta: unknown = error.meta;

@@ -44,6 +44,12 @@ const REVIEWED: Readonly<Record<string, string>> = {
     'audit row at start-up naming the configured start date; no request and no PHI (#404)',
   'modules/auth/services/step-up.service.ts': 'pre-authentication: second factor',
   'shared/jobs/job-runner.service.ts': 'platform maintenance jobs (no request, no caller input)',
+  'shared/crypto/envelope-reencryption.service.ts':
+    'key rotation, operator command only (`npm run crypto:reencrypt`; no route, no caller input beyond a mode and a page size): it must read every envelope of every hospital and account, or it would report a rotation finished that is not; it writes back the same values under another key',
+  'shared/crypto/reencryption.lock.ts':
+    'the write connection of that command, one dedicated session outside the Prisma pool: takes the same signed `system` context, renews it and clears it before it closes',
+  'modules/patients/services/insurance-encryption.service.ts':
+    '#410, operator command only (`npm run insurance:encrypt`; no route, no caller input beyond two flags and a page size): encrypts the insurance number of every row; returns counts and row ids, never a number',
   'cli/retention-dry-run.command.ts':
     "D-07 / ADR-058 retention DRY RUN, CLI only (`npm run retention:dry-run`; no HTTP route, no request, no caller input beyond a category name and run key): runs the SECURITY DEFINER `retention_dry_run` / `retention_dry_run_rows` under an explicit signed system scope so every hospital is counted. It reads only counts, timestamps and policy state (never a row's content), modifies no source or business row, has no execute mode (`retention_evaluations.mode` CHECK = 'dry_run'), and its only write is one append-only evaluation record; `--preview` writes nothing at all",
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
@@ -126,7 +132,7 @@ const DEFINITIONS = new Set([
  * the call syntax `runAsSystem(`.
  */
 const SCOPE_CHOOSERS =
-  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement)\b/;
+  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemSessionStatements)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -159,6 +165,7 @@ describe('RLS scope selection (F-15, F-12)', () => {
       'runWithTenantContext(ctx, work)',
       'setTenantContext(ctx)',
       'withSystemScopeStatement(tx, () => x)',
+      'systemSessionStatements(env)',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",

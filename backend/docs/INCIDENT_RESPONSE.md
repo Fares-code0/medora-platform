@@ -83,8 +83,8 @@ new key (`PRODUCTION_SETUP.md` §2). Both steps are needed, in this order:
 
 ### 3.3 `DATA_ENCRYPTION_KEY` leaked
 
-The key encrypts TOTP secrets, recovery codes and integration credentials (AES-256-GCM,
-`shared/crypto/envelope.service.ts`). **Containment is a key rotation**
+The key encrypts TOTP secrets, recovery codes, integration credentials and the insurance numbers
+that `PRODUCTION_SETUP.md` §2.2 has encrypted (AES-256-GCM, `shared/crypto/envelope.service.ts`). **Containment is a key rotation**
 (`PRODUCTION_SETUP.md` §2.1). Pre-stage the new key as `DATA_ENCRYPTION_KEY_PREVIOUS`, swap
 it into `DATA_ENCRYPTION_KEY` with the leaked one as previous, then run
 `npm run crypto:reencrypt -- --confirm` until it exits 0. Exit 0 needs a clean verification
@@ -96,7 +96,8 @@ rolling change in which every instance can read every other instance's writes, s
 is locked out.
 
 That contains a leak of **the key alone**. The key and a copy of the database together expose
-every second factor in plaintext, and re-sealing them under a new key does not undo that.
+every second factor and every insurance number in plaintext, and re-sealing them under a new key
+does not undo that.
 Treat the combination as SEV-1. Rotate the key, then have every two-factor account
 re-enrol and receive new recovery codes. No bulk route exists for that (§7). Escalate to the
 owner.
@@ -110,6 +111,7 @@ What an attacker holds, by column:
 | Passwords | Argon2id hashes | Offline guessing only. Force a reset of every account (no bulk route exists; §7) |
 | Refresh tokens, invitation and reset tokens | SHA-256 of a random value | Not usable from the hash. Revoke sessions anyway (§3.2 step 1) |
 | TOTP secrets, recovery codes | AES-256-GCM under `DATA_ENCRYPTION_KEY` | Safe only while the key is not also exposed (§3.3) |
+| Insurance numbers | AES-256-GCM under `DATA_ENCRYPTION_KEY`, but **plain text** in every row and every older dump that `insurance:encrypt -- --confirm --clear-plain` has not reached (`PRODUCTION_SETUP.md` §2.2) | Encrypted: as the row above. Plain (`policy_number IS NOT NULL`): **disclosed** |
 | Patient records, messages, audit ledger | Plaintext columns | **Disclosed.** SEV-1; notify the owner now |
 
 ### 3.5 An attack on sign-in (credential stuffing, OTP cycling, registration spam)

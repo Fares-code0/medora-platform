@@ -249,6 +249,37 @@ export const TENANT_SETTINGS_SQL =
   "set_config('app.user_id', $3, true), set_config('app.patient_id', $4, true), " +
   "set_config('app.registering_patient', $5, true), set_config('app.ctx_sig', $6, true)";
 
+/** `TENANT_SETTINGS_SQL` for a session rather than one transaction. */
+const SESSION_SETTINGS_SQL = TENANT_SETTINGS_SQL.replaceAll(', true)', ', false)');
+/** Renewed well inside `CONTEXT_SIGNATURE_TTL_SECONDS`. */
+export const SYSTEM_SESSION_RENEW_MS = 60_000;
+
+export interface SystemSessionStatements {
+  /** Puts the session under a freshly signed `system` context. */
+  set(): { readonly text: string; readonly values: string[] };
+  /** Clears it, before the connection is given back. */
+  readonly clear: { readonly text: string; readonly values: string[] };
+}
+
+/**
+ * The `system` context for one dedicated connection outside the Prisma pool,
+ * for a maintenance command whose writes must stay on that connection
+ * (`ReencryptionLock`). Never for a pooled connection: the settings outlive
+ * the statement. `undefined` when the application sets no tenant context.
+ */
+export function systemSessionStatements(env: {
+  readonly DATABASE_TENANT_CONTEXT?: boolean | undefined;
+  readonly DATABASE_CONTEXT_KEY?: string | undefined;
+}): SystemSessionStatements | undefined {
+  if (env.DATABASE_TENANT_CONTEXT !== true) return undefined;
+  const key = env.DATABASE_CONTEXT_KEY;
+  const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
+  return {
+    set: () => ({ text: SESSION_SETTINGS_SQL, values: tenantSettings({ scope: 'system' }, signer) }),
+    clear: { text: SESSION_SETTINGS_SQL, values: ['', '', '', '', '', ''] },
+  };
+}
+
 /**
  * The registration marker (migration 20261124141000) as the patient
  * repository issues it. The adapter recognises exactly this statement and

@@ -60,7 +60,8 @@ The primary ownership paths are:
   `20261212110000_queue_ticket_per_hospital_day`): `UNIQUE (hospital_id, ticket, service_day) WHERE deleted_at IS NULL
   AND hospital_id IS NOT NULL`, where `service_day` is set by trigger from `hospitals.timezone`. Legacy rows with no
   hospital keep the old global UTC-day rule under `queue_entries_ticket_per_day_legacy` (no hospital is inferred).
-- `PatientInsurance` remains the patient's actual policy. `HospitalInsuranceCoverage` is separate
+- `PatientInsurance` remains the patient's actual policy. Its number belongs in `policy_number_enc`; the plain
+  `policy_number` holds what `insurance:encrypt` has not cleared yet (#410). `HospitalInsuranceCoverage` is separate
   metadata describing a provider and plan accepted by a hospital.
 - `PatientEmergencyContact` and legacy `PatientChronicCondition` remain unchanged.
   `HospitalMedicalRecordCondition` is the new hospital-record-owned association.

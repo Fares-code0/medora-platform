@@ -94,6 +94,10 @@ restores the previous function text exactly and can run while the application is
 slower again. To see which text a database has, use the query in
 [`DATABASE_INCIDENTS.md`](../../docs/runbooks/DATABASE_INCIDENTS.md) that lists its three length rules.
 
+One **command** does the same, without a migration: after `npm run insurance:encrypt -- --confirm --clear-plain` (#410) no
+earlier build can read an insurance number, and the rollback file of `20261231090200_patient_insurance_number_encryption`
+refuses to run. Before that command both work. See `PRODUCTION_SETUP.md` §2.2.
+
 Rolling back the application does **not** undo applied migrations. That is intended: the expand phase
 was written so the old code runs against the new schema.
 
@@ -216,6 +220,7 @@ The rotation and its rollback are not rehearsed on staging either.
 - [ ] The reason and the decision (roll back vs roll forward, §1) are recorded.
 - [ ] Every migration since the target image is expand-phase (`db:status` lists them; read their SQL).
 - [ ] Envelope write format is legacy, or no earlier build is needed (§6).
+- [ ] `insurance:encrypt` has not cleared the plain numbers, or the target build can read the encrypted ones (§3).
 - [ ] Secrets and `DATABASE_URL` are unchanged.
 - [ ] The previous image starts and `GET /api/v1/ready` returns 200.
 - [ ] `db:deploy` is **not** run for the rollback.

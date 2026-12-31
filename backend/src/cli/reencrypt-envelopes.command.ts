@@ -2,6 +2,7 @@ import {
   type EnvelopeReencryptionService,
   type PartialCounts,
   ReencryptionAuditUnavailableError,
+  ReencryptionBlindError,
   ReencryptionFailedError,
   ReencryptionLockedError,
   ReencryptionLockLostError,
@@ -33,7 +34,8 @@ import { parseReencryptArgs, REENCRYPT_USAGE } from './reencrypt-envelopes.args'
  * - **5** stopped by SIGTERM / SIGINT (R5); the outcome is recorded when
  *   the ledger allowed it.
  * - **6** the connection is pooled in a way a session lock cannot survive
- *   (R3); nothing was done.
+ *   (R3), or Row-Level Security would hide rows from it (#410); nothing was
+ *   done.
  *
  * `--status`: 1 while some run started, recorded no outcome, and no complete
  * run has followed it; 0 otherwise.
@@ -103,7 +105,8 @@ export async function runReencryptCommand(
   } catch (error) {
     if (
       error instanceof ReencryptionLockedError ||
-      error instanceof ReencryptionPoolerDetectedError
+      error instanceof ReencryptionPoolerDetectedError ||
+      error instanceof ReencryptionBlindError
     ) {
       out.error(error.message);
       return error instanceof ReencryptionLockedError ? EXIT.locked : EXIT.pooled;

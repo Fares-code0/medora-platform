@@ -246,12 +246,22 @@ model PatientInsurance {
   patientId  String @map("patient_id") @db.Uuid
   providerId String @map("provider_id") @db.Uuid
 
-  /// PII (DB §10). Unique per patient so the same policy cannot be
-  /// recorded twice and then expire on only one of the rows.
-  policyNumber String    @map("policy_number") @db.VarChar(60)
-  plan         String?   @db.VarChar(80)
-  validUntil   DateTime? @map("valid_until") @db.Date
-  isActive     Boolean   @default(true) @map("is_active")
+  /// PII (DB §10), in plain text: the old column, being replaced by
+  /// `policy_number_enc`. NULL once the row is encrypted and cleared. The
+  /// application writes nothing here; `npm run insurance:encrypt` empties it.
+  policyNumber     String?   @map("policy_number") @db.VarChar(60)
+  /// The insurance number, envelope-encrypted and bound to this row and its
+  /// patient (`shared/crypto/insurance-policy-number.ts`). Read before
+  /// `policy_number`. A row has at least one of the two
+  /// (`patient_insurance_policy_number_present`).
+  policyNumberEnc  Bytes?    @map("policy_number_enc")
+  /// Keyed digest of patient and number, set together with `policy_number_enc`.
+  /// Unique per patient so the same policy cannot be recorded twice and then
+  /// expire on only one of the rows.
+  policyNumberHash String?   @map("policy_number_hash") @db.VarChar(64)
+  plan             String?   @db.VarChar(80)
+  validUntil       DateTime? @map("valid_until") @db.Date
+  isActive         Boolean   @default(true) @map("is_active")
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -266,6 +276,8 @@ model PatientInsurance {
   /// findUnique/upsert key: findUnique can return a soft-deleted row and a native
   /// upsert fails (42P10). Use findFirst with deletedAt: null.
   @@unique([patientId, policyNumber], where: raw("deleted_at IS NULL"), map: "patient_insurance_patient_id_policy_number_key")
+  /// The same rule for the encrypted number, with the same caution.
+  @@unique([patientId, policyNumberHash], where: raw("deleted_at IS NULL"), map: "patient_insurance_patient_id_policy_number_hash_key")
   @@index([providerId])
   @@index([deletedAt])
   @@unique([patientId], where: raw("is_active AND deleted_at IS NULL"), map: "patient_insurance_one_active")

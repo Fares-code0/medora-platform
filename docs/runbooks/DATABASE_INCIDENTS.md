@@ -77,7 +77,7 @@ SELECT (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backe
 ```
 
 Who holds the connections (the API labels its sessions `medora-api`, overridable by `DATABASE_APPLICATION_NAME`; the CLIs
-`medora-audit-retention`, `medora-bootstrap-admin`, `medora-reencrypt`; seeds `medora-seed`; backfill `medora-backfill`):
+`medora-audit-retention`, `medora-bootstrap-admin`, `medora-reencrypt`, `medora-encrypt-insurance`; seeds `medora-seed`; backfill `medora-backfill`):
 
 ```sql
 SELECT application_name, usename, state, count(*) AS sessions,
@@ -268,7 +268,7 @@ SELECT l.pid, a.application_name, a.usename, l.granted, now() - a.backend_start 
 Identify the blocker before touching it:
 - `application_name` = `medora-api`: an application request or in-process job. Find the request in the log (`req.id`).
 - `medora-audit-retention`: the audit partition job; it takes brief DDL locks (runbook 7).
-- `medora-reencrypt` / `medora-reencrypt-lock...`: the re-encryption CLI. Its lock session is a **session advisory lock** by
+- `medora-reencrypt` / `medora-reencrypt-lock...`: the re-encryption CLI (`medora-encrypt-insurance` takes the same lock). Its lock session is a **session advisory lock** by
   design. Do not kill it without the CLI's owner.
 - Prisma Migrate or `psql` as the owner role, or the session holding the advisory lock above: a **migration**. Read step 4
   below and runbook 4. **Do not cancel or terminate it mid-DDL on your own.**

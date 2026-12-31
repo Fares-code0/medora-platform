@@ -148,6 +148,10 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'communication_access.revoke': 'warning',
   'patient_identity.reveal': 'warning',
   'patient_insurance.reveal': 'warning',
+  // Rewriting every stored insurance number, and removing the plain ones.
+  'patient_insurance.encrypt_started': 'warning',
+  'patient_insurance.encrypted': 'warning',
+  'patient_insurance.encrypt_failed': 'warning',
   'patient_scope.denied': 'warning',
   'roles.user_overrides': 'warning',
   'roles.create': 'warning',

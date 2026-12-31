@@ -4,10 +4,11 @@ import { Injectable } from '@nestjs/common';
 
 import { IntegrationId } from '../../generated/prisma/enums';
 import { type AuditEvent, TransactionalAuditWriter } from '../audit';
-import { PrismaService } from '../database';
+import { PrismaService, runAsSystem } from '../database';
 
-import { sessionRefreshSuccessorAad } from './envelope-context';
+import { insurancePolicyNumberAad, sessionRefreshSuccessorAad } from './envelope-context';
 import { EnvelopeService, type EnvelopeFormat } from './envelope.service';
+import { policyNumberDigests } from './insurance-policy-number';
 import {
   type HeldLock,
   type LockHolder,
@@ -76,6 +77,13 @@ import {
  * - **Interruptible** (R5): `options.signal` (the CLI wires SIGTERM and
  *   SIGINT to it) stops the run between rows, and the run then records
  *   `reencrypt_failed` with status `interrupted` and its partial counts.
+ *
+ * ## Every row, or no run (#410)
+ *
+ * The tables have Row-Level Security. A connection it filters would read no
+ * envelope and report a clean run. So a run works under the signed `system`
+ * context, which is what production needs (it refuses to start as the owner),
+ * and stops with `ReencryptionBlindError` if the connection is filtered anyway.
  *
  * ## Audit evidence (finding F5)
  *
@@ -219,6 +227,16 @@ export class ReencryptionFailedError extends Error {
     );
     this.name = 'ReencryptionFailedError';
     this.interrupted = interrupted;
+  }
+}
+
+/** Row-Level Security would hide rows from this connection, so nothing was read or written. */
+export class ReencryptionBlindError extends Error {
+  constructor() {
+    super(
+      'Row-Level Security hides encrypted rows from this database connection, so nothing was done. Run the command with the API\'s own environment (DATABASE_TENANT_CONTEXT=true and its DATABASE_CONTEXT_KEY).',
+    );
+    this.name = 'ReencryptionBlindError';
   }
 }
 
@@ -391,7 +409,11 @@ export class EnvelopeReencryptionService {
    * `ReencryptionAuditUnavailableError` if a real run cannot record its
    * start, and `ReencryptionFailedError` if a run stops part-way.
    */
-  async run(options: ReencryptionOptions): Promise<ReencryptionReport> {
+  run(options: ReencryptionOptions): Promise<ReencryptionReport> {
+    return runAsSystem(() => this.runAlone(options));
+  }
+
+  private async runAlone(options: ReencryptionOptions): Promise<ReencryptionReport> {
     // The id exists before the lock does, and the lock session carries it
     // from the moment it holds the lock (S4).
     const runId = randomUUID();
@@ -402,10 +424,45 @@ export class EnvelopeReencryptionService {
     if (held === null) throw new ReencryptionLockedError();
 
     try {
+      await this.assertSeesEveryRow();
       return await this.runLocked(options, held, runId);
     } finally {
       await held.release();
     }
+  }
+
+  /** Throws unless every envelope table is readable whole on the Prisma pool's connections. */
+  async assertSeesEveryRow(): Promise<void> {
+    const tables = [...new Set(this.columns.map((column) => `public.${column.table}`))];
+    const [row] = await this.prisma.$transaction((tx) =>
+      tx.$queryRaw<{ sees: boolean }[]>`
+        SELECT NOT bool_or(row_security_active(t::regclass))
+               OR (app_rls.scope() IS NOT DISTINCT FROM 'system' AND app_rls.context_ok()) AS sees
+          FROM unnest(${tables}::text[]) AS t`,
+    );
+    if (row?.sees !== true) throw new ReencryptionBlindError();
+  }
+
+  /**
+   * Whether the current key is the one this database's values are sealed
+   * under, from the first page of every column. `null` when nothing is stored.
+   * For a command that is about to seal more: under a wrong key it would write
+   * values the API cannot open.
+   */
+  async currentKeyInUse(): Promise<boolean | null> {
+    let stored = false;
+    for (const column of this.columns) {
+      const { rows } = await column.page(null, DEFAULT_BATCH_SIZE);
+      for (const row of rows) {
+        stored = true;
+        try {
+          if (this.envelope.inspect(row.value, column.aad?.(row.id)).keyIndex === 0) return true;
+        } catch {
+          // Sealed under another key; the next one may not be.
+        }
+      }
+    }
+    return stored ? false : null;
   }
 
   private async runLocked(
@@ -535,12 +592,15 @@ export class EnvelopeReencryptionService {
    * newest `started` row. Read-only; it does not take the lock.
    */
   async status(limit = 20): Promise<StatusReport> {
-    const rows = await this.prisma.auditEvent.findMany({
-      where: { eventType: { in: Object.values(REENCRYPTION_ACTIONS) } },
-      orderBy: { occurredAt: 'desc' },
-      take: Math.min(limit * 3, 600),
-      select: { eventType: true, occurredAt: true, payload: true },
-    });
+    const rows = await runAsSystem(
+      async () =>
+        await this.prisma.auditEvent.findMany({
+          where: { eventType: { in: Object.values(REENCRYPTION_ACTIONS) } },
+          orderBy: { occurredAt: 'desc' },
+          take: Math.min(limit * 3, 600),
+          select: { eventType: true, occurredAt: true, payload: true },
+        }),
+    );
     return summarizeRuns(rows, await this.lock.holder(), limit);
   }
 
@@ -896,6 +956,67 @@ export class EnvelopeReencryptionService {
           }),
       },
       {
+        // The insurance number (#410), bound to its row and patient, so a row
+        // is identified by both. Its lookup digest is derived from the same
+        // key and moves with it, in the same statement. `updated_at` stays:
+        // the table's trigger does not count this as a change.
+        table: 'patient_insurance',
+        column: 'policy_number_enc',
+        aad: (id) => insurancePolicyNumberAad(...splitPair(id)),
+        page: async (after, take) => {
+          // Not `db`: a removed policy still holds a number, and losing the
+          // old key would lose it.
+          const rows = await this.prisma.patientInsurance.findMany({
+            where: {
+              policyNumberEnc: { not: null },
+              ...(after === null ? {} : { id: { gt: after } }),
+            },
+            orderBy: { id: 'asc' },
+            take,
+            select: { id: true, patientId: true, policyNumberEnc: true },
+          });
+          return {
+            rows: rows.flatMap((row) =>
+              row.policyNumberEnc === null
+                ? []
+                : [
+                    {
+                      id: `${row.id}${COMPOSITE_SEPARATOR}${row.patientId}`,
+                      value: row.policyNumberEnc,
+                    },
+                  ],
+            ),
+            next: rows.at(-1)?.id ?? null,
+          };
+        },
+        read: async (id) => {
+          const [insuranceId, patientId] = splitPair(id);
+          const row = await this.prisma.patientInsurance.findFirst({
+            where: { id: insuranceId, patientId },
+            select: { policyNumberEnc: true },
+          });
+          return row?.policyNumberEnc ?? null;
+        },
+        swap: (held, id, from, to) => {
+          const [insuranceId, patientId] = splitPair(id);
+          const number = this.envelope.decrypt(to, insurancePolicyNumberAad(insuranceId, patientId));
+          return held.guardedSwap({
+            table: 'patient_insurance',
+            column: 'policy_number_enc',
+            derived: {
+              column: 'policy_number_hash',
+              value: policyNumberDigests(this.envelope, patientId, number)[0],
+            },
+            keys: [
+              { column: 'id', value: insuranceId, compareAs: 'uuid' },
+              { column: 'patient_id', value: patientId, compareAs: 'uuid' },
+            ],
+            from,
+            to,
+          });
+        },
+      },
+      {
         // Nothing writes ciphertext here yet (a disconnect stores `null`,
         // and no OAuth client is configured — RA-M22.1). Covered anyway:
         // the first integration that does connect must not be the column
@@ -1092,6 +1213,12 @@ const INTEGRATION_IDS: ReadonlySet<string> = new Set(Object.values(IntegrationId
 
 function isIntegrationId(value: string): value is IntegrationId {
   return INTEGRATION_IDS.has(value);
+}
+
+/** The two keys in the `id` a page built from them. */
+function splitPair(id: string): [string, string] {
+  const at = id.indexOf(COMPOSITE_SEPARATOR);
+  return [id.slice(0, at), id.slice(at + 1)];
 }
 
 /** The inverse of the `id` a `user_integrations` page builds. */

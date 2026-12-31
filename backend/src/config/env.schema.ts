@@ -207,8 +207,9 @@ export const envSchema = z.object({
   /**
    * The envelope key for application-layer encryption at rest (M6.4).
    *
-   * Today it protects the TOTP secret and the recovery codes on
-   * `user_credentials`, which DB §10 classes "never in API responses".
+   * It protects the TOTP secret and the recovery codes on
+   * `user_credentials`, which DB §10 classes "never in API responses", and
+   * the insurance number (#410).
    * Separate from `JWT_SECRET` on purpose: signing keys get rotated on a
    * schedule, and rotating a key that also encrypts stored ciphertext
    * would make every stored second factor undecryptable.
