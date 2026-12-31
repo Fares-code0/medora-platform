@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   Laptop,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { type LucideIcon } from 'lucide-react';
 
+import { twoFactorKeys } from '@/api/endpoints/two-factor';
 import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Badge, Button, ConfirmationDialog, Switch } from '@/components/ui';
@@ -68,6 +70,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
   const { toast } = useToast();
   const t = useT();
   const { logout } = useAuth();
+  const queryClient = useQueryClient();
   const updateSecurity = useUpdateSecurityMutation();
   const revokeSession = useRevokeSessionMutation();
   const revokeOthers = useRevokeOtherSessionsMutation();
@@ -395,7 +398,11 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
       <TwoFactorEnrolDialog
         open={enrolling}
         onClose={() => setEnrolling(false)}
-        onEnabled={() => toast({ variant: 'success', title: t('settings.security.twoFactorOn') })}
+        onEnabled={() => {
+          toast({ variant: 'success', title: t('settings.security.twoFactorOn') });
+          // The days-left notice in the shell goes with it.
+          void queryClient.invalidateQueries({ queryKey: twoFactorKeys.all });
+        }}
         onSignedOut={() => void logout()}
       />
       <TwoFactorDisableDialog

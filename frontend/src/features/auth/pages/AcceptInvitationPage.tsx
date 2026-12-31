@@ -10,7 +10,12 @@ import { translateIfKey, useT, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import type { InvitationEnrolment } from '@/types/auth';
 
-import { AuthCard, AuthFormError, OtpInput, PasswordStrengthMeter } from '../components';
+import {
+  AuthCard,
+  AuthenticatorSetup,
+  AuthFormError,
+  PasswordStrengthMeter,
+} from '../components';
 import { authErrorKey } from '../error-message';
 import { invitationService } from '../invitation-service';
 import {
@@ -43,8 +48,8 @@ import { PASSWORD_MIN_LENGTH } from '../schemas/password';
  *
  * ## No QR image
  *
- * The `otpauthUrl` is rendered as text alongside the base32 secret, which
- * every authenticator accepts as manual entry. Drawing the QR would mean
+ * The `otpauthUrl` is rendered as a link beside the base32 secret, which
+ * every authenticator accepts as manual entry (`AuthenticatorSetup`). Drawing the QR would mean
  * adding a QR library to the auth bundle for one screen that a handful of
  * people see once; the secret is the thing the authenticator needs, and
  * it is displayed. A QR is a convenience worth adding when someone asks
@@ -67,7 +72,18 @@ export default function AcceptInvitationPage() {
 
   if (done) return <ActivatedPanel t={t} onContinue={() => navigate(routes.login)} />;
   if (enrolment !== null) {
-    return <EnrolStep t={t} token={token} enrolment={enrolment} onActivated={() => setDone(true)} />;
+    // Step 2 — enrol an authenticator and prove a code from it.
+    return (
+      <AuthenticatorSetup
+        enrolment={enrolment}
+        submitLabel={t('invitation.submitCode')}
+        onSubmit={async (code) => {
+          await invitationService.activate(token, code);
+          setDone(true);
+        }}
+        describeError={(error) => invitationErrorMessage(error, t)}
+      />
+    );
   }
   return <PasswordStep t={t} token={token} onAccepted={setEnrolment} />;
 }
@@ -136,92 +152,6 @@ function PasswordStep({
           {t('invitation.submitPassword')}
         </Button>
       </form>
-    </AuthCard>
-  );
-}
-
-/** Step 2 — enrol an authenticator and prove a code from it. */
-function EnrolStep({
-  t,
-  token,
-  enrolment,
-  onActivated,
-}: {
-  t: TranslateFn;
-  token: string;
-  enrolment: InvitationEnrolment;
-  onActivated: () => void;
-}) {
-  const [code, setCode] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function submit(value: string): Promise<void> {
-    setFormError(null);
-    setSubmitting(true);
-    try {
-      await invitationService.activate(token, value);
-      onActivated();
-    } catch (error) {
-      setFormError(invitationErrorMessage(error, t));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <AuthCard title={t('invitation.mfaTitle')} subtitle={t('invitation.mfaSubtitle')}>
-      <AuthFormError message={formError} />
-
-      <div className="flex flex-col gap-4">
-        <div className="rounded-surface border border-border bg-surface-sunken p-4">
-          <p className="text-caption font-semibold text-text-primary">
-            {t('invitation.secretLabel')}
-          </p>
-          {/* `break-all` because a base32 secret has no spaces to wrap on
-              and would otherwise force the card to scroll sideways. */}
-          <p className="mt-1 select-all break-all font-mono text-body-sm text-text-primary">
-            {enrolment.secret}
-          </p>
-          <p className="mt-3 text-caption text-text-secondary">{t('invitation.secretHelp')}</p>
-        </div>
-
-        <div className="rounded-surface border border-border p-4">
-          <p className="text-caption font-semibold text-text-primary">
-            {t('invitation.recoveryLabel')}
-          </p>
-          <p className="mt-1 text-caption text-text-secondary">{t('invitation.recoveryHelp')}</p>
-          <ul className="mt-2 grid grid-cols-2 gap-1 font-mono text-caption text-text-primary">
-            {enrolment.recoveryCodes.map((recoveryCode) => (
-              <li key={recoveryCode} className="select-all">
-                {recoveryCode}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div>
-          <p className="mb-2 text-body-sm text-text-secondary">{t('invitation.codeLabel')}</p>
-          <OtpInput
-            value={code}
-            onChange={setCode}
-            onComplete={(value) => void submit(value)}
-            disabled={submitting}
-            invalid={formError !== null}
-            aria-label={t('invitation.codeLabel')}
-          />
-        </div>
-
-        <Button
-          type="button"
-          fullWidth
-          loading={submitting}
-          disabled={code.length !== 6}
-          onClick={() => void submit(code)}
-        >
-          {t('invitation.submitCode')}
-        </Button>
-      </div>
     </AuthCard>
   );
 }

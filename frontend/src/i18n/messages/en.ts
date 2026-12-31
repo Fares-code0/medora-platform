@@ -51,6 +51,23 @@ export const en = {
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',
+  'login.twoFactor.required':
+    'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
+  'login.twoFactor.notNeeded':
+    'Two-factor authentication does not need to be set up here. Sign in with your password.',
+  'login.twoFactor.expired':
+    'This setup is no longer valid. Enter your password and sign in to start again.',
+  'login.twoFactor.unconfirmed':
+    'The server did not confirm this code. Try again, or sign in to check whether two-factor authentication is on.',
+  'login.twoFactor.done':
+    'Sign in with your password and the code from your authenticator app.',
+  'twoFactorDeadline.title': {
+    one: '{count} day left to set up two-factor authentication',
+    other: '{count} days left to set up two-factor authentication',
+  },
+  'twoFactorDeadline.body':
+    'From {date} you cannot sign in until it is set up. You need an authenticator app.',
+  'twoFactorDeadline.action': 'Set it up now',
   'login.error.rateLimited': 'Too many sign-in attempts. Wait a few minutes, then try again.',
   'login.error.unsupportedRole':
     "This account's role has no workspace in the Medora web app yet. Ask your administrator to assign a supported role.",

@@ -41,6 +41,8 @@ let hung: Set<string>;
 let failing: Set<string>;
 /** Routes whose answer waits until the test lets it go. */
 let held: Map<string, (() => void)[]>;
+/** The time to set up two-factor has run out: every refresh is refused (#404). */
+let unenrolled: boolean;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refused = () => json({ message: 'Unauthorized', code: 'unauthorized' }, 401);
@@ -91,6 +93,10 @@ function answer(route: string, token: string | null, body: unknown): [Response, 
       const presented = cookie;
       const user = userOf(presented);
       if (presented === null || user === undefined) return [refused()];
+      if (unenrolled) {
+        live.delete(presented);
+        return [json({ message: 'No', code: 'two_factor_required' }, 403), () => (cookie = null)];
+      }
       return [json(payload(presented, user)), () => (cookie = presented)];
     }
     case 'POST /auth/logout':
@@ -296,6 +302,7 @@ beforeEach(() => {
   expired = new Set();
   failing = new Set();
   held = new Map();
+  unenrolled = false;
   current = null;
   tabs = new Set();
   storageEvents = [];
@@ -1189,6 +1196,24 @@ describe('a sign-out the server did not confirm', () => {
 });
 
 // ── Whose answer it is ────────────────────────────────────────────────────
+
+/** #404: the server ends a staff session once the time to enrol has run out. */
+describe('a refresh refused for want of two-factor', () => {
+  it('ends the session here too, says so, and leaves nothing to come back to', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    tab.client.setQueryData(CACHED, ['Synthetic Patient A']);
+    unenrolled = true;
+    expired.add('GET /patients');
+    void tab.api.get('/patients').catch(() => undefined);
+    await pass(50);
+
+    expect(tab.auth.status).toBe('unauthenticated');
+    expect(tab.auth.sessionEnded).toBe(true);
+    expect(tab.client.getQueryData(CACHED)).toBeUndefined();
+    expect((await reload(tab)).auth.status).toBe('unauthenticated');
+  });
+});
 
 describe('a token refresh that outlives its session', () => {
   it.each(['granted', 'refused'])(
