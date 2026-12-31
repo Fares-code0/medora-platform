@@ -468,7 +468,7 @@ What the command does:
   other than the plain number. A person has to correct these rows; then run it again.
 - **It refuses to start (exit 4)** if `DATA_ENCRYPTION_KEY` opens none of the encrypted values already
   stored, or if Row-Level Security would hide rows from it. If nothing is encrypted yet, it cannot
-  check the key and says so: step 5 is then the check.
+  check the key. It says so and clears nothing in that run, whatever the flags: step 5 is the check.
 - **Safe to stop and to rerun.** SIGTERM and SIGINT stop it between two rows. It does not touch
   `updated_at`. It holds the lock of §2.1, so it never overlaps a rotation or another run.
 - **Output and audit are counts and row ids, never a number.** A real run writes

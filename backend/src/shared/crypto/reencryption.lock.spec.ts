@@ -1,7 +1,8 @@
 import { DatabaseError } from 'pg';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfigService, type Env } from '../../config';
+import { SYSTEM_SESSION_RENEW_MS } from '../database';
 
 import {
   type LockSessionClient,
@@ -94,9 +95,14 @@ class ScriptedLock extends ReencryptionLock {
   readonly sent: { text: string; values: readonly unknown[] }[] = [];
   private nextPid = 4000;
   holderName: string | null | undefined = undefined;
+  /** The guarded write succeeds instead of throwing `writeError`. */
+  acceptWrites = false;
 
-  constructor(private readonly writeError: Error) {
-    super(new ConfigService({ DATABASE_URL: 'postgresql://scripted/none' } as unknown as Env));
+  constructor(
+    private readonly writeError: Error,
+    env: Partial<Env> = {},
+  ) {
+    super(new ConfigService({ DATABASE_URL: 'postgresql://scripted/none', ...env } as unknown as Env));
   }
 
   protected override createClient(): LockSessionClient {
@@ -113,7 +119,9 @@ class ScriptedLock extends ReencryptionLock {
         sent.push({ text, values });
         const answer = (rows: object[]) =>
           Promise.resolve({ rows: rows as R[], rowCount: rows.length });
-        if (text.includes('WITH guard')) return Promise.reject(writeError);
+        if (text.includes('WITH guard')) {
+          return this.acceptWrites ? answer([{ pid, held: locked, updated: 1 }]) : Promise.reject(writeError);
+        }
         if (text.includes('pg_try_advisory_lock')) {
           locked = true;
           return answer([{ pid, locked: true }]);
@@ -226,5 +234,51 @@ describe('the lock session names its run (S4)', () => {
     expect(await lock.holder()).toEqual({ held: true, runId: null, mode: null });
     lock.holderName = undefined;
     expect(await lock.holder()).toEqual({ held: false, runId: null, mode: null });
+  });
+});
+
+describe('the tenant context of the lock session (#410)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const contexts = (lock: ScriptedLock) => lock.sent.filter(({ text }) => text.includes("'app."));
+  const refuse = new Error('Connection terminated unexpectedly');
+
+  it('is set before the first write, and cleared before the lock is released', async () => {
+    const lock = new ScriptedLock(refuse, { DATABASE_TENANT_CONTEXT: true });
+    lock.acceptWrites = true;
+    const held = await lock.acquire();
+    expect(contexts(lock)).toHaveLength(0);
+    expect(await held?.guardedSwap(swap)).toBe(true);
+    const order = lock.sent.map(({ text }) => text);
+    expect(contexts(lock)).toHaveLength(1);
+    expect(contexts(lock)[0]?.values).toContain('system');
+    expect(order.findIndex((text) => text.includes("'app."))).toBeLessThan(
+      order.findIndex((text) => text.includes('WITH guard')),
+    );
+
+    await held?.release();
+    const last = contexts(lock).at(-1);
+    expect(last?.values.every((value) => value === '')).toBe(true);
+  });
+
+  it('is signed again while a long run is still writing', async () => {
+    const lock = new ScriptedLock(refuse, { DATABASE_TENANT_CONTEXT: true });
+    lock.acceptWrites = true;
+    const held = await lock.acquire();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    await held?.guardedSwap(swap);
+    await held?.guardedSwap(swap);
+    expect(contexts(lock)).toHaveLength(1);
+    clock.mockReturnValue(1_000 + SYSTEM_SESSION_RENEW_MS);
+    await held?.guardedSwap(swap);
+    expect(contexts(lock)).toHaveLength(2);
+  });
+
+  it('is not sent when the application sets no tenant context', async () => {
+    const lock = new ScriptedLock(refuse);
+    const held = await lock.acquire();
+    await expect(held?.guardedSwap(swap)).rejects.toBeInstanceOf(ReencryptionLockLostError);
+    await held?.release();
+    expect(contexts(lock)).toHaveLength(0);
   });
 });

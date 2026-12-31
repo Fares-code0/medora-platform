@@ -220,6 +220,20 @@ describe('verified: what the access log carries and never carries', () => {
   });
 });
 
+describe('verified: a stored insurance row (#410)', () => {
+  it('writes neither the number, its ciphertext nor its digest, in either spelling', () => {
+    const [number, cipher, digest] = ['POL-7741-9982', 'c1f0e7', 'd19e57'];
+    for (const row of [
+      { policyNumber: number, policyNumberEnc: cipher, policyNumberHash: digest },
+      { policy_number: number, policy_number_enc: cipher, policy_number_hash: digest },
+    ]) {
+      const text = logged((logger) => logger.warn({ row, ...row }, 'stored row'));
+      expect(text).toContain('stored row');
+      for (const value of [number, cipher, digest]) expect(text).not.toContain(value);
+    }
+  });
+});
+
 describe('verified: error shapes the allow-list already contains', () => {
   it('does not follow `cause`', () => {
     const text = logged((logger) => {

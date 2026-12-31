@@ -140,11 +140,11 @@ export function describeEncryption(report: EncryptionReport): string[] {
       `Left untouched, a person must look at them (patient_insurance.id): ${report.problemIds.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`,
     );
   }
-  if (report.clearRefused) lines.push('No plain number was removed, because of the rows above.');
   if (report.keyUnproven) {
     lines.push(
       'No encrypted value was stored before this run, so the key could not be checked. Before --clear-plain, open one insurance number through the API.',
     );
   }
+  if (report.clearRefused) lines.push('For the reason above, no plain number was removed.');
   return lines;
 }

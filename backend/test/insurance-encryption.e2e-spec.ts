@@ -364,6 +364,17 @@ describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role',
     }
   });
 
+  it('clears nothing in the run that stores the first encrypted value, whose key nothing confirms', async () => {
+    const built = build(connection);
+    const id = await insert({ plain: 'POL-1' });
+    const first = await encryptCli(built, '--confirm', '--clear-plain');
+    expect(first.code).toBe(EXIT.incomplete);
+    expect(first.output).toContain('the key could not be checked');
+    expect(await rowOf(id)).toMatchObject({ policy_number: 'POL-1', policy_number_enc: expect.any(Buffer) as Buffer });
+    expect((await encryptCli(built, '--confirm', '--clear-plain')).code).toBe(EXIT.done);
+    expect((await rowOf(id)).policy_number).toBeNull();
+  });
+
   it('writes nothing under a key that opens none of the stored values', async () => {
     const right = build(connection);
     await insert({ sealed: [right.envelope, 'POL-1'] });
@@ -394,17 +405,44 @@ describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role',
     const holder = await insert({ patient: 2, sealed: [built.envelope, 'POL-5'] });
     const duplicate = await insert({ patient: 2, plain: 'POL-5' });
     const before = await table();
+    // The dry run already says so.
+    expect((await encryptCli(built)).output).toContain('1 duplicate(s) · 1 mismatched · 1 unreadable');
 
     const { code, output } = await encryptCli(built, '--confirm', '--clear-plain');
     expect(code).toBe(EXIT.incomplete);
     expect(output).toContain('1 duplicate(s) · 1 mismatched · 1 unreadable');
-    expect(output).toContain('No plain number was removed');
+    expect(output).toContain('no plain number was removed');
     for (const id of [lost, different, duplicate]) expect(output).toContain(id);
     for (const id of [good, holder]) expect(output).not.toContain(id);
     expect(output).not.toContain('POL-');
     expect((await table()).filter((row) => row.id !== good)).toEqual(before.filter((row) => row.id !== good));
     expect(await rowOf(good)).toMatchObject({ policy_number: 'POL-1' });
     expect((await rowOf(good)).policy_number_enc).not.toBeNull();
+  });
+
+  it('sees a duplicate that is still under the previous key', async () => {
+    const rotating = build(connection, { key: K2, previous: [K1] });
+    await insert({ patient: 1, sealed: [rotating.envelope, 'POL-9'] });
+    await insert({ sealed: [build(connection).envelope, 'POL-1'] });
+    const id = await insert({ plain: 'POL-1' });
+    const { code, output } = await encryptCli(rotating, '--confirm');
+    expect(code).toBe(EXIT.incomplete);
+    expect(output).toContain('1 duplicate(s)');
+    expect((await rowOf(id)).policy_number_enc).toBeNull();
+  });
+
+  it('keeps nothing of a row that does not read back as the plain number', async () => {
+    const built = build(connection);
+    await insert({ plain: 'POL-1' });
+    const before = await table();
+    // The store damages what it is given: another row's ciphertext arrives.
+    const seal = built.numbers.seal.bind(built.numbers);
+    const patientId = patients[0]!;
+    built.numbers.seal = (tx, id) =>
+      seal(tx, id, sealPolicyNumber(built.envelope, { insuranceId: randomUUID(), patientId }, 'POL-1'));
+    await expect(encryptCli(built, '--confirm', '--clear-plain')).rejects.toThrow('did not read back');
+    expect(await table()).toEqual(before);
+    expect((await auditTypes()).at(-1)).toBe('patient_insurance.encrypt_failed');
   });
 
   it('does not run beside a key rotation or another run, and stops between rows when asked', async () => {

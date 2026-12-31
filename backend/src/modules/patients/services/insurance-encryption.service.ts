@@ -7,7 +7,8 @@
  *    digest, in a transaction of its own. The row is read back and opened in
  *    that transaction. Unless the result is the plain number, it rolls back.
  *    The plain number stays, so the previous build still works.
- * 2. **Clear**, only when asked and only when step 1 left nothing to resolve.
+ * 2. **Clear**, only when asked and only when step 1 left nothing to resolve,
+ *    and not in the first run, whose key nothing stored can confirm.
  *    Each ciphertext is opened and compared again under the row's lock before
  *    the plain number next to it is removed.
  *
@@ -80,7 +81,7 @@ export interface EncryptionReport {
   /** Counted after the last write. */
   readonly notEncrypted: number;
   readonly plainRemaining: number;
-  /** Asked to clear, but problems were found first. */
+  /** Asked to clear, but problems were found first or the key could not be checked. */
   readonly clearRefused: boolean;
   /** Nothing to check the key against: no encrypted value is stored yet. */
   readonly keyUnproven: boolean;
@@ -174,7 +175,8 @@ export class InsuranceEncryptionService {
       await this.sealRow(row, options.confirm, work);
     });
 
-    const clearRefused = options.clearPlain && work.problems > 0;
+    // An unproven key may be a wrong one, and the plain number is then the only good copy.
+    const clearRefused = options.clearPlain && (work.problems > 0 || keyUnproven);
     if (options.confirm && options.clearPlain && !clearRefused) {
       await this.walk(options, held, (row) =>
         row.policyNumber === null ? Promise.resolve() : this.clearRow(row, work),
