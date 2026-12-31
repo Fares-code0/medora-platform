@@ -245,6 +245,22 @@ describe('signedDownloadUrl', () => {
     expect(url.searchParams.get('X-Amz-SignedHeaders')).toBeDefined();
   });
 
+  it('carries a name outside ASCII in the encoded parameter, beside a plain one', async () => {
+    const url = new URL(await storage.signedDownloadUrl('k', 300, { fileName: 'تقرير (1).pdf' }));
+    const disposition = url.searchParams.get('response-content-disposition') ?? '';
+
+    expect(disposition).toMatch(/^[\x20-\x7e]+$/);
+    expect(disposition).toBe(
+      "attachment; filename=\"download.pdf\"; filename*=UTF-8''%D8%AA%D9%82%D8%B1%D9%8A%D8%B1%20%281%29.pdf",
+    );
+  });
+
+  it('never cuts a character in half when it shortens a name', async () => {
+    const url = new URL(await storage.signedDownloadUrl('k', 300, { fileName: `${'a'.repeat(119)}😀b.pdf` }));
+
+    expect(url.searchParams.get('response-content-disposition')).toContain('%F0%9F%98%80');
+  });
+
   it('refuses to let a filename inject a header', async () => {
     const url = new URL(
       await storage.signedDownloadUrl('k', 300, {

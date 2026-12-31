@@ -59,7 +59,12 @@ export function toView(row: ListRow, now: Date): MedicalRecordView {
   };
 }
 
-export function toDetailView(row: DetailRow, now: Date): MedicalRecordDetailView {
+/** `viewerId` is the caller's user id: it decides `notes[].mine` and is not served. */
+export function toDetailView(
+  row: DetailRow,
+  now: Date,
+  viewerId: string,
+): MedicalRecordDetailView {
   return {
     ...toView(row, now),
     historyOfPresentIllness: row.historyOfPresentIllness,
@@ -84,6 +89,7 @@ export function toDetailView(row: DetailRow, now: Date): MedicalRecordDetailView
     notes: row.notes.map((note) => ({
       id: note.id,
       author: note.author.displayName,
+      mine: note.authorId === viewerId,
       authoredAt: note.authoredAt.toISOString(),
       title: note.title,
       body: note.body,

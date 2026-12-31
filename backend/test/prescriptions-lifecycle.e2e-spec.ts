@@ -396,6 +396,24 @@ describe('RM M13.4 verify — renew copies the source Rx correctly', () => {
     expect(renewal?.detail).toBe(`Renewed as ${renewed.id}`);
   });
 
+  it('refuses a null start date, on a draft and on a renewal', async () => {
+    const token = await seedDoctor('null-start');
+    const patientId = await seedPatient(token);
+
+    const draft = await request(harness.server)
+      .post(PRESCRIPTIONS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(draftBody(patientId, amoxilId, { startDate: null }));
+    // Coerced, null is 1 January 1970: a course that ended decades ago.
+    expect(draft.status).toBe(422);
+    expect(errorBody(draft).fieldErrors?.['startDate']).toBeDefined();
+
+    const source = await createSigned(token, patientId);
+    const renewal = await post(token, `${source.id}/renew`, { startDate: null });
+    expect(renewal.status).toBe(422);
+    expect(errorBody(renewal).fieldErrors?.['startDate']).toBeDefined();
+  });
+
   it('accepts overrides for the course without touching the therapy', async () => {
     const token = await seedDoctor('renew-override');
     const patientId = await seedPatient(token);

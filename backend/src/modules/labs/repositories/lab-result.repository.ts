@@ -82,6 +82,9 @@ export class LabResultRepository {
    * it to decide whether to raise the critical path, rather than
    * recomputing the same question from its own copy of the flags — one
    * answer, from the row everything else reads.
+   *
+   * Returns null, with nothing written, when the order stopped being
+   * `processing` after the caller checked it.
    */
   async enterResults(input: {
     readonly orderId: string;
@@ -105,8 +108,18 @@ export class LabResultRepository {
       tx: Prisma.TransactionClient,
       context: { readonly hasCriticalResult: boolean },
     ) => Promise<void>;
-  }): Promise<{ readonly hasCriticalResult: boolean }> {
+  }): Promise<{ readonly hasCriticalResult: boolean } | null> {
     return this.prisma.$transaction(async (tx) => {
+      // First, so its row lock holds off a release, a cancellation or a
+      // second batch until this one commits. It also reopens the review:
+      // whoever reviewed the order has not seen the values entered now.
+      // Both columns, for `lab_orders_reviewed_by_iff_reviewed`.
+      const claimed = await tx.labOrder.updateMany({
+        where: { id: input.orderId, status: 'PROCESSING', deletedAt: null },
+        data: { reviewedAt: null, reviewedBy: null },
+      });
+      if (claimed.count === 0) return null;
+
       for (const result of input.results) {
         const data = {
           ...(result.analyteSpecId === null ? {} : { analyteSpecId: result.analyteSpecId }),

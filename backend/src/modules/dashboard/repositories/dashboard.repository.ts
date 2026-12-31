@@ -104,7 +104,7 @@ export class DashboardRepository {
           where: {
             ...mine,
             startsAt: { gte: now, lt: dayEnd },
-            status: { in: ['SCHEDULED', 'CONFIRMED', 'PENDING'] },
+            status: { in: ['SCHEDULED', 'CONFIRMED', 'PENDING', 'RESCHEDULED'] },
           },
           select: { startsAt: true },
           orderBy: { startsAt: 'asc' },

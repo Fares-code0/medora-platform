@@ -44,6 +44,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
+  checkFileName,
   checkSignature,
   FILE_STORAGE,
   type FileStoragePort,
@@ -201,6 +202,11 @@ export class SelfProfileService {
     const mismatch = checkSignature(file.mimetype, file.buffer, 'photo');
     if (mismatch !== null) {
       throw AppException.validation({ photo: [mismatch.message] }, 'Unsupported image type');
+    }
+
+    const tooLong = checkFileName(file.originalname, 'photo');
+    if (tooLong !== null) {
+      throw AppException.validation({ photo: [tooLong.message] }, 'This file cannot be uploaded');
     }
 
     const stored = await this.storage.put({

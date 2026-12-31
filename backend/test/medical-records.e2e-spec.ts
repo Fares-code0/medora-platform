@@ -84,6 +84,7 @@ interface RecordDetailView extends RecordView {
   notes: {
     id: string;
     author: string;
+    mine: boolean;
     title: string;
     body: string;
     signed: boolean;
@@ -248,9 +249,29 @@ function patch(token: string, reference: string, body: Record<string, unknown>) 
     .send(body);
 }
 
+/**
+ * Makes two catalogue codes resolve to one row, so the second diagnosis
+ * insert violates the `(record_id, icd_code_id)` unique **inside** the
+ * transaction. Request validation refuses the same code sent twice, so the
+ * body alone can no longer reach that constraint.
+ */
+async function resolveToOneIcdCode(...codes: string[]): Promise<void> {
+  const { id } = await harness.prisma.icdCode.findUniqueOrThrow({
+    where: { code: codes[0] ?? '' },
+    select: { id: true },
+  });
+  vi.spyOn(harness.app.get(RecordRepository), 'icdCodeIdsByCode').mockResolvedValueOnce(
+    Object.fromEntries(codes.map((code) => [code, id])),
+  );
+}
+
 beforeAll(async () => {
   harness = await createAuthHarness('medical-records');
 }, 60_000);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 afterAll(async () => {
   if (harness === undefined) return;
@@ -342,7 +363,7 @@ describe('POST /medical-records (§6.3)', () => {
   /**
    * RM M12.2's verify step: a child failure rolls the parent back.
    *
-   * Two diagnoses with the same ICD code violate
+   * Two diagnoses with the same ICD row (`resolveToOneIcdCode`) violate
    * `@@unique([record_id, icd_code_id])` — a constraint that fires
    * *inside* the transaction, after the parent row has been inserted.
    * That is the case worth testing: the unknown-code path above refuses
@@ -351,6 +372,7 @@ describe('POST /medical-records (§6.3)', () => {
   it('rolls the parent back when a child write fails mid-transaction', async () => {
     const doctor = await seedDoctor('rollback');
     const patientId = await seedPatient(doctor.token);
+    await resolveToOneIcdCode('I10', 'E11.9');
 
     const response = await request(harness.server)
       .post(RECORDS)
@@ -359,12 +381,14 @@ describe('POST /medical-records (§6.3)', () => {
         recordBody(patientId, {
           diagnoses: [
             { code: 'I10', isPrimary: true },
-            { code: 'I10', isPrimary: false },
+            { code: 'E11.9', isPrimary: false },
           ],
         }),
       );
 
+    // The database's refusal, not validation's (422).
     expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).not.toBe(422);
 
     const page = dataOf<Page<RecordView>>(
       await request(harness.server)
@@ -394,6 +418,69 @@ describe('POST /medical-records (§6.3)', () => {
       );
 
     expect(response.status).toBe(422);
+  });
+
+  it('refuses the same ICD code twice, on create and on update', async () => {
+    const doctor = await seedDoctor('icd-twice');
+    const patientId = await seedPatient(doctor.token);
+    const diagnoses = [
+      { code: 'I10', isPrimary: true },
+      { code: ' I10 ', isPrimary: false },
+    ];
+
+    const created = await request(harness.server)
+      .post(RECORDS)
+      .set('Authorization', `Bearer ${doctor.token}`)
+      .send(recordBody(patientId, { diagnoses }));
+    expect(created.status).toBe(422);
+    expect(errorBody(created).fieldErrors?.['diagnoses']?.[0]).toContain('once');
+
+    const reference = await createRecord(doctor.token, patientId);
+    const updated = await patch(doctor.token, reference, { diagnoses });
+    expect(updated.status).toBe(422);
+    expect(errorBody(updated).fieldErrors?.['diagnoses']?.[0]).toContain('once');
+  });
+
+  it('refuses a null visit date or follow-up date rather than reading it as 1970', async () => {
+    const doctor = await seedDoctor('null-dates');
+    const patientId = await seedPatient(doctor.token);
+
+    for (const field of ['visitDate', 'followUpDate']) {
+      const response = await request(harness.server)
+        .post(RECORDS)
+        .set('Authorization', `Bearer ${doctor.token}`)
+        .send(recordBody(patientId, { [field]: null }));
+      expect(response.status, field).toBe(422);
+      expect(errorBody(response).fieldErrors?.[field], field).toBeDefined();
+    }
+
+    // On PATCH only `followUpDate` is nullable: null clears it.
+    const reference = await createRecord(doctor.token, patientId);
+    const response = await patch(doctor.token, reference, { visitDate: null });
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['visitDate']).toBeDefined();
+  });
+
+  it('refuses a follow-up before the visit, and accepts one the same UTC day', async () => {
+    const doctor = await seedDoctor('followup-order');
+    const patientId = await seedPatient(doctor.token);
+    const create = (overrides: Record<string, unknown>) =>
+      request(harness.server)
+        .post(RECORDS)
+        .set('Authorization', `Bearer ${doctor.token}`)
+        .send(recordBody(patientId, overrides));
+
+    const early = await create({ followUpDate: '2026-09-09' });
+    expect(early.status).toBe(422);
+    expect(errorBody(early).fieldErrors?.['followUpDate']).toHaveLength(1);
+
+    // 11 September 01:00 in Cairo is still 10 September in UTC, the day the
+    // column's CHECK compares.
+    const sameDay = await create({
+      visitDate: '2026-09-11T01:00:00.000+03:00',
+      followUpDate: '2026-09-10',
+    });
+    expect(sameDay.status).toBe(201);
   });
 
   it('refuses a blank chief complaint', async () => {
@@ -948,6 +1035,36 @@ describe('PATCH /medical-records/{id} (§6.4) and the version trail (§6.8)', ()
     expect(version?.summary).toBe('Changed 3 sections: priority, visitDate, followUpDate');
   });
 
+  it('refuses an update that leaves the follow-up before the visit', async () => {
+    const doctor = await seedDoctor('edit-followup-order');
+    const patientId = await seedPatient(doctor.token);
+    // The visit is on 10 September.
+    const reference = await createRecord(doctor.token, patientId, { followUpDate: '2026-09-24' });
+
+    const followUp = await patch(doctor.token, reference, { followUpDate: '2026-09-09' });
+    expect(followUp.status).toBe(422);
+    expect(errorBody(followUp).fieldErrors?.['followUpDate']).toHaveLength(1);
+
+    // Only the visit was sent, so it is the field to correct.
+    const visit = await patch(doctor.token, reference, { visitDate: '2026-09-25T09:00:00.000Z' });
+    expect(visit.status).toBe(422);
+    expect(Object.keys(errorBody(visit).fieldErrors ?? {})).toEqual(['visitDate']);
+
+    expect(await versionsOf(doctor.token, reference)).toHaveLength(0);
+
+    // Moving both, or clearing the follow-up, resolves it.
+    const both = await patch(doctor.token, reference, {
+      visitDate: '2026-09-25T09:00:00.000Z',
+      followUpDate: '2026-09-25',
+    });
+    expect(both.status).toBe(200);
+    const cleared = await patch(doctor.token, reference, {
+      visitDate: '2026-09-28T09:00:00.000Z',
+      followUpDate: null,
+    });
+    expect(cleared.status).toBe(200);
+  });
+
   it('records a cleared follow-up date as null', async () => {
     const doctor = await seedDoctor('edit-followup-clear');
     const patientId = await seedPatient(doctor.token);
@@ -1378,6 +1495,47 @@ describe('notes (§6.6)', () => {
     expect(errorBody(response).code).toBe('not_note_author');
   });
 
+  it('marks each note as the viewer’s own or not, on every route that returns the record', async () => {
+    const author = await seedDoctor('note-mine');
+    const colleague = await seedDoctor('note-not-mine');
+    // The two names differ on purpose: ownership is the account, not a name.
+    const row = await harness.prisma.doctor.findFirstOrThrow({
+      where: { user: { email: author.email } },
+      select: { fullName: true, user: { select: { id: true, displayName: true } } },
+    });
+    expect(row.fullName).not.toBe(row.user?.displayName);
+
+    const patientId = await seedPatient(author.token);
+    const reference = await createRecord(author.token, patientId);
+    const mine = (response: request.Response) =>
+      Object.fromEntries(dataOf<RecordDetailView>(response).notes.map((note) => [note.title, note.mine]));
+
+    const added = await addNote(author.token, reference, { title: 'Author', body: 'Body' });
+    expect(mine(added)).toEqual({ Author: true });
+    const theirs = await addNote(colleague.token, reference, { title: 'Colleague', body: 'Body' });
+    expect(theirs.status, JSON.stringify(theirs.body)).toBe(201);
+    expect(mine(theirs)).toEqual({ Author: false, Colleague: true });
+
+    const forAuthor = { Author: true, Colleague: false };
+    const read = await detail(author.token, reference);
+    expect(mine(read)).toEqual(forAuthor);
+    expect(JSON.stringify(read.body)).not.toContain(row.user?.id ?? 'no user');
+    expect(mine(await patch(author.token, reference, { visitType: 'Follow-up' }))).toEqual(forAuthor);
+
+    const noteId = dataOf<RecordDetailView>(read).notes.find((note) => note.mine)?.id ?? '';
+    const signed = await request(harness.server)
+      .post(`${RECORDS}/${reference}/notes/${noteId}/sign`)
+      .set('Authorization', `Bearer ${author.token}`)
+      .send({});
+    expect(mine(signed)).toEqual(forAuthor);
+
+    const moved = await request(harness.server)
+      .post(`${RECORDS}/${reference}/status`)
+      .set('Authorization', `Bearer ${author.token}`)
+      .send({ status: 'active' });
+    expect(mine(moved)).toEqual(forAuthor);
+  });
+
   it('counts unsigned notes in the summary', async () => {
     // The summary counts the caller's hospital (F-01): a hospital of its own.
     const doctor = await seedDoctor('note-summary', 'mrsum');
@@ -1569,16 +1727,19 @@ describe('replaced clinical lists are soft-deleted, never destroyed (#278)', () 
       diagnoses: [{ code: 'I10', isPrimary: true }],
     });
 
-    // The same code twice passes request validation; the second insert hits the
-    // live-row unique AFTER the old rows were soft-deleted in the transaction.
+    // The second insert hits the live-row unique AFTER the old rows were
+    // soft-deleted in the transaction.
+    await resolveToOneIcdCode('E11.9', 'J45.909');
     const response = await patch(doctor.token, reference, {
       treatmentPlan: ['Never written'],
       diagnoses: [
         { code: 'E11.9', isPrimary: false },
-        { code: 'E11.9', isPrimary: false },
+        { code: 'J45.909', isPrimary: false },
       ],
     });
+    // The database's refusal, not validation's (422).
     expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).not.toBe(422);
 
     // Nothing of the failed edit remains: the old rows are live, none was retired.
     expect(await diagnosisRows(reference)).toEqual([{ code: 'I10', isPrimary: true, live: true }]);

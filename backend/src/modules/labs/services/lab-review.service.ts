@@ -127,17 +127,18 @@ export class LabReviewService {
     const reviewedAt = new Date();
     const row = await this.orders.markReviewed({
       orderId: current.id,
+      assessedAt: current.updatedAt,
       reviewerId: user.id,
       reviewedAt,
     });
 
-    // Lost the compare-and-set: a colleague reviewed this between the
-    // read and the write. 409 rather than overwriting their attribution,
-    // which is what `lab_orders_reviewed_by_iff_reviewed` makes
-    // meaningful in the first place.
+    // Lost the compare-and-set: between the read and the write a colleague
+    // reviewed this, or another result was entered. 409 rather than
+    // overwriting their attribution (`lab_orders_reviewed_by_iff_reviewed`)
+    // or clearing a value nobody has seen.
     if (row === null) {
       throw AppException.conflict(
-        'This result was reviewed by someone else while this request was in flight',
+        'This result was changed or reviewed by someone else while this request was in flight',
         'conflict',
       );
     }
@@ -225,36 +226,39 @@ export class LabReviewService {
     // failure must reach the client as a 5xx rather than as a shorter
     // list. See "write failure must surface" in the file header.
     const moved = await this.orders.markManyReviewed({
-      orderIds: eligible.map((order) => ({
-        reference: order.reference,
-        id: found.get(order.reference)?.id ?? '',
-      })),
+      orderIds: rows
+        .filter((row) => eligible.some((order) => order.reference === row.publicId))
+        .map((row) => ({ reference: row.publicId, id: row.id, assessedAt: row.updatedAt })),
       reviewerId: user.id,
       reviewedAt,
     });
 
+    // Before the refusal below: the rows this request did move are committed,
+    // so they are audited whether or not it won every one.
+    if (moved.length > 0) {
+      await this.audit.record({
+        action: 'lab_order.review_bulk',
+        actor: { userId: user.id, role: user.role },
+        entityType: 'lab_order',
+        // A bulk action has no single subject, so the entity is the batch
+        // and the references are in the metadata where they can be
+        // searched.
+        entityId: `${String(moved.length)} orders`,
+        metadata: { bulk: true, references: moved.join(', '), count: moved.length, hadCritical: false },
+      });
+    }
+
     if (moved.length !== eligible.length) {
-      // Someone reviewed one of these between the read and the write.
+      // One of these was reviewed or changed between the read and the write.
       // The transaction committed what it could, so the honest answer is
       // a 409 naming the difference rather than a 200 implying the whole
       // batch was this caller's work.
       throw AppException.conflict(
-        `${String(eligible.length - moved.length)} of these results were reviewed by someone ` +
-          'else while this request was in flight. Reload and try the remainder.',
+        `${String(eligible.length - moved.length)} of these results were changed or reviewed by ` +
+          'someone else while this request was in flight. Reload and try the remainder.',
         'conflict',
       );
     }
-
-    await this.audit.record({
-      action: 'lab_order.review_bulk',
-      actor: { userId: user.id, role: user.role },
-      entityType: 'lab_order',
-      // A bulk action has no single subject, so the entity is the batch
-      // and the references are in the metadata where they can be
-      // searched.
-      entityId: `${String(moved.length)} orders`,
-      metadata: { bulk: true, references: moved.join(', '), count: moved.length, hadCritical: false },
-    });
 
     const reviewed = await this.orders.findManyForDoctor(hospitalId, moved);
     const now = new Date();

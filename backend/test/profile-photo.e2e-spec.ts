@@ -18,6 +18,7 @@ import {
   type AuthHarness,
   createAuthHarness,
   dataOf,
+  errorBody,
   markVerified,
   patientRegistrationBody,
   registrationBody,
@@ -186,11 +187,11 @@ async function seedDoctor(local: string): Promise<string> {
   return login(email);
 }
 
-function uploadPhoto(token: string): request.Test {
+function uploadPhoto(token: string, filename = 'portrait.png'): request.Test {
   return request(harness.server)
     .put(PHOTO)
     .set('Authorization', `Bearer ${token}`)
-    .attach('photo', PNG, { filename: 'portrait.png', contentType: 'image/png' });
+    .attach('photo', PNG, { filename, contentType: 'image/png' });
 }
 
 async function get<T>(token: string, path: string): Promise<T> {
@@ -266,6 +267,15 @@ beforeEach(() => {
 });
 
 describe('PUT /me/profile/photo → GET /me/profile (§3.3, §17.2)', () => {
+  it('refuses a name longer than the column on the photo field, before storing it', async () => {
+    const token = await seedDoctor('photo-name');
+
+    const refused = await uploadPhoto(token, `${'a'.repeat(252)}.png`);
+
+    expect(refused.status).toBe(422);
+    expect(errorBody(refused).fieldErrors?.['photo']?.[0]).toContain('255');
+  });
+
   it('stores a files id, never a key or a URL, and withholds the photo until scanned', async () => {
     const token = await seedDoctor('photo-pending');
 

@@ -85,10 +85,43 @@ const SEARCH_PAGE_SIZE = 50;
 /** Drafts are written once typing settles, not per keystroke. */
 const DRAFT_FLUSH_MS = 800;
 
-/** `authorId` as the screen spells it: the signed-in account is `me`. */
-function authorOf(authorId: string | null, viewerId: string | null): string {
+/**
+ * `authorId` as the screen spells it: the signed-in account is `me`.
+ *
+ * The server says which messages are the caller's (`mine`), because ids cannot:
+ * the session names its account `usr_…` and messaging names it by uuid. The
+ * comparison is for an API that does not send `mine`.
+ */
+function authorOf(
+  message: Record<string, unknown>,
+  viewerId: string | null,
+  what: string,
+): string {
+  const authorId = readOptionalString(message, 'authorId', what);
   if (authorId === null) return '';
-  return viewerId !== null && authorId === viewerId ? ME_ID : authorId;
+  const mine =
+    message['mine'] === undefined ? authorId === viewerId : readBoolean(message, 'mine', what);
+  return mine ? ME_ID : authorId;
+}
+
+/** The *other* people in a thread; `participants[].self` marks the caller, as `mine` does. */
+function otherParticipants(
+  record: Record<string, unknown>,
+  viewerId: string | null,
+  what: string,
+): readonly string[] {
+  if (record['participants'] !== undefined) {
+    return readArray(record, 'participants', what)
+      .map((value) => asRecord(value, `${what}.participants[]`))
+      .filter((participant) => !readBoolean(participant, 'self', `${what}.participants[]`))
+      .map((participant) => readString(participant, 'userId', `${what}.participants[]`));
+  }
+  return readArray(record, 'participantIds', what)
+    .map((id) => {
+      if (typeof id !== 'string') throw malformedResponse(`${what}.participantIds`);
+      return id;
+    })
+    .filter((id) => id !== viewerId);
 }
 
 function sizeLabel(bytes: number): string {
@@ -116,7 +149,7 @@ export function toChatMessage(value: unknown, viewerId: string | null): ChatMess
   const editedAt = readOptionalString(record, 'editedAt', what);
   return {
     id: readString(record, 'id', what),
-    authorId: authorOf(readOptionalString(record, 'authorId', what), viewerId),
+    authorId: authorOf(record, viewerId, what),
     kind: readEnum(record, 'kind', KINDS, what),
     body: readString(record, 'body', what),
     sentAt: readString(record, 'sentAt', what),
@@ -133,7 +166,7 @@ function readLastMessage(value: unknown, viewerId: string | null): ChatMessage[]
   return [
     {
       id: readString(last, 'id', what),
-      authorId: authorOf(readOptionalString(last, 'authorId', what), viewerId),
+      authorId: authorOf(last, viewerId, what),
       kind: 'text',
       body: readString(last, 'body', what),
       sentAt: readString(last, 'sentAt', what),
@@ -151,13 +184,9 @@ function readLastMessage(value: unknown, viewerId: string | null): ChatMessage[]
 export function toConversation(value: unknown, viewerId: string | null): Conversation {
   const what = 'conversation';
   const record = asRecord(value, what);
-  const participants = readArray(record, 'participantIds', what).map((id) => {
-    if (typeof id !== 'string') throw malformedResponse(`${what}.participantIds`);
-    return id;
-  });
   return {
     id: readString(record, 'id', what),
-    participantIds: participants.filter((id) => id !== viewerId),
+    participantIds: otherParticipants(record, viewerId, what),
     topic: readOptionalString(record, 'topic', what),
     messages: readLastMessage(record['lastMessage'] ?? null, viewerId),
     unreadCount: readNumber(record, 'unreadCount', what),

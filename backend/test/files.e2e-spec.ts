@@ -255,6 +255,37 @@ describe('M25.1 — upload validates per kind and stores a checksum', () => {
     expect(storage.objects.size).toBe(before);
   });
 
+  it('keeps a file name written in Arabic', async () => {
+    const name = 'M25 تقرير المختبر.pdf';
+    const response = await upload(ownerToken, 'patient_document', name, 'application/pdf', PDF);
+
+    expect(response.status).toBe(201);
+    const view = dataOf<FileView>(response);
+    expect(view.name).toBe(name);
+    const row = await harness.prisma.file.findUniqueOrThrow({ where: { id: view.id } });
+    expect(row.originalName).toBe(name);
+  });
+
+  it('refuses a name longer than the column, and stores nothing', async () => {
+    const named = (length: number) =>
+      upload(
+        ownerToken,
+        'patient_document',
+        `M25 ${'م'.repeat(length - 8)}.pdf`,
+        'application/pdf',
+        PDF,
+      );
+
+    // Counted in characters, as VARCHAR(255) counts them, not in bytes.
+    expect((await named(255)).status).toBe(201);
+
+    const before = storage.objects.size;
+    const response = await named(256);
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['file']?.[0]).toContain('255');
+    expect(storage.objects.size).toBe(before);
+  });
+
   it('refuses an empty file', async () => {
     const response = await upload(
       ownerToken,

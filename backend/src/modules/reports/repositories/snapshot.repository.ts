@@ -54,7 +54,7 @@ export interface LabelledCount {
 }
 
 /** Inclusive-of-band birth-date window, or null for "all". */
-function birthWindow(band: Demographics['ageBand'], now: Date): { gte?: Date; lte?: Date } | null {
+function birthWindow(band: Demographics['ageBand'], now: Date): { gt?: Date; lte?: Date } | null {
   if (band === 'all') return null;
 
   const atAge = (years: number): Date =>
@@ -62,13 +62,14 @@ function birthWindow(band: Demographics['ageBand'], now: Date): { gte?: Date; lt
 
   switch (band) {
     // Someone aged 0–17 was born after their 18th birthday would have
-    // been; the bound is exclusive at the older end for that reason.
+    // been; the bound is exclusive at the older end for that reason, so a
+    // birthday today counts in the older band only.
     case '0-17':
-      return { gte: atAge(18) };
+      return { gt: atAge(18) };
     case '18-39':
-      return { gte: atAge(40), lte: atAge(18) };
+      return { gt: atAge(40), lte: atAge(18) };
     case '40-64':
-      return { gte: atAge(65), lte: atAge(40) };
+      return { gt: atAge(65), lte: atAge(40) };
     case '65+':
       return { lte: atAge(65) };
   }
@@ -109,7 +110,7 @@ function appointmentFilterSql(
       ? Prisma.empty
       : Prisma.sql`AND EXISTS (SELECT 1 FROM patients p WHERE p.id = a.patient_id
           ${gender === undefined ? Prisma.empty : Prisma.sql`AND p.gender = ${gender}::gender`}
-          ${birth?.gte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth >= ${day(birth.gte)}::date`}
+          ${birth?.gt === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth > ${day(birth.gt)}::date`}
           ${birth?.lte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth <= ${day(birth.lte)}::date`})`;
   return Prisma.sql`a.doctor_id = ${doctor.doctorId}::uuid
     AND a.hospital_id = ${doctor.hospitalId}::uuid

@@ -215,6 +215,8 @@ export function toRecord(value: unknown): MedicalRecord {
       return {
         id: readString(item, 'id', 'record.notes'),
         author: readString(item, 'author', 'record.notes'),
+        // Absent on an API from before the field.
+        mine: item.mine === undefined ? undefined : readBoolean(item, 'mine', 'record.notes'),
         authoredAt: readString(item, 'authoredAt', 'record.notes'),
         title: readString(item, 'title', 'record.notes'),
         body: readString(item, 'body', 'record.notes'),

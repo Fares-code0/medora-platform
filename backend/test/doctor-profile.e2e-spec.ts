@@ -360,6 +360,8 @@ describe('PATCH /me/profile (§3.2)', () => {
       { contactPhone: '12' },
       { linkedinUrl: 'linkedin.com/in/someone' },
       { licenseExpiresOn: '30-06-2030' },
+      { licenseExpiresOn: '2030-13-45' },
+      { licenseExpiresOn: '2030-02-30' },
     ]) {
       const response = await patch(token, body);
       expect(response.status).toBe(422);

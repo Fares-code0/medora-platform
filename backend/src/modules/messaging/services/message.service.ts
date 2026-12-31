@@ -84,7 +84,7 @@ export class MessageService {
     });
 
     return {
-      items: rows.map(toView),
+      items: rows.map((row) => toView(row, userId)),
       // Null when the page was short: a cursor that always pointed
       // somewhere would make a client loop forever on an empty tail.
       nextCursor: rows.length === query.pageSize ? (rows[rows.length - 1]?.id ?? null) : null,
@@ -124,7 +124,7 @@ export class MessageService {
       throw error;
     }
 
-    return toView(row);
+    return toView(row, userId);
   }
 
   /** API §9.5 — edit within the window; the history is retained. */
@@ -165,7 +165,7 @@ export class MessageService {
 
     if (updated === null) throw AppException.notFound('Message not found');
 
-    return toView(updated);
+    return toView(updated, userId);
   }
 
   /**
@@ -219,6 +219,7 @@ export class MessageService {
         conversationId: row.conversationId,
         topic: row.conversation.topic,
         authorId: row.authorId,
+        mine: row.authorId === userId,
         body: row.body,
         sentAt: row.sentAt.toISOString(),
       })),
@@ -230,11 +231,12 @@ export class MessageService {
   }
 }
 
-function toView(row: MessageRow): MessageView {
+function toView(row: MessageRow, userId: string): MessageView {
   return {
     id: row.id,
     conversationId: row.conversationId,
     authorId: row.authorId,
+    mine: row.authorId === userId,
     kind: KIND_TO_WIRE[row.kind],
     body: row.body,
     sentAt: row.sentAt.toISOString(),

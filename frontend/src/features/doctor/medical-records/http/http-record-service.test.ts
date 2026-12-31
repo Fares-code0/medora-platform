@@ -133,6 +133,16 @@ describe('toRecord', () => {
     });
   });
 
+  it('reads whether a note is the caller’s, and leaves it open on an API that does not say', () => {
+    const mine = (value?: unknown) =>
+      toRecord(detail({ notes: [value === undefined ? NOTE : { ...NOTE, mine: value }] })).notes[0]
+        ?.mine;
+    expect(mine(true)).toBe(true);
+    expect(mine(false)).toBe(false);
+    expect(mine()).toBeUndefined();
+    expect(() => mine('yes')).toThrow();
+  });
+
   it('shows a missing department as a dash rather than guessing one', () => {
     expect(toRecord(detail({ department: null })).department).toBe('—');
   });
