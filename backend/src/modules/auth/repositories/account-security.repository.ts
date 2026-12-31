@@ -250,7 +250,7 @@ export class AccountSecurityRepository {
           ipAddress: true,
           result: true,
         },
-        orderBy: { occurredAt: 'desc' },
+        orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

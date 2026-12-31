@@ -69,7 +69,7 @@ export class OversightRepository {
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.conversation.findMany({
         select: OVERSIGHT_SELECT,
-        orderBy: { lastActivityAt: 'desc' },
+        orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -174,7 +174,7 @@ export class OversightRepository {
       this.prisma.db.messageFlag.findMany({
         where,
         select: FLAG_SELECT,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

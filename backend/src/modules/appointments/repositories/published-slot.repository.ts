@@ -138,7 +138,7 @@ export class PublishedSlotRepository {
             take: 1,
           },
         },
-        orderBy: { startsAt: 'asc' },
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

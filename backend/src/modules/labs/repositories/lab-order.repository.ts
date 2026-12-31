@@ -237,7 +237,7 @@ export class LabOrderRepository {
       this.prisma.db.labOrder.findMany({
         where,
         select: DETAIL_SELECT,
-        orderBy: orderByFor(criteria.sort),
+        orderBy: [...orderByFor(criteria.sort), { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

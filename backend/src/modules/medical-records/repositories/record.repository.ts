@@ -336,7 +336,7 @@ export class RecordRepository {
       this.prisma.db.medicalRecord.findMany({
         where,
         select: LIST_SELECT,
-        orderBy: { visitDate: criteria.sort === 'visitDate:asc' ? 'asc' : 'desc' },
+        orderBy: [{ visitDate: criteria.sort === 'visitDate:asc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

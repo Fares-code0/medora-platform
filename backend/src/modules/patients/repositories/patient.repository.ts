@@ -211,7 +211,7 @@ export class PatientRepository {
         where,
         select: PATIENT_SELECT,
         // The masked directory has one order, by the handle it shows.
-        orderBy: care === null ? { publicId: 'asc' } : orderFor(criteria.sort),
+        orderBy: care === null ? { publicId: 'asc' } : [orderFor(criteria.sort), { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

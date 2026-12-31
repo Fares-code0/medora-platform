@@ -173,7 +173,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientMedicalHistory.findMany({
         where,
         select: HISTORY_SELECT,
-        orderBy: { occurredOn: 'desc' },
+        orderBy: [{ occurredOn: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -377,7 +377,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientNote.findMany({
         where,
         select: NOTE_SELECT,
-        orderBy: { authoredAt: 'desc' },
+        orderBy: [{ authoredAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -488,7 +488,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientVitalSign.findMany({
         where,
         select: VITALS_SELECT,
-        orderBy: { recordedAt: 'desc' },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -554,7 +554,7 @@ export class PatientTabsRepository {
           // different module's document.
           prescription: { select: { publicId: true } },
         },
-        orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
+        orderBy: [{ status: 'asc' }, { startDate: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -571,7 +571,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientDocument.findMany({
         where,
         select: DOCUMENT_SELECT,
-        orderBy: { uploadedAt: 'desc' },
+        orderBy: [{ uploadedAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -717,7 +717,7 @@ export class PatientTabsRepository {
           doctor: { select: { id: true, fullName: true, specialty: true } },
           visitType: { select: { name: true } },
         },
-        orderBy: { startsAt: 'desc' },
+        orderBy: [{ startsAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

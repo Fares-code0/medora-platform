@@ -122,7 +122,7 @@ export class NotificationRepository {
         select: FEED_SELECT,
         // Pinned first (UX 2.9: critical alerts stay pinned until acted
         // on), then newest. The second key is what the index serves.
-        orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

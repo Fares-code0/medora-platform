@@ -103,7 +103,7 @@ export class PlatformUserRepository {
         this.prisma.db.user.findMany({
           where,
           select: LIST_SELECT,
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           skip: (criteria.page - 1) * criteria.pageSize,
           take: criteria.pageSize,
         }),

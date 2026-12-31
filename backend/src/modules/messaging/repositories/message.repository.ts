@@ -168,7 +168,7 @@ export class MessageRepository {
     return this.prisma.db.message.findMany({
       where: { conversationId },
       select: MESSAGE_SELECT,
-      orderBy: { sentAt: 'desc' },
+      orderBy: [{ sentAt: 'desc' }, { id: 'asc' }],
       take: options.pageSize,
       ...(options.before === undefined
         ? {}
@@ -375,7 +375,7 @@ export class MessageRepository {
           sentAt: true,
           conversation: { select: { topic: true } },
         },
-        orderBy: { sentAt: 'desc' },
+        orderBy: [{ sentAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
