@@ -27,8 +27,8 @@ for a mail gets through about 28 in a run (calculated, not measured); the rest w
   text. The worker creates the one-time token when it sends, and only its hash is stored.
 - **Any address, the same work:** resend and forgot-password look the address up and store one row,
   with an empty id when there is no account. The worker deletes that row.
-- **A row that cannot be stored:** both routes answer 503 `service_unavailable`, and the error is
-  logged without the address. Every address goes through the same insert, so the answer says nothing
+- **A row that cannot be stored:** both routes answer 503 `service_unavailable` with
+  `Retry-After: 2`, and the error is logged without the address. Every address goes through the same insert, so the answer says nothing
   about an account; a 202 would promise a mail that nobody will send. A sign-in with a recovery code
   still succeeds: only its notice is lost, with the same log line.
 - **Saved together:** a registration or invitation and its request are one transaction.

@@ -204,6 +204,7 @@ describe('the public routes treat every address the same', () => {
         for (const address of [email, unknown]) {
           const response = await post(path, { email: address });
           expect([response.status, errorBody(response).code]).toEqual([503, 'service_unavailable']);
+          expect(response.headers['retry-after']).toBe('2');
         }
       } finally {
         await harness.prisma.$executeRawUnsafe('ALTER TABLE domain_events DROP CONSTRAINT e2e_no_auth_mail');

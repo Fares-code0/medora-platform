@@ -4,7 +4,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { describeError } from '../../../common/logging/error-description';
 import { ConfigService } from '../../../config';
 import { type Prisma, TokenKind } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { DATABASE_BUSY_RETRY_AFTER_SECONDS, PrismaService } from '../../../shared/database';
 import type { MailResult } from '../../../shared/mail';
 import { AUTH_MAIL_TOPIC, OUTBOX, type OutboxMessage, type OutboxPort } from '../../../shared/outbox';
 import { IdentityRepository, type UserWithCredentials } from '../repositories/identity.repository';
@@ -119,6 +119,8 @@ export class AuthMailQueueService {
       throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
         message: 'The request could not be accepted. Try again in a moment.',
         code: 'service_unavailable',
+        // The wait every other retryable 503 of the database gives (#281).
+        retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
       });
     }
   }
