@@ -7,6 +7,7 @@ are in [`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md`](../../../docs/multi-hos
 | File | What it does | Writes? |
 |---|---|---|
 | `preflight.sql` | Go/no-go gate before the application starts on a database: migrations, extensions, time zone, runtime-role safety, RLS, constraints, timeouts, schema privileges, signing key, audit partitions, server version | No (READ ONLY transaction, rolled back) |
+| `health-check.sql` | For a schedule, not a gate: connections, idle transactions, lock waits, transaction-id age, WAL archive, audit partitions, unfinished migrations. Exit 3 on an alert; meaning and limits in [`docs/runbooks/ALERTS.md`](../../../docs/runbooks/ALERTS.md) | No (READ ONLY transaction, rolled back) |
 | `catalog-fingerprint.sql` | One line per object class (count + md5) or, with `-v detail=1`, one line per object; comparable across PostgreSQL 16 → 19 | No |
 | `row-fingerprint.sql` | Per table / leaf partition: row count and content md5 (UTC rendering) | No |
 | `restore-drill.sh` | `pg_dump -Fc` → new database → `pg_restore --exit-on-error` under `PGTZ=UTC` → fingerprints compared → preflight | Creates the destination database only |

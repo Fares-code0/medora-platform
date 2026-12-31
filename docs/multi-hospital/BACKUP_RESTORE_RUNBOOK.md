@@ -31,8 +31,9 @@ Use for: pre-migration safety copies, restore drills, moving between major versi
 databases. Not a substitute for PITR (§3).
 
 ```bash
-# as the schema owner (RLS is not FORCEd, so the owner sees every row; if FORCE RLS is ever
-# enabled, pg_dump must run as a BYPASSRLS role — it then refuses rather than silently filtering)
+# as the schema owner (RLS is not FORCEd, so the owner sees every row), or for a schedule as the
+# read-only backup role (DATABASE_ROLES.md §5 step 3a: -U medora_backup). It has BYPASSRLS, which is
+# also what FORCE RLS would need. Without it pg_dump refuses rather than silently filtering
 PGTZ=UTC pg_dump -h "$HOST" -U medora -d medora -Fc -Z 6 --no-password \
   -f "medora-$(date -u +%Y%m%dT%H%M%SZ).dump"
 pg_restore -l medora-….dump > medora-….toc          # proves the archive is readable
@@ -44,6 +45,8 @@ psql -h "$HOST" -U medora -d medora -XAt -c "SELECT coalesce(r.rolname,''), c FR
   WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())" > db-settings-….txt
 ```
 
+- **Encrypt it before it is stored and keep a checksum beside it**: a dump holds every patient record and the signing key.
+  `deploy/staging/staging.sh backup` shows both for the staging server. Copy it off the server; nothing here does that yet (#112).
 - Always use the `pg_dump` of the **newest** server involved (PostgreSQL 19 refuses dumps made with
   `standard_conforming_strings = off` by older clients; a 19 client dumping a 16 server is supported).
 - `-Fc` (custom) allows selective and parallel restore; `-Fd -j N` for large databases.
@@ -273,6 +276,7 @@ redeploy. Rehearse on a restored copy first.
   the DEFAULT partition) or fail with "would overlap". Run every partition job with `PGTZ=UTC`
   and pin `ALTER DATABASE … SET timezone = 'UTC'` before the first deploy. Alert on any row in
   `audit_events_default`.
+- **The checks below as one command**: `backend/prisma/ops/health-check.sql` (`docs/runbooks/ALERTS.md`), except disk space.
 - **Connections and locks**: alert when `count(*) FROM pg_stat_activity` > 80 % of
   `max_connections`; on sessions `idle in transaction` > 60 s; on `wait_event_type = 'Lock'` > 30 s
   (`pg_blocking_pids()` shows the blocker); on `age(datfrozenxid)` > 1.5 billion; on replication /

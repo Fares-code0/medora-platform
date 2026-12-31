@@ -45,7 +45,8 @@ Keep a protected copy of `/etc/medora-staging/secrets/` away from the server. Wi
 |---|---|
 | Deploy a newer `main` | `git pull --ff-only && ./staging.sh up` (backs up first) |
 | Go back to the previous release | `./staging.sh rollback`. The database keeps its migrations |
-| Is it healthy? | `./staging.sh status` |
+| Is it running? | `./staging.sh status` |
+| Is anything wrong (backup age, locks, connections, audit partitions)? | `./staging.sh health`. Exit 1 means yes: [`ALERTS.md`](../../docs/runbooks/ALERTS.md) |
 | Read logs or metrics | `./staging.sh logs api`, `./staging.sh metrics` |
 | New appointment slots after 14 days | `./staging.sh seed` |
 | Set the oldest allowed patient app version, or the announced staff two-factor date | Fill in the optional line in `site.env`, then `./staging.sh up`. An edit of `api.env` is lost: every run writes that file again |
@@ -64,6 +65,6 @@ Keep a protected copy of `/etc/medora-staging/secrets/` away from the server. Wi
 
 - **Backups stay on the server.** Losing it loses them. Turn on Hetzner's own backups or copy `/var/backups/medora-staging` elsewhere.
   Uploaded files are not in the nightly backup.
-- **No alerting.** Nothing tells a person when staging is down (#150).
+- **No alerting.** Nothing tells a person when staging is down (#150). Run `./staging.sh health` by hand until a route is chosen.
 - **No test banner** in the web app. It is closed to search engines, but #493 also asks for a visible mark. That is a frontend change, for its own pull request.
 - **The disk is not encrypted** by this setup. Files are encrypted by the storage service, with a key on the same server.

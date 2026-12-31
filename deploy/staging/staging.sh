@@ -238,10 +238,27 @@ backup() {
   # A dump holds the context signing key, so it is encrypted before it reaches the disk.
   compose exec -T -u postgres postgres pg_dump -Fc -d medora < /dev/null |
     openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$MEDORA_ETC/secrets/backup-key" -out "$file.part"
+  # The checksum shows a file that was cut short or changed later, before anybody relies on it.
+  (cd "$BACKUPS" && sha256sum "$(basename "$file").part" | sed 's/\.part$//' > "$file.sha256")
   mv "$file.part" "$file"
   find "$BACKUPS" -name 'medora-*.dump.enc' | sort | head -n "-$KEEP_BACKUPS" |
-    while read -r old; do rm -- "${old:?}"; done
+    while read -r old; do rm -f -- "${old:?}" "${old:?}.sha256"; done
   echo "Backup: $file"
+}
+
+newest_backup() { find "$BACKUPS" -name 'medora-*.dump.enc' | sort | tail -n 1; }
+
+# Read-only. Exit status 1 when something needs a person; docs/runbooks/ALERTS.md says what.
+health() {
+  local file rc=0
+  file="$(newest_backup)"
+  # Nightly, so 26 hours leaves room for a slow run.
+  if [ -z "$file" ]; then echo "ALERT backup: there is none"; rc=1
+  elif [ -n "$(find "$file" -mmin +1560)" ]; then echo "ALERT backup: the newest is over 26 hours old ($(basename "$file"))"; rc=1
+  else echo "OK    backup: $(basename "$file")"; fi
+  sql -d medora -f /prisma/ops/health-check.sql 2>&1 | sed 's/^psql:[^ ]* NOTICE:  //' || rc=1
+  status || rc=1
+  return "$rc"
 }
 
 # Restores the newest backup into a second database, compares every table, drops it.
@@ -249,7 +266,8 @@ restore_check() {
   local file rc=0
   say "Restore check. The API stops while it runs"
   compose stop api
-  backup; file="$(find "$BACKUPS" -name 'medora-*.dump.enc' | sort | tail -n 1)"
+  backup; file="$(newest_backup)"
+  (cd "$BACKUPS" && sha256sum -c "$(basename "$file").sha256")
   openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$MEDORA_ETC/secrets/backup-key" -in "$file" |
     compose exec -T -u postgres postgres sh -c 'umask 077; cat > /tmp/check.dump'
   compose exec -T -u postgres -e SRC_HOST=/var/run/postgresql -e DST_HOST=/var/run/postgresql \
@@ -275,6 +293,7 @@ case "${1:-}" in
   up) up ;;
   check) load; configure; echo "Settings and secrets are ready." ;;
   status) load; status ;;
+  health) load; health ;;
   rollback) rollback "${2:-}" ;;
   admin)
     load; [ -n "${2:-}" ] || die "usage: staging.sh admin <email>"
@@ -285,5 +304,5 @@ case "${1:-}" in
   schedule) load; schedule ;;
   metrics) load; compose exec -T api node -e "fetch('http://localhost:3000/api/v1/metrics',{headers:{authorization:'Bearer '+process.env.METRICS_TOKEN}}).then(async r=>console.log(await r.text()))" ;;
   logs) load; compose logs --tail 200 "${2:-api}" ;;
-  *) echo "usage: staging.sh check | up | status | admin <email> | seed [testers-file] | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
+  *) echo "usage: staging.sh check | up | status | health | admin <email> | seed [testers-file] | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
 esac

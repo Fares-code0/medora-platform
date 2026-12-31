@@ -54,8 +54,8 @@ verified" at the end). Nothing was run against any shared or production database
 | The 503 body | A busy database is `503` with body `code: "service_unavailable"`, `detail: "The service is busy. Try again."`, header `Retry-After: 2` (`DatabaseBusyInterceptor`). **The code is `service_unavailable`, not `database_busy`.** A booking-specific variant is `schedule_busy`. A busy error after a write already committed stays a 500. |
 | Preflight (`backend/prisma/ops/preflight.sql`) | The go/no-go gate after a deploy, restore or failover. |
 
-**Alerting is not configured in this repository** (#150, #114). The thresholds in `BACKUP_RESTORE_RUNBOOK.md` §9 are
-proposals. Until a monitoring backend exists, detection is `/ready`, a scrape of `/api/v1/metrics`, and the log.
+**No alert reaches a person yet** (#150, #114). Proposed checks and rules with their limits are in [`ALERTS.md`](ALERTS.md);
+`backend/prisma/ops/health-check.sql` can be run by hand at any time. Until a monitoring backend exists, detection is `/ready`, a scrape of `/api/v1/metrics`, and the log.
 
 ### Queries used by several runbooks (owner role; read-only)
 
