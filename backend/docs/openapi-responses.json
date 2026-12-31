@@ -6700,6 +6700,68 @@
       ],
       "type": "object"
     },
+    "PaginatedTab_PatientAlertView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientAlertView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_PatientAllergyView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientAllergyView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedTab_PatientAppointmentView": {
       "additionalProperties": false,
       "properties": {
@@ -16516,19 +16578,33 @@
     "Patient_alerts": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/PatientAlertView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/PatientAlertView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientAlertView"
+          }
+        ]
       }
     },
     "Patient_allergies": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/PatientAllergyView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/PatientAllergyView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientAllergyView"
+          }
+        ]
       }
     },
     "Patient_create": {

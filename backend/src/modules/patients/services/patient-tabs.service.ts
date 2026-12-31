@@ -640,11 +640,11 @@ export class PatientTabsService {
   }
 }
 
-function windowOf(page: TabQuery): { skip: number; take: number } {
+export function windowOf(page: TabQuery): { skip: number; take: number } {
   return { skip: (page.page - 1) * page.pageSize, take: page.pageSize };
 }
 
-function paginate<T>(
+export function paginate<T>(
   items: readonly T[],
   query: TabQuery,
   totalItems: number,

@@ -29,6 +29,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { UNPAGED_TAKE } from '../../../common/http/optional-paging';
 import type { Prisma } from '../../../generated/prisma/client';
 import type {
   AlertSeverity,
@@ -75,7 +76,8 @@ const REVEAL_SELECT = {
 
 export type RevealRow = Prisma.PatientGetPayload<{ select: typeof REVEAL_SELECT }>;
 
-const PATIENT_SELECT = {
+/** The patient row without its allergies, for a read that bounds them itself (#282). */
+const PATIENT_HEADER_SELECT = {
   id: true,
   publicId: true,
   mrn: true,
@@ -107,6 +109,10 @@ const PATIENT_SELECT = {
       doctor: { select: { id: true, fullName: true, specialty: true } },
     },
   },
+} as const;
+
+const PATIENT_SELECT = {
+  ...PATIENT_HEADER_SELECT,
   // `deletedAt: null` is stated explicitly, and it is not redundant. The
   // soft-delete extension rewrites the **top-level** `where` of an
   // operation and nothing else, so a relation pulled through a `select`
@@ -120,6 +126,7 @@ const PATIENT_SELECT = {
 } as const;
 
 export type PatientRow = Prisma.PatientGetPayload<{ select: typeof PATIENT_SELECT }>;
+export type PatientHeaderRow = Prisma.PatientGetPayload<{ select: typeof PATIENT_HEADER_SELECT }>;
 export type AllergyRow = Prisma.PatientAllergyGetPayload<{ select: typeof ALLERGY_SELECT }>;
 
 const ALERT_SELECT = {
@@ -132,6 +139,19 @@ const ALERT_SELECT = {
 } as const;
 
 export type AlertRow = Prisma.PatientClinicalAlertGetPayload<{ select: typeof ALERT_SELECT }>;
+
+export interface RowWindow {
+  readonly skip: number;
+  readonly take: number;
+}
+
+function alertsWhere(scope: ChartScope, activeOnly: boolean): Prisma.PatientClinicalAlertWhereInput {
+  return {
+    patientId: scope.patientId,
+    hospitalId: scope.hospitalId,
+    ...(activeOnly ? { active: true } : {}),
+  };
+}
 
 export interface PatientListCriteria {
   readonly q?: string | undefined;
@@ -231,6 +251,17 @@ export class PatientRepository {
     return this.prisma.db.patient.findFirst({
       where: { publicId },
       select: PATIENT_SELECT,
+    });
+  }
+
+  /**
+   * `findByPublicId` without the allergies, which it loads all of. The type
+   * has no `allergies`, so nothing can take "not read" for "none".
+   */
+  findHeaderByPublicId(publicId: string): Promise<PatientHeaderRow | null> {
+    return this.prisma.db.patient.findFirst({
+      where: { publicId },
+      select: PATIENT_HEADER_SELECT,
     });
   }
 
@@ -663,16 +694,40 @@ export class PatientRepository {
     return result.count;
   }
 
-  alerts(scope: ChartScope, activeOnly: boolean): Promise<readonly AlertRow[]> {
-    return this.prisma.db.patientClinicalAlert.findMany({
-      where: {
-        patientId: scope.patientId,
-        hospitalId: scope.hospitalId,
-        ...(activeOnly ? { active: true } : {}),
-      },
-      select: ALERT_SELECT,
-      orderBy: [{ severity: 'asc' }, { createdAt: 'desc' }],
+  /**
+   * One window of this hospital's allergies on the chart (#282). The hospital
+   * is in the `where`, not filtered afterwards: a limit applied first would
+   * let another hospital's rows push this one's out.
+   *
+   * For the profile and the paged list only. Prescribing reads the whole
+   * list, and must never be given a window of it.
+   */
+  allergies(scope: ChartScope, window: RowWindow): Promise<readonly AllergyRow[]> {
+    return this.prisma.db.patientAllergy.findMany({
+      where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
+      select: ALLERGY_SELECT,
+      orderBy: [{ recordedAt: 'desc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countAllergies(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientAllergy.count({
+      where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
+    });
+  }
+
+  alerts(scope: ChartScope, activeOnly: boolean, window: RowWindow): Promise<readonly AlertRow[]> {
+    return this.prisma.db.patientClinicalAlert.findMany({
+      where: alertsWhere(scope, activeOnly),
+      select: ALERT_SELECT,
+      orderBy: [{ severity: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      ...window,
+    });
+  }
+
+  countAlerts(scope: ChartScope, activeOnly: boolean): Promise<number> {
+    return this.prisma.db.patientClinicalAlert.count({ where: alertsWhere(scope, activeOnly) });
   }
 
   createAlert(input: {
@@ -731,7 +786,13 @@ export class PatientRepository {
     });
   }
 
-  /** The profile bundle's satellites, in one round trip each (API §4.4). */
+  /**
+   * The profile bundle's satellites, in one round trip each (API §4.4).
+   *
+   * `emergencyContacts`, `allergies` and `alerts` stop at `UNPAGED_TAKE`
+   * rows: the caller must refuse a list longer than `UNPAGED_ROW_LIMIT`,
+   * not show it.
+   */
   async bundleFor(scope: ChartScope): Promise<{
     latestVitals: Prisma.PatientVitalSignGetPayload<{
       select: {
@@ -763,9 +824,11 @@ export class PatientRepository {
     emergencyContacts: readonly Prisma.PatientEmergencyContactGetPayload<{
       select: { id: true; name: true; relationship: true; phone: true; isPrimary: true };
     }>[];
+    allergies: readonly AllergyRow[];
     alerts: readonly AlertRow[];
   }> {
-    const [latestVitals, medications, conditions, emergencyContacts, alerts] = await Promise.all([
+    const whole = { skip: 0, take: UNPAGED_TAKE };
+    const [latestVitals, medications, conditions, emergencyContacts, allergies, alerts] = await Promise.all([
       this.prisma.db.patientVitalSign.findFirst({
         where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
         select: {
@@ -811,8 +874,10 @@ export class PatientRepository {
         where: { patientId: scope.patientId },
         select: { id: true, name: true, relationship: true, phone: true, isPrimary: true },
         orderBy: { isPrimary: 'desc' },
+        take: UNPAGED_TAKE,
       }),
-      this.alerts(scope, true),
+      this.allergies(scope, whole),
+      this.alerts(scope, true, whole),
     ]);
 
     return {
@@ -820,6 +885,7 @@ export class PatientRepository {
       medications,
       conditions: conditions.map((row) => row.condition.name),
       emergencyContacts,
+      allergies,
       alerts,
     };
   }

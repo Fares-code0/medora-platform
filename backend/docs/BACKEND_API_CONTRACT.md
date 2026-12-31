@@ -183,8 +183,8 @@ The stored value (`doctors.photo_url`) is the photo's `files.id`; it never reach
 | 4.1 | `GET /patients` | List. Params: `q` (auto-detect name/PT-id/phone/MRN + optional `scope=name|id|phone|mrn`), `status` (active/under-treatment/critical/follow-up/discharged), `gender`, `riskLevel`, `condition`, `ageMin/ageMax`, `lastVisitFrom/To`, `hasUpcoming`, sort (name/lastVisit/nextAppointment), page/pageSize. **Every role but a treating doctor** gets the masked directory: only `q`, `scope` and paging apply, `q` matches a whole name or part of the PT id, the order is by PT id, a phone number or an MRN as the term (or `scope=phone\|mrn`) is **422 `directory_search_not_allowed`**, and any other filter or sort is **422 `directory_filter_not_allowed`** | can:`patients.view` |
 | 4.2 | `POST /patients` | Register (AddPatientDialog): name, dateOfBirth (past), gender, bloodType, phone, `email?`, `address?`, `insurance?`, `medicalNotes?`, allergies[], chronicConditions[] → generates `PT-…` id + MRN | doctor |
 | 4.3 | `GET /patients/{patientId}` | List-shape `Patient` DTO (incl. derived `age`, `hasSevereAllergy`, `lastVisit`, `nextAppointment`, `assignedDoctor`) | can:`patients.view` |
-| 4.4 | `GET /patients/{patientId}/profile` | Full `PatientProfileBundle` header + summary (latest vitals, top meds, conditions, next appointment, emergency contact, clinical alerts) | doctor |
-| 4.5 | Tab endpoints: `GET …/history` (5-kind events) · `/appointments` · `/medications` · `/allergies` · `/documents` · `/notes` · `/studies` (imaging, grouped by category) · `/labs` (laboratory history, grouped by category — M15.3, served by the labs module) | Lazy per-tab fetch (P2 pattern). `/studies` and `GET …/emergency-contacts` take optional paging — see *Optional paging* below | doctor |
+| 4.4 | `GET /patients/{patientId}/profile` | Full `PatientProfileBundle` header + summary (latest vitals, top meds, conditions, next appointment, emergency contact, clinical alerts). See *Long lists in the profile bundle* below | doctor |
+| 4.5 | Tab endpoints: `GET …/history` (5-kind events) · `/appointments` · `/medications` · `/allergies` · `/documents` · `/notes` · `/studies` (imaging, grouped by category) · `/labs` (laboratory history, grouped by category — M15.3, served by the labs module) | Lazy per-tab fetch (P2 pattern). `/studies`, `/allergies`, `GET …/alerts` and `GET …/emergency-contacts` take optional paging — see *Optional paging* below | doctor |
 | 4.6 | CRUD children: `POST/PATCH/DELETE …/allergies/{id}` (allergen, severity mild/moderate/severe, reaction, notes) · `…/history` · `…/emergency-contacts` · `…/notes` (title, body; `signed` via `POST …/notes/{id}/sign`) · `…/vitals` (systolic/diastolic split) | Attributed (`recordedBy`), audited. **BR-DEC-003:** `DELETE …/history/{id}` requires `{ reason }` (1–300 chars, trimmed; 422 without it) and `DELETE …/emergency-contacts/{id}` accepts an optional `{ reason }`; both persist it on the soft-deleted row (`removal_reason`). Clinical-alert resolution — `PATCH /patients/{id}/alerts/{alertId}` `{ active: false, reason? }` — persists `resolutionReason` and returns it on the alert view; a `reason` without `active: false` is 422. Audit rows record that a reason was given, never its text | doctor |
 | 4.7 | `POST /patients/{patientId}/documents` · `GET /patients/{patientId}/documents/{documentId}/download` | **[D-04 / D-04b]** Link an uploaded file to the Documents tab, and sign a download URL for one document. JSON, not multipart: the bytes go through `POST /files` (17.1) with kind `patient_document`. Body `{ fileId, category }`, category ∈ referral/consent/external-record/insurance/report → **201** `PatientDocumentView`; not linkable → 422 on `fileId`; already linked → 409 `document_already_linked`. Download → `{ url, expiresInSeconds: 60 }`; out of care scope → 404 **before** the scan gate; 403 `scan_pending` until clean. Full rules in **§4.7 detail** below | can:`patients.view` + care scope |
 | 4.8 | `PATCH /patients/{patientId}` | Update status/riskLevel/contacts (audited) | doctor |
@@ -194,19 +194,31 @@ The stored value (`doctors.photo_url`) is the photo's `files.id`; it never reach
 
 Business rules: severe allergy drives the fixed allergy strip — 4.3/4.4 must always include `allergies` + `hasSevereAllergy`; patient deletion does not exist (deactivate only); email/address/insurance optional fields appear only when provided (in-app registrations).
 
-### Optional paging — studies, emergency contacts, record versions (#282)
+### Optional paging — studies, emergency contacts, allergies, alerts, record versions (#282)
 
-`GET /patients/{id}/studies`, `GET /patients/{id}/emergency-contacts` and
+`GET /patients/{id}/studies`, `…/emergency-contacts`, `…/allergies`, `…/alerts` and
 `GET /medical-records/{id}/versions` were published as bare arrays.
 
 - **Neither `page` nor `pageSize`:** the complete array, unchanged, up to 1,000 rows. Past that the
   answer is `422 page_required`, never a shortened array, because an array cannot say that rows are missing.
+  **`/allergies` is the exception: its array has no limit**, because prescribing reads the patient's
+  allergies from it and must never be refused them. Never judge severity or a conflict from one page.
 - **`page` (≥ 1, default 1) and/or `pageSize` (1–100, default 20):** the standard
   `{ items, page, pageSize, totalItems, totalPages }`, in the array's order with a unique tiebreaker.
   A page of studies is **not grouped**: its items are the studies themselves, each with its
   `categoryLabel`, and `totalItems` counts studies.
 
 New clients should page. The web app still reads the unpaged arrays.
+
+### Long lists in the profile bundle (4.4)
+
+`emergencyContacts`, `patient.allergies` and `clinicalAlerts` are complete up to 1,000 rows each, so
+`hasSevereAllergy` is always derived from the whole list. Past that the bundle is refused with `422 page_required`, and
+`fieldErrors` names each long list and the route that pages it: `GET /patients/{id}/emergency-contacts`,
+`…/allergies` or `…/alerts`. The refused read is audited like a served one.
+
+`medications` is a summary, the ten newest active ones; `GET /patients/{id}/medications` is the full list.
+`chronicConditions` has no limit: a patient has at most one row per catalogue condition.
 
 ### 4.7 detail — patient documents: link and download
 

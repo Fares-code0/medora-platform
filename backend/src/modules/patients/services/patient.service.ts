@@ -47,6 +47,13 @@ import {
   withVersion,
 } from '../../../common/http/optimistic-concurrency';
 import {
+  type OptionalPageQuery,
+  pageRequestOf,
+  requireComplete,
+  UNPAGED_ROW_LIMIT,
+  UNPAGED_TAKE,
+} from '../../../common/http/optional-paging';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -104,10 +111,12 @@ import {
   PatientRepository,
   type AlertRow,
   type AllergyRow,
+  type PatientHeaderRow,
   type PatientListCriteria,
   type PatientRow,
 } from '../repositories/patient.repository';
 import type { ChartScope } from '../repositories/patient-tabs.repository';
+import { paginate, type PaginatedTab, windowOf } from './patient-tabs.service';
 
 export interface PaginatedPatients<T> {
   readonly items: readonly T[];
@@ -347,17 +356,20 @@ export class PatientService {
 
   /** API §4.4 — the profile bundle the chart screen loads first. */
   async profile(user: AuthenticatedUser, publicId: string): Promise<PatientProfileBundle> {
-    const row = await this.requireReachable(user, publicId);
+    const row = await this.requireReachableHeader(user, publicId);
 
     const [bundle, next] = await Promise.all([
       this.patients.bundleFor(row.chart),
       this.patients.nextAppointments([row.id]),
     ]);
 
+    // Before the length check: a refusal says how long this chart's lists
+    // are, so it is a read of the chart like any other (as on the tabs).
     await this.recordPhiRead(user, row, 'patient.profile_view');
+    requireCompleteProfile(bundle);
 
     return {
-      patient: toView(row, next[row.id] ?? null, new Date()),
+      patient: toView({ ...row, allergies: [...bundle.allergies] }, next[row.id] ?? null, new Date()),
       latestVitals:
         bundle.latestVitals === null
           ? null
@@ -550,13 +562,31 @@ export class PatientService {
     });
   }
 
-  /** API §4.6 — the allergy list that feeds the fixed safety strip. */
+  /**
+   * API §4.6 — the allergy list that feeds the fixed safety strip, or a page
+   * of it when `page`/`pageSize` is sent (#282).
+   *
+   * Unlike the other optionally paged lists, the unpaged one has no limit:
+   * the prescribing screen reads the patient's allergies from it, and must
+   * never be refused them.
+   */
   async allergies(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<readonly PatientAllergyView[]> {
-    const row = await this.requireReachable(user, publicId);
-    return row.allergies.map(toAllergyView);
+    query: OptionalPageQuery,
+  ): Promise<readonly PatientAllergyView[] | PaginatedTab<PatientAllergyView>> {
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const row = await this.requireReachable(user, publicId);
+      return row.allergies.map(toAllergyView);
+    }
+
+    const { chart } = await this.requireReachableHeader(user, publicId);
+    const [rows, totalItems] = await Promise.all([
+      this.patients.allergies(chart, windowOf(page)),
+      this.patients.countAllergies(chart),
+    ]);
+    return paginate(rows.map(toAllergyView), page, totalItems);
   }
 
   async addAllergy(
@@ -684,9 +714,32 @@ export class PatientService {
     user: AuthenticatedUser,
     publicId: string,
     activeOnly: boolean,
-  ): Promise<readonly PatientAlertView[]> {
-    const row = await this.requireReachable(user, publicId);
-    return (await this.patients.alerts(row.chart, activeOnly)).map(toAlertView);
+    query: OptionalPageQuery,
+  ): Promise<readonly PatientAlertView[] | PaginatedTab<PatientAlertView>> {
+    const { chart } = await this.requireReachableHeader(user, publicId);
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const rows = await this.patients.alerts(chart, activeOnly, { skip: 0, take: UNPAGED_TAKE });
+      // The PHI-read interceptor audits a served read and skips a failed one.
+      // A refusal still says how long the list is, so it is recorded here, as
+      // the contacts tab's is.
+      if (rows.length > UNPAGED_ROW_LIMIT) {
+        await this.audit.record({
+          action: 'patient.tab_view',
+          actor: { userId: user.id, role: user.role },
+          entityType: 'patient',
+          entityId: publicId,
+          metadata: { tab: 'alerts' },
+        });
+      }
+      return requireComplete(rows).map(toAlertView);
+    }
+
+    const [rows, totalItems] = await Promise.all([
+      this.patients.alerts(chart, activeOnly, windowOf(page)),
+      this.patients.countAlerts(chart, activeOnly),
+    ]);
+    return paginate(rows.map(toAlertView), page, totalItems);
   }
 
   async addAlert(
@@ -787,17 +840,33 @@ export class PatientService {
   ): Promise<PatientRow & { readonly chart: ChartScope }> {
     const row = await this.patients.findByPublicId(publicId);
     if (row === null) throw notFound();
+    const chart = await this.chartOf(user, row);
 
+    return { ...atHospital(row, chart.hospitalId), chart };
+  }
+
+  /** `requireReachable` for a read that needs no allergies, or bounds them itself. */
+  private async requireReachableHeader(
+    user: AuthenticatedUser,
+    publicId: string,
+  ): Promise<PatientHeaderRow & { readonly chart: ChartScope }> {
+    const row = await this.patients.findHeaderByPublicId(publicId);
+    if (row === null) throw notFound();
+    const chart = await this.chartOf(user, row);
+
+    return { ...headerAtHospital(row, chart.hospitalId), chart };
+  }
+
+  /** The chart the user reaches for this patient, or the same 404. */
+  private async chartOf(user: AuthenticatedUser, row: PatientHeaderRow): Promise<ChartScope> {
     // DR-05 at resource level (F-01): the chart is the patient's record at
     // the doctor's hospital — its rows only, and its stamp on every write.
-    const reach = await this.scope.reachAt(principalOf(user), publicId);
-    const chart: ChartScope = {
+    const reach = await this.scope.reachAt(principalOf(user), row.publicId);
+    return {
       patientId: row.id,
       hospitalId: reach.hospitalId,
       hospitalMedicalRecordId: reach.hospitalMedicalRecordId,
     };
-
-    return { ...atHospital(row, reach.hospitalId), chart };
   }
 
   /**
@@ -810,7 +879,7 @@ export class PatientService {
    */
   private async recordPhiRead(
     user: AuthenticatedUser,
-    row: PatientRow,
+    row: PatientHeaderRow,
     action: string,
   ): Promise<void> {
     await this.disclosures.record({
@@ -876,6 +945,36 @@ export class PatientService {
     // Unreachable: the loop either returns or rethrows on its last pass.
     throw AppException.conflict('Could not allocate a medical record number');
   }
+}
+
+/**
+ * Refuses the bundle when one of its lists is too long to be whole (#282).
+ * A client that knows no better would show a shortened list as the full one,
+ * so the answer names each long list and the route that pages it instead.
+ *
+ * Runs before anything is derived from the lists, `hasSevereAllergy` above all.
+ */
+function requireCompleteProfile(
+  bundle: Readonly<Record<'emergencyContacts' | 'allergies' | 'alerts', readonly unknown[]>>,
+): void {
+  const tooLong = (
+    [
+      ['emergencyContacts', bundle.emergencyContacts, 'emergency-contacts'],
+      ['patient.allergies', bundle.allergies, 'allergies'],
+      ['clinicalAlerts', bundle.alerts, 'alerts'],
+    ] as const
+  ).filter(([, rows]) => rows.length > UNPAGED_ROW_LIMIT);
+  if (tooLong.length === 0) return;
+  throw AppException.validation(
+    Object.fromEntries(
+      tooLong.map(([list, , tab]) => [
+        list,
+        [`Too long to load at once. Page it with GET /patients/{patientId}/${tab}`],
+      ]),
+    ),
+    'This profile has a list that is too long to load at once',
+    'page_required',
+  );
 }
 
 /** 404 with no patient id in it (MG §11.6 forbids PHI in error messages). */
@@ -1114,8 +1213,14 @@ const BLOOD_TYPE_FROM_WIRE: Readonly<Record<string, PatientRow['bloodType']>> = 
  */
 function atHospital<T extends PatientRow>(row: T, hospitalId: string): T {
   return {
-    ...row,
+    ...headerAtHospital(row, hospitalId),
     allergies: row.allergies.filter((allergy) => allergy.hospitalId === hospitalId),
+  };
+}
+
+function headerAtHospital<T extends PatientHeaderRow>(row: T, hospitalId: string): T {
+  return {
+    ...row,
     careAssignments: row.careAssignments.filter((assignment) => assignment.hospitalId === hospitalId),
   };
 }
