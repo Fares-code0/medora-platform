@@ -48,18 +48,25 @@ const id = {
   otherPatientUser: randomUUID(),
   doctorUser: randomUUID(),
   colleagueUser: randomUUID(),
+  consultantUser: randomUUID(),
   doctor: randomUUID(),
   colleague: randomUUID(),
+  consultant: randomUUID(),
   employment: randomUUID(),
+  consultantEmployment: randomUUID(),
   careThread: randomUUID(),
   internalThread: randomUUID(),
   message: randomUUID(),
+  patientMessage: randomUUID(),
+  internalMessage: randomUUID(),
 };
 
 const patient: Context = { scope: 'patient', patientId: id.patient, userId: id.patientUser };
 const otherPatient: Context = { scope: 'patient', patientId: id.otherPatient, userId: id.otherPatientUser };
 const doctor: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId: id.doctorUser };
 const colleague: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId: id.colleagueUser };
+const consultant: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId: id.consultantUser };
+const system: Context = { scope: 'system' };
 const platform: Context = { scope: 'platform', userId: id.colleagueUser };
 
 type Query = (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }>;
@@ -149,6 +156,7 @@ beforeAll(async () => {
     [id.otherPatientUser, 'patient'],
     [id.doctorUser, 'doctor'],
     [id.colleagueUser, 'doctor'],
+    [id.consultantUser, 'doctor'],
   ] as const) {
     await owner.query(
       `INSERT INTO users (id, public_id, first_name, last_name, display_name, email, phone, role_id, status,
@@ -158,7 +166,7 @@ beforeAll(async () => {
       [user, `usr_pc_${user.slice(0, 8)}`, `${user.slice(0, 8)}@rls-pc.e2e.test`, role],
     );
   }
-  for (const [doctorId, user] of [[id.doctor, id.doctorUser], [id.colleague, id.colleagueUser]] as const) {
+  for (const [doctorId, user] of [[id.doctor, id.doctorUser], [id.colleague, id.colleagueUser], [id.consultant, id.consultantUser]] as const) {
     await owner.query(
       `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone,
                             verification_status, practice_status, updated_at)
@@ -166,8 +174,8 @@ beforeAll(async () => {
       [doctorId, user, `LIC-PC-${doctorId.slice(0, 8)}`, `${doctorId.slice(0, 8)}@rls-pc.e2e.test`],
     );
   }
-  await owner.query('INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now()), ($4, $5, $3, now())', [
-    id.employment, id.doctor, id.hospitalA, randomUUID(), id.colleague,
+  await owner.query('INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now()), ($4, $5, $3, now()), ($6, $7, $3, now())', [
+    id.employment, id.doctor, id.hospitalA, randomUUID(), id.colleague, id.consultantEmployment, id.consultant,
   ]);
   for (const [patientId, record, user, n] of [
     [id.patient, id.record, id.patientUser, '1'],
@@ -183,10 +191,25 @@ beforeAll(async () => {
       [record, patientId, id.hospitalA],
     );
   }
+  for (const [doctorId, role, employment] of [
+    [id.doctor, 'primary', id.employment],
+    // On the same care team, but not in the thread.
+    [id.consultant, 'consulting', id.consultantEmployment],
+  ] as const) {
+    await owner.query(
+      `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [id.patient, doctorId, role, id.hospitalA, id.record, employment],
+    );
+  }
+  // The capability to use messaging, as the seed gives it to every doctor.
   await owner.query(
-    `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
-     VALUES ($1, $2, 'primary', $3, $4, $5)`,
-    [id.patient, id.doctor, id.hospitalA, id.record, id.employment],
+    `INSERT INTO permissions (code, domain, updated_at) VALUES ('messages.send', 'communication', now()) ON CONFLICT (code) DO NOTHING`,
+  );
+  await owner.query(
+    `INSERT INTO role_permissions (role_id, permission_id)
+     SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'doctor' AND p.code = 'messages.send'
+     ON CONFLICT DO NOTHING`,
   );
   for (const [thread, withPatient, members] of [
     [id.careThread, true, [id.patientUser, id.doctorUser]],
@@ -202,11 +225,16 @@ beforeAll(async () => {
       await owner.query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [thread, member]);
     }
     await owner.query(`INSERT INTO messages (id, conversation_id, author_id, body, updated_at) VALUES ($1, $2, $3, 'hello', now())`, [
-      thread === id.careThread ? id.message : randomUUID(),
+      withPatient ? id.message : id.internalMessage,
       thread,
       id.doctorUser,
     ]);
   }
+  await owner.query(`INSERT INTO messages (id, conversation_id, author_id, body, updated_at) VALUES ($1, $2, $3, 'hello back', now())`, [
+    id.patientMessage,
+    id.careThread,
+    id.patientUser,
+  ]);
 
   const url = new URL(isolated.url);
   url.username = ROLE;
@@ -230,7 +258,7 @@ describe('a care thread, seen by the database', () => {
   it('is readable and writable by its two parties', async () => {
     for (const party of [patient, doctor]) {
       expect(await seesThread(party, id.careThread)).toBe(1);
-      expect(await seesMessages(party, id.careThread)).toBe(1);
+      expect(await seesMessages(party, id.careThread)).toBe(2);
       expect(await writes(party, id.careThread)).toBe(1);
     }
   });
@@ -249,6 +277,35 @@ describe('a care thread, seen by the database', () => {
     expect(await joins(doctor, id.careThread, id.colleagueUser)).toBe(DENIED);
     expect(await joins(patient, id.careThread, id.otherPatientUser)).toBe(DENIED);
     expect(await joins(colleague, id.careThread, id.colleagueUser)).toBe(DENIED);
+    // Another doctor of the same care team is not a party to this thread.
+    for (const party of [patient, doctor, consultant]) {
+      expect(await joins(party, id.careThread, id.consultantUser)).toBe(DENIED);
+    }
+    expect(await seesThread(consultant, id.careThread)).toBe(0);
+  });
+
+  it('has one patient and one doctor, also when both are added by one statement', async () => {
+    const start = (...others: string[]) =>
+      probe(patient, async (query) => {
+        const thread = randomUUID();
+        await query(
+          `INSERT INTO conversations (id, kind, with_patient, patient_id, hospital_id, hospital_medical_record_id, updated_at)
+           VALUES ($1, 'direct', true, $2, $3, $4, now())`,
+          [thread, id.patient, id.hospitalA, id.record],
+        );
+        await query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [thread, id.patientUser]);
+        try {
+          const added = await query(
+            'INSERT INTO conversation_participants (conversation_id, user_id) SELECT $1, unnest($2::uuid[])',
+            [thread, others],
+          );
+          return added.rowCount;
+        } catch (error) {
+          return (error as { code?: string }).code;
+        }
+      });
+    expect(await start(id.consultantUser)).toBe(1);
+    expect(await start(id.doctorUser, id.consultantUser)).toBe(DENIED);
   });
 
   it('is opened by a party only', async () => {
@@ -269,6 +326,7 @@ describe('a care thread, seen by the database', () => {
   });
 
   it.each([
+    ['the doctor’s role changes', "UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'reception') WHERE id = (SELECT user_id FROM doctors WHERE id = $1)", "UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'doctor') WHERE id = (SELECT user_id FROM doctors WHERE id = $1)"],
     ['the care relationship ends', 'UPDATE patient_doctor_assignments SET revoked_at = now() WHERE doctor_id = $1', 'UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE doctor_id = $1'],
     ['the employment ends', 'UPDATE doctor_employments SET ended_at = now() WHERE doctor_id = $1', 'UPDATE doctor_employments SET ended_at = NULL WHERE doctor_id = $1'],
   ])('closes when %s: the doctor loses it, the patient keeps the history', async (_name, change, undo) => {
@@ -276,9 +334,25 @@ describe('a care thread, seen by the database', () => {
       expect(await seesThread(doctor, id.careThread)).toBe(0);
       expect(await seesMessages(doctor, id.careThread)).toBe(0);
       expect(await writes(doctor, id.careThread)).toBe(DENIED);
-      expect(await seesMessages(patient, id.careThread)).toBe(1);
+      expect(await seesMessages(patient, id.careThread)).toBe(2);
       expect(await writes(patient, id.careThread)).toBe(DENIED);
     });
+    expect(await writes(patient, id.careThread)).toBe(1);
+  });
+
+  it('takes no message while the doctor may not use messaging, and stays readable', async () => {
+    await whileChanged(
+      `INSERT INTO user_permissions (user_id, permission_id, allowed)
+       SELECT $1, id, false FROM permissions WHERE code = 'messages.send'`,
+      'DELETE FROM user_permissions WHERE user_id = $1',
+      [id.doctorUser],
+      async () => {
+        expect(await seesMessages(patient, id.careThread)).toBe(2);
+        expect(await writes(patient, id.careThread)).toBe(DENIED);
+        // Between colleagues the database asks for membership only, as before.
+        expect(await writes(colleague, id.internalThread)).toBe(1);
+      },
+    );
     expect(await writes(patient, id.careThread)).toBe(1);
   });
 
@@ -290,7 +364,7 @@ describe('a care thread, seen by the database', () => {
       async () => {
         expect(await seesMessages(patient, id.careThread)).toBe(0);
         expect(await writes(doctor, id.careThread)).toBe(DENIED);
-        expect(await seesMessages(doctor, id.careThread)).toBe(1);
+        expect(await seesMessages(doctor, id.careThread)).toBe(2);
       },
     );
   });
@@ -304,6 +378,115 @@ describe('a care thread, seen by the database', () => {
     await expect(
       owner.query(`INSERT INTO conversations (kind, with_patient, patient_id, updated_at) VALUES ('direct', true, $1, now())`, [id.patient]),
     ).rejects.toMatchObject({ code: '23514' });
+  });
+});
+
+describe('a party changes only its own part of a care thread', () => {
+  const parties = [
+    { name: 'the patient', self: patient, other: doctor, own: id.patientMessage, theirs: id.message },
+    { name: 'the doctor', self: doctor, other: patient, own: id.message, theirs: id.patientMessage },
+  ] as const;
+
+  it.each(parties)('$name writes as themselves', async ({ self, other }) => {
+    const as = (author: string | null, kind = 'text') =>
+      attempt(self, `INSERT INTO messages (conversation_id, author_id, kind, body, updated_at) VALUES ($1, $2, $3::message_kind, 'probe', now())`, [
+        id.careThread, author, kind,
+      ]);
+    expect(await as(self.userId!)).toBe(1);
+    expect(await as(other.userId!)).toBe(DENIED);
+    expect(await as(null)).toBe(DENIED);
+    expect(await as(self.userId!, 'system')).toBe(DENIED);
+  });
+
+  it.each(parties)('$name edits the text of their own message', async ({ self, other, own, theirs }) => {
+    const set = (message: string, change: string, ...params: unknown[]) =>
+      attempt(self, `UPDATE messages SET ${change} WHERE id = $1`, [message, ...params]);
+    expect(await set(own, "body = 'fixed', edited_at = now()")).toBe(1);
+    expect(await set(own, "status = 'failed'")).toBe(1);
+    expect(await set(theirs, "body = 'fixed'")).toBe(DENIED);
+    expect(await set(theirs, 'edited_at = now()')).toBe(DENIED);
+    expect(await set(own, 'author_id = $2', other.userId)).toBe(DENIED);
+    for (const message of [own, theirs]) {
+      expect(await set(message, 'author_id = $2', randomUUID())).toBe(DENIED);
+      expect(await set(message, 'author_id = NULL')).toBe(DENIED);
+      expect(await set(message, "kind = 'system'")).toBe(DENIED);
+      expect(await set(message, "sent_at = now() + interval '1 day'")).toBe(DENIED);
+      expect(await set(message, 'deleted_at = now()')).toBe(DENIED);
+      expect(await set(message, 'conversation_id = $2', id.internalThread)).toBe(DENIED);
+    }
+    expect(await attempt(self, 'DELETE FROM messages WHERE conversation_id = $1', [id.careThread])).toBe(0);
+  });
+
+  it.each(parties)('$name marks what the other side wrote as delivered and read', async ({ self, own, theirs }) => {
+    const mark = (message: string, status: string) =>
+      attempt(self, 'UPDATE messages SET status = $2::message_status WHERE id = $1', [message, status]);
+    expect(await mark(theirs, 'delivered')).toBe(1);
+    expect(await mark(theirs, 'read')).toBe(1);
+    expect(await mark(theirs, 'failed')).toBe(DENIED);
+    expect(await mark(own, 'read')).toBe(DENIED);
+    expect(await mark(own, 'sending')).toBe(DENIED);
+  });
+
+  it.each(parties)('$name files and reads their own copy, and counts up the other side’s unread messages', async ({ self, other }) => {
+    const set = (user: string, change: string, ...params: unknown[]) =>
+      attempt(self, `UPDATE conversation_participants SET ${change} WHERE conversation_id = $1 AND user_id = $2`, [
+        id.careThread, user, ...params,
+      ]);
+    for (const change of ['unread_count = 0, last_read_at = now()', 'pinned = true, archived = true', "draft = 'later'"]) {
+      expect(await set(self.userId!, change), change).toBe(1);
+    }
+    expect(await set(other.userId!, 'unread_count = unread_count + 1')).toBe(1);
+    for (const change of ['archived = true', "draft = 'x'", 'last_read_at = now()', 'unread_count = unread_count + 5']) {
+      expect(await set(other.userId!, change), change).toBe(DENIED);
+    }
+    for (const user of [self.userId!, other.userId!]) {
+      expect(await set(user, 'user_id = $3', id.consultantUser)).toBe(DENIED);
+      expect(await set(user, 'conversation_id = $3', id.internalThread)).toBe(DENIED);
+      expect(await set(user, "joined_at = now() - interval '1 year'")).toBe(DENIED);
+      expect(
+        await attempt(self, 'DELETE FROM conversation_participants WHERE conversation_id = $1 AND user_id = $2', [id.careThread, user]),
+      ).toBe(0);
+    }
+  });
+
+  it.each(parties)('$name moves the thread’s clock, and nothing else on the thread', async ({ self }) => {
+    const set = (change: string) => attempt(self, `UPDATE conversations SET ${change} WHERE id = $1`, [id.careThread]);
+    expect(await set('last_activity_at = now(), updated_at = now()')).toBe(1);
+    for (const change of ['read_only = true', "topic = 'other'", 'deleted_at = now()']) {
+      expect(await set(change), change).toBe(DENIED);
+    }
+    expect(await attempt(self, 'DELETE FROM conversations WHERE id = $1', [id.careThread])).toBe(0);
+  });
+
+  it('leaves a thread between colleagues as it was', async () => {
+    const message = (change: string) => attempt(colleague, `UPDATE messages SET ${change} WHERE id = $1`, [id.internalMessage]);
+    expect(await message("status = 'read'")).toBe(1);
+    expect(await message("body = 'x'")).toBe(1);
+    expect(await attempt(colleague, 'UPDATE conversations SET read_only = true WHERE id = $1', [id.internalThread])).toBe(1);
+    expect(
+      await attempt(colleague, 'UPDATE conversation_participants SET muted = true WHERE conversation_id = $1', [id.internalThread]),
+    ).toBe(2);
+    expect(
+      await attempt(colleague, 'DELETE FROM conversation_participants WHERE conversation_id = $1 AND user_id = $2', [
+        id.internalThread, id.colleagueUser,
+      ]),
+    ).toBe(1);
+  });
+
+  it('leaves system jobs free: retention, closing a thread, removing an account', async () => {
+    expect(await attempt(system, 'UPDATE conversations SET read_only = true WHERE id = $1', [id.careThread])).toBe(1);
+    expect(await attempt(system, 'UPDATE conversation_participants SET unread_count = 0 WHERE conversation_id = $1', [id.careThread])).toBe(2);
+    expect(await attempt(system, "UPDATE messages SET body = '' WHERE conversation_id = $1", [id.careThread])).toBe(2);
+    expect(await attempt(system, 'DELETE FROM messages WHERE conversation_id = $1', [id.careThread])).toBe(2);
+    expect(await attempt(system, 'DELETE FROM conversations WHERE id = $1', [id.careThread])).toBe(1);
+
+    // The account goes, its message stays without an author, its row goes.
+    await probe(system, async (query) => {
+      await query('UPDATE patients SET user_id = NULL WHERE id = $1', [id.patient]);
+      expect((await query('DELETE FROM users WHERE id = $1', [id.patientUser])).rowCount).toBe(1);
+      expect((await query('SELECT 1 FROM messages WHERE id = $1 AND author_id IS NULL', [id.patientMessage])).rowCount).toBe(1);
+      expect((await query('SELECT 1 FROM conversation_participants WHERE conversation_id = $1', [id.careThread])).rowCount).toBe(1);
+    });
   });
 });
 
