@@ -527,6 +527,8 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 | 14.3 | `POST /audit-events/export` | CSV/JSON respecting filters — **the export itself writes an audit event** | can:`logs.export` |
 | 14.4 | `GET/POST /me/incident-bookmarks` · `DELETE /me/incident-bookmarks/{id}` | Named saved event selections [SPEC] | can:`logs.view` |
 
+The `ip` filter of 14.1 and 14.3 takes a complete IPv4/IPv6 address, or one to three leading IPv4 octets (`10.`, `203.0.113`) to match every address under them. An address with a netmask matches only a row stored with that netmask, not a subnet. Anything else is a 422.
+
 Internal (not HTTP): `AuditService.write(event)` — the single choke point every module calls; INSERT-only.
 
 ---
