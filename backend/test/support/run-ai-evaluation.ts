@@ -17,8 +17,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { DOUBLES } from '../test/support/ai-evaluation/doubles';
-import { evaluate, toMarkdown } from '../test/support/ai-evaluation/harness';
+import { DOUBLES } from './ai-evaluation/doubles';
+import { evaluate, toMarkdown } from './ai-evaluation/harness';
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
