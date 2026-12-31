@@ -246,6 +246,7 @@ backup() {
   echo "Backup: $file"
 }
 
+matches_checksum() { (cd "$BACKUPS" && sha256sum -c "$(basename "$1").sha256"); }
 newest_backup() { find "$BACKUPS" -name 'medora-*.dump.enc' | sort | tail -n 1; }
 
 # Read-only. Exit status 1 when something needs a person; docs/runbooks/ALERTS.md says what.
@@ -264,10 +265,18 @@ health() {
 # Restores the newest backup into a second database, compares every table, drops it.
 restore_check() {
   local file rc=0
+  file="$(newest_backup)"
+  # The nightly file is checked first, while everything still runs.
+  if [ -n "$file" ]; then
+    matches_checksum "$file" || die "the newest backup does not match its checksum, or has none. The API was not stopped. Find out why, then run: staging.sh backup"
+  fi
   say "Restore check. The API stops while it runs"
   compose stop api
+  # The comparison needs a dump of the database as it is now, so it is made after the stop.
+  # Whatever fails from here on, the API comes back.
+  trap start EXIT
   backup; file="$(newest_backup)"
-  (cd "$BACKUPS" && sha256sum -c "$(basename "$file").sha256")
+  matches_checksum "$file"
   openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$MEDORA_ETC/secrets/backup-key" -in "$file" |
     compose exec -T -u postgres postgres sh -c 'umask 077; cat > /tmp/check.dump'
   compose exec -T -u postgres -e SRC_HOST=/var/run/postgresql -e DST_HOST=/var/run/postgresql \
@@ -276,6 +285,7 @@ restore_check() {
     -e DUMP=/tmp/check.dump -e OUT=/tmp/restore-check postgres bash /prisma/ops/restore-drill.sh || rc=$?
   compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
   sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check'
+  trap - EXIT
   start
   [ "$rc" = 0 ] || die "the restore check FAILED"
   echo "The backup restores and matches."
