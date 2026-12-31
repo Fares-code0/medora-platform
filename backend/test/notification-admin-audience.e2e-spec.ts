@@ -8,12 +8,18 @@ import {
   type AuthHarness,
   clinicalStampFor,
   createAuthHarness,
+  dataOf,
   makeClinicalDoctor,
   markVerified,
   recordPatientAt,
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import {
+  acquireDeliveryWorkerLock,
+  DELIVERY_WORKER_LOCK_TIMEOUT_MS,
+  type DeliveryWorkerLock,
+} from './support/delivery-worker-lock';
 import { cleanupAdmins, makeHospital, seedAdminToken } from './support/hospital-admin-fixture';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
@@ -36,6 +42,8 @@ let adminB = '';
 let platform = '';
 const TAG = 'NAA';
 const RECORD = 'MR-TNAA1';
+let lock: DeliveryWorkerLock | undefined;
+let reopenedDoctorId = '';
 
 type Resolver = {
   forAudience(
@@ -43,6 +51,15 @@ type Resolver = {
     payload: Record<string, unknown>,
   ): Promise<readonly { userId: string }[]>;
 };
+
+// This file drains the outbox.
+beforeAll(async () => {
+  lock = await acquireDeliveryWorkerLock();
+}, DELIVERY_WORKER_LOCK_TIMEOUT_MS + 10_000);
+
+afterAll(async () => {
+  await lock?.release();
+});
 
 beforeAll(async () => {
   harness = await createAuthHarness('notification-admin-audience');
@@ -81,8 +98,14 @@ beforeAll(async () => {
   });
 }, 120_000);
 
+const reopenedEvents = () => ({
+  topic: 'doctor.verification_reopened',
+  payload: { path: ['doctorId'], equals: reopenedDoctorId },
+});
+
 afterAll(async () => {
   if (harness === undefined) return;
+  if (reopenedDoctorId !== '') await harness.prisma.domainEvent.deleteMany({ where: reopenedEvents() });
   await harness.prisma.medicalRecord.deleteMany({ where: { publicId: RECORD } });
   await destroyPatientRecords(harness.prisma, TAG);
   await cleanupAdmins(harness);
@@ -128,4 +151,29 @@ describe('the record-issue notification audience', () => {
 
     expect(users).toEqual(expect.arrayContaining([adminA, adminB, platform]));
   });
+});
+
+describe('a doctor changes their licence number (API §3.2)', () => {
+  it('records one event, and each administrator gets one notification for it', async () => {
+    const email = testEmail('naa-licence');
+    await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
+    await markVerified(harness.prisma, email);
+    // At a hospital, so the request runs in that hospital's scope, which does not see every administrator.
+    reopenedDoctorId = (await makeClinicalDoctor(harness.prisma, email, hospitalA)).doctorId;
+    const login = await request(harness.server)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'Medora123!', rememberMe: false });
+    const changed = await request(harness.server)
+      .patch('/api/v1/me/profile')
+      .set('Authorization', `Bearer ${dataOf<{ accessToken: string }>(login).accessToken}`)
+      .send({ licenseNumber: `REG-NAA-${String(Date.now())}` });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+
+    const events = await harness.prisma.domainEvent.findMany({ where: reopenedEvents(), select: { id: true, payload: true } });
+    expect(events).toEqual([{ id: expect.any(String) as string, payload: { doctorId: reopenedDoctorId } }]);
+    while ((await dispatch.drain()).claimed > 0);
+    for (const recipientId of [adminA, adminB, platform]) {
+      expect(await harness.prisma.notification.count({ where: { recipientId, sourceEventId: events[0]!.id } })).toBe(1);
+    }
+  }, 60_000);
 });
