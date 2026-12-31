@@ -5300,6 +5300,8 @@ export const en = {
   'messaging.list.noMatchBody': 'No conversation or message matches this search.',
   'messaging.list.emptyBody': 'Conversations will appear here as your care team writes to you.',
   'messaging.list.label': '{folder} conversations',
+  'messaging.withPatient.label': 'With a patient',
+  'messaging.withPatient.notice': 'The patient reads this conversation. Files can’t be sent here.',
   'messaging.list.pinned': 'Pinned',
   'messaging.list.starred': 'Starred',
   'messaging.list.matches': { one: '{count} match', other: '{count} matches' },

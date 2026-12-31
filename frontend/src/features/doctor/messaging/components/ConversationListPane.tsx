@@ -22,6 +22,8 @@ import {
   type MessagingFolder,
 } from '../model/selectors';
 
+import { WithPatientBadge } from './WithPatientBadge';
+
 /**
  * Conversation list pane — the middle column of the workspace. Rich
  * previews (title, snippet/draft, recency, unread badge, pin/star
@@ -200,6 +202,9 @@ export function ConversationListPane({
                         />
                       ) : null}
                     </div>
+                    {conversation.withPatient === true ? (
+                      <WithPatientBadge className="mt-1" />
+                    ) : null}
                   </div>
                 </a>
               </div>

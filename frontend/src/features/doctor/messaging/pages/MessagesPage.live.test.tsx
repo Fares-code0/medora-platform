@@ -7,6 +7,8 @@ import { clearSessionMemory } from '@/api/session-memory';
 import type * as Providers from '@/app/providers';
 import { AppProviders } from '@/app/providers';
 import { useInternalLinkNavigation } from '@/hooks/useInternalLinkNavigation';
+import type { Locale } from '@/i18n';
+import { loadCatalogue } from '@/i18n/messages';
 import { routes } from '@/routes';
 import { envelope, json, stubApi, type StubbedRequest } from '@/test/api-stub';
 
@@ -359,6 +361,41 @@ describe('MessagesPage — live', TEST_BUDGET, () => {
     expect(anchor.download).toBe('report.pdf');
     click.mockRestore();
   });
+
+  it.each([
+    ['en', 'With a patient', /^The patient reads this conversation/, 'Attach a file'],
+    ['ar', 'مع مريض', /^المريض يقرأ هذه المحادثة/, 'إرفاق ملف'],
+  ])(
+    'says in words that a thread is with a patient, and offers no attachment there (%s)',
+    async (locale, label, notice, attach) => {
+      window.localStorage.setItem('medora.locale', JSON.stringify(locale));
+      await loadCatalogue(locale as Locale);
+      const careThread = { ...conversation(), withPatient: true, patientId: 'p-1' };
+      stubApi({
+        'GET /conversations': (request) =>
+          request.query.get('folder') === 'archived'
+            ? page([])
+            : page([
+                careThread,
+                { ...conversation(), id: 'cv-colleague', topic: 'Colleague thread' },
+              ]),
+        [`GET /conversations/${CV}/messages`]: () =>
+          envelope({ items: [message('m-2', DOC, 'Thanks, received')], nextCursor: null }),
+      });
+
+      renderThread();
+
+      expect(await screen.findByText(notice, {}, LOAD)).toBeInTheDocument();
+      // The list names it in the row's own link, and only there.
+      const [careRow, colleagueRow] = screen.getAllByRole('listitem');
+      expect(within(careRow!).getByRole('link', { name: new RegExp(label) })).toBeInTheDocument();
+      expect(within(colleagueRow!).queryByText(label)).not.toBeInTheDocument();
+      // Once in the list, once in the thread's header.
+      expect(screen.getAllByText(label)).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: attach })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('attachment-input')).not.toBeInTheDocument();
+    },
+  );
 
   it('says a read-only thread cannot take new messages', async () => {
     stubApi({

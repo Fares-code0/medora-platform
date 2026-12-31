@@ -5635,6 +5635,8 @@ export const ar: Messages = {
   'messaging.list.noMatchBody': 'لا توجد محادثة أو رسالة تطابق هذا البحث.',
   'messaging.list.emptyBody': 'ستظهر المحادثات هنا عندما يراسلك فريق الرعاية.',
   'messaging.list.label': 'المحادثات: {folder}',
+  'messaging.withPatient.label': 'مع مريض',
+  'messaging.withPatient.notice': 'المريض يقرأ هذه المحادثة. لا يمكن إرسال الملفات هنا.',
   'messaging.list.pinned': 'مثبّتة',
   'messaging.list.starred': 'مميّزة بنجمة',
   'messaging.list.matches': {
