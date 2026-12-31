@@ -183,7 +183,7 @@ Three rules the client must honour:
                "phone": "+966501234567", "emailVerified": true,
                "twoFactorEnabled": false, "avatarUrl": null },
   "patient": { "id": "PT-1042", "fullName": "Sara Al-Amin", "dateOfBirth": "1994-03-11",
-               "age": 31, "gender": "female", "bloodType": "O+",
+               "age": 31, "gender": "female", "bloodType": null,
                "phone": "+966501234567", "email": "sara@example.com",
                "address": "…", "photoUrl": null,
                "registeredAt": "2026-01-08T09:12:00.000Z", "lastVisitAt": "2026-08-02T10:00:00.000Z" }
@@ -200,6 +200,8 @@ Three rules the client must honour:
 The route is `@Authenticated()`, not patient-only: a doctor or admin calling it gets their own `account` with `patient: null`, because no clinical record links to their user row. That is correct for a self-service route and discloses nothing.
 
 `gender` and `bloodType` arrive as the **wire vocabulary** — `female`/`male`, `A+`…`O-` — not as the Prisma member names (`FEMALE`, `O_POSITIVE`). ADR-023 §2 makes that mapping the API layer's job, and it is done server-side.
+
+**`bloodType` is `null` (#79).** A patient is shown a blood type only when it is verified, and no record of a verification exists yet. A client must accept `null` and show the field as empty, never a value of its own.
 
 **Deliberately absent from this projection, and they will not be added:** `mrn`, `status`, `riskLevel`, `medicalNotes`, `assignedDoctorId`, `createdBy`/`updatedBy`. `medicalNotes` is a clinician's free-text working note about the patient and is not a patient-facing field; `riskLevel` and `status` are clinical triage classifications whose disclosure without clinical context is a patient-safety question, not a UI decision. `age` is **derived server-side**, never stored (DB §14.5-6) — do not compute it on the client from `dateOfBirth`, so the two cannot disagree.
 
@@ -353,8 +355,10 @@ The embedded `doctor` is §3's patient-safe projection and is covered by the sam
 ```json
 { "events": [ { "action": "approve", "fromStatus": "pending", "toStatus": "confirmed",
                 "occurredAt": "2026-09-01T12:00:00.000Z", "actor": "clinic",
-                "reason": "Approved" } ] }
+                "reason": null } ] }
 ```
+
+**Free text (#79, ADR-061 decisions 33–35).** `reason` and `notes` are returned only when the patient wrote them, by booking. `cancelledReason` and an event's `reason` are the closed code the patient chose, `patient:<code>`, without the note they added; they are `null` for everything the clinic did. The clinic still reads the note.
 
 `actor` is a **coarse category** — `patient` · `clinic` · `system` — and never a staff member's name, id or email. The database stores `actor_name`; it is deliberately not projected. An appointment history is not a route into the clinic's staff directory.
 

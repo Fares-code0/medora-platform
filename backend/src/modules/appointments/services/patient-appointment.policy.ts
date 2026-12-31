@@ -175,3 +175,14 @@ export function patientCancelledReason(code: CancelReasonCode, note?: string | n
   const trimmed = note?.trim() ?? '';
   return trimmed.length === 0 ? `patient:${code}` : `patient:${code} — ${trimmed}`;
 }
+
+/**
+ * What the patient reads back of a stored reason: the closed code,
+ * `patient:<code>`, never the free text beside it, and `null` for anything
+ * that is not one of the codes (#79, ADR-061 decision 34). The clinic reads
+ * the stored value, with the note.
+ */
+export function patientReasonCode(stored: string | null): string | null {
+  const code = /^patient:([a-z_]+)(?![a-z_])/.exec(stored ?? '')?.[1];
+  return CANCEL_REASON_CODES.some((known) => known === code) ? `patient:${String(code)}` : null;
+}
