@@ -409,6 +409,13 @@ export class PatientAccountLinkRepository {
       // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal and unified AI threads, removed ones included, by design (R-04)
       const purged = await tx.aiConversation.deleteMany({ where: personal });
 
+      // Care threads stay as part of the record's history, but this account no
+      // longer opens them (#203); clear what they left on its badge.
+      await tx.conversationParticipant.updateMany({
+        where: { userId, unreadCount: { gt: 0 }, conversation: { is: { withPatient: true } } },
+        data: { unreadCount: 0 },
+      });
+
       await input.audit(tx, { personalAiThreadsDeleted: purged.count });
 
       return {

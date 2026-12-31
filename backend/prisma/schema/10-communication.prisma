@@ -24,6 +24,11 @@ model Conversation {
   /// deleting from — archive only, and API §9.5 returns 405 on a delete.
   patientId String? @map("patient_id") @db.Uuid
 
+  /// The patient takes part in this thread (#203). `patientId` alone does not
+  /// say so: it is also the subject of a thread between colleagues. Set at
+  /// creation, never changed; a CHECK requires the patient and the hospital.
+  withPatient Boolean @default(false) @map("with_patient")
+
   readOnly       Boolean  @default(false) @map("read_only")
   lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(3)
 

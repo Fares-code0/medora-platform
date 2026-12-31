@@ -604,6 +604,14 @@ export const envSchema = z.object({
    */
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: positiveInt.default(100),
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: positiveInt.default(3600),
+  /**
+   * Per-**user** limit on a patient's messages to their care team
+   * (`patient_message`, #203): starting a conversation and sending share one
+   * allowance. Protected like the buckets above. An engineering guardrail,
+   * **pending Security confirmation** of the values.
+   */
+  RATE_LIMIT_PATIENT_MESSAGE_MAX: positiveInt.default(20),
+  RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -1118,6 +1126,7 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ] as const) {
     if (instances > env[variable]) {
       ctx.addIssue({

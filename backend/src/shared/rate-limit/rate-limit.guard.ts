@@ -78,6 +78,12 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS,
       };
+    case 'patient_message':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_MESSAGE_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS,
+      };
     default:
       return config.rateLimit;
   }
@@ -159,7 +165,7 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * Only when neither store can count (`source: 'unavailable'`) does the
  * bucket's policy apply:
- * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`) answer 503
+ * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`, `patient_message`) answer 503
  *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
  * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
  *   — the single remaining fail-open, kept so a total counter failure cannot

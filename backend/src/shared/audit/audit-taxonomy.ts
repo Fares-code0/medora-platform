@@ -106,6 +106,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   lab_attachment: 'user_action',
   prescription: 'user_action',
   file: 'user_action',
+  // #203: a patient and a care team doctor starting to write to each other.
+  conversation: 'user_action',
 };
 
 /**
@@ -234,6 +236,8 @@ const PARTICIPLES: Readonly<Record<string, string>> = {
   emergency_override: 'used as an Emergency Override',
   cancel_administratively: 'cancelled by an administrator',
   propose_slots: 'slots proposed',
+  start_with_care_team: 'started with the care team',
+  start_with_patient: 'started with a patient',
   report_issue: 'issue reported',
   two_factor_setup: 'two-factor set up',
   refresh_refused_two_factor: 'refresh refused: two-factor not set up',

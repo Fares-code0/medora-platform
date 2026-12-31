@@ -27,6 +27,9 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * directory or its export, per account
  * (RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_*). Protected. A doctor's own list and
  * a request without a term are not counted (`isCounted` in the guard).
+ *
+ * `patient_message` (#203): a patient's messages to their care team, starting a
+ * conversation included, per account (RATE_LIMIT_PATIENT_MESSAGE_*). Protected.
  */
 export type RateLimitBucket =
   | 'auth'
@@ -38,7 +41,8 @@ export type RateLimitBucket =
   | 'account_link'
   | 'ai_doctor'
   | 'patient_ai_thread'
-  | 'patient_directory_search';
+  | 'patient_directory_search'
+  | 'patient_message';
 
 /** The four per-account patient booking buckets, one per route (#78). */
 export const PATIENT_BOOKING_BUCKETS = [
@@ -73,6 +77,7 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
   'ai_doctor',
   'patient_ai_thread',
   'patient_directory_search',
+  'patient_message',
 ];
 
 /**
@@ -89,6 +94,7 @@ export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = [
   'account_link',
   'patient_ai_thread',
   'patient_directory_search',
+  'patient_message',
 ];
 
 export interface RateLimitHit {

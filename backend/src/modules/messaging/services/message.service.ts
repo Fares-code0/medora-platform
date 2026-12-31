@@ -23,6 +23,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import {
   ATTACHMENT_KIND_TO_WIRE,
@@ -36,12 +37,14 @@ import type {
   SendMessageBody,
   ThreadQuery,
 } from '../dto/messaging.schema';
+import { CareTeamRepository } from '../repositories/care-team.repository';
 import {
   AttachmentUnavailable,
   MessageRepository,
   type MessageRow,
 } from '../repositories/message.repository';
 
+import { conversationClosed } from './care-conversation.service';
 import { ConversationService } from './conversation.service';
 
 /** UX 2.8's window. A platform setting the day M24 owns one. */
@@ -60,6 +63,7 @@ export class MessageService {
   constructor(
     private readonly messages: MessageRepository,
     private readonly conversations: ConversationService,
+    private readonly care: CareTeamRepository,
   ) {}
 
   /**
@@ -70,12 +74,24 @@ export class MessageService {
    * message is not the same as the reader saying they saw it.
    */
   async thread(
-    userId: string,
+    user: AuthenticatedUser,
     conversationId: string,
     query: ThreadQuery,
   ): Promise<{ items: readonly MessageView[]; nextCursor: string | null }> {
-    await this.conversations.requireMembership(userId, conversationId);
+    await this.conversations.requireMembership(user, conversationId);
 
+    return this.pageOf(conversationId, user.id, query);
+  }
+
+  /**
+   * One page of a thread the caller has **already** been admitted to: by
+   * `requireMembership`, or by the patient's own-thread check (#203).
+   */
+  async pageOf(
+    conversationId: string,
+    userId: string,
+    query: ThreadQuery,
+  ): Promise<{ items: readonly MessageView[]; nextCursor: string | null }> {
     await this.messages.markDelivered(conversationId, userId);
 
     const rows = await this.messages.thread(conversationId, {
@@ -92,16 +108,30 @@ export class MessageService {
   }
 
   async send(
-    userId: string,
+    user: AuthenticatedUser,
     conversationId: string,
     body: SendMessageBody,
   ): Promise<MessageView> {
-    const membership = await this.conversations.requireMembership(userId, conversationId);
+    const userId = user.id;
+    const membership = await this.conversations.requireMembership(user, conversationId);
 
     // A read-only thread is an announcement or a closed one; the flag
     // exists so those can be listed without being answerable.
     if (membership.conversation.readOnly) {
       throw AppException.conflict('This conversation is read-only');
+    }
+
+    if (membership.conversation.withPatient) {
+      // No files in a care thread, from either side (#203; ADR-031 is open).
+      if ((body.attachmentIds ?? []).length > 0) {
+        throw AppException.validation(
+          { attachmentIds: ['Files cannot be sent in a conversation with a patient'] },
+          'Files cannot be sent in a conversation with a patient',
+          'attachments_not_supported',
+        );
+      }
+      if (!(await this.care.isOpen(conversationId))) throw conversationClosed();
+      return this.sendInCareThread(userId, conversationId, body);
     }
 
     let row: MessageRow;
@@ -127,16 +157,51 @@ export class MessageService {
     return toView(row);
   }
 
+  /**
+   * A message in a care thread the caller has already been admitted to. The
+   * database checks once more, in the insert, that both parties are still
+   * there, so a relationship that ends in between refuses the message. That
+   * refusal is the same 409 the check before it gives.
+   */
+  async sendInCareThread(
+    userId: string,
+    conversationId: string,
+    body: { readonly body: string },
+  ): Promise<MessageView> {
+    try {
+      return toView(
+        await this.messages.send({ conversationId, authorId: userId, body: body.body, attachmentIds: [] }),
+      );
+    } catch (error) {
+      if (!(await this.care.isOpen(conversationId))) throw conversationClosed();
+      throw error;
+    }
+  }
+
   /** API §9.5 — edit within the window; the history is retained. */
   async edit(
+    user: AuthenticatedUser,
+    conversationId: string,
+    messageId: string,
+    body: EditMessageBody,
+    now: Date = new Date(),
+  ): Promise<MessageView> {
+    const { conversation } = await this.conversations.requireMembership(user, conversationId);
+    if (conversation.withPatient && (conversation.readOnly || !(await this.care.isOpen(conversationId)))) {
+      throw conversationClosed();
+    }
+
+    return this.editOwn(user.id, conversationId, messageId, body, now);
+  }
+
+  /** The edit itself, in a thread the caller has already been admitted to. */
+  async editOwn(
     userId: string,
     conversationId: string,
     messageId: string,
     body: EditMessageBody,
     now: Date = new Date(),
   ): Promise<MessageView> {
-    await this.conversations.requireMembership(userId, conversationId);
-
     const existing = await this.messages.byId(messageId);
 
     // Wrong thread and missing are the same answer: a message id is a
@@ -177,9 +242,13 @@ export class MessageService {
    * so the refusal is the documented one rather than a framework 404
    * that says nothing.
    */
-  async refuseDelete(userId: string, conversationId: string): Promise<never> {
-    await this.conversations.requireMembership(userId, conversationId);
+  async refuseDelete(user: AuthenticatedUser, conversationId: string): Promise<never> {
+    await this.conversations.requireMembership(user, conversationId);
 
+    return this.deleteNotAllowed();
+  }
+
+  deleteNotAllowed(): never {
     throw new AppException(405, {
       message:
         'Messages cannot be deleted. Archive the conversation instead; patient threads retain their history.',
@@ -189,12 +258,21 @@ export class MessageService {
 
   /** API §9.6 — read up to a message, driving ✓✓ and the unread count. */
   async markRead(
+    user: AuthenticatedUser,
+    conversationId: string,
+    messageId: string,
+  ): Promise<{ receipted: number }> {
+    await this.conversations.requireMembership(user, conversationId);
+
+    return this.markReadUpTo(user.id, conversationId, messageId);
+  }
+
+  /** The receipt itself, in a thread the caller has already been admitted to. */
+  async markReadUpTo(
     userId: string,
     conversationId: string,
     messageId: string,
   ): Promise<{ receipted: number }> {
-    await this.conversations.requireMembership(userId, conversationId);
-
     const target = await this.messages.byId(messageId);
 
     if (target === null || target.conversationId !== conversationId) {
@@ -205,9 +283,9 @@ export class MessageService {
   }
 
   /** API §9.8 — search, scoped to the caller's own threads by the query. */
-  async search(userId: string, query: MessageSearchQuery): Promise<PaginatedSearch> {
+  async search(user: AuthenticatedUser, query: MessageSearchQuery): Promise<PaginatedSearch> {
     const { rows, totalItems } = await this.messages.search(
-      userId,
+      await this.conversations.viewerOf(user),
       query.q,
       query.page,
       query.pageSize,

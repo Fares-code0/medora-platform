@@ -48,7 +48,7 @@ import {
   type AuditDispatcher,
 } from '../../../shared/audit';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
-import { ReauthenticationPort } from '../../../shared/authz';
+import { HospitalContextService, ReauthenticationPort } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
 import { maskMrn } from '../../../shared/phi';
 import type {
@@ -89,20 +89,28 @@ export class OversightService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly reauth: ReauthenticationPort,
+    private readonly contexts: HospitalContextService,
   ) {}
 
-  /** API §9.11 — metadata only, patient masked. */
-  async listConversations(query: OversightQuery) {
+  /**
+   * API §9.11 — metadata only, patient masked. Conversations with a patient
+   * (#203) are listed to platform oversight alone: a hospital's own staff and
+   * administrators get no access to them by default (ADR-061 item 39).
+   */
+  async listConversations(user: AuthenticatedUser, query: OversightQuery) {
+    const context = await this.contexts.forRequest(user);
     const { rows, totalItems } = await this.oversight.listConversations(
       query.page,
       query.pageSize,
+      context.kind === 'platform',
     );
 
     return {
       items: rows.map((row) => ({
         id: row.id,
         kind: row.kind,
-        topic: row.topic,
+        // A patient or their doctor wrote this one: it is content, not metadata (#203).
+        topic: row.withPatient ? null : row.topic,
         // The MRN is masked by default (M7.3): this list exists so an
         // administrator can find a thread, not so they can learn which
         // patient it is about before justifying why they need to.

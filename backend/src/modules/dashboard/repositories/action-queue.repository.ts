@@ -226,15 +226,39 @@ export class ActionQueueRepository {
    * `messages (conversation_id, sent_at DESC)`, both of which DB §8
    * already creates. A correlated "last author" predicate in one
    * statement would use neither.
+   *
+   * A conversation with a patient (#203) counts only while the doctor may
+   * still answer it: on the patient's care team, at the hospital where they
+   * practise now. The same rule as the messaging module's `visibleTo`.
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
+    const employment = await this.prisma.db.doctorEmployment.findFirst({
+      where: { endedAt: null, doctor: { is: { userId } } },
+      select: { id: true, hospitalId: true },
+    });
 
     const candidates = await this.prisma.db.conversation.findMany({
       where: {
         deletedAt: null,
         lastActivityAt: { lt: threshold },
         participants: { some: { userId, archived: false } },
+        OR: [
+          { withPatient: false },
+          ...(employment === null
+            ? []
+            : [
+                {
+                  withPatient: true,
+                  hospitalId: employment.hospitalId,
+                  patient: {
+                    is: {
+                      careAssignments: { some: { revokedAt: null, doctorEmploymentId: employment.id } },
+                    },
+                  },
+                },
+              ]),
+        ],
       },
       select: {
         id: true,

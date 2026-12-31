@@ -688,7 +688,12 @@ function withoutDoctor<T extends { doctor: unknown }>(row: T): Omit<T, 'doctor'>
  */
 async function endCareAt(
   tx: Tx,
-  employment: { readonly id: string; readonly doctorId: string; readonly hospitalId: string },
+  employment: {
+    readonly id: string;
+    readonly doctorId: string;
+    readonly userId: string;
+    readonly hospitalId: string;
+  },
   now: Date,
 ): Promise<void> {
   await tx.patientDoctorAssignment.updateMany({
@@ -699,6 +704,19 @@ async function endCareAt(
     },
     data: { revokedAt: now },
   });
+  // The doctor can no longer open their conversations with those patients
+  // (#203), so the unread count must not stay on their badge. `system`: the
+  // staffing caller is a party to none of them.
+  await runAsSystemWithin(tx, () =>
+    tx.conversationParticipant.updateMany({
+      where: {
+        userId: employment.userId,
+        unreadCount: { gt: 0 },
+        conversation: { is: { withPatient: true, hospitalId: employment.hospitalId } },
+      },
+      data: { unreadCount: 0 },
+    }),
+  );
 }
 
 /**

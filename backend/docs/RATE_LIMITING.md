@@ -22,7 +22,7 @@ counters").
 | OTP attempt cap and resend cooldown | the challenge / the account | PostgreSQL | Yes |
 | Reset-password and verification mail cooldowns (sent nothing, still 202) | the address | PostgreSQL | Yes |
 | **Per-client limit** (this document) | `req.ip` | Redis | **No — `RATE_LIMIT_ENABLED`** |
-| **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
+| **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search`, `patient_message` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
 | Per-user AI send bucket `ai_doctor`; per-address AI send bucket `patient_ai` | account / `req.ip` | Redis, memory behind it | **No — `RATE_LIMIT_ENABLED`**, not forced in production |
 
 The per-account controls stop one account being guessed. The per-client limit is what stops
@@ -65,6 +65,7 @@ set it runs with:
 | Desk account-link | `auth` + `account_link` | `account_link` **yes**; `auth` no | 503 `rate_limit_unavailable` |
 | Patient assistant thread create / delete | `patient_ai_thread` (per account) | **Yes** | 503 `rate_limit_unavailable` |
 | Patient directory search (every role but doctor) | `patient_directory_search` (per account) | **Yes** | 503 `rate_limit_unavailable` |
+| Patient message to the care team | `patient_message` (per account) | **Yes** | 503 `rate_limit_unavailable` |
 
 Missing configuration therefore silently leaves the credential routes and both AI send routes
 unprotected. Nothing in this repository (compose is a development stack, `frontend/vercel.json`
@@ -90,11 +91,12 @@ egress address does not throttle unrelated users and one account cannot spread a
 | `account_link` | `POST /patients/:id/account-link` (also in `auth`) | 10 / 60 s | `RATE_LIMIT_ACCOUNT_LINK_MAX`, `..._WINDOW_SECONDS` |
 | `patient_ai_thread` | `POST /me/ai/conversations`, `DELETE /me/ai/conversations/:id` (one shared allowance; sends are not charged here) | 10 / 60 s | `RATE_LIMIT_PATIENT_AI_THREAD_MAX`, `..._WINDOW_SECONDS` |
 | `patient_directory_search` | `GET /patients` and `GET /patients/export` with `q`, for every role but doctor (one shared allowance; a request without `q` is not charged) | 100 / 3600 s | `RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX`, `..._WINDOW_SECONDS` |
+| `patient_message` | `POST /me/conversations`, `POST /me/conversations/:id/messages` (one shared allowance, #203) | 20 / 60 s | `RATE_LIMIT_PATIENT_MESSAGE_MAX`, `..._WINDOW_SECONDS` |
 
 The four booking defaults are the owner's 2026-12-10 per-route values on #78. Each route has its
 own counter per account, so five bookings in a minute do not block a cancellation. They are
-separate from the cap on open bookings per patient, which is unchanged. The `patient_ai_thread`
-and `patient_directory_search` values are **pending Security/owner confirmation**.
+separate from the cap on open bookings per patient, which is unchanged. The `patient_ai_thread`,
+`patient_directory_search` and `patient_message` values are **pending Security/owner confirmation**.
 
 **Retired shared variables.** `RATE_LIMIT_PATIENT_BOOKING_MAX` and `RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS`
 once set one counter shared by all four routes. They are still accepted, so an existing deployment
@@ -168,6 +170,7 @@ account by `patient_ai_thread` (above).
 | `RATE_LIMIT_ACCOUNT_LINK_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `account_link`, per staff account |
 | `RATE_LIMIT_PATIENT_AI_THREAD_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_ai_thread`, per patient account (pending Security/owner confirmation) |
 | `RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX` / `_WINDOW_SECONDS` | `100` / `3600` | `patient_directory_search`, per staff account (pending owner/Security confirmation) |
+| `RATE_LIMIT_PATIENT_MESSAGE_MAX` / `_WINDOW_SECONDS` | `20` / `60` | `patient_message`, per patient account (pending Security confirmation) |
 | `RATE_LIMIT_MAX_INSTANCES` | *(unset = 1)* | 1..64. Per-instance share `floor(max / N)` of every protected bucket while Redis is down; must be `<=` each protected `*_MAX` or boot fails (so at most 5 with the default maxima) |
 | `RATE_LIMIT_PROTECTED_FALLBACK` | `partition` | `refuse` = fail closed: protected buckets answer 503 while only memory can count |
 | `RATE_LIMIT_AI_DOCTOR_MAX` | `20` | Doctor assistant sends per window per clinician account (`ai_doctor`) |

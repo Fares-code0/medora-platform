@@ -24,6 +24,8 @@ import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 
+import { visibleTo, type Viewer } from './conversation.repository';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -352,16 +354,17 @@ export class MessageRepository {
    * GIN index this `contains` runs on.
    */
   async search(
-    userId: string,
+    viewer: Viewer,
     query: string,
     page: number,
     pageSize: number,
   ): Promise<{ rows: readonly SearchRow[]; totalItems: number }> {
+    const { userId } = viewer;
     if (!UUID.test(userId)) return { rows: [], totalItems: 0 };
 
     const where: Prisma.MessageWhereInput = {
       body: { contains: query, mode: 'insensitive' },
-      conversation: { participants: { some: { userId } } },
+      conversation: { AND: [{ participants: { some: { userId } } }, visibleTo(viewer)] },
     };
 
     const [rows, totalItems] = await Promise.all([

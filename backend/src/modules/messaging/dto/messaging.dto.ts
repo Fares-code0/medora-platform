@@ -37,6 +37,12 @@ export interface ConversationView {
   readonly topic: string | null;
   readonly participantIds: readonly string[];
   readonly patientId: string | null;
+  /**
+   * True when the patient reads and writes this thread (#203). `patientId` is
+   * also set on a thread between colleagues about a patient, so a client must
+   * use this field to warn the writer.
+   */
+  readonly withPatient: boolean;
   readonly readOnly: boolean;
   readonly lastActivityAt: string;
   readonly unreadCount: number;
