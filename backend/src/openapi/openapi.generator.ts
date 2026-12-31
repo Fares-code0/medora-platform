@@ -17,6 +17,10 @@ import { z, type ZodType } from 'zod';
 
 import { IS_PUBLIC_KEY } from '../common/auth/public.decorator';
 import { AUTH_ERROR_CODES, COMMON_ERROR_CODES } from '../common/errors/error-codes';
+import {
+  DOCUMENTED_CONFLICT_METADATA,
+  type DocumentedConflict,
+} from '../common/http/documented-conflict.decorator';
 import { FILE_UPLOAD_FIELD_METADATA } from '../common/http/file-upload.decorator';
 import {
   ENTITY_TAG_METADATA,
@@ -386,6 +390,43 @@ function successResponse(entry: ResponseCatalog['operations'][string] | undefine
   };
 }
 
+/** The 409 of a `DocumentsConflicts` route: the error envelope, narrowed per `code`. */
+function conflictResponse(conflicts: readonly DocumentedConflict[]): Json {
+  const only = (value: Json): Json => ({ type: 'array', minItems: 1, maxItems: 1, items: value });
+  const variant = (conflict: DocumentedConflict): Json => ({
+    description: conflict.description,
+    allOf: [
+      { $ref: '#/components/schemas/ErrorEnvelope' },
+      {
+        type: 'object',
+        required: ['code', 'fieldErrors'],
+        properties: {
+          code: { const: conflict.code },
+          fieldErrors: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['reason', ...(conflict.slotIndex ? ['slotIndex'] : [])],
+            properties: {
+              reason: only({ type: 'string', enum: [...conflict.reasons] }),
+              ...(conflict.slotIndex
+                ? { slotIndex: only({ type: 'string', pattern: '^[0-9]+$', description: '0-based index of the slot in the request; "0" for a single-object body.' }) }
+                : {}),
+            },
+          },
+        },
+      },
+    ],
+  });
+  return {
+    description: `Conflict: ${conflicts.map((conflict) => `\`${conflict.code}\``).join(' or ')}. Any other 409 is the plain error envelope.`,
+    content: {
+      'application/json': {
+        schema: { anyOf: [...conflicts.map(variant), { $ref: '#/components/schemas/ErrorEnvelope' }] },
+      },
+    },
+  };
+}
+
 function toOpenApiPath(path: string): string {
   return path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
 }
@@ -489,6 +530,10 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
       });
     }
 
+    const conflicts = Reflect.getMetadata(DOCUMENTED_CONFLICT_METADATA, route.handler) as
+      | readonly DocumentedConflict[]
+      | undefined;
+
     const rule = route.rule;
     const operation: Json = {
       operationId,
@@ -532,6 +577,7 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
                 },
               }),
         },
+        ...(conflicts === undefined ? {} : { '409': conflictResponse(conflicts) }),
         ...(tagged?.ifMatch === true
           ? {
               '412': {

@@ -6,6 +6,7 @@ import { ModulesContainer } from '@nestjs/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AppModule } from '../src/app.module';
+import { PUBLISH_CONFLICT_REASONS } from '../src/modules/appointments/services/published-slot.service';
 import {
   GLOBAL_PREFIX,
   buildOpenApiDocument,
@@ -259,6 +260,42 @@ describe('multipart uploads are documented as multipart', () => {
     expect(() => buildOpenApiDocument([UndeclaredUploadController], { version })).toThrow(
       /UndeclaredUploadController\.upload reads an @UploadedFile\(\)/,
     );
+  });
+});
+
+describe('documented conflicts (#91)', () => {
+  type Schema = Record<string, unknown>;
+  const conflictOf = (document: Schema): Schema[] => {
+    const paths = document['paths'] as Record<string, Record<string, { responses: Record<string, Schema> }>>;
+    const response = paths['/api/v1/me/published-slots']!['post']!.responses['409']! as {
+      content: { 'application/json': { schema: { anyOf: Schema[] } } };
+    };
+    return response.content['application/json'].schema.anyOf;
+  };
+  const partOf = (variant: Schema): { code: unknown; fieldErrors: Schema } => {
+    const [, own] = variant['allOf'] as [Schema, { properties: { code: { const: unknown }; fieldErrors: Schema } }];
+    return { code: own.properties.code.const, fieldErrors: own.properties.fieldErrors };
+  };
+  const reasonsOf = (fieldErrors: Schema): unknown =>
+    (fieldErrors['properties'] as { reason: { items: { enum: unknown } } }).reason.items.enum;
+
+  it('POST /me/published-slots names every reason the service can send, with the slot index', () => {
+    const [slot, employment, plain] = conflictOf(generated);
+    const conflict = partOf(slot!);
+    expect(conflict.code).toBe('slot_conflict');
+    expect(conflict.fieldErrors['required']).toEqual(['reason', 'slotIndex']);
+
+    const ended = partOf(employment!);
+    expect(ended.code).toBe('employment_ended');
+    // Request-level by design: it names no slot.
+    expect(ended.fieldErrors['required']).toEqual(['reason']);
+    expect(ended.fieldErrors['properties']).not.toHaveProperty('slotIndex');
+
+    expect([...(reasonsOf(conflict.fieldErrors) as string[]), ...(reasonsOf(ended.fieldErrors) as string[])]).toEqual([
+      ...PUBLISH_CONFLICT_REASONS,
+    ]);
+    // e.g. an Idempotency-Key conflict on the same route.
+    expect(plain).toEqual({ $ref: '#/components/schemas/ErrorEnvelope' });
   });
 });
 

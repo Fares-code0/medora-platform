@@ -190,12 +190,12 @@ The schema already distinguishes every state the hospital context needs; no sche
 | Employment | `doctor_employments.started_at` / `ended_at`; one active per doctor | `doctor_employments_one_active_per_doctor_key (doctor_id) WHERE ended_at IS NULL` |
 | Hospital | `hospitals.status` (CHECK: ACTIVE, SUSPENDED, INACTIVE), `hospitals.deleted_at` | `hospitals_status_idx`, `hospitals_deleted_at_idx` |
 
-Ended employments are kept as history; nothing deletes them. The gap found by the audit is in what the
-Backend's context query reads (it ignores `practice_status` and `deleted_at` on `doctors`). The
-effective-employment rule is written once, as `app_rls.effective_doctor_hospital()` in the RLS
-proposal (`prisma/rls-proposal/`), and proven in `test/rls-proposal.e2e-spec.ts` (tests 4–6). Whether
-VACATION or an unverified doctor should yield clinical context is an open owner question
-(`docs/multi-hospital/RLS_DESIGN.md` §6, B7).
+Ended employments are kept as history; nothing deletes them. The gap found by the audit, that the
+Backend's context query ignored `practice_status` and `deleted_at` on `doctors`, is closed (#60, #61):
+the Backend enforces the effective-employment rule. `app_rls.effective_doctor_hospital()` in the
+historical RLS proposal (`prisma/rls-proposal/`, proven in `test/rls-proposal.e2e-spec.ts`, tests 4–6)
+states it without the verification condition. The owner has decided that VACATION yields clinical context
+and an unverified doctor does not (#18, `docs/multi-hospital/RLS_DESIGN.md` §6, B7).
 
 ## Shadow query resource safety (condition C1, database side)
 
