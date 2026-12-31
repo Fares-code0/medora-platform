@@ -595,7 +595,10 @@ describe('M34.2 — route × role over HTTP', () => {
       });
 
       expect(wrong).toEqual([]);
+      // About one second on a quiet machine; it passed 5 s on a loaded one. The
+      // same limit as the walk below; the assertion is unchanged.
     },
+    60_000,
   );
 });
 
