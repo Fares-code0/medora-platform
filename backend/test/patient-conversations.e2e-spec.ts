@@ -551,20 +551,62 @@ describe('isolation', () => {
   });
 });
 
+/** Takes `messages.send` from Dr Own alone; returns the undo. */
+async function withoutMessaging(): Promise<() => Promise<void>> {
+  const { id: permissionId } = await harness.prisma.permission.findUniqueOrThrow({ where: { code: 'messages.send' } });
+  await harness.prisma.userPermission.create({ data: { userId: own.userId, permissionId, allowed: false } });
+  return async () => {
+    await harness.prisma.userPermission.deleteMany({ where: { userId: own.userId } });
+  };
+}
+
+/** Gives Dr Own a custom role based on doctor that holds `messages.send`; returns the undo. */
+async function withCustomRole(): Promise<() => Promise<void>> {
+  const doctorRole = await harness.prisma.role.findUniqueOrThrow({ where: { code: 'doctor' } });
+  const role = await harness.prisma.role.create({
+    data: {
+      code: `pcnv-${randomUUID().slice(0, 8)}`,
+      label: 'Messaging doctor',
+      isSystem: false,
+      baseRoleId: doctorRole.id,
+      permissions: { create: [{ permission: { connect: { code: 'messages.send' } } }] },
+    },
+  });
+  await harness.prisma.user.update({ where: { id: own.userId }, data: { roleId: role.id } });
+  return async () => {
+    await harness.prisma.user.update({ where: { id: own.userId }, data: { roleId: doctorRole.id } });
+    await harness.prisma.role.delete({ where: { id: role.id } });
+    // A role change ends the account's sessions.
+    own = { ...own, ...(await signIn(own.email)) };
+  };
+}
+
 describe('the care team rule', () => {
   it('is the same in the service and in Row-Level Security', async () => {
     const repository = harness.app.get(CareTeamRepository);
     const { prisma } = harness;
+    const threadId = await opened();
     const member = async () => {
       const inService = (await repository.careTeam(records[0]!.id)).some(
         (candidate) => candidate.userId === own.userId && candidate.hospitalId === hospitalA,
       );
-      const [row] = await prisma.$queryRaw<{ member: boolean }[]>`
-        SELECT app_rls.care_team_member(${own.userId}::uuid, ${records[0]!.id}::uuid, ${hospitalA}::uuid) AS member`;
-      return { inService, inDatabase: row?.member };
+      const [row] = await prisma.$queryRaw<{ member: boolean; open: boolean }[]>`
+        SELECT app_rls.care_team_member(${own.userId}::uuid, ${records[0]!.id}::uuid, ${hospitalA}::uuid) AS member,
+               app_rls.care_thread_open(${threadId}::uuid) AS open`;
+      return {
+        inService,
+        inDatabase: row?.member,
+        openInService: await repository.isOpen(threadId),
+        openInDatabase: row?.open,
+      };
     };
-    const yes = { inService: true, inDatabase: true };
-    const no = { inService: false, inDatabase: false };
+    const yes = { inService: true, inDatabase: true, openInService: true, openInDatabase: true };
+    const no = { inService: false, inDatabase: false, openInService: false, openInDatabase: false };
+    // The permission closes the thread in both. In the database the doctor
+    // stays a member, who may not write; the guard refuses them every route.
+    const readOnly = { ...no, inDatabase: true };
+    let undo: () => Promise<void> = () => Promise.resolve();
+    const undone = () => undo();
     const doctor = { where: { id: own.doctorId } };
     const user = { where: { id: own.userId } };
     const assignment = { where: { patientId: records[0]!.id, doctorId: own.doctorId } };
@@ -580,6 +622,8 @@ describe('the care team rule', () => {
       ['care revoked', () => prisma.patientDoctorAssignment.updateMany({ ...assignment, data: { revokedAt: new Date() } }), () => prisma.patientDoctorAssignment.updateMany({ ...assignment, data: { revokedAt: null } }), no],
       ['employment ended', () => prisma.doctorEmployment.updateMany({ ...employment, data: { endedAt: new Date() } }), () => prisma.doctorEmployment.updateMany({ ...employment, data: { endedAt: null } }), no],
       ['hospital suspended', () => prisma.hospital.update({ where: { id: hospitalA }, data: { status: 'SUSPENDED' } }), () => prisma.hospital.update({ where: { id: hospitalA }, data: { status: 'ACTIVE' } }), no],
+      ['may not use messaging', async () => (undo = await withoutMessaging()), undone, readOnly],
+      ['a custom role based on doctor', async () => (undo = await withCustomRole()), undone, no],
     ];
     for (const [name, change, restore, expected] of cases) {
       await change();
@@ -590,6 +634,42 @@ describe('the care team rule', () => {
       }
       expect(await member(), `${name}, restored`).toEqual(yes);
     }
+  });
+
+  it.each([
+    ['may not use messaging', withoutMessaging],
+    ['has a custom role', withCustomRole],
+  ])('a doctor who %s is not offered, and the thread is read-only for the patient', async (_name, change) => {
+    const id = await opened('still readable');
+    const mine = (await thread(patient, id)).items[0]!;
+    const team = async () => dataOf<{ items: unknown[] }>(await get(patient, '/me/care-team')).items;
+    expect(await team()).toHaveLength(1);
+
+    const undo = await change();
+    try {
+      expect(await team()).toEqual([]);
+      const started = await post(patient, '/me/conversations', { doctorId: own.doctorId, body: 'x' });
+      expect(started.status).toBe(404);
+      expect((await page(patient)).items).toEqual([
+        expect.objectContaining({ id, canReply: false, doctor: expect.objectContaining({ doctorId: own.doctorId }) as object }),
+      ]);
+      expect((await thread(patient, id)).items.map((message) => message.body)).toEqual(['still readable']);
+      for (const refused of [
+        await post(patient, `/me/conversations/${id}/messages`, { body: 'x' }),
+        await patch(patient, `/me/conversations/${id}/messages/${mine.id}`, { body: 'x' }),
+      ]) {
+        expect(refused.status).toBe(409);
+        expect(errorBody(refused).code).toBe('conversation_closed');
+      }
+      const row = await harness.prisma.conversationParticipant.findUniqueOrThrow({
+        where: { conversationId_userId: { conversationId: id, userId: own.userId } },
+      });
+      expect(row.unreadCount).toBe(1);
+    } finally {
+      await undo();
+    }
+    expect(await team()).toHaveLength(1);
+    expect((await page(patient)).items[0]).toMatchObject({ canReply: true });
   });
 });
 

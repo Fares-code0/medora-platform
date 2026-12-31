@@ -340,12 +340,25 @@ describe('a care thread, seen by the database', () => {
     expect(await writes(patient, id.careThread)).toBe(1);
   });
 
-  it('takes no message while the doctor may not use messaging, and stays readable', async () => {
-    await whileChanged(
-      `INSERT INTO user_permissions (user_id, permission_id, allowed)
-       SELECT $1, id, false FROM permissions WHERE code = 'messages.send'`,
+  it.each([
+    [
+      'the doctor',
+      `INSERT INTO user_permissions (user_id, permission_id, allowed) SELECT $1, id, false FROM permissions WHERE code = 'messages.send'`,
       'DELETE FROM user_permissions WHERE user_id = $1',
-      [id.doctorUser],
+      id.doctorUser,
+    ],
+    [
+      'every doctor',
+      `DELETE FROM role_permissions WHERE permission_id = (SELECT id FROM permissions WHERE code = 'messages.send')
+          AND role_id = (SELECT id FROM roles WHERE code = $1)`,
+      `INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = $1 AND p.code = 'messages.send'`,
+      'doctor',
+    ],
+  ])('takes no message while %s may not use messaging, and stays readable', async (_who, change, undo, param) => {
+    await whileChanged(
+      change,
+      undo,
+      [param],
       async () => {
         expect(await seesMessages(patient, id.careThread)).toBe(2);
         expect(await writes(patient, id.careThread)).toBe(DENIED);
