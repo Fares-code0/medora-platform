@@ -5814,7 +5814,7 @@ Where no value was given, no value is invented here. "Issue" is where the work i
 |---|---|---|---|
 | `If-Match` on administration edits (ADR-055, decision 3) | For hospital policies, announcements **and** document templates. The header is optional. An old version answers 412 with the current version, and nothing is saved. Without the header nothing changes | Making the header mandatory (ADR-055, decision 1). Every other route in ADR-055 "Outside the initial rollout". The web forms need Frontend work | #534 |
 | Notification emails that were never tried | Take one email at a time and stop at the time limit, so an email that was not sent does not lose an attempt | The number of attempts and the waits stay as they are. How long to retry a critical email, and who is told (#491). New outbox columns: Shamail (#335) | #491, follow-up to #523 |
-| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off. Built on 2026-12-31 and off (`AUTH_MAIL_QUEUE_ENABLED=false`) | #537 |
+| Sign-up and password emails | A stored request, sent by the worker | **Security** sets the number of attempts, the expiry and what happens to an older link. Any new storage: Shamail. Until then it stays off. Built on 2026-12-31 and off (`AUTH_MAIL_QUEUE_ENABLED=false`). An error before the mail server is contacted is tried again, 5 attempts: a technical value that waits for Security | #537 |
 | Slot publishing horizon | Enforce the 90-day limit (ADR-061 §2 item 3), together with a small web change | Publishing by reception, generated slots and withdrawal by a Hospital Admin: ADR-063 (D5, D9, D13), still Proposed | #72 |
 | Two-factor for all staff | One announced start date for existing accounts. Authenticator app first | **The date was not given.** Staff without a phone. Stored start date: Shamail. Review: Security. SMS: DevOps | #404 |
 | Many bookings of one slot at once | Keep the present answers and add `Retry-After` | No promise that every burst ends with a booking | #281 |
@@ -5852,7 +5852,7 @@ The owner approved **deciding these after staging**. That is a postponement: non
 | Live message events | #133 |
 | Personal data export | #139 |
 | Booking, cancelling and rescheduling by reception | #406 |
-| Showing the full insurance number | #410 |
+| Which roles may see the full insurance number (the audited request is built, see OD-001; no role has it) | #410 |
 | API keys for one hospital | #411 |
 
 Earlier decisions on these topics (for example OD-001 for #410 and OD-003 for #411) stand.
