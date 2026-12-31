@@ -62,9 +62,10 @@ export interface Viewer {
 /**
  * The threads a staff participant may still see. A care thread (#203) needs
  * more than membership: the reader must still be on the patient's care team
- * at the thread's hospital. A doctor whose relationship or employment there
- * ended, or who moved to another hospital, no longer finds it. Threads between
- * colleagues are decided by membership alone, as before.
+ * at the thread's hospital, and the patient's record still exist. A doctor
+ * whose relationship or employment there ended, or who moved to another
+ * hospital, no longer finds it. Threads between colleagues are decided by
+ * membership alone, as before.
  */
 export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
   const { userId, careHospitalId: hospitalId } = viewer;
@@ -77,6 +78,7 @@ export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
         hospitalId,
         patient: {
           is: {
+            deletedAt: null,
             careAssignments: {
               some: {
                 hospitalId,

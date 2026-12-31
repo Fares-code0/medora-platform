@@ -193,7 +193,31 @@ export class MessageService {
       throw conversationClosed();
     }
 
-    return this.editOwn(user.id, conversationId, messageId, body, now);
+    return conversation.withPatient
+      ? this.editInCareThread(user.id, conversationId, messageId, body, now)
+      : this.editOwn(user.id, conversationId, messageId, body, now);
+  }
+
+  /**
+   * An edit in a care thread the caller has already been admitted to. As with
+   * `sendInCareThread`, the database refuses the new text when the thread has
+   * closed in between, and that is the same 409.
+   */
+  async editInCareThread(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+    body: EditMessageBody,
+    now: Date = new Date(),
+  ): Promise<MessageView> {
+    try {
+      return await this.editOwn(userId, conversationId, messageId, body, now);
+    } catch (error) {
+      if (error instanceof AppException) throw error;
+      // When this check fails too, the first error is the one to report.
+      if (!(await this.care.isOpen(conversationId).catch(() => true))) throw conversationClosed();
+      throw error;
+    }
   }
 
   /** The edit itself, in a thread the caller has already been admitted to. */

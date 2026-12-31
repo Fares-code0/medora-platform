@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CareTeamRepository } from '../src/modules/messaging/repositories/care-team.repository';
 import { ConversationRepository } from '../src/modules/messaging/repositories/conversation.repository';
+import { MessageRepository } from '../src/modules/messaging/repositories/message.repository';
 import { PrismaService } from '../src/shared/database';
 import { RATE_LIMIT_KEY_PREFIX } from '../src/shared/rate-limit/redis-rate-limiter';
 import {
@@ -24,6 +25,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { captureLogs } from './support/captured-logs';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 import { nextCode } from './support/totp';
 
@@ -497,21 +499,68 @@ describe('isolation', () => {
       patch(session, `${base}/${target}/messages/${messageId}`, { body: 'x' }),
       post(session, `${base}/${target}/read`, { messageId }, null),
     ];
-    for (const [session, base] of [
-      [patientOfB, '/me/conversations'],
-      [unlinked, '/me/conversations'],
-      [other, '/conversations'],
-      [foreign, '/conversations'],
+    for (const [session, base, expected] of [
+      [patientOfB, '/me/conversations', 404],
+      [unlinked, '/me/conversations', 404],
+      [other, '/conversations', 404],
+      [foreign, '/conversations', 404],
+      [reception, '/conversations', 404],
+      [platformAdmin, '/conversations', 404],
+      // A hospital administrator uses no messaging route, for any thread.
+      [hospitalAdmin, '/conversations', 403],
     ] as const) {
       const real = await Promise.all(calls(session, base, id));
       const unknown = await Promise.all(calls(session, base, UNKNOWN));
       real.forEach((response, index) => {
-        expect(response.status, JSON.stringify(response.body)).toBe(404);
+        expect(response.status, JSON.stringify(response.body)).toBe(expected);
         expect(errorBody(response)).toEqual(errorBody(unknown[index]!));
       });
     }
     expect((await get(patient, '/me/conversations/not-an-id/messages')).status).toBe(404);
     expect(await harness.prisma.message.count({ where: { conversationId: id } })).toBe(1);
+  });
+
+  it('is found by no stranger’s list or search, and by its own two parties', async () => {
+    const id = await opened('findable words', 'findable topic');
+    for (const session of [other, foreign, reception, platformAdmin]) {
+      for (const path of ['/conversations?q=findable', '/conversations?folder=unread', '/messages/search?q=findable']) {
+        const found = await get(session, path);
+        expect(found.status, path).toBe(200);
+        expect(dataOf<{ items: unknown[] }>(found).items, path).toEqual([]);
+      }
+    }
+    expect(JSON.stringify((await get(own, '/messages/search?q=findable')).body)).toContain(id);
+    for (const session of [patientOfB, unlinked]) {
+      expect((await page(session)).totalItems).toBe(0);
+      // The staff routes are not a second way in for a patient, own thread or not.
+      expect((await get(session, '/messages/search?q=findable')).status).toBe(403);
+    }
+    expect((await get(patient, `/conversations/${id}/messages`)).status).toBe(403);
+    for (const path of ['/conversations?q=findable', '/messages/search?q=findable']) {
+      expect((await get(hospitalAdmin, path)).status, path).toBe(403);
+    }
+  });
+
+  it('takes no message of another thread in a path, a receipt or a page cursor', async () => {
+    const id = await opened('first');
+    const second = dataOf<{ id: string }>(
+      await post(foreign, `/patients/${records[1]!.publicId}/conversations`, { body: 'for another patient' }),
+    ).id;
+    const elsewhere = (await thread(patientOfB, second)).items[0]!.id;
+    const answers = async (messageId: string) => [
+      await patch(patient, `/me/conversations/${id}/messages/${messageId}`, { body: 'x' }),
+      await post(patient, `/me/conversations/${id}/read`, { messageId }, null),
+      await patch(own, `/conversations/${id}/messages/${messageId}`, { body: 'x' }),
+      await post(own, `/conversations/${id}/read`, { messageId }, null),
+    ];
+    const known = await answers(elsewhere);
+    const unknown = await answers(UNKNOWN);
+    known.forEach((response, index) => {
+      expect(response.status).toBe(404);
+      expect(errorBody(response)).toEqual(errorBody(unknown[index]!));
+    });
+    expect((await thread(patient, id, { before: elsewhere })).items).toEqual([]);
+    expect((await thread(patient, id, { before: UNKNOWN })).items).toEqual([]);
   });
 
   it('never shows the patient a thread between colleagues about them', async () => {
@@ -581,6 +630,66 @@ describe('isolation', () => {
   });
 });
 
+describe('the words of a conversation', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are stored in the message, and in the answer kept for a repeated request, and nowhere else', async () => {
+    const id = await opened('marker-first-words', 'marker-topic-words');
+    const answered = await post(own, `/conversations/${id}/messages`, { body: 'marker-answer-words' });
+    expect(answered.status).toBe(201);
+    const mine = dataOf<Message>(await post(patient, `/me/conversations/${id}/messages`, { body: 'marker-second-words' }));
+    await patch(patient, `/me/conversations/${id}/messages/${mine.id}`, { body: 'marker-edited-words' }).expect(200);
+    await expect
+      .poll(() => harness.prisma.auditEvent.count({ where: { target: { contains: id } } }), { timeout: 5_000 })
+      .toBeGreaterThan(0);
+
+    const tables = await harness.prisma.$queryRaw<{ name: string }[]>`
+      SELECT quote_ident(table_name) AS name FROM information_schema.tables
+       WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`;
+    const holding: string[] = [];
+    for (const { name } of tables) {
+      const [row] = await harness.prisma.$queryRawUnsafe<{ found: boolean }[]>(
+        `SELECT EXISTS (SELECT 1 FROM public.${name} t WHERE t::text LIKE '%marker-%-words%') AS found`,
+      );
+      if (row?.found === true) holding.push(name);
+    }
+    expect(holding.sort()).toEqual(['conversations', 'idempotency_records', 'messages']);
+
+    for (const [session, path] of [
+      [patient, '/notifications?pageSize=100'],
+      [own, '/notifications?pageSize=100'],
+      [own, '/dashboard/doctor/action-queue'],
+      [hospitalAdmin, '/audit-events?pageSize=100'],
+    ] as const) {
+      const response = await get(session, path);
+      expect(response.status, path).toBe(200);
+      expect(JSON.stringify(response.body), path).not.toMatch(/marker-(first|answer|second|edited)-words/);
+    }
+  });
+
+  it('are in no log line, also when sending fails', async () => {
+    const lines = captureLogs();
+    const id = await opened('marker-first-words', 'marker-topic-words');
+    await post(patient, `/me/conversations/${id}/messages`, { body: 'marker-second-words' }).expect(201);
+    await post(patientOfB, `/me/conversations/${id}/messages`, { body: 'marker-second-words' }).expect(404);
+    await get(own, '/messages/search?q=marker-second-words').expect(200);
+    // A real refusal of the database, with the message as its parameter.
+    const { prisma } = harness;
+    vi.spyOn(harness.app.get(MessageRepository), 'send').mockImplementationOnce(async (input) => {
+      await prisma.message.create({ data: { conversationId: UNKNOWN, authorId: input.authorId, body: input.body } });
+      throw new Error('the foreign key should have refused it');
+    });
+    await post(patient, `/me/conversations/${id}/messages`, { body: 'marker-second-words' }).expect(500);
+
+    const log = lines.join('\n');
+    expect(log).toContain(`/me/conversations/${id}/messages`);
+    expect(log).toContain('"statusCode":500');
+    expect(log).not.toMatch(/marker-(first|second|topic)-words/);
+  });
+});
+
 /** Takes `messages.send` from Dr Own alone; returns the undo. */
 async function withoutMessaging(): Promise<() => Promise<void>> {
   const { id: permissionId } = await harness.prisma.permission.findUniqueOrThrow({ where: { code: 'messages.send' } });
@@ -621,7 +730,7 @@ describe('the care team rule', () => {
         (candidate) => candidate.userId === own.userId && candidate.hospitalId === hospitalA,
       );
       const [row] = await prisma.$queryRaw<{ member: boolean; open: boolean }[]>`
-        SELECT app_rls.care_team_member(${own.userId}::uuid, ${records[0]!.id}::uuid, ${hospitalA}::uuid) AS member,
+        SELECT app_rls_private.care_team_member(${own.userId}::uuid, ${records[0]!.id}::uuid, ${hospitalA}::uuid) AS member,
                app_rls.care_thread_open(${threadId}::uuid) AS open`;
       return {
         inService,
@@ -753,7 +862,61 @@ describe('when starting and the end of the relationship overlap', () => {
   });
 });
 
+describe('when an edit and the end of the relationship overlap', () => {
+  it.each([
+    ['the patient', () => patient, '/me/conversations', 409],
+    // The doctor is no longer a party, so for them there is no such message.
+    ['the doctor', () => own, '/conversations', 404],
+  ] as const)('%s does not change a message of a closed conversation', async (_who, session, base, expected) => {
+    const id = await opened('as it was');
+    await post(own, `/conversations/${id}/messages`, { body: 'as it was' }).expect(201);
+    const mine = (await thread(patient, id)).items.find(
+      (message) => (message.author === 'me') === (base === '/me/conversations'),
+    )!;
+    const repository = harness.app.get(MessageRepository);
+    const edit = repository.edit.bind(repository);
+    const spy = vi.spyOn(repository, 'edit').mockImplementationOnce(async (input) => {
+      await harness.prisma.patientDoctorAssignment.updateMany({
+        where: { patientId: records[0]!.id, doctorId: own.doctorId },
+        data: { revokedAt: new Date() },
+      });
+      const [row] = await harness.app.get(PrismaService).$queryRaw<{ active: boolean }[]>`
+        SELECT row_security_active('public.messages') AS active`;
+      if (row?.active === true) return edit(input);
+      // The owner is not subject to Row-Level Security; stand in for its answers.
+      if (expected === 404) return 0;
+      throw new Error('refused by the database');
+    });
+    try {
+      const refused = await patch(session(), `${base}/${id}/messages/${mine.id}`, { body: 'changed' });
+      expect(refused.status, JSON.stringify(refused.body)).toBe(expected);
+      const stored = await harness.prisma.message.findUniqueOrThrow({ where: { id: mine.id } });
+      expect(stored.body).toBe('as it was');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('when the relationship ends', () => {
+  it('patient record removed: the thread is gone for the doctor, and for the patient', async () => {
+    const id = await opened('closing the record');
+    const record = { where: { id: records[0]!.id } };
+    await harness.prisma.patient.update({ ...record, data: { deletedAt: new Date() } });
+    try {
+      expect((await get(own, `/conversations/${id}/messages`)).status).toBe(404);
+      expect((await post(own, `/conversations/${id}/messages`, { body: 'x' })).status).toBe(404);
+      expect(dataOf<{ items: unknown[] }>(await get(own, '/conversations')).items).toEqual([]);
+      expect(dataOf<{ items: unknown[] }>(await get(own, '/messages/search?q=closing')).items).toEqual([]);
+      expect(await harness.app.get(CareTeamRepository).careTeam(records[0]!.id)).toEqual([]);
+      expect((await get(patient, `/me/conversations/${id}/messages`)).status).toBe(404);
+      expect((await page(patient)).totalItems).toBe(0);
+    } finally {
+      await harness.prisma.patient.update({ ...record, data: { deletedAt: null } });
+    }
+    expect((await get(own, `/conversations/${id}/messages`)).status).toBe(200);
+  });
+
   async function expectClosed(id: string): Promise<void> {
     const item = (await page(patient)).items.find((candidate) => candidate.id === id);
     expect(item).toMatchObject({ canReply: false });

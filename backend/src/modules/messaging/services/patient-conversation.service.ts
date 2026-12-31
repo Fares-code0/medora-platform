@@ -154,7 +154,7 @@ export class PatientConversationService {
     body: PatientMessageBody,
   ): Promise<PatientMessageView> {
     await this.requireOpen(user, conversationId);
-    return toView(await this.messages.editOwn(user.id, conversationId, messageId, body), user.id);
+    return toView(await this.messages.editInCareThread(user.id, conversationId, messageId, body), user.id);
   }
 
   async refuseDelete(user: AuthenticatedUser, conversationId: string): Promise<never> {

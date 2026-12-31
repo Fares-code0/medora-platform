@@ -1,6 +1,6 @@
 /**
- * #203 (migration 20261231060000_patient_care_conversations): what the
- * database itself allows in a thread between a patient and a care team doctor.
+ * #203 (migrations 20261231060000_patient_care_conversations and
+ * 20261231090500_care_thread_scope): what the database itself allows in a thread between a patient and a care team doctor.
  *
  * Every probe runs as a real LOGIN role provisioned from
  * `prisma/roles/provision-runtime-role.sql` (NOSUPERUSER, NOBYPASSRLS, owns
@@ -25,6 +25,7 @@ const SHARED_URL = process.env['DATABASE_URL'] ?? '';
 const ROLE = 'medora_rls_pc_e2e';
 const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 const MIGRATION = '20261231060000_patient_care_conversations';
+const SCOPE_MIGRATION = '20261231090500_care_thread_scope';
 
 interface Context {
   readonly scope: TenantScope;
@@ -49,6 +50,9 @@ const id = {
   doctorUser: randomUUID(),
   colleagueUser: randomUUID(),
   consultantUser: randomUUID(),
+  foreignUser: randomUUID(),
+  foreign: randomUUID(),
+  file: randomUUID(),
   doctor: randomUUID(),
   colleague: randomUUID(),
   consultant: randomUUID(),
@@ -68,6 +72,8 @@ const colleague: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId
 const consultant: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId: id.consultantUser };
 const system: Context = { scope: 'system' };
 const platform: Context = { scope: 'platform', userId: id.colleagueUser };
+/** A doctor of the other hospital. */
+const foreign: Context = { scope: 'hospital', hospitalId: id.hospitalB, userId: id.foreignUser };
 
 type Query = (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null }>;
 
@@ -157,6 +163,7 @@ beforeAll(async () => {
     [id.doctorUser, 'doctor'],
     [id.colleagueUser, 'doctor'],
     [id.consultantUser, 'doctor'],
+    [id.foreignUser, 'doctor'],
   ] as const) {
     await owner.query(
       `INSERT INTO users (id, public_id, first_name, last_name, display_name, email, phone, role_id, status,
@@ -166,7 +173,7 @@ beforeAll(async () => {
       [user, `usr_pc_${user.slice(0, 8)}`, `${user.slice(0, 8)}@rls-pc.e2e.test`, role],
     );
   }
-  for (const [doctorId, user] of [[id.doctor, id.doctorUser], [id.colleague, id.colleagueUser], [id.consultant, id.consultantUser]] as const) {
+  for (const [doctorId, user] of [[id.doctor, id.doctorUser], [id.colleague, id.colleagueUser], [id.consultant, id.consultantUser], [id.foreign, id.foreignUser]] as const) {
     await owner.query(
       `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone,
                             verification_status, practice_status, updated_at)
@@ -177,6 +184,7 @@ beforeAll(async () => {
   await owner.query('INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now()), ($4, $5, $3, now()), ($6, $7, $3, now())', [
     id.employment, id.doctor, id.hospitalA, randomUUID(), id.colleague, id.consultantEmployment, id.consultant,
   ]);
+  await owner.query('INSERT INTO doctor_employments (doctor_id, hospital_id, updated_at) VALUES ($1, $2, now())', [id.foreign, id.hospitalB]);
   for (const [patientId, record, user, n] of [
     [id.patient, id.record, id.patientUser, '1'],
     [id.otherPatient, id.otherRecord, id.otherPatientUser, '2'],
@@ -235,6 +243,13 @@ beforeAll(async () => {
     id.careThread,
     id.patientUser,
   ]);
+
+  // The doctor's own upload for messages, at the hospital of both threads.
+  await owner.query(
+    `INSERT INTO files (id, storage_key, original_name, mime_type, size_bytes, checksum_sha256, kind, uploaded_by, hospital_id)
+     VALUES ($1, 'care-thread/1', 'note.pdf', 'application/pdf', 10, repeat('a', 64), 'message_attachment', $2, $3)`,
+    [id.file, id.doctorUser, id.hospitalA],
+  );
 
   const url = new URL(isolated.url);
   url.username = ROLE;
@@ -394,6 +409,138 @@ describe('a care thread, seen by the database', () => {
   });
 });
 
+describe('a care thread belongs to one hospital and one patient', () => {
+  it('is closed to the other hospital, also to an account that is a party', async () => {
+    const elsewhere: Context = { ...doctor, hospitalId: id.hospitalB };
+    const asAnotherPatient: Context = { ...patient, patientId: id.otherPatient };
+    for (const context of [foreign, elsewhere, asAnotherPatient]) {
+      expect(await seesThread(context, id.careThread)).toBe(0);
+      expect(await seesMessages(context, id.careThread)).toBe(0);
+      expect(await writes(context, id.careThread)).toBe(DENIED);
+      expect(await joins(context, id.careThread, id.foreignUser)).toBe(DENIED);
+      expect(await opens(context, true)).toBe(DENIED);
+    }
+  });
+
+  it('is closed to both once the patient record is removed', async () => {
+    await whileChanged(
+      'UPDATE patients SET deleted_at = now() WHERE id = $1',
+      'UPDATE patients SET deleted_at = NULL WHERE id = $1',
+      [id.patient],
+      async () => {
+        for (const party of [patient, doctor]) {
+          expect(await seesThread(party, id.careThread)).toBe(0);
+          expect(await seesMessages(party, id.careThread)).toBe(0);
+          expect(await writes(party, id.careThread)).toBe(DENIED);
+        }
+      },
+    );
+    expect(await seesMessages(doctor, id.careThread)).toBe(2);
+  });
+
+  it('is not read by platform administration, also with a content grant; other threads are', async () => {
+    const granted = async (thread: string) => {
+      const ref = `CAR-PC-${randomUUID().slice(0, 8)}`;
+      await owner.query(
+        `INSERT INTO communication_access_requests (conversation_id, requested_by, justification_category, reason, status,
+                                                    approved_by, granted_at, expires_at, access_ref, updated_at)
+         VALUES ($1, $2, 'safety_flag', 'Probe', 'approved', $3, now(), now() + interval '15 minutes', $4, now())`,
+        [thread, id.foreignUser, id.consultantUser, ref],
+      );
+      try {
+        return await seesMessages({ scope: 'platform', userId: id.foreignUser }, thread);
+      } finally {
+        await owner.query('DELETE FROM communication_access_requests WHERE access_ref = $1', [ref]);
+      }
+    };
+    expect(await granted(id.internalThread)).toBe(1);
+    expect(await granted(id.careThread)).toBe(0);
+  });
+
+  it('carries no files, and keeps no text change after it closed', async () => {
+    const attach = (context: Context, message: string) =>
+      attempt(
+        context,
+        `INSERT INTO message_attachments (message_id, file_id, kind, name, size_bytes) VALUES ($1, $2, 'file', 'note.pdf', 10)`,
+        [message, id.file],
+      );
+    expect(await attach(doctor, id.internalMessage)).toBe(1);
+    expect(await attach(doctor, id.message)).toBe(DENIED);
+    expect(await attach(doctor, id.patientMessage)).toBe(DENIED);
+    // Nor moved in from a thread that may have them.
+    const moved = await probe(doctor, async (query) => {
+      await query(
+        `INSERT INTO message_attachments (message_id, file_id, kind, name, size_bytes) VALUES ($1, $2, 'file', 'note.pdf', 10)`,
+        [id.internalMessage, id.file],
+      );
+      return query('UPDATE message_attachments SET message_id = $1 WHERE file_id = $2', [id.message, id.file]).then(
+        (result) => result.rowCount,
+        (error: { code?: string }) => error.code,
+      );
+    });
+    expect(moved).toBe(DENIED);
+    expect(
+      await attempt(doctor, 'UPDATE messages SET conversation_id = $1 WHERE id = $2', [id.careThread, id.internalMessage]),
+    ).toBe(DENIED);
+
+    const edit = () => attempt(patient, "UPDATE messages SET body = 'changed' WHERE id = $1", [id.patientMessage]);
+    expect(await edit()).toBe(1);
+    await whileChanged(
+      'UPDATE patient_doctor_assignments SET revoked_at = now() WHERE doctor_id = $1',
+      'UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE doctor_id = $1',
+      [id.doctor],
+      async () => {
+        expect(await edit()).toBe(DENIED);
+        // Reading on is still recorded.
+        expect(await attempt(patient, "UPDATE messages SET status = 'read' WHERE id = $1", [id.message])).toBe(1);
+      },
+    );
+  });
+});
+
+describe('who treats whom', () => {
+  const answer = (context: Context, sql: string, params: unknown[]) =>
+    probe(context, async (query) => {
+      try {
+        return ((await query(sql, params)) as unknown as { rows: { v: boolean }[] }).rows[0]?.v;
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    });
+
+  it('is not answered to the runtime role about other accounts', async () => {
+    for (const context of [patient, doctor, foreign, otherPatient, platform, system]) {
+      for (const name of ['care_team_member', 'care_thread_party']) {
+        const about = [id.doctorUser, id.patient, id.hospitalA];
+        // No longer in the schema the role may use, and out of its reach where it is.
+        expect(await answer(context, `SELECT app_rls.${name}($1::uuid, $2::uuid, $3::uuid) AS v`, about), name).toBe('42883');
+        expect(await answer(context, `SELECT app_rls_private.${name}($1::uuid, $2::uuid, $3::uuid) AS v`, about), name).toBe(DENIED);
+      }
+    }
+  });
+
+  it('is answered about the caller only', async () => {
+    const mayOpen = (context: Context) =>
+      answer(context, 'SELECT app_rls.may_open_care_thread($1::uuid, $2::uuid) AS v', [id.patient, id.hospitalA]);
+    expect(await mayOpen(patient)).toBe(true);
+    expect(await mayOpen(doctor)).toBe(true);
+    for (const context of [colleague, foreign, otherPatient, platform, system]) expect(await mayOpen(context)).toBe(false);
+  });
+
+  it('is not answered through a conversation the caller has no part in', async () => {
+    const admits = (context: Context) =>
+      answer(context, 'SELECT app_rls.care_thread_admits($1::uuid, $2::uuid) AS v', [id.careThread, id.doctorUser]);
+    const takesPart = (context: Context) =>
+      answer(context, 'SELECT app_rls.is_conversation_participant_ctx($1::uuid, $2::uuid) AS v', [id.doctorUser, id.careThread]);
+    expect(await admits(patient)).toBe(true);
+    expect(await takesPart(doctor)).toBe(true);
+    for (const context of [colleague, foreign, otherPatient, platform]) {
+      expect(await admits(context)).toBe(false);
+      expect(await takesPart(context)).toBe(false);
+    }
+  });
+});
+
 describe('a party changes only its own part of a care thread', () => {
   const parties = [
     { name: 'the patient', self: patient, other: doctor, own: id.patientMessage, theirs: id.message },
@@ -503,10 +650,25 @@ describe('a party changes only its own part of a care thread', () => {
   });
 });
 
-describe('the rollback file', () => {
-  const file = readFileSync(join(__dirname, '../prisma/rollbacks', `${MIGRATION}.down.sql`), 'utf8');
-  const migration = readFileSync(join(__dirname, '../prisma/migrations', MIGRATION, 'migration.sql'), 'utf8');
+describe('the rollback files', () => {
   const inner = (sql: string) => sql.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+  const read = (path: string) => inner(readFileSync(join(__dirname, '../prisma', path), 'utf8'));
+  const down = (name: string) => read(`rollbacks/${name}.down.sql`);
+  const up = (name: string) => read(`migrations/${name}/migration.sql`);
+  /** Every function, grant and policy this suite is about, as the catalogue has it. */
+  const catalogue = async () =>
+    (
+      await owner.query<{ line: string }>(
+        `SELECT p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || has_function_privilege($1, p.oid, 'EXECUTE') AS line
+           FROM pg_proc p WHERE p.pronamespace IN ('app_rls'::regnamespace, 'app_rls_private'::regnamespace, 'public'::regnamespace)
+            AND (p.proname LIKE '%care_%' OR p.proname LIKE 'is_conversation_participant%')
+         UNION ALL
+         SELECT polrelid::regclass::text || ' ' || polname || ' ' || coalesce(pg_get_expr(polqual, polrelid), '-') || ' '
+                || coalesce(pg_get_expr(polwithcheck, polrelid), '-') FROM pg_policy WHERE polname LIKE '%care_thread%'
+         ORDER BY 1`,
+        [ROLE],
+      )
+    ).rows.map((row) => row.line);
   const hasColumn = async () =>
     (
       await owner.query(
@@ -514,14 +676,38 @@ describe('the rollback file', () => {
       )
     ).rowCount;
 
-  it('refuses while a care thread exists, and otherwise rolls back and applies again', async () => {
-    await expect(owner.query(inner(file))).rejects.toMatchObject({ code: '55000' });
+  it('the second one keeps every message, puts back the first one’s rules and applies again', async () => {
+    await owner.query('BEGIN');
+    try {
+      const after = await catalogue();
+      const messages = 'SELECT count(*)::int AS n FROM messages';
+      const count = (await owner.query<{ n: number }>(messages)).rows;
+      await owner.query(down(SCOPE_MIGRATION));
+      const before = await catalogue();
+      expect(before).not.toEqual(after);
+      expect((await owner.query<{ n: number }>(messages)).rows).toEqual(count);
+
+      // What it leaves is what 20261231060000 makes.
+      await owner.query('DELETE FROM conversations WHERE with_patient');
+      await owner.query(down(MIGRATION));
+      await owner.query(up(MIGRATION));
+      expect(await catalogue()).toEqual(before);
+      await owner.query(up(SCOPE_MIGRATION));
+      expect(await catalogue()).toEqual(after);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
+  it('the first one refuses while a care thread exists, and otherwise rolls back and applies again', async () => {
+    await expect(owner.query(down(MIGRATION))).rejects.toMatchObject({ code: '55000' });
     await owner.query('BEGIN');
     try {
       await owner.query('DELETE FROM conversations WHERE with_patient');
-      await owner.query(inner(file));
+      await owner.query(down(SCOPE_MIGRATION));
+      await owner.query(down(MIGRATION));
       expect(await hasColumn()).toBe(0);
-      await owner.query(inner(migration));
+      await owner.query(up(MIGRATION));
       expect(await hasColumn()).toBe(1);
     } finally {
       await owner.query('ROLLBACK');

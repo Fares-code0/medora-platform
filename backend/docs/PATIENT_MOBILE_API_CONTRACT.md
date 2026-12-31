@@ -530,7 +530,7 @@ Rules from ADR-061 item 39. These REST routes are the authoritative interface; l
   - the doctor's role is no longer `doctor`, or `messages.send` was taken from the doctor or from every doctor;
   - the hospital is not active.
 
-  Sending and editing are then 409 `conversation_closed`. The thread stays in the list and the patient still reads the history. It opens again if the reason goes away. When the account link has ended, the account no longer finds the thread at all.
+  Sending and editing are then 409 `conversation_closed`. The thread stays in the list and the patient still reads the history. It opens again if the reason goes away. When the account link has ended or the patient record was removed, the account no longer finds the thread at all.
 - **No account ids.** The patient is `me`; the doctor is `doctor` / `care_team`.
 - **Attachments:** none, from either side, and an `attachmentIds` field is refused with 422. Files that carry results wait for the release decision (ADR-031).
 - **Rate limit:** starting and sending share the `patient_message` allowance, 20 per 60 s per account (`docs/RATE_LIMITING.md`; pending Security confirmation).

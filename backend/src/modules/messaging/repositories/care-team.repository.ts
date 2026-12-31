@@ -5,8 +5,8 @@
  *
  * A doctor with a live `patient_doctor_assignments` row, made under an
  * employment that has not ended, at an active hospital, verified and in
- * practice, with an active account. ADR-054 O5: working at the patient's
- * hospital is not a care relationship. A booking is not one either until the
+ * practice, with an active account. A patient record that was removed has none.
+ * ADR-054 O5: working at the patient's hospital is not a care relationship. A booking is not one either until the
  * sources proposed in TREATMENT_RELATIONSHIP_ACCESS.md are approved. No other
  * staff role can hold one today.
  *
@@ -18,7 +18,7 @@
  * `PermissionResolver`, the evaluation the guard uses. So a patient never
  * writes to a doctor who cannot open the thread.
  *
- * `app_rls.care_team_member` and `app_rls.care_thread_open` are the same rule in
+ * `app_rls_private.care_team_member` and `app_rls.care_thread_open` are the same rule in
  * SQL, and Row-Level Security applies it on its own; the first leaves the
  * permission to the second. `patient-conversations.e2e-spec.ts` compares them.
  *
@@ -67,6 +67,7 @@ export class CareTeamRepository {
         await this.prisma.db.patientDoctorAssignment.findMany({
           where: {
             patientId,
+            patient: { is: { deletedAt: null } },
             revokedAt: null,
             doctorEmployment: { is: { endedAt: null } },
             hospitalMedicalRecord: { is: { hospital: { is: { status: 'ACTIVE', deletedAt: null } } } },
