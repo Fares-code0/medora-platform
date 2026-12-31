@@ -166,7 +166,13 @@ describe('setting up two-factor from a refused sign-in', () => {
     ['a server that does not offer it', { code: 'not_found' }, 404, CONTACT],
     ['a password changed since', { code: 'invalid_credentials' }, 401, /Incorrect email or password/],
     ['a throttled form', { code: 'rate_limited' }, 429, /Too many sign-in attempts/],
-    ['an account that may simply sign in', { code: 'conflict' }, 409, /Sign in with your password/],
+    // A patient, whom sign-in refuses again, or an account that has enrolled since.
+    [
+      'an account that cannot enrol here',
+      { code: 'conflict' },
+      409,
+      'This account cannot set up two-factor authentication here. Try to sign in again. If that is refused, contact your administrator.',
+    ],
     ['a server fault', { code: 'service_unavailable', ref: 'ERR-1' }, 503, /setup could not start/],
   ])('names the refusal for %s, and offers nothing more', async (_who, body, status, message) => {
     await startSetup({ 'POST /auth/2fa/setup': () => json(body, status) });

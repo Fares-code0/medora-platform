@@ -55,6 +55,8 @@ export const en = {
     'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
   'login.twoFactor.notNeeded':
     'Two-factor authentication does not need to be set up here. Sign in with your password.',
+  'login.twoFactor.notHere':
+    'This account cannot set up two-factor authentication here. Try to sign in again. If that is refused, contact your administrator.',
   'login.twoFactor.expired':
     'This setup is no longer valid. Enter your password and sign in to start again.',
   'login.twoFactor.unconfirmed':
