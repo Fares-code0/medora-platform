@@ -160,16 +160,17 @@ export class PlatformSettingsService {
       throw this.staleConflict(slice, current.value, parsed.data as Record<string, unknown>);
     }
 
-    // Nothing to change, so nothing is written: a new revision would refuse
-    // every other open editor for no reason (#389).
-    if (isDeepStrictEqual(current.value, parsed.data)) return this.read();
-
-    const won = await this.settings.writeSliceIfUnchanged(
-      slice,
-      current.updatedAt,
-      parsed.data as Prisma.InputJsonObject,
-      actor.id,
-    );
+    // With nothing to change nothing is written: a new revision would refuse
+    // every other open editor for no reason (#389). It is still audited.
+    const unchanged = isDeepStrictEqual(current.value, parsed.data);
+    const won =
+      unchanged ||
+      (await this.settings.writeSliceIfUnchanged(
+        slice,
+        current.updatedAt,
+        parsed.data as Prisma.InputJsonObject,
+        actor.id,
+      ));
 
     if (!won) {
       // Lost the race between the check above and the write. Re-read so
@@ -198,6 +199,7 @@ export class PlatformSettingsService {
         // the exact leak §19.5's write-only rule exists to prevent.
         fields: Object.keys(parsed.data as object).sort().join(', '),
         confirmed: body.confirm,
+        ...(unchanged ? { unchanged: true } : {}),
         // §19.2's "audited consequence text" — what the administrator
         // was shown before they agreed. An audit row saying the security
         // slice changed does not record what they were told it meant.

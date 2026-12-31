@@ -23,6 +23,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * #203 — messages between a patient and their care team, over HTTP.
@@ -160,7 +161,7 @@ async function admin(local: string, at: { hospitalId: string } | 'platform'): Pr
   const { accessToken } = dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${API}/auth/otp/verify`)
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   );
   return { token: accessToken, userId: user.id, email };
 }

@@ -21,6 +21,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * #410 (OD-001) — the full insurance number leaves whole from two requests
@@ -133,7 +134,7 @@ async function platformAdmin(): Promise<Session> {
     await request(harness.server).post(`${API}/auth/login`).send({ email, password: PASSWORD }),
   );
   const { accessToken } = dataOf<{ accessToken: string }>(
-    await request(harness.server).post(`${API}/auth/otp/verify`).send({ otpToken, code: currentCode(secret) }),
+    await request(harness.server).post(`${API}/auth/otp/verify`).send({ otpToken, code: nextCode(secret) }),
   );
   return session(email, accessToken);
 }

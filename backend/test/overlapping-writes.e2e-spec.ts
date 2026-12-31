@@ -27,6 +27,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { waitUntil } from './support/barrier';
+import { nextCode } from './support/totp';
 
 const LOGIN = '/api/v1/auth/login';
 const PASSWORD = 'Medora123!';
@@ -131,7 +132,7 @@ async function admin(local: string, hospitalId?: string): Promise<{ token: strin
   );
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken, code: currentCode(secret) });
+    .send({ otpToken, code: nextCode(secret) });
   return { token: dataOf<{ accessToken: string }>(verified).accessToken, userId: user.id, publicId: user.publicId };
 }
 

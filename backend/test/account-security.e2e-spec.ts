@@ -180,6 +180,7 @@ describe('GET /auth/session (M8.1)', () => {
     expect(Object.keys(user).sort()).toEqual([
       'activeHospital',
       'adminScope',
+      'baseRole',
       'email',
       'id',
       'name',
