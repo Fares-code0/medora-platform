@@ -96,6 +96,8 @@ export class IdentityRepository {
           readonly contactPhone: string;
         }
       | undefined;
+    /** Runs last inside the same transaction, for a write that must be saved with the account. */
+    readonly afterCreate?: (tx: Prisma.TransactionClient, user: User) => Promise<void>;
   }): Promise<User> {
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -142,6 +144,8 @@ export class IdentityRepository {
           },
         });
       }
+
+      await input.afterCreate?.(tx, user);
 
       return user;
     });

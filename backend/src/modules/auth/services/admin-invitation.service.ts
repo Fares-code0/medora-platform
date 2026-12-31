@@ -12,6 +12,7 @@ import type {
 } from '../dto';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { EnvelopeService } from '../../../shared/crypto';
 import { PasswordService } from './password.service';
@@ -90,6 +91,7 @@ export class AdminInvitationService {
     private readonly totp: TotpService,
     private readonly envelope: EnvelopeService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly recoveryCodes: RecoveryCodeService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
@@ -140,18 +142,25 @@ export class AdminInvitationService {
     const raw = this.secrets.randomToken();
     const expiresAt = new Date(Date.now() + ADMIN_INVITATION_TTL_SECONDS * 1_000);
 
-    const invitation = await this.prisma.db.adminInvitation.create({
-      data: {
-        email,
-        tokenHash: this.secrets.hash(raw),
-        roleId: role.id,
-        permissions: [...input.permissions],
-        expiresAt,
-        invitedBy: actor.id,
-      },
+    const queued = this.mailQueue.enabled;
+    const invitation = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.adminInvitation.create({
+        data: {
+          email,
+          // When the mail is queued (#537) `raw` is told to nobody: the worker
+          // replaces this hash with the one of the link it sends.
+          tokenHash: this.secrets.hash(raw),
+          roleId: role.id,
+          permissions: [...input.permissions],
+          expiresAt,
+          invitedBy: actor.id,
+        },
+      });
+      if (queued) await this.mailQueue.requestWithin(tx, 'admin_invitation', created.id);
+      return created;
     });
 
-    await this.mail.sendAdminInvitation(email, raw, role.code, expiresAt);
+    if (!queued) await this.mail.sendAdminInvitation(email, raw, role.code, expiresAt);
 
     await this.audit.record({
       action: 'admin.invitation_created',

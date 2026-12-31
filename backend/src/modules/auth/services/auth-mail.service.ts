@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { ConfigService } from '../../../config';
-import { MAILER, type Mailer } from '../../../shared/mail';
+import { MAILER, type Mailer, type MailResult } from '../../../shared/mail';
 
 /**
  * The messages the auth lifecycle sends (RM M6.1, M6.5, ADR-035, owner decision R3).
@@ -30,10 +30,10 @@ export class AuthMailService {
     @Inject(MAILER) private readonly mailer: Mailer,
   ) {}
 
-  sendEmailVerification(to: string, rawToken: string, displayName: string): Promise<void> {
+  sendEmailVerification(to: string, rawToken: string, displayName: string): Promise<MailResult> {
     const link = this.link('/verify-email', rawToken);
 
-    return this.mailer.send({
+    return this.mailer.trySend({
       to,
       subject: 'Verify your Medora account',
       text: [
@@ -48,10 +48,10 @@ export class AuthMailService {
     });
   }
 
-  sendPasswordReset(to: string, rawToken: string, displayName: string): Promise<void> {
+  sendPasswordReset(to: string, rawToken: string, displayName: string): Promise<MailResult> {
     const link = this.link('/reset-password', rawToken);
 
-    return this.mailer.send({
+    return this.mailer.trySend({
       to,
       subject: 'Reset your Medora password',
       text: [
@@ -88,10 +88,10 @@ export class AuthMailService {
     rawToken: string,
     roleLabel: string,
     expiresAt: Date,
-  ): Promise<void> {
+  ): Promise<MailResult> {
     const link = this.adminInvitationLink(rawToken);
 
-    return this.mailer.send({
+    return this.mailer.trySend({
       to,
       subject: 'You have been invited to Medora',
       text: [
@@ -119,8 +119,8 @@ export class AuthMailService {
    * 2FA settings. An unexpected one of these is the signal that someone
    * holds both the password and a printed code.
    */
-  sendRecoveryCodeUsed(to: string, displayName: string, usedAt: Date): Promise<void> {
-    return this.mailer.send({
+  sendRecoveryCodeUsed(to: string, displayName: string, usedAt: Date): Promise<MailResult> {
+    return this.mailer.trySend({
       to,
       subject: 'A recovery code was used on your Medora account',
       text: [
@@ -142,8 +142,8 @@ export class AuthMailService {
    * secret, like the message above, and for the same reason: an unexpected one
    * means that someone else holds the password.
    */
-  sendTwoFactorEnabledAtSignIn(to: string, displayName: string, enabledAt: Date): Promise<void> {
-    return this.mailer.send({
+  sendTwoFactorEnabledAtSignIn(to: string, displayName: string, enabledAt: Date): Promise<MailResult> {
+    return this.mailer.trySend({
       to,
       subject: 'Two-factor authentication was turned on for your Medora account',
       text: [

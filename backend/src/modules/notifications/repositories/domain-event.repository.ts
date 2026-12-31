@@ -45,6 +45,7 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 import { maskLoggedText } from '../../../common/logging/redaction';
 import { sanitizeDeadLetterError } from '../../../shared/jobs';
+import { AUTH_MAIL_TOPIC } from '../../../shared/outbox';
 
 /**
  * Attempts an event gets before it is dead-lettered (`failed`). Mirrors
@@ -107,7 +108,7 @@ export class DomainEventRepository {
    * `exclude` holds the events this drain run already attempted: an event is
    * tried at most once per run, so the job interval is the retry spacing.
    * Ordered by `attempts` first, so a failing event never runs ahead of a
-   * fresh one, then oldest first.
+   * fresh one, then oldest first. `AUTH_MAIL_TOPIC` has a worker of its own.
    */
   async claimNext(exclude: readonly string[], max: number = OUTBOX_MAX_ATTEMPTS): Promise<ClaimedEvent | null> {
     const rows = await this.prisma.$queryRaw<ClaimedEvent[]>`
@@ -115,6 +116,7 @@ export class DomainEventRepository {
         SELECT id
         FROM domain_events
         WHERE status = 'pending'
+          AND topic <> ${AUTH_MAIL_TOPIC}
           AND NOT (id = ANY(${[...exclude]}::uuid[]))
         ORDER BY attempts, created_at
         FOR UPDATE SKIP LOCKED

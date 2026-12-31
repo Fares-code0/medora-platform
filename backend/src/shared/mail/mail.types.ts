@@ -56,8 +56,7 @@ export interface MailResult {
 export interface Mailer {
   /**
    * Fire-and-forget. Resolves even when delivery fails — see the header.
-   * This is the form auth mail uses, and it is deliberate: a
-   * registration must not 500 because the relay is down.
+   * A registration must not 500 because the relay is down.
    */
   send(message: MailMessage): Promise<void>;
 
@@ -68,9 +67,10 @@ export interface Mailer {
    * The header says M19 makes delivery durable, and durable means
    * *recorded*: `notification_deliveries.status` distinguishes `sent`
    * from `failed`, and a sender that swallowed its errors could only
-   * ever write `sent`. So notifications use this form and auth mail
-   * keeps `send`; they are one implementation, not two, so the two
-   * cannot drift in what they actually put on the wire.
+   * ever write `sent`. So notifications use this form, and so does
+   * auth mail, whose queue records the outcome (#537). The two forms are
+   * one implementation, so they cannot drift in what they actually put on
+   * the wire.
    */
   trySend(message: MailMessage): Promise<MailResult>;
 

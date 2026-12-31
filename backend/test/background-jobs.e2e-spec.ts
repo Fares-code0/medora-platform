@@ -121,6 +121,8 @@ const RUNNABLE = [
   // Owner decision D7 — reschedule requests lapse after 48 hours.
   'appointments.reschedule-request-sweep',
   'audit.retention-sweep',
+  // #537 — account mails outside the request; idle unless the queue is on.
+  'auth.mail-run',
   // ADR-045, RA-045.1 — not a roadmap schedule; bounds a secret at rest.
   'auth.refresh-successor-sweep',
   'doctors.license-expiry-warning',

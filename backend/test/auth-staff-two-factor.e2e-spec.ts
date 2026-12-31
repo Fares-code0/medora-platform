@@ -500,7 +500,7 @@ describe('the notice to the account holder', () => {
   });
 
   it.each([
-    ['never answers', () => new Promise<void>(() => undefined)],
+    ['never answers', () => new Promise<never>(() => undefined)],
     ['fails', () => Promise.reject(new Error('relay'))],
   ])('does not hold up or fail the enrolment when the relay %s', async (_, relay) => {
     const email = await account('amelia');

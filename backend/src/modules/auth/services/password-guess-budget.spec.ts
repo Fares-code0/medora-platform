@@ -173,6 +173,7 @@ beforeEach(() => {
     identity as never,
     {} as never,
     {} as never,
+    {} as never,
     passwords as never,
     sessions as never,
     lockScreen,
