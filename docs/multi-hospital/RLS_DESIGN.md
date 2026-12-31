@@ -16,7 +16,8 @@ exercised only by `backend/test/rls-proposal.e2e-spec.ts`, inside transactions t
 back. **Owner:** database engineering. **As of:** 2026-11-23, `main` `ae63773`.
 
 RLS is defence in depth behind the application's hospital-scoped authorization (SECURITY_AND_DATA_ISOLATION
-§2, gate G-8). It does not replace Phase 22 enforcement in the Backend, which is also not complete.
+§2, gate G-8). It does not replace Phase 22 enforcement in the Backend, which was not complete when this was written; for the
+current state see the status of SECURITY_AND_DATA_ISOLATION.md.
 
 ## 1. Verified starting point (PostgreSQL 16, fresh `db:deploy` of 41 migrations) — pre-activation baseline, 2026-11-23
 
@@ -28,10 +29,12 @@ RLS is defence in depth behind the application's hospital-scoped authorization (
 | Consequence | A superuser bypasses RLS always, even with `FORCE ROW LEVEL SECURITY`; a non-superuser owner bypasses it unless `FORCE` is set. **No policy can protect anything until the application uses a separate non-owner, non-superuser role.** Proven by test 10 |
 | Migrations and seeds run as the same role | `npm run db:deploy`, `db:seed` use `DATABASE_URL` |
 
-## 2. Tenant-context requirements (contract to be agreed with Backend)
+## 2. Tenant-context requirements
 
-The Backend↔PostgreSQL contract is **not decided**; the GUC name `app.hospital_id` in the proposal is a
-placeholder. Whatever is chosen must satisfy, and the tests prove why:
+The Backend↔PostgreSQL contract is **implemented** (#20, PR #61): `app.scope`, `app.hospital_id`,
+`app.user_id`, `app.patient_id` and, while a patient registers, `app.registering_patient`, signed by `app.ctx_sig` (`backend/src/shared/database/tenant-context.ts`,
+[`RLS_BACKEND_CONTRACT.md`](RLS_BACKEND_CONTRACT.md)). At the time of this design the names were still open.
+The requirements it had to satisfy, and the tests prove why:
 
 1. **Transaction-local only** (`set_config(name, value, true)` / `SET LOCAL`). A session-level setting
    survives on a pooled connection into the next request (test 8).
