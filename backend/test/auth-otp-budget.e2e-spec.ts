@@ -124,6 +124,48 @@ beforeEach(async () => {
   harness.policy.overrides = { loginAttemptLimit: LIMIT };
 });
 
+/** The refused sign-ins of an account, oldest first. */
+async function refusals(email: string): Promise<(string | null)[]> {
+  const rows = await harness.prisma.loginEvent.findMany({
+    where: { user: { email }, attemptedEmail: email, result: 'FAILED' },
+    orderBy: { occurredAt: 'asc' },
+  });
+  return rows.map((row) => row.failureCode);
+}
+
+describe('the sign-in history', () => {
+  it('shows refused authenticator codes, and the lock', async () => {
+    const { email, secret } = await seedTwoFactorAccount('history-code');
+    const otpToken = await challengeFor(email);
+    const other = await challengeFor(email);
+    for (let attempt = 0; attempt < LIMIT; attempt += 1) await verify(otpToken, wrongCode(secret));
+    // Locked: refused before the code is looked at.
+    expect((await verify(other, currentCode(secret))).status).toBe(429);
+
+    expect(await refusals(email)).toEqual(['otp_invalid', 'otp_invalid', 'rate_limited', 'rate_limited']);
+  });
+
+  it('shows refused recovery codes, and the lock', async () => {
+    const { email, recoveryCodes } = await seedTwoFactorAccount('history-recovery');
+    const otpToken = await challengeFor(email);
+    const other = await challengeFor(email);
+    for (let attempt = 0; attempt < LIMIT; attempt += 1) await redeem(otpToken, 'AAAAA-AAAAA');
+    expect((await redeem(other, recoveryCodes[0]!)).status).toBe(429);
+
+    expect(await refusals(email)).toEqual(['otp_invalid', 'otp_invalid', 'rate_limited', 'rate_limited']);
+  });
+
+  it('shows a used code, and no refusal for a sign-in that succeeds', async () => {
+    const { email, secret } = await seedTwoFactorAccount('history-used');
+    const code = currentCode(secret);
+    expect((await verify(await challengeFor(email), code)).status).toBe(200);
+    expect(await refusals(email)).toEqual([]);
+
+    expect((await verify(await challengeFor(email), code)).status).toBe(401);
+    expect(await refusals(email)).toEqual(['otp_invalid']);
+  });
+});
+
 describe('the per-account second-factor budget (AUTH-07)', () => {
   it('survives fresh challenges and the correct password, then locks the account', async () => {
     const { email, secret } = await seedTwoFactorAccount('budget-span');
