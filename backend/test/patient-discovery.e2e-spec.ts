@@ -73,6 +73,7 @@ async function cleanup(): Promise<void> {
   await prisma.publishedSlot.deleteMany({ where: { hospitalId: { in: ids } } });
   for (const tag of TAGS) await destroyTestDoctor(prisma, tag);
   await prisma.hospitalInsuranceCoverage.deleteMany({ where: { hospitalId: { in: ids } } });
+  await prisma.hospitalDepartment.deleteMany({ where: { hospitalId: { in: ids } } });
   await prisma.hospitalLocation.deleteMany({ where: { hospitalId: { in: ids } } });
   await prisma.clinic.deleteMany({ where: { hospitalId: { in: ids } } });
   await prisma.hospital.deleteMany({ where: { id: { in: ids } } });
@@ -501,6 +502,43 @@ describe('GET /patient/discovery/search', () => {
     const rows = await search(token, `&hospitalId=${hospitalIds.C}`);
     expect(rows.map((row) => row.doctor.id)).toEqual([doctors.dscC.id]);
     expect(rows[0]!.nextAvailableSlot).toBeNull();
+  });
+
+  it("takes departmentId as the hospital's own department, not the catalogue one (#328)", async () => {
+    // Doctor A's own department is the catalogue row the hospital department is
+    // linked to, so either reading of the id would have a doctor to find.
+    const { departmentId: catalogueId } = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: doctors.dscA.id },
+      select: { departmentId: true },
+    });
+    const own = await harness.prisma.hospitalDepartment.create({
+      data: { hospitalId: hospitalIds.A, name: 'Discovery Cardiology', catalogueDepartmentId: catalogueId },
+      select: { id: true },
+    });
+    await harness.prisma.doctorEmployment.update({
+      where: { id: doctors.dscA.employmentId },
+      data: { hospitalDepartmentId: own.id },
+    });
+    const { token } = await patientToken();
+    const page = async (path: string) =>
+      dataOf<Page<Row & { id?: string; department?: unknown }>>(
+        await request(harness.server).get(path).set(as(token)).expect(200),
+      );
+
+    const matched = await page(`${SEARCH}?departmentId=${own.id}`);
+    expect(matched.totalItems).toBe(1);
+    expect(matched.items.map((row) => row.doctor.id)).toEqual([doctors.dscA.id]);
+    expect(matched.items[0]!.department).toEqual({ id: own.id, name: 'Discovery Cardiology' });
+
+    const catalogue = await page(`${SEARCH}?departmentId=${catalogueId}`);
+    expect(catalogue).toMatchObject({ items: [], totalItems: 0 });
+
+    // The same two ids on `GET /patient/doctors` mean the opposite.
+    const doctorsAt = `/api/v1/patient/doctors?hospitalId=${hospitalIds.A}`;
+    expect((await page(`${doctorsAt}&departmentId=${catalogueId}`)).items.map((row) => row.id)).toEqual([
+      doctors.dscA.id,
+    ]);
+    expect((await page(`${doctorsAt}&departmentId=${own.id}`)).items).toEqual([]);
   });
 
   it.each([

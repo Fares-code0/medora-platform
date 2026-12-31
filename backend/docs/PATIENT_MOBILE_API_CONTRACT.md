@@ -250,6 +250,7 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 - An unknown, inactive or soft-deleted department, or one whose hospital is inactive, also returns **200 with an empty page**. It is not a 404 or 422, so the answer never confirms whether an id exists.
 - A malformed uuid is **422** with `fieldErrors`.
 - The filter combines (AND) with `q`, `specialtyId`, `departmentId` and `hospitalId`.
+- **`GET /patient/discovery/search` names it differently (#328).** There `departmentId` is the **hospital's own** department, the one called `hospitalDepartmentId` here. A catalogue department id sent to it returns **200 with an empty page**.
 
 ⚠ **`doctors` has no public `doc_…` handle.** Unlike `patients` (`PT-…`), `users` (`usr_…`) and `appointments` (`APT-…`), the `doctors` table carries no `public_id` column — so `id` here is the raw uuid, and that is what `GET /patient/doctors/{doctorId}` expects. A malformed id answers **404**, not 500.
 

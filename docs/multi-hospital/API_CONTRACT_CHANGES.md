@@ -110,6 +110,11 @@ limiting is recommended (AF-20).
 | GET | `/patient/specialties` | Unchanged |
 | GET | `/patient/doctors/:id/reviews` | Public-to-patients review text, moderated, with no clinical content (OD-10) |
 
+Department (#328): on `/patient/discovery/search`, `departmentId` is the **hospital's own** department
+(`/patient/hospitals/:id` → `departments[].id`). On `/patient/doctors` the same filter is
+`hospitalDepartmentId`, and `departmentId` there is the catalogue department. A catalogue id sent to
+the search matches nothing: 200 with an empty page.
+
 Distance: `near` is supplied by the client per request and **not stored**. `distanceKm` is present only
 when the location has coordinates (TECHNICAL RECOMMENDATION).
 
