@@ -86,6 +86,15 @@ const get = (session: Session, path: string, query: Record<string, string> = {})
 const post = (session: Session, path: string, body: object = {}) =>
   request(harness.server).post(`${API}${path}`).set(as(session)).set('Idempotency-Key', randomUUID()).send(body);
 
+/**
+ * None of `secrets` is in the answer. Its times are left out first: a clock
+ * that says 13:38:37.240 contains "7.2" and shows no lab value (#569).
+ */
+function expectNone(answer: string, secrets: readonly string[]): void {
+  const said = answer.replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '');
+  for (const secret of secrets) expect(said).not.toContain(secret);
+}
+
 async function read<T>(call: request.Test): Promise<T> {
   const response = await call;
   expect(response.status, `${call.method} ${call.url}: ${JSON.stringify(response.body)}`).toBeLessThan(300);
@@ -330,6 +339,15 @@ afterAll(async () => {
   } finally {
     await lock?.release();
   }
+});
+
+describe('the check that an answer shows no lab value', () => {
+  it('ignores the clock, and nothing else', () => {
+    expectNone('{"createdAt":"2027-01-01T13:38:37.240Z","body":"One result waits."}', ['7.2']);
+    for (const shown of ['{"body":"Potassium 7.2"}', '{"at":"2027-01-01T13:38:37.240Z","body":"7.2 mmol/L"}', '{"value":7.2}']) {
+      expect(() => { expectNone(shown, ['7.2']); }, shown).toThrow();
+    }
+  });
 });
 
 describe('a critical result goes to the doctors who treat the patient now', () => {
@@ -600,7 +618,7 @@ describe('the daily summary for the administrators of a hospital (D-065-03)', ()
     expect(await summaries(doctor, leaver, doctorB, platform)).toEqual([]);
     const shown = (await get(adminA, '/notifications', { q: 'waiting for a review', pageSize: '100' })).text;
     expect(shown).toContain(summary!.id);
-    for (const secret of [...atA, atB, first, second, await nameOf(first), '7.2', 'Potassium']) expect(shown).not.toContain(secret);
+    expectNone(shown, [...atA, atB, first, second, await nameOf(first), '7.2', 'Potassium']);
 
     const [filed, ...others] = await hospitalAudit('lab_result.critical_summary_sent', A);
     expect(others).toEqual([]);
@@ -811,7 +829,7 @@ describe('a hospital with no doctor and no administrator (D-065-04)', () => {
     });
     const shown = (await get(platform, '/notifications', { q: hospital.name, pageSize: '100' })).text;
     expect(shown).toContain(hospital.name);
-    for (const secret of [first, second, patient, fullName, mrn, '7.2', 'Potassium']) expect(shown).not.toContain(secret);
+    expectNone(shown, [first, second, patient, fullName, mrn, '7.2', 'Potassium']);
 
     // It opens nothing: the platform reaches no patient, as before.
     for (const path of [`/patients/${patient}`, `/lab-orders/${first}`, `/patients/${patient}/treating-doctors`]) {

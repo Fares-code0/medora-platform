@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MalwareScanService } from '../src/modules/files/services/malware-scan.service';
 import {
   type AuthHarness,
+  asJob,
   createAuthHarness,
   dataOf,
   errorBody,
@@ -81,7 +82,8 @@ async function upload(
 
 /** Runs the real sweep until every named file has a verdict. */
 async function scanUntilJudged(fileIds: readonly string[]): Promise<void> {
-  const sweep = harness.app.get(MalwareScanService);
+  // As the job runner starts it: without that the restricted role sees no file (#569).
+  const sweep = asJob(harness.app.get(MalwareScanService));
 
   for (let run = 0; run < 40; run += 1) {
     const pending = await harness.prisma.file.count({
@@ -131,7 +133,7 @@ afterAll(async () => {
 describe.skipIf(!LIVE)('file consumers against a live store and a live scan engine', () => {
   it('binds the real engine, not the unconfigured one', async () => {
     // The sweep reports which engine answered (the jobs screen reads it).
-    expect((await harness.app.get(MalwareScanService).sweep(new Date(), 1)).engine).toBe('clamav');
+    expect((await asJob(harness.app.get(MalwareScanService)).sweep(new Date(), 1)).engine).toBe('clamav');
   });
 
   it('holds a download until the real engine judges it, then serves the stored bytes', async () => {
