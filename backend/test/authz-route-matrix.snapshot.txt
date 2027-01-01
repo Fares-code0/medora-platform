@@ -177,6 +177,7 @@ GET /api/v1/patients/:patientId/medications                               ADRLP.
 GET /api/v1/patients/:patientId/notes                                     ADRLP..  can:patients.view
 GET /api/v1/patients/:patientId/profile                                   ADRLP..  can:patients.view
 GET /api/v1/patients/:patientId/studies                                   ADRLP..  can:patients.view
+GET /api/v1/patients/:patientId/treating-doctors                          A......  can:patients.manageAccounts
 GET /api/v1/patients/:patientId/vitals                                    ADRLP..  can:patients.view
 GET /api/v1/patients/export                                               ADRLP..  can:patients.view
 GET /api/v1/permissions                                                   A......  can:roles.manage
@@ -378,6 +379,8 @@ POST /api/v1/patients/:patientId/insurance/reveal                         ......
 POST /api/v1/patients/:patientId/notes                                    ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/notes/:noteId/sign                       ADRLP..  can:patients.view
 POST /api/v1/patients/:patientId/reveal                                   .D.....  can:patients.revealIdentity
+POST /api/v1/patients/:patientId/treating-doctors                         A......  can:patients.manageAccounts
+POST /api/v1/patients/:patientId/treating-doctors/:assignmentId/end       A......  can:patients.manageAccounts
 POST /api/v1/patients/:patientId/vitals                                   ADRLP..  can:patients.view
 POST /api/v1/platform-settings/api-keys                                   A......  can:settings.manageSystem
 POST /api/v1/platform-settings/api-keys/:id/revoke                        A......  can:settings.manageSystem

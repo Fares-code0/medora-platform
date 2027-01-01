@@ -207,8 +207,8 @@ beforeAll(async () => {
 
   // D4: the records the happy-path tests link need a GENUINE clinical
   // relationship, not just the Hospital Medical Record a booking creates.
-  //   0, 1  doctor assignment at A (what staff registration writes)
-  //   2     doctor assignment at B
+  //   0, 1  primary doctor assignment at A (what staff registration writes)
+  //   2     primary doctor assignment at B
   //   3     booking-only Hospital Medical Record at B  (no relationship)
   //   4     COMPLETED appointment at A
   //   5     encounter (medical record) at A
@@ -219,6 +219,7 @@ beforeAll(async () => {
         ...(await clinicalStampFor(harness.prisma, doctorId, records[index]!.id)),
         patientId: records[index]!.id,
         doctorId,
+        role: 'primary',
       },
     });
   }
@@ -802,6 +803,33 @@ describe('genuine clinical relationship required to link and unlink (D4)', () =>
 
     // The code was never touched by the unreachable attempts.
     await link(adminB, records[2]!.publicId, code).expect(200);
+  });
+
+  it('answers 404 when the relationship is an additional doctor whom the same administrator assigned (ADR-065)', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('d4-assigned');
+    const { code } = await issue(pat.token);
+    const publicId = records[3]!.publicId;
+    const team = `${PREFIX}/patients/${publicId}/treating-doctors`;
+    const reason = 'Covers for a colleague';
+    const refused = async (when: string) => {
+      expect((await link(adminB, publicId, code)).status, when).toBe(404);
+      await harness.prisma.patient.update({ where: { id: records[3]!.id }, data: { userId: pat.userId } });
+      expect((await unlinkRequest(adminB, publicId)).status, when).toBe(404);
+      const { userId } = await harness.prisma.patient.findUniqueOrThrow({ where: { id: records[3]!.id } });
+      expect(userId, when).toBe(pat.userId);
+      await harness.prisma.patient.update({ where: { id: records[3]!.id }, data: { userId: null } });
+    };
+    try {
+      const assigned = await request(harness.server).post(team).set(as(adminB)).send({ doctorId: doctorBId, reason });
+      expect(assigned.status, JSON.stringify(assigned.body)).toBe(201);
+      await refused('while the doctor treats the patient');
+      const { id } = dataOf<{ id: string }>(assigned);
+      expect((await request(harness.server).post(`${team}/${id}/end`).set(as(adminB)).send({ reason })).status).toBe(200);
+      await refused('after it ended');
+    } finally {
+      await harness.prisma.patientDoctorAssignment.deleteMany({ where: { patientId: records[3]!.id } });
+    }
   });
 
   it('refuses, consumes and audits when the relationship is removed between reachable() and the transaction (TOCTOU)', async () => {

@@ -18,7 +18,9 @@
  * With nobody available at all the routing fails once there is nobody left to
  * tell. The outbox then retries it and ends in the critical dead letter that
  * operations are alerted to (`NOTIFICATION_OUTBOX.md`); it is never recorded as
- * delivered to nobody. No other hospital is ever asked.
+ * delivered to nobody. The Platform Admins are told that the hospital has
+ * nobody, and nothing else (`HospitalEscalationService`). No other hospital is
+ * ever asked.
  *
  * Who should be on this path, how fast, and who covers out of hours needs
  * clinical approval (ADR-061 item 26). This is the interim rule.
@@ -29,14 +31,14 @@
  * somebody who should have the alert today was not told (the doctor who was
  * has left, a new one took over, the alert could not be delivered), it
  * publishes the event again, for those people only. `missedBy` says who counts
- * as told. An administrator is also reminded daily while no doctor is there.
+ * as told. An administrator is not asked about the same result every day: the
+ * hospital's daily summary covers it (`HospitalEscalationService`).
  */
 
 import { createHash } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
 import { TransactionalAuditWriter } from '../../../shared/audit';
 import { CARE_ROLE, PermissionResolver } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
@@ -48,8 +50,12 @@ import {
   type TreatingDoctor,
 } from '../repositories/critical-lab-recipient.repository';
 import { DomainEventRepository } from '../repositories/domain-event.repository';
+import { keysOf, keyToPublish } from './daily-tries';
+import { NOBODY_TO_TELL, type Routing, type Target } from './routing';
 
 export const CRITICAL_LAB_TOPIC = 'lab_result.critical';
+/** A hospital has neither an available treating doctor nor an administrator (D-065-04). */
+export const STAFFING_TOPIC = 'hospital.staffing_escalated';
 
 const escalationBody = (order: string): string =>
   `Order ${order} · No treating doctor at your hospital is available. Arrange for a doctor to review it now.`;
@@ -63,21 +69,6 @@ export interface CriticalLabRecipients {
   readonly administrators: readonly string[];
 }
 
-export interface CriticalLabTarget {
-  readonly userId: string;
-  readonly patientId: string;
-  readonly labOrderId: string;
-  readonly appointmentId: null;
-  /** Replaces the rule's own text. */
-  readonly notice?: { readonly title: string; readonly body: string };
-}
-
-export interface CriticalLabRouting {
-  readonly targets: readonly CriticalLabTarget[];
-  /** Files who was told, and who ordered the test, in the fan-out's transaction. */
-  record(tx: Prisma.TransactionClient): Promise<void>;
-}
-
 export interface ReraiseResult {
   readonly unreviewed: number;
   readonly reraised: number;
@@ -86,8 +77,6 @@ export interface ReraiseResult {
 /** Unreviewed results read at a time, and the most events one run publishes. */
 const PAGE = 500;
 const RERAISE_LIMIT = 100;
-/** While no doctor is available, an administrator is told again after this. */
-const REMIND_AFTER_MS = 24 * 3_600_000;
 
 @Injectable()
 export class CriticalLabRoutingService {
@@ -110,18 +99,16 @@ export class CriticalLabRoutingService {
     labOrderPublicId: string | null,
     reraised: boolean,
     now: Date = new Date(),
-  ): Promise<CriticalLabRouting> {
+  ): Promise<Routing> {
     if (labOrderPublicId === null) throw new Error('A critical lab event names no order');
     const order = await this.recipients.order(labOrderPublicId);
-    if (order === null || (reraised && order.reviewed)) {
-      return { targets: [], record: () => Promise.resolve() };
-    }
+    if (order === null || (reraised && order.reviewed)) return NOBODY_TO_TELL;
 
     const found = (await this.recipientsOfAll([order])).get(order.id) ?? NOBODY;
     const { doctors, available, administrators } = found;
-    const missed = reraised ? missedBy(order, found, now) : new Set([...doctors, ...administrators]);
+    const missed = reraised ? missedBy(order, found) : new Set([...doctors, ...administrators]);
     const link = { patientId: order.patientId, labOrderId: order.id, appointmentId: null };
-    const targets: CriticalLabTarget[] = [
+    const targets: Target[] = [
       ...doctors.map((userId) => ({ userId, ...link })),
       ...administrators.map((userId) => ({
         userId,
@@ -129,6 +116,7 @@ export class CriticalLabRoutingService {
         notice: { title: ESCALATION_TITLE, body: escalationBody(order.publicId) },
       })),
     ].filter(({ userId }) => missed.has(userId));
+    if (!reachable(found) && order.hospitalId !== null) await this.tellPlatform(order.hospitalId, now);
     if (targets.length === 0 && !reachable(found)) {
       throw new Error('No treating doctor or Hospital Admin of the order’s hospital can be alerted');
     }
@@ -166,11 +154,11 @@ export class CriticalLabRoutingService {
    *
    * At most `RERAISE_LIMIT` per run, so that a backlog never stands in front of
    * a result raised now: the drain takes the oldest event first. Page by page
-   * for somebody who was not told; reminders and alarms have what is left.
+   * for somebody who was not told; alarms have what is left.
    */
   async reraise(now: Date, signal?: AbortSignal): Promise<ReraiseResult> {
     const { pending, failed } = await this.recipients.awaitingAlert(CRITICAL_LAB_TOPIC);
-    const later: Record<'reminder' | 'alarm', DueAlert[]> = { reminder: [], alarm: [] };
+    const alarms: DueAlert[] = [];
     let unreviewed = 0;
     let reraised = 0;
     let after: string | undefined;
@@ -191,20 +179,19 @@ export class CriticalLabRoutingService {
         if (pending.has(order.publicId)) return [];
         if (order.notices.length === 0 && !failed.has(order.publicId)) return [];
         const found = routes.get(order.id) ?? NOBODY;
-        const missed = missedBy(order, found, now);
+        const missed = missedBy(order, found);
         if (reachable(found) && missed.size === 0) return [];
-        const kind = missed.size === 0 ? 'alarm' : missedBy(order, found).size === 0 ? 'reminder' : 'first';
-        return [{ order, kind, dedupeKey: keyOf(order, missed, now) }];
+        return [{ order, alarm: missed.size === 0, dedupeKey: keyOf(order, missed, now) }];
       });
       const published = await this.events.published(due.map(({ dedupeKey }) => dedupeKey));
       const open = due.filter(({ dedupeKey }) => !published.has(dedupeKey));
-      await publish(open.filter(({ kind }) => kind === 'first'));
-      for (const alert of open) if (alert.kind !== 'first') later[alert.kind].push(alert);
+      await publish(open.filter(({ alarm }) => !alarm));
+      alarms.push(...open.filter(({ alarm }) => alarm));
       if (next === undefined) break;
       after = next;
     }
 
-    await publish([...later.reminder, ...later.alarm]);
+    await publish(alarms);
 
     return { unreviewed, reraised };
   }
@@ -219,12 +206,25 @@ export class CriticalLabRoutingService {
     );
   }
 
-  private async recipientsOfAll(
+  /**
+   * Once a day per hospital, whatever the number of results, and with the
+   * hospital only. In its own transaction: the routing that asks for it fails.
+   */
+  private async tellPlatform(hospitalId: string, now: Date): Promise<void> {
+    const today = `${STAFFING_TOPIC}:${hospitalId}:${now.toISOString().slice(0, 10)}`;
+    const dedupeKey = keyToPublish(today, await this.events.published(keysOf(today)));
+    if (dedupeKey === undefined) return;
+    await this.outbox.publish({ topic: STAFFING_TOPIC, payload: { hospitalId }, dedupeKey });
+  }
+
+  async recipientsOfAll(
     orders: readonly CriticalLabOrder[],
   ): Promise<ReadonlyMap<string, CriticalLabRecipients>> {
     const teams = await this.recipients.treatingDoctors(orders);
     const mayReview = await this.reviewers([...teams.values()].flat());
-    const administrators = await this.recipients.hospitalAdministrators(orders);
+    const administrators = await this.recipients.hospitalAdministrators(
+      orders.flatMap(({ hospitalId }) => (hospitalId === null ? [] : [hospitalId])),
+    );
 
     return new Map(
       orders.map((order) => {
@@ -263,8 +263,8 @@ const NOBODY: CriticalLabRecipients = { doctors: [], available: [], administrato
 /** An alert that is due again, and the key it is published under. */
 interface DueAlert {
   readonly order: CriticalLabOrder;
-  /** For somebody who was not told, for administrators who were, or for nobody: it only raises the alarm. */
-  readonly kind: 'first' | 'reminder' | 'alarm';
+  /** For nobody: it only raises the alarm. */
+  readonly alarm: boolean;
   readonly dedupeKey: string;
 }
 
@@ -281,26 +281,21 @@ function reachable({ available, administrators }: CriticalLabRecipients): boolea
  * that no doctor is available, so a doctor who is available now, back from
  * vacation for example, has to hear it after that; and the administrator again
  * after the last one to a doctor, when that doctor is gone too.
- *
- * With `now`, an administrator's notice also counts for a day only, as long as
- * the result can be reviewed and still waits.
  */
 function missedBy(
   order: CriticalLabOrder,
   { doctors, available, administrators }: CriticalLabRecipients,
-  now?: Date,
 ): Set<string> {
   const value = order.criticalSince.getTime();
   const last = (escalation: boolean) =>
     Math.max(...order.notices.filter((notice) => notice.escalation === escalation).map(({ at }) => at.getTime()));
   const [lastEscalation, lastToDoctor] = [last(true), last(false)];
-  const reminder = now !== undefined && order.reviewable ? now.getTime() - REMIND_AFTER_MS : value;
   const told = (userId: string, enough: (at: number) => boolean) =>
     order.notices.some(({ userId: id, at }) => id === userId && at.getTime() >= value && enough(at.getTime()));
 
   return new Set([
     ...doctors.filter((userId) => !told(userId, (at) => at > lastEscalation || !available.includes(userId))),
-    ...administrators.filter((userId) => !told(userId, (at) => at >= lastToDoctor && at >= reminder)),
+    ...administrators.filter((userId) => !told(userId, (at) => at >= lastToDoctor)),
   ]);
 }
 

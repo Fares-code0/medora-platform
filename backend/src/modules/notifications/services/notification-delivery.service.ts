@@ -79,7 +79,11 @@ interface ClaimedDelivery {
   readonly recipientId: string;
   /** Deleted, deactivated or suspended. A locked account still belongs to its person. */
   readonly accountClosed: boolean;
-  /** A hospital's notice to a colleague who no longer works there (ADR-065). */
+  /**
+   * A hospital's notice to a colleague who no longer works there; one about no
+   * patient (the daily summary), to somebody who no longer administers it
+   * (ADR-065).
+   */
   readonly leftHospital: boolean;
   readonly attempts: number;
 }
@@ -348,14 +352,18 @@ export class NotificationDeliveryService {
              u.email,
              u.id AS "recipientId",
              (u.deleted_at IS NOT NULL OR u.status IN ('inactive', 'suspended')) AS "accountClosed",
-             (n.hospital_id IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+             (n.hospital_id IS NOT NULL AND CASE WHEN n.patient_id IS NULL
+              THEN NOT EXISTS (SELECT 1 FROM hospital_role_assignments w JOIN roles r ON r.id = w.role_id
+                                WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL
+                                  AND r.code = 'admin')
+              ELSE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
               AND NOT EXISTS (SELECT 1 FROM doctors s JOIN doctor_employments w ON w.doctor_id = s.id
                                WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
               AND NOT EXISTS (SELECT 1 FROM staff_members s JOIN hospital_staff_affiliations w ON w.staff_id = s.id
                                WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
               AND NOT EXISTS (SELECT 1 FROM hospital_role_assignments w
-                               WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)) AS "leftHospital",
+                               WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)
+              END) AS "leftHospital",
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id

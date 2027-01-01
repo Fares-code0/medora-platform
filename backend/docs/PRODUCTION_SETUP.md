@@ -27,12 +27,13 @@ for migrations, not something this file introduces.
 
 ### Releasing the changes of 2026-12-31 to an environment that already runs
 
-This order matters once, for the first release that contains the migrations `20261231010000` to `20261231100300`:
+This order matters once, for the first release that contains the migrations `20261231010000` to `20261231100500`:
 
 1. Give patient app testers the new build ([RELEASE.md](../../patient-app/docs/RELEASE.md) §4.1). Older builds refuse `bloodType: null`.
 2. In the days before, count the critical laboratory results that nobody has reviewed, per hospital, as the owner (ADR-065). The new
-   API raises each of them again for the patient's doctors of today who were not told, at most 100 in 5 minutes, and **every day**
-   for the Hospital Admins where there is no such doctor. Have a long list reviewed first: nobody can once traffic has stopped.
+   API raises each of them again for the patient's doctors of today who were not told, at most 100 in 5 minutes, and once
+   for the Hospital Admins where there is no such doctor; after that they get one summary a day per hospital. A hospital with neither is
+   named to the Platform Admins. Have a long list reviewed first: nobody can once traffic has stopped.
 
    ```sql
    SELECT h.public_id, count(*) FROM lab_orders o JOIN hospitals h ON h.id = o.hospital_id
@@ -41,6 +42,16 @@ This order matters once, for the first release that contains the migrations `202
         SELECT 1 FROM lab_results r WHERE r.lab_order_id = o.id AND r.deleted_at IS NULL
            AND r.flag IN ('critical-low', 'critical-high') AND r.resulted_at > o.reviewed_at))
     GROUP BY 1 ORDER BY 2 DESC;
+   ```
+
+   Count, too, the care assignments that an earlier version left open when a doctor moved away. Nothing ends them by itself. They give
+   neither alerts nor messages, but a doctor who came back has those patients on their lists. To end one, a Hospital Admin
+   assigns the doctor anew, and then ends that.
+
+   ```sql
+   SELECT h.public_id, a.role, count(*) FROM patient_doctor_assignments a
+     JOIN doctor_employments e ON e.id = a.doctor_employment_id JOIN hospitals h ON h.id = a.hospital_id
+    WHERE a.revoked_at IS NULL AND e.ended_at IS NOT NULL GROUP BY 1, 2 ORDER BY 3 DESC;
    ```
 
 3. Stop all traffic and the background jobs, staff traffic too. After `20261231100000` an earlier API cannot change a patient's status or removal, and an earlier API shows patients an empty lab list on the new database ([ROLLBACK_PROCEDURE.md](ROLLBACK_PROCEDURE.md) §3).
@@ -653,7 +664,8 @@ property, except where a spec is cited elsewhere in the repository.
 | `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
 | `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
 | `notifications.event-drain` | Safe against concurrent runs; at-least-once on crash or timeout, one notification per (event, recipient) (#270) | `claimNext` spends an attempt on one `pending` row (`FOR UPDATE SKIP LOCKED`) and leaves it `pending`; the fan-out (notifications and delivery rows) and the `delivered` flip are then one transaction holding the row lock, so a crash, deploy or timeout rolls the whole fan-out back and a later run retries it, and a concurrent drain skips the locked row or finds it no longer `pending`. A failed attempt keeps the masked `last_error` and stays `pending` until `OUTBOX_MAX_ATTEMPTS` (5), then `failed` (dead letter, error log with `alert`, `deadLettered` in the job outcome). Retry spacing is the 1-minute interval; no column was added. See `NOTIFICATION_OUTBOX.md` |
-| `notifications.critical-lab-reraise` | Safe | Publishes `lab_result.critical` again for an unreviewed result when somebody who should have the alert was not told, as a daily reminder to Hospital Admins while there is no doctor, or as an alarm when there is nobody. The `dedupeKey` names the order, its last notice, those people and the hour or day, so a concurrent pair publishes once. At most 100 per run (ADR-065) |
+| `notifications.critical-lab-reraise` | Safe | Publishes `lab_result.critical` again for an unreviewed result when somebody who should have the alert was not told, or as an alarm when there is nobody. The `dedupeKey` names the order, its last notice, those people and the hour or day, so a concurrent pair publishes once. At most 100 per run. Also asked for when a treating doctor is assigned or ended (ADR-065) |
+| `notifications.critical-lab-summary` | Safe | Publishes `hospital.lab_review_summary` for a hospital with open critical results and an administrator. The `dedupeKey` is the hospital and its calendar day, so a concurrent pair publishes once; a day whose event told nobody gets a second and a third (ADR-065) |
 | `notifications.delivery-run` | Safe against concurrent runs; at-least-once on a crash, or when the relay answers too late | `claimNext` takes one row with `SKIP LOCKED`, sends it, records the outcome, then takes the next, up to 50 per run; `last_attempt_at` is stamped per row, and a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). No row is claimed later than 85 s into the 120 s job (`DELIVERY_CLAIM_WINDOW_MS`), so an email the run does not reach keeps its attempts. A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: one email may take up to 150 s (`SmtpMailer`, #491: 30 s until the relay has the message, 120 s for its answer), so a relay that has the message but answers after the job ended can receive it again. That concerns the one email in hand, not the rest of the queue. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). See `NOTIFICATION_OUTBOX.md` |
 | `pharmacy.prescription-expiry-sweep` | Safe | `expirePast` updates with a compare-and-set on the status it read; `markRefillsDue` updates `WHERE refillStatus = 'AVAILABLE'`. A concurrent pair can report overlapping counts in their results; the state change happens once |
 

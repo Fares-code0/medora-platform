@@ -1,9 +1,10 @@
 /**
  * Migrations 20261231100000_hospital_patient_isolation,
  * 20261231100100_staff_conversation_hospital,
- * 20261231100200_emergency_contact_hospital and
- * 20261231100300_notification_hospital on a database that already has rows,
- * and their rollback files.
+ * 20261231100200_emergency_contact_hospital,
+ * 20261231100300_notification_hospital, 20261231100400_hospital_notice and
+ * 20261231100500_treating_doctor_assignment on a database that already has
+ * rows, and their rollback files.
  *
  * In a throwaway database: all are rolled back, rows of the old shape are
  * written, and all are applied again as `prisma migrate deploy` would. Then:
@@ -24,6 +25,8 @@ const PATIENTS = '20261231100000_hospital_patient_isolation';
 const CONVERSATIONS = '20261231100100_staff_conversation_hospital';
 const CONTACTS = '20261231100200_emergency_contact_hospital';
 const NOTICES = '20261231100300_notification_hospital';
+const HOSPITAL_NOTICES = '20261231100400_hospital_notice';
+const CARE = '20261231100500_treating_doctor_assignment';
 const file = (path: string) => readFileSync(join(__dirname, '../prisma', path), 'utf8');
 
 let isolated: IsolatedDatabase | undefined;
@@ -177,8 +180,25 @@ const kept = async () =>
        UNION ALL SELECT (to_jsonb(h) - 'deleted_at')::text FROM hospital_medical_records h
        UNION ALL SELECT to_jsonb(cp)::text FROM conversation_participants cp
        UNION ALL SELECT to_jsonb(m)::text FROM messages m
+       UNION ALL SELECT to_jsonb(a)::text FROM patient_doctor_assignments a
        UNION ALL SELECT to_jsonb(n)::text FROM notifications n) s`)
   ).rows[0]?.f;
+
+/** `account` treats the patient, at `hospital` or, as in the oldest rows, at none that is known. */
+const care = (patientId: string | undefined, account: string | undefined, hospital: string | null, ended = false) =>
+  owner.query(
+    `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id, revoked_at)
+     SELECT $1::uuid, $2::uuid, 'consulting', h.hospital_id, h.id, e.id, CASE WHEN $4 THEN now() END
+       FROM (SELECT 1) one
+       LEFT JOIN hospital_medical_records h ON h.patient_id = $1::uuid AND h.hospital_id = $3::uuid
+       LEFT JOIN doctor_employments e ON e.doctor_id = $2::uuid AND e.hospital_id = $3::uuid`,
+    [patientId, doctors[account ?? ''], hospital, ended],
+  );
+const noticeOf = (recipient: string | undefined, hospital: string) =>
+  owner.query(
+    `INSERT INTO notifications (recipient_id, title, body, category, kind, sender, hospital_id) VALUES ($1, 'Summary', '3 open', 'laboratory', 'reminder', 'Medora', $2)`,
+    [recipient, hospital],
+  );
 
 const p: Record<string, string> = {};
 const c: Record<string, string> = {};
@@ -193,6 +213,8 @@ beforeAll(async () => {
     if (notice.severity === 'WARNING') warnings.push(notice.message ?? '');
   });
   await owner.connect();
+  expect(await down(CARE)).toBe('done');
+  expect(await down(HOSPITAL_NOTICES)).toBe('done');
   expect(await down(NOTICES)).toBe('done');
   expect(await down(CONTACTS)).toBe('done');
   expect(await down(CONVERSATIONS)).toBe('done');
@@ -262,11 +284,19 @@ beforeAll(async () => {
     [who['moved']],
   );
 
+  // The care of the old shape: one live row per patient and doctor, whatever the hospital, or none at all.
+  await care(p['shared'], who['a1'], A);
+  await care(p['shared'], who['moved'], B);
+  await care(p['shared'], who['moved'], A, true);
+  await care(p['single'], who['a2'], null);
+
   before = await kept();
   expect(await up(PATIENTS)).toBe('done');
   expect(await up(CONVERSATIONS)).toBe('done');
   expect(await up(CONTACTS)).toBe('done');
   expect(await up(NOTICES)).toBe('done');
+  expect(await up(HOSPITAL_NOTICES)).toBe('done');
+  expect(await up(CARE)).toBe('done');
 }, 240_000);
 
 afterAll(async () => {
@@ -365,16 +395,19 @@ describe('the upgrade of a database with rows', () => {
 
   it('has the keys, indexes and policies of the new places', async () => {
     const { rows } = await owner.query<{ what: string }>(`
-      SELECT conname AS what FROM pg_constraint WHERE convalidated AND conname IN
+      SELECT conname::text AS what FROM pg_constraint WHERE convalidated AND conname IN
         ('hospital_patient_states_pkey', 'hospital_patient_states_record_fkey',
          'conversations_staff_hospital_id_fkey', 'conversations_staff_hospital_check',
-         'patient_emergency_contacts_hospital_medical_record_fkey', 'patient_emergency_contacts_hospital_scope_pair_check')
+         'patient_emergency_contacts_hospital_medical_record_fkey', 'patient_emergency_contacts_hospital_scope_pair_check',
+         'notifications_hospital_id_fkey', 'notifications_hospital_scope_pair_check')
       UNION ALL SELECT relname FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-        WHERE i.indisvalid AND relname IN ('conversations_staff_hospital_idx', 'patient_emergency_contacts_hospital_scope_idx',
+        WHERE i.indisvalid AND relname LIKE 'patient_doctor_assignments_one_live%' OR i.indisvalid AND relname IN ('conversations_staff_hospital_idx', 'patient_emergency_contacts_hospital_scope_idx',
           'patient_emergency_contacts_one_primary', 'patient_emergency_contacts_legacy_one_primary', 'notifications_lab_order_idx', 'lab_orders_critical_idx')
       UNION ALL SELECT tablename || ' RLS' FROM pg_tables WHERE rowsecurity AND tablename = 'hospital_patient_states'
       UNION ALL SELECT tablename || '.' || policyname FROM pg_policies WHERE tablename = 'hospital_patient_states'
         OR (policyname IN ('notifications_own_hospital', 'notification_deliveries_own_hospital') AND permissive = 'RESTRICTIVE' AND cmd = 'ALL')
+        OR (policyname LIKE 'patient_doctor_assignments_who_%' AND permissive = 'RESTRICTIVE')
+      UNION ALL SELECT tgname FROM pg_trigger WHERE tgrelid = 'patient_doctor_assignments'::regclass AND tgenabled = 'O' AND tgname LIKE '%only_ends'
       ORDER BY 1`);
     expect(rows.map((row) => row.what).sort()).toEqual([
       'conversations_staff_hospital_check',
@@ -390,7 +423,17 @@ describe('the upgrade of a database with rows', () => {
       'lab_orders_critical_idx',
       'notification_deliveries.notification_deliveries_own_hospital',
       'notifications.notifications_own_hospital',
+      'notifications_hospital_id_fkey',
+      'notifications_hospital_scope_pair_check',
       'notifications_lab_order_idx',
+      'patient_doctor_assignments.patient_doctor_assignments_who_assigns',
+      'patient_doctor_assignments.patient_doctor_assignments_who_deletes',
+      'patient_doctor_assignments.patient_doctor_assignments_who_ends',
+      'patient_doctor_assignments_one_live_legacy_pair',
+      'patient_doctor_assignments_one_live_legacy_primary',
+      'patient_doctor_assignments_one_live_per_hospital',
+      'patient_doctor_assignments_one_live_primary_per_hospital',
+      'patient_doctor_assignments_only_ends',
       'patient_emergency_contacts_hospital_medical_record_fkey',
       'patient_emergency_contacts_hospital_scope_idx',
       'patient_emergency_contacts_hospital_scope_pair_check',
@@ -444,6 +487,29 @@ describe('one primary contact per hospital', () => {
   });
 });
 
+describe('one live assignment per patient, doctor and hospital', () => {
+  it('lets a doctor treat the patient at two hospitals, and at each of them once', async () => {
+    await owner.query('BEGIN');
+    try {
+      // `moved` treats the shared patient at B already.
+      expect((await care(p['shared'], who['moved'], A)).rowCount).toBe(1);
+      for (const [patientId, account, hospital] of [
+        [p['shared'], who['moved'], A],
+        [p['shared'], who['moved'], B],
+        [p['single'], who['a2'], null], // of no known hospital: the old rule
+      ] as const) {
+        await owner.query('SAVEPOINT one');
+        await expect(care(patientId, account, hospital)).rejects.toMatchObject({ code: '23505' });
+        await owner.query('ROLLBACK TO one');
+      }
+      // An ended one is no obstacle.
+      expect((await care(p['shared'], who['moved'], A, true)).rowCount).toBe(1);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+});
+
 describe('the rollback', () => {
   /** What the database has while it still has the first two migrations. */
   const installed = async () =>
@@ -466,6 +532,32 @@ describe('the rollback', () => {
       await owner.query(undo, params);
     }
   }
+
+  it('refuses while a doctor treats a patient at two hospitals, and applies again', async () => {
+    await care(p['shared'], who['moved'], A);
+    const rows = await kept();
+    expect(await down(CARE)).toBe('55000');
+    expect(await kept()).toBe(rows);
+    await owner.query('DELETE FROM patient_doctor_assignments WHERE patient_id = $1 AND doctor_id = $2 AND hospital_id = $3 AND revoked_at IS NULL', [
+      p['shared'], doctors[who['moved']!], A,
+    ]);
+    expect(await down(CARE)).toBe('done');
+    await expect(care(p['shared'], who['moved'], A)).rejects.toMatchObject({ code: '23505' });
+    expect(await up(CARE)).toBe('done');
+    expect(await kept()).toBe(before);
+  });
+
+  it('refuses while there is a notice of a hospital about no patient, and applies again', async () => {
+    await noticeOf(who['a1'], A);
+    const rows = await kept();
+    expect(await down(HOSPITAL_NOTICES)).toBe('55000');
+    expect(await kept()).toBe(rows);
+    await owner.query('DELETE FROM notifications WHERE hospital_id IS NOT NULL AND hospital_medical_record_id IS NULL');
+    expect(await down(HOSPITAL_NOTICES)).toBe('done');
+    await expect(noticeOf(who['a1'], A)).rejects.toMatchObject({ code: '23514' });
+    expect(await up(HOSPITAL_NOTICES)).toBe('done');
+    expect(await kept()).toBe(before);
+  });
 
   it('refuses while a notice would be shown again to somebody who left', async () => {
     const rules = async () =>

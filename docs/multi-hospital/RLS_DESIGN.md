@@ -247,7 +247,7 @@ Under `app.scope = 'patient'` the database admits only what the approved patient
 Pre-apply check `prisma/roles/patient-read-deny-preapply-check.sql`; rollback `prisma/rollbacks/20261208100000_patient_scope_clinical_read_deny.down.sql`; tests `test/rls-patient-scope-read-deny.e2e-spec.ts`.
 
 
-## What belongs to one hospital (migrations `20261231100000`, `20261231100100`, `20261231100200`)
+## What belongs to one hospital (migrations `20261231100000` to `20261231100200` and `20261231100500`)
 
 DR-03 gives every hospital its own Medical Record of a patient, and OD-12 lets staff take part in a conversation only
 where they work now. Since these migrations the database holds both rules:
@@ -269,6 +269,11 @@ where they work now. Since these migrations the database holds both rules:
   there, looked up when the statement runs. The context alone is not enough, because it is signed before the statement.
   A file that was sent in a conversation follows the conversation, for its uploader too, and nobody attaches a file that
   they cannot read. A participant's seat is never handed to another account by an update.
+- **Who treats the patient** (ADR-065): only the Hospital Admin of the row's hospital, looked up when the statement runs, adds a
+  `consulting` row of `patient_doctor_assignments`, in their own name and for a doctor employed there now, or ends a live one. They can
+  change nothing else of it (the trigger `patient_doctor_assignments_only_ends`) and not bring it back. A
+  doctor writes their own `primary` row for the patient whom the same transaction registers. Everything else, and every delete, is
+  `system` (restrictive policies `patient_doctor_assignments_who_assigns`, `…_who_ends`, `…_who_deletes`).
 - `platform` reads messages between colleagues only with an approved access request, as before. An account that once took
   part gets nothing from that.
 
@@ -361,7 +366,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `patient_allergies` | Direct | id | hospital_id | hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
 | `patient_chronic_conditions` | Indirect | patient_id,condition_id | patients (retired) | chronic_conditions, patients, users | PII/PHI | RESTRICTIVE: `system` only (`20261231100000`); the conditions of a chart are `hospital_medical_record_conditions` | Yes |
 | `patient_clinical_alerts` | Direct | id | hospital_id | hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
-| `patient_doctor_assignments` | Direct | id | hospital_id | doctor_employments, doctors, hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
+| `patient_doctor_assignments` | Direct | id | hospital_id | doctor_employments, doctors, hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** RESTRICTIVE: written by the Hospital Admin of the hospital (`consulting`), a registration or `system` (`20261231100500`) | Yes |
 | `patient_documents` | Direct | id | hospital_id | files, hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
 | `patient_emergency_contacts` | Direct | id | hospital_id | hospital_medical_records, patients | PII/PHI | ALL: hospital_id = context (`patient_emergency_contacts_one_hospital`, ADR-065); the patient reads their own; a row without a hospital: `system` and the patient | Yes |
 | `patient_insurance` | Indirect | id | patients → hospital_medical_records | insurance_providers, patients | PII/PHI | SELECT where an HMR exists for the context hospital; global identity (DR-03); writes via identity flows; the encrypted number and its digest change only under scope `system` or as the owner (trigger, #410) | Yes |

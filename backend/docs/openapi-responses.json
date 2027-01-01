@@ -11709,6 +11709,67 @@
       ],
       "type": "object"
     },
+    "TreatingDoctorEndedView": {
+      "additionalProperties": false,
+      "properties": {
+        "endedAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endedAt",
+        "id"
+      ],
+      "type": "object"
+    },
+    "TreatingDoctorView": {
+      "additionalProperties": false,
+      "properties": {
+        "assignedAt": {
+          "type": "string"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "on_vacation",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "doctorId": {
+          "type": "string"
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "consulting",
+            "primary"
+          ],
+          "type": "string"
+        },
+        "specialty": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignedAt",
+        "availability",
+        "doctorId",
+        "fullName",
+        "id",
+        "role",
+        "specialty"
+      ],
+      "type": "object"
+    },
     "TrendPointView": {
       "additionalProperties": false,
       "properties": {
@@ -19956,6 +20017,27 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/TimeOffResolutionResult"
+      }
+    },
+    "TreatingDoctor_assign": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/TreatingDoctorView"
+      }
+    },
+    "TreatingDoctor_end": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/TreatingDoctorEndedView"
+      }
+    },
+    "TreatingDoctor_list": {
+      "kind": "json",
+      "schema": {
+        "items": {
+          "$ref": "#/components/schemas/TreatingDoctorView"
+        },
+        "type": "array"
       }
     },
     "TwoFactor_confirmReenrollment": {

@@ -565,9 +565,9 @@ export class PatientService {
     const row = await this.requireReachable(user, publicId);
 
     // Removed by another request since the reach check: nothing to audit.
-    const badges = await this.patients.deactivate(row.chart);
-    if (badges === null) throw notFound();
-    await this.cache.invalidate(BADGE_COUNTS, badges);
+    const removed = await this.patients.deactivate(row.chart);
+    if (removed === null) throw notFound();
+    await this.cache.invalidate(BADGE_COUNTS, removed.badges);
 
     await this.audit.record({
       action: 'patient.deactivate',
@@ -575,7 +575,8 @@ export class PatientService {
       entityType: 'patient',
       entityId: publicId,
       hospitalId: row.chart.hospitalId,
-      metadata: { softDeleted: true },
+      // Whose assignments ended with it (ADR-065 §5).
+      metadata: { softDeleted: true, treatingDoctorsEnded: removed.treatingDoctorsEnded.join(',') },
     });
   }
 

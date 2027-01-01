@@ -287,7 +287,9 @@ model Notification {
 
   /// DB §8 — the feed, newest first.
   @@index([recipientId, createdAt(sort: Desc)])
+  /// A notice of a hospital: with a patient's record there, or about no patient (D-065-03).
   hospitalId String? @map("hospital_id") @db.Uuid
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict, map: "notifications_hospital_id_fkey")
   hospitalMedicalRecordId String? @map("hospital_medical_record_id") @db.Uuid
   hospitalMedicalRecord HospitalMedicalRecord? @relation(fields: [hospitalMedicalRecordId, hospitalId, patientId], references: [id, hospitalId, patientId], onDelete: Restrict, map: "notifications_hospital_medical_record_fkey")
   @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "notifications_hospital_scope_idx")

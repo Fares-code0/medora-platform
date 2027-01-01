@@ -218,14 +218,14 @@ beforeAll(async () => {
   hospital = await fixtureHospital(harness.prisma, 'pau');
   for (const record of records) await recordPatientAt(harness.prisma, record.id, hospital);
   // D4: staff may link only where the patient has a genuine clinical
-  // relationship — here the doctor assignment staff registration writes.
+  // relationship — here the primary assignment staff registration writes.
   const doctorEmail = testEmail('pau-dr');
   await request(harness.server).post(`${PREFIX}/auth/register`).send(registrationBody({ email: doctorEmail })).expect(201);
   await markVerified(harness.prisma, doctorEmail);
   const { doctorId } = await makeClinicalDoctor(harness.prisma, doctorEmail, hospital);
   for (const record of records) {
     await harness.prisma.patientDoctorAssignment.create({
-      data: { ...(await clinicalStampFor(harness.prisma, doctorId, record.id)), patientId: record.id, doctorId },
+      data: { ...(await clinicalStampFor(harness.prisma, doctorId, record.id)), patientId: record.id, doctorId, role: 'primary' },
     });
   }
   await insure(records[0]!, OLD_PLAN);

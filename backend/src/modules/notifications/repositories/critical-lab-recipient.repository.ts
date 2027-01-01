@@ -30,6 +30,8 @@ export interface CriticalLabOrder {
   readonly criticalSince: Date;
   /** Reviewed after that value. A review from before it did not see it. */
   readonly reviewed: boolean;
+  /** The hospital has removed the patient, whom nobody there treats any more. */
+  readonly patientRemoved: boolean;
   /** Still waiting for its first review, by a hospital that has the patient. */
   readonly reviewable: boolean;
   /** Its critical notices. */
@@ -118,18 +120,20 @@ export class CriticalLabRecipientRepository {
 
   /**
    * Orders with a critical value that nobody has reviewed, at an ACTIVE
-   * hospital: nobody works at another. A page, by id, along
+   * hospital: nobody works at another. All of them, or one's. A page, by id, along
    * `lab_orders_critical_idx`; `next` is where the following one starts.
    */
   async unreviewed(
     after: string | undefined,
     take: number,
+    hospitalId?: string,
   ): Promise<{ readonly orders: readonly CriticalLabOrder[]; readonly next: string | undefined }> {
     const page = await this.prisma.db.$queryRaw<{ id: string }[]>`
       SELECT o.id FROM lab_orders o JOIN hospitals h ON h.id = o.hospital_id
        WHERE ${UNREVIEWED}
          AND h.status = 'ACTIVE' AND h.deleted_at IS NULL
          AND o.id > ${after ?? NO_ID}::uuid
+         ${hospitalId === undefined ? Prisma.empty : Prisma.sql`AND o.hospital_id = ${hospitalId}::uuid`}
        ORDER BY o.id LIMIT ${take}`;
     const rows = await this.prisma.db.labOrder.findMany({
       where: { id: { in: page.map(({ id }) => id) }, deletedAt: null },
@@ -139,6 +143,40 @@ export class CriticalLabRecipientRepository {
 
     // By the ids, not the rows: an order deleted in between ends no page early.
     return { orders: rows.map(orderOf), next: page.length < take ? undefined : page.at(-1)?.id };
+  }
+
+  /** The ACTIVE hospitals with such an order, and when the oldest value that waits there was entered. */
+  async hospitalsWaiting(): Promise<
+    readonly { readonly hospitalId: string; readonly timeZone: string; readonly since: Date }[]
+  > {
+    return this.prisma.db.$queryRaw`
+      SELECT h.id AS "hospitalId", h.timezone AS "timeZone", min(critical.since) AS since
+        FROM lab_orders o
+        JOIN hospitals h ON h.id = o.hospital_id AND h.status = 'ACTIVE' AND h.deleted_at IS NULL
+        JOIN LATERAL (
+          SELECT min(r.resulted_at) AS since FROM lab_results r
+           WHERE r.lab_order_id = o.id AND r.deleted_at IS NULL AND r.flag IN ('critical-low', 'critical-high')
+             AND (o.reviewed_at IS NULL OR r.resulted_at > o.reviewed_at)
+        ) critical ON critical.since IS NOT NULL
+       WHERE ${UNREVIEWED}
+       GROUP BY h.id
+       ORDER BY h.id`;
+  }
+
+  async hospital(id: string): Promise<{
+    readonly id: string;
+    readonly publicId: string;
+    readonly name: string;
+    readonly timeZone: string;
+    readonly inService: boolean;
+  } | null> {
+    const row = await this.prisma.db.hospital.findUnique({
+      where: { id },
+      select: { id: true, publicId: true, name: true, timezone: true, status: true, deletedAt: true },
+    });
+    if (row === null) return null;
+    const { status, deletedAt, timezone: timeZone, ...hospital } = row;
+    return { ...hospital, timeZone, inService: status === 'ACTIVE' && deletedAt === null };
   }
 
   /** The patient's care team at the order's hospital, per order id. */
@@ -175,13 +213,13 @@ export class CriticalLabRecipientRepository {
     );
   }
 
-  /** The Hospital Admins in office at each of these orders' hospitals, by hospital id. */
+  /** The Hospital Admins in office at each of these hospitals, by hospital id. */
   async hospitalAdministrators(
-    orders: readonly CriticalLabOrder[],
+    hospitalIds: readonly string[],
   ): Promise<ReadonlyMap<string, readonly string[]>> {
     const rows = await this.prisma.db.hospitalRoleAssignment.findMany({
       where: {
-        hospitalId: { in: hospitalsOf(orders) },
+        hospitalId: { in: [...new Set(hospitalIds)] },
         hospital: { is: { status: 'ACTIVE', deletedAt: null } },
         revokedAt: null,
         role: { is: { code: 'admin' } },
@@ -220,6 +258,7 @@ function orderOf(row: Prisma.LabOrderGetPayload<{ select: typeof ORDER }>): Crit
     criticalSince: criticalSince ?? row.requestedAt,
     // Without a critical value any more, it was corrected: nothing to review.
     reviewed: criticalSince === undefined || (row.reviewedAt !== null && row.reviewedAt >= criticalSince),
+    patientRemoved: (row.hospitalMedicalRecord?.deletedAt ?? null) !== null,
     reviewable: row.reviewedAt === null && row.hospitalMedicalRecord?.deletedAt === null,
     notices: row.notifications.map(({ recipientId, createdAt, title }) => ({
       userId: recipientId,

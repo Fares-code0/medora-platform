@@ -10,7 +10,6 @@ import { NotificationPriority } from '../../../generated/prisma/enums';
 import type { TransactionalAuditWriter } from '../../../shared/audit';
 import type { PermissionResolver } from '../../../shared/authz';
 import type { PrismaService } from '../../../shared/database';
-import type { OutboxPort } from '../../../shared/outbox';
 import {
   type CriticalLabNotice,
   type CriticalLabOrder,
@@ -34,6 +33,7 @@ const ORDER: CriticalLabOrder = {
   ordererUserId: 'orderer',
   criticalSince: ago(3),
   reviewed: false,
+  patientRemoved: false,
   reviewable: true,
   notices: [],
 };
@@ -51,6 +51,8 @@ function harness(
     pending?: readonly string[];
     failed?: readonly string[];
     published?: readonly string[];
+    /** Published, and over without having told anybody. */
+    toldNobody?: readonly string[];
     unreviewed?: readonly CriticalLabOrder[];
     /** Deleted between the read of the ids and the read of the rows. */
     gone?: string;
@@ -79,9 +81,16 @@ function harness(
     ),
     hospitalAdministrators: vi.fn(() => Promise.resolve(new Map([['h1', given.administrators ?? []]]))),
   };
-  const published = new Set(given.published ?? []);
+  const toldNobody = new Set(given.toldNobody ?? []);
+  const published = new Set([...(given.published ?? []), ...toldNobody]);
   const events = {
-    published: vi.fn((keys: readonly string[]) => Promise.resolve(new Set(keys.filter((key) => published.has(key))))),
+    published: vi.fn((keys: readonly string[]) =>
+      Promise.resolve(
+        new Map(
+          keys.flatMap((key) => (published.has(key) ? [[key, { told: !toldNobody.has(key), toldNobody: toldNobody.has(key) }]] : [])),
+        ),
+      ),
+    ),
   };
   const permissions = {
     can: vi.fn(({ userId }: { userId: string }, capability: string) =>
@@ -94,6 +103,7 @@ function harness(
       published.add(event.dedupeKey ?? '');
       return Promise.resolve();
     }),
+    publish: vi.fn(() => Promise.resolve()),
   };
   const service = new CriticalLabRoutingService(
     { $transaction: (work: (tx: unknown) => unknown) => work(TX) } as unknown as PrismaService,
@@ -101,7 +111,7 @@ function harness(
     events as unknown as DomainEventRepository,
     permissions as unknown as PermissionResolver,
     audit as unknown as TransactionalAuditWriter,
-    outbox as unknown as OutboxPort,
+    outbox,
   );
   const told = async (reraised = false) => (await service.route('LAB-1', reraised, NOW)).targets.map(({ userId }) => userId);
 
@@ -143,6 +153,46 @@ describe('route', () => {
     await expect(harness().service.route('LAB-1', false)).rejects.toThrow(/can be alerted/);
     const legacy = harness({ order: { hospitalId: null }, administrators: ['admin'] });
     await expect(legacy.service.route('LAB-1', false)).rejects.toThrow(/can be alerted/);
+  });
+
+  it('tells the platform that the hospital has nobody, with the hospital only, and still fails (D-065-04)', async () => {
+    const nobody = harness();
+    await expect(nobody.service.route('LAB-1', false, NOW)).rejects.toThrow(/can be alerted/);
+    expect(nobody.outbox.publish).toHaveBeenCalledExactlyOnceWith({
+      topic: 'hospital.staffing_escalated',
+      payload: { hospitalId: 'h1' },
+      dedupeKey: 'hospital.staffing_escalated:h1:2026-12-31',
+    });
+
+    // A doctor who is away is told; nobody is there all the same.
+    const away = harness({ doctors: [doctor('a', false)] });
+    expect(await away.told()).toEqual(['a']);
+    expect(away.outbox.publish).toHaveBeenCalledOnce();
+  });
+
+  it('tells the platform once a day, and again only after a notice that told nobody', async () => {
+    const key = 'hospital.staffing_escalated:h1:2026-12-31';
+    const next = async (given: Parameters<typeof harness>[0]) => {
+      const { told, outbox } = harness(given);
+      await expect(told()).rejects.toThrow();
+      return (outbox.publish.mock.calls as unknown as [{ dedupeKey: string }][]).map(([{ dedupeKey }]) => dedupeKey);
+    };
+    expect(await next({ published: [key] })).toEqual([]);
+    expect(await next({ toldNobody: [key] })).toEqual([`${key}:2`]);
+    expect(await next({ toldNobody: [key], published: [`${key}:2`] })).toEqual([]);
+    expect(await next({ toldNobody: [key, `${key}:2`, `${key}:3`] })).toEqual([]);
+  });
+
+  it('does not involve the platform while the hospital has a doctor or an administrator, or for no hospital', async () => {
+    const there = [
+      harness({ doctors: [doctor('a')] }),
+      harness({ administrators: ['admin'] }),
+      harness({ order: { hospitalId: null } }),
+    ];
+    for (const { service, outbox } of there) {
+      await service.route('LAB-1', false).catch(() => undefined);
+      expect(outbox.publish).not.toHaveBeenCalled();
+    }
   });
 
   it('fails for an event that names no order, and tells nobody of one that is gone', async () => {
@@ -236,14 +286,13 @@ describe('reraise', () => {
     expect(await harness(given).told(true)).toEqual(['new']);
   });
 
-  it('reminds an administrator once a day, as long as the result can be reviewed', async () => {
-    const order = { criticalSince: ago(60), notices: [asked('admin', 25)] };
+  it('does not ask an administrator again about the same result: the daily summary covers it (D-065-03)', async () => {
+    const order = { criticalSince: ago(60), notices: [asked('admin', 50)] };
     const administrators = ['admin'];
-    expect(await reraised({ order, administrators })).toBe(1);
-    expect(await reraised({ order: { ...order, notices: [asked('admin', 23)] }, administrators })).toBe(0);
+    expect(await reraised({ order, administrators })).toBe(0);
     expect(await reraised({ order: { ...order, reviewable: false }, administrators })).toBe(0);
-    // Somebody is there: a doctor is told once, and the administrator not at all.
-    expect(await reraised({ order: { ...order, notices: [alerted('a', 50)] }, doctors: [doctor('a')], administrators })).toBe(0);
+    // A doctor is not affected: one who was not told is, whoever was asked and when.
+    expect(await harness({ order, administrators, doctors: [doctor('a')] }).told(true)).toEqual(['a']);
   });
 
   it('publishes once for one situation, and again the next hour if that failed', async () => {
@@ -274,27 +323,6 @@ describe('reraise', () => {
     );
     expect(await service.reraise(NOW)).toEqual({ unreviewed: 150, reraised: 100 });
     expect(outbox.publishWithin.mock.calls[0]?.[1]).toMatchObject({ payload: { labOrderId: 'LAB-149' } });
-  });
-
-  it('tells people who never heard of it before it reminds anybody', async () => {
-    const reminded = many(150).map((order, n) =>
-      n === 149 ? { ...order, notices: [] } : { ...order, criticalSince: ago(60), notices: [asked('admin', 25)] },
-    );
-    const { service, outbox } = harness({ unreviewed: reminded, administrators: ['admin'] });
-    expect((await service.reraise(NOW)).reraised).toBe(100);
-    expect(outbox.publishWithin.mock.calls[0]?.[1]).toMatchObject({ payload: { labOrderId: 'LAB-149' } });
-  });
-
-  it('reminds before it repeats alarms', async () => {
-    const mixed = many(101).map((order, n) => ({
-      ...order,
-      criticalSince: ago(60),
-      hospitalId: n === 100 ? 'h1' : 'nobody-there',
-      notices: [n === 100 ? asked('admin', 25) : alerted('left', 50)],
-    }));
-    const { service, outbox } = harness({ unreviewed: mixed, administrators: ['admin'] });
-    expect((await service.reraise(NOW)).reraised).toBe(100);
-    expect(outbox.publishWithin.mock.calls[0]?.[1]).toMatchObject({ payload: { labOrderId: 'LAB-100' } });
   });
 
   it('keeps what it published before it was cancelled', async () => {

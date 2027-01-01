@@ -1387,7 +1387,8 @@ erDiagram
   }
   %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, hospitalId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "patient_doctor_assignments_one_live_primary_per_hospital")
   %% Prisma constraint: PatientDoctorAssignment @@unique([patientId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NULL)"), map: "patient_doctor_assignments_one_live_legacy_primary")
-  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, doctorId], where: raw("revoked_at IS NULL"), map: "patient_doctor_assignments_one_live_per_pair")
+  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, doctorId, hospitalId], where: raw("(revoked_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "patient_doctor_assignments_one_live_per_hospital")
+  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, doctorId], where: raw("(revoked_at IS NULL) AND (hospital_id IS NULL)"), map: "patient_doctor_assignments_one_live_legacy_pair")
   %% Prisma index: PatientDoctorAssignment @@index([doctorId, patientId])
   %% Prisma index: PatientDoctorAssignment @@index([patientId])
   %% Prisma index: PatientDoctorAssignment @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_doctor_assignments_hospital_scope_idx")
@@ -2414,6 +2415,7 @@ erDiagram
   Message ||--o{ MessageFlag : "message"
   User o|--o{ MessageFlag : "resolver"
   Appointment o|--o{ Notification : "appointment"
+  Hospital o|--o{ Notification : "hospital"
   HospitalMedicalRecord o|--o{ Notification : "hospital_medical_record"
   LabOrder o|--o{ Notification : "lab_order"
   Patient o|--o{ Notification : "patient"

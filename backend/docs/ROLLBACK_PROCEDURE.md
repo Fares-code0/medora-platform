@@ -92,11 +92,14 @@ to after that release has run, and the release must be rolled forward instead.
 | `20261231100100_staff_conversation_hospital` | It opens conversations between colleagues only as far as the policies allow; without the restricted role it opens them to former staff | As above |
 | `20261231100200_emergency_contact_hospital` | It cannot add an emergency contact in scope `hospital` (the database refuses one without a hospital) | As above, `20261231100200` before the other two |
 | `20261231100300_notification_hospital` | Nothing breaks: notices of a hospital that the recipient has left are not shown | Nothing. It can stay installed when the older rollback files are run |
+| `20261231100400_hospital_notice` | Nothing breaks: an earlier build writes no notice of a hospital without a patient | Nothing. As above |
+| `20261231100500_treating_doctor_assignment` | It ends no care assignment when a patient is removed or a doctor leaves, and reports no error: it does so as the doctor or the administrator, from whom the database hides those rows | Do not run it. Roll forward, or run the rollback file together with the earlier build |
 
-The rollback files of `20261231100000` to `20261231100300` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
+The rollback files of `20261231100000` to `20261231100500` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
 patient whose hospitals disagree on status, risk level or removal, a chronic condition that not every hospital of the patient
 has recorded, a conversation with a participant who no longer works there, an emergency contact that another hospital of the
-patient would then read, or a notice of a hospital to somebody who no longer works there. Expect that wherever patients have records at
+patient would then read, a notice of a hospital to somebody who no longer works there, a daily summary that was sent, or a doctor who treats the same patient at two
+hospitals. Expect that wherever patients have records at
 two hospitals, and plan to roll forward. No version of the rollback keeps both sides, so the decision is the privacy owner's.
 
 Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while

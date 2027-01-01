@@ -46,6 +46,7 @@ const names = [
   'A', 'B', 'patient', 'patientUser', 'recordA', 'recordB', 'conditionA', 'conditionB', 'contactA', 'contactB', 'contactOld',
   'stays', 'colleague', 'leaver', 'atB', 'platformUser',
   'noticeA', 'noticeB', 'noticeNone', 'noticePatient', 'noticeColleague', 'gone',
+  'adminA', 'adminB', 'formerAdmin', 'primaryA', 'extraA', 'extraB', 'endedA', 'noticeHospital', 'third', 'fourth',
   'thread', 'message', 'reply', 'flag', 'link', 'fileStays', 'fileLeaver', 'fileUnsent', 'threadB', 'grantB',
 ] as const;
 const id = Object.fromEntries(names.map((name) => [name, randomUUID()])) as Record<(typeof names)[number], string>;
@@ -69,6 +70,9 @@ const leaverStale = at('A', 'leaver');
 const intruder = at('A', 'atB');
 const thePatient: Context = { scope: 'patient', patientId: id.patient, userId: id.patientUser };
 const platform: Context = { scope: 'platform', userId: id.platformUser };
+const adminA: Context = { scope: 'hospital', hospitalId: id.A, userId: id.adminA };
+const adminB: Context = { scope: 'hospital', hospitalId: id.B, userId: id.adminB };
+const formerAdmin: Context = { scope: 'hospital', hospitalId: id.A, userId: id.formerAdmin };
 
 async function begin(client: PoolClient, context: Context | null): Promise<void> {
   await client.query('BEGIN');
@@ -148,8 +152,17 @@ beforeAll(async () => {
     ]);
   }
   await person(id.patientUser, 'patient');
-  await person(id.platformUser, 'admin');
-  for (const user of [id.stays, id.colleague, id.leaver, id.atB, id.gone]) await person(user, 'doctor');
+  for (const user of [id.platformUser, id.adminA, id.adminB, id.formerAdmin]) await person(user, 'admin');
+  for (const [user, hospital, ended] of [[id.adminA, id.A, false], [id.adminB, id.B, false], [id.formerAdmin, id.A, true]]) {
+    await owner.query(
+      `INSERT INTO hospital_role_assignments (user_id, hospital_id, role_id, revoked_at)
+       SELECT $1, $2, r.id, CASE WHEN $3 THEN now() END FROM roles r WHERE r.code = 'admin'`,
+      [user, hospital, ended],
+    );
+  }
+  for (const user of [id.stays, id.colleague, id.leaver, id.atB, id.gone, id.third, id.fourth]) await person(user, 'doctor');
+  await employ(id.third, id.A);
+  await employ(id.fourth, id.B);
   await employ(id.stays, id.A);
   await employ(id.colleague, id.A);
   await employ(id.leaver, id.A, true);
@@ -173,9 +186,9 @@ beforeAll(async () => {
       [record, id.patient, hospital],
     );
     await owner.query(
-      `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
-       VALUES ($1, $2, 'primary', $3, $4, $5)`,
-      [id.patient, doctorOf[doctor], hospital, record, employmentOf[doctor]],
+      `INSERT INTO patient_doctor_assignments (id, patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
+       VALUES ($6, $1, $2, 'primary', $3, $4, $5)`,
+      [id.patient, doctorOf[doctor], hospital, record, employmentOf[doctor], hospital === id.A ? id.primaryA : randomUUID()],
     );
     await owner.query(
       `INSERT INTO hospital_medical_record_conditions (id, hospital_medical_record_id, hospital_id, patient_id, condition_id)
@@ -463,6 +476,109 @@ describe('what a hospital decides about its patient', () => {
   });
 });
 
+describe('the doctors who treat a patient at a hospital', () => {
+  const add = (hospital: 'A' | 'B', over: { role?: string; ended?: boolean; by?: string | null } = {}) => {
+    const [record, doctor, admin] = hospital === 'A' ? [id.recordA, id.third, id.adminA] : [id.recordB, id.fourth, id.adminB];
+    return [
+      `INSERT INTO patient_doctor_assignments (patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id, revoked_at, granted_by)
+       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN now() END, $8)`,
+      [id.patient, doctorOf[doctor], over.role ?? 'consulting', id[hospital], record, employmentOf[doctor], over.ended ?? false, over.by === undefined ? admin : over.by],
+    ] as const;
+  };
+  const end = 'UPDATE patient_doctor_assignments SET revoked_at = now() WHERE id = $1';
+  const everybodyElse = (): [string, Context | null][] => [
+    ['the primary doctor', stays],
+    ['the additional doctor', colleague],
+    ['the other hospital’s administrator', adminB],
+    ['who claims to be A’s', { ...adminB, hospitalId: id.A }],
+    ['whose role ended', formerAdmin],
+    ['a doctor of B with a context of A', intruder],
+    ['A’s administrator in another scope', { scope: 'self', userId: id.adminA }],
+    ['the platform', platform],
+    ['the patient', thePatient],
+    ['nobody', null],
+    ['a changed signature', { ...adminB, tamper: { 'app.hospital_id': id.A } }],
+  ];
+
+  // Besides the primary doctors: one additional doctor at each hospital, and one whose care at A ended.
+  beforeAll(async () => {
+    for (const [row, hospital, record, doctor, ended] of [
+      [id.extraA, id.A, id.recordA, id.colleague, false],
+      [id.endedA, id.A, id.recordA, id.gone, true],
+      [id.extraB, id.B, id.recordB, id.leaver, false],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO patient_doctor_assignments (id, patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id, revoked_at)
+         VALUES ($1, $2, $3, 'consulting', $4, $5, $6, CASE WHEN $7 THEN now() END)`,
+        [row, id.patient, doctorOf[doctor], hospital, record, employmentOf[doctor], ended],
+      );
+    }
+  });
+  afterAll(async () => {
+    await owner.query('DELETE FROM patient_doctor_assignments WHERE id = ANY($1)', [[id.extraA, id.endedA, id.extraB]]);
+  });
+
+  it('are added by the Hospital Admin of that hospital, and by nobody else', async () => {
+    expect(await run(adminA, ...add('A'))).toBe(1);
+    expect(await run(adminB, ...add('B'))).toBe(1);
+    expect(await run(adminA, ...add('B'))).toBe(DENIED);
+    expect(await run(adminB, ...add('A'))).toBe(DENIED);
+    for (const [who, context] of everybodyElse()) expect(await run(context, ...add('A')), who).toBe(DENIED);
+    // An additional doctor only, and one who starts now.
+    expect(await run(adminA, ...add('A', { role: 'primary' }))).toBe(DENIED);
+    expect(await run(adminA, ...add('A', { ended: true }))).toBe(DENIED);
+    // In their own name.
+    for (const by of [id.stays, null]) expect(await run(adminA, ...add('A', { by }))).toBe(DENIED);
+  });
+
+  it('are added only while they work there', async () => {
+    await owner.query('UPDATE doctor_employments SET ended_at = now() WHERE id = $1', [employmentOf[id.third]]);
+    try {
+      expect(await run(adminA, ...add('A'))).toBe(DENIED);
+    } finally {
+      await owner.query('UPDATE doctor_employments SET ended_at = NULL WHERE id = $1', [employmentOf[id.third]]);
+    }
+    expect(await run(adminA, ...add('A'))).toBe(1);
+  });
+
+  it('are ended by the Hospital Admin of that hospital, and by nobody else', async () => {
+    expect(await run(adminA, end, [id.extraA])).toBe(1);
+    expect(await run(adminB, end, [id.extraB])).toBe(1);
+    expect(await run(adminA, end, [id.extraB])).toBe(0);
+    expect(await run(adminB, end, [id.extraA])).toBe(0);
+    for (const [who, context] of everybodyElse()) expect(NOTHING, who).toContain(await run(context, end, [id.extraA]));
+    // Not the primary doctor (T7), whom a registration names and a departure ends.
+    expect(await run(adminA, end, [id.primaryA])).toBe(0);
+    expect(await run({ scope: 'system' }, end, [id.primaryA])).toBe(1);
+  });
+
+  it('are not changed in any other way, brought back or deleted', async () => {
+    for (const change of [
+      `doctor_id = '${String(doctorOf[id.stays])}'`,
+      `role = 'primary'`,
+      `granted_by = '${id.adminA}'`,
+      `hospital_id = '${id.B}', hospital_medical_record_id = '${id.recordB}', revoked_at = now()`,
+      // Nor together with its end.
+      `revoked_at = now(), granted_by = '${id.adminA}'`,
+      `revoked_at = now(), assigned_at = assigned_at - interval '1 day'`,
+      `revoked_at = now(), doctor_id = '${String(doctorOf[id.third])}', doctor_employment_id = '${String(employmentOf[id.third])}'`,
+    ]) {
+      expect(typeof (await run(adminA, `UPDATE patient_doctor_assignments SET ${change} WHERE id = $1`, [id.extraA])), change).toBe('string');
+    }
+    expect(await run(adminA, 'UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE id = $1', [id.endedA])).toBe(0);
+    expect(await run(adminA, end, [id.endedA]), 'when it ended stays').toBe(0);
+    for (const context of [adminA, stays, platform, null]) {
+      expect(NOTHING).toContain(await run(context, 'DELETE FROM patient_doctor_assignments WHERE id = $1', [id.extraA]));
+    }
+  });
+
+  it('are seen by their own hospital only', async () => {
+    const all = 'SELECT 1 FROM patient_doctor_assignments WHERE patient_id = $1';
+    expect(await run(adminA, all, [id.patient])).toBe(3);
+    expect(await run(adminB, all, [id.patient])).toBe(2);
+  });
+});
+
 describe('a notice of a hospital', () => {
   const seen = 'SELECT 1 FROM notifications WHERE id = $1';
   const writes = [
@@ -528,6 +644,39 @@ describe('a notice of a hospital', () => {
       expect(await run({ scope: 'system' }, add, [id.noticeA])).toBe(1);
     } finally {
       await owner.query('DELETE FROM notification_deliveries WHERE notification_id = ANY($1)', [[id.noticeA, id.noticeB]]);
+    }
+  });
+
+  it('that is about no patient belongs to whoever administers the hospital now', async () => {
+    await owner.query(
+      `INSERT INTO notifications (id, recipient_id, title, body, category, kind, sender, hospital_id)
+       VALUES ($1, $2, 'Summary', '3 open', 'laboratory', 'reminder', 'Medora', $3)`,
+      [id.noticeHospital, id.adminA, id.A],
+    );
+    try {
+      for (const sql of [seen, ...writes]) {
+        expect(await run(adminA, sql, [id.noticeHospital]), sql).toBe(1);
+        for (const other of [adminB, formerAdmin, stays, platform, thePatient, null]) {
+          expect(NOTHING, sql).toContain(await run(other, sql, [id.noticeHospital]));
+        }
+      }
+      // Outside a hospital's scope the office is looked up: held, and ended.
+      expect(await run({ scope: 'self', userId: id.adminA }, seen, [id.noticeHospital])).toBe(1);
+      await owner.query('UPDATE notifications SET recipient_id = $1 WHERE id = $2', [id.formerAdmin, id.noticeHospital]);
+      for (const sql of [seen, ...writes]) {
+        expect(await run({ scope: 'self', userId: id.formerAdmin }, sql, [id.noticeHospital]), sql).toBe(0);
+      }
+      // A patient's notice still needs the record of that patient, and a hospital has to exist.
+      const write = `INSERT INTO notifications (recipient_id, title, body, category, kind, sender, patient_id, hospital_id, hospital_medical_record_id)
+                     VALUES ($1, 'x', 'x', 'laboratory', 'alert', 'x', $2, $3, $4)`;
+      const system: Context = { scope: 'system' };
+      expect(await run(system, write, [id.adminA, null, id.A, null])).toBe(1);
+      expect(await run(system, write, [id.adminA, id.patient, id.A, null])).toBe('23514');
+      expect(await run(system, write, [id.adminA, null, id.A, id.recordA])).toBe('23514');
+      expect(await run(system, write, [id.adminA, null, null, id.recordA])).toBe('23514');
+      expect(await run(system, write, [id.adminA, null, randomUUID(), null])).toBe('23503');
+    } finally {
+      await owner.query('DELETE FROM notifications WHERE id = $1', [id.noticeHospital]);
     }
   });
 

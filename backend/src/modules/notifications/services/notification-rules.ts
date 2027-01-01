@@ -56,7 +56,10 @@ export type Audience =
   | 'reception'
   | 'handover-desk'
   /** ADR-065: see `critical-lab-routing.service.ts`. The only audience of its rule. */
-  | 'treating-doctors';
+  | 'treating-doctors'
+  /** ADR-065: see `hospital-escalation.service.ts`. Each the only audience of its rule. */
+  | 'hospital-administrators'
+  | 'platform-administrators';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
@@ -120,6 +123,30 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     safetyCritical: true,
     title: 'Critical lab result released',
     source: 'API §8.7 (alert) + UX 2.9 (pinned until acted on) + ADR-065 (who receives it)',
+  },
+
+  /**
+   * Both stand in for, or follow from, the critical alert above, so a category
+   * that is off or quiet hours do not silence them either. They are not pinned:
+   * one comes every day. The dispatcher writes their text.
+   */
+  'hospital.lab_review_summary': {
+    category: LABORATORY,
+    priority: NORMAL,
+    kind: REMINDER,
+    audiences: ['hospital-administrators'],
+    safetyCritical: true,
+    title: 'Critical lab results are waiting for a review',
+    source: 'ADR-065 D-065-03 (one summary a day per hospital instead of a reminder per result)',
+  },
+  'hospital.staffing_escalated': {
+    category: SYSTEM,
+    priority: NORMAL,
+    kind: ALERT,
+    audiences: ['platform-administrators'],
+    safetyCritical: true,
+    title: 'A hospital has nobody to answer an urgent alert',
+    source: 'ADR-065 D-065-04 (Platform Admins are told when a hospital has nobody)',
   },
 
   'appointment.created': {

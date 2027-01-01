@@ -95,7 +95,9 @@ department is recorded on the **employment**, not on `Doctor`.
 ## 6. What a hospital decides about a patient (implemented)
 
 Migrations `20261231100000_hospital_patient_isolation`, `20261231100100_staff_conversation_hospital`,
-`20261231100200_emergency_contact_hospital` and `20261231100300_notification_hospital` (rules and indexes, no column). The rules are in
+`20261231100200_emergency_contact_hospital`, `20261231100300_notification_hospital` (rules and indexes, no column),
+`20261231100400_hospital_notice` (a notice of a hospital that is about no patient) and `20261231100500_treating_doctor_assignment`
+(unique indexes and rules, no column). The rules are in
 [RLS_DESIGN.md](RLS_DESIGN.md), "What belongs to one hospital".
 
 | Was one value for all hospitals | Is now | Existing rows |
@@ -105,6 +107,7 @@ Migrations `20261231100000_hospital_patient_isolation`, `20261231100100_staff_co
 | `patient_chronic_conditions` | `hospital_medical_record_conditions` | Moved on evidence only, see below |
 | `patient_emergency_contacts` of the patient | the same rows with `hospital_id` and `hospital_medical_record_id`; one primary per hospital | Set on evidence only, see below |
 | `conversation_participants` alone | also `conversations.staff_hospital_id` | Set on evidence only, see below |
+| One live `patient_doctor_assignments` row per patient and doctor | one per patient, doctor and hospital | Unchanged |
 
 `patients.medical_notes`, `patients.last_visit_at`, the contact details and the insurance stay shared
 (OD-09, OD-14).

@@ -98,12 +98,14 @@ export class NotificationRecipientRepository {
 
   /**
    * The zone quiet hours are read in (#480): that of the hospital the
-   * notification is stamped with, which is its order's or its appointment's.
+   * notification is stamped with: its order's, its appointment's or its own.
    * A notice of no hospital uses the platform's zone, else UTC, as the
    * appointments do (`hospital-timezone.ts`).
    */
   async quietHoursZone(
-    target: { readonly labOrderId: string | null; readonly appointmentId: string | null } | undefined,
+    target:
+      | { readonly labOrderId: string | null; readonly appointmentId: string | null; readonly hospitalId?: string }
+      | undefined,
   ): Promise<string> {
     if (target === undefined) return 'UTC';
     const row =
@@ -117,7 +119,7 @@ export class NotificationRecipientRepository {
               where: { id: target.appointmentId },
               select: { hospitalId: true },
             })
-          : null;
+          : { hospitalId: target.hospitalId };
     const hospitalId = row?.hospitalId ?? null;
 
     return (await this.quietHoursZones([hospitalId])).get(hospitalId) ?? 'UTC';

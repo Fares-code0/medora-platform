@@ -135,6 +135,8 @@ const RUNNABLE = [
   'jobs.schedule-lease-retention-sweep',
   // ADR-065 — an unreviewed critical result, for whoever should have it today.
   'notifications.critical-lab-reraise',
+  // ADR-065, D-065-03 — one summary a day for a hospital's administrators.
+  'notifications.critical-lab-summary',
   'notifications.delivery-run',
   'notifications.event-drain',
   // #87 — retention of account-link codes.

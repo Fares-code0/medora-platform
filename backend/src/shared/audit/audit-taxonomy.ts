@@ -216,6 +216,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
 
   // Clinical acts whose reversal is expensive or whose subject is gone.
   'patient.deactivate': 'warning',
+  // Who treats a patient changes, and with it who is told and can write (ADR-065).
+  'patient.treating_doctor_assigned': 'warning',
+  'patient.treating_doctor_ended': 'warning',
   // Staff-mediated account linking (ADR-048): who an account *is* changes.
   'patient.account.link': 'warning',
   'patient.account.unlink': 'warning',

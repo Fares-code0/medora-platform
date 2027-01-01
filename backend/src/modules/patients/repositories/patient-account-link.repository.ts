@@ -82,8 +82,10 @@ export const LINK_CODE_EXPIRED_GRACE_HOURS = 1;
  * Record, because a patient's own booking creates one. The relationship
  * exists when the patient has at that hospital ANY of:
  *
- * - a doctor assignment (written at staff registration; a booking never
- *   writes one; revoked or not — it was a real relationship),
+ * - a **primary** doctor assignment (written at staff registration; a booking
+ *   never writes one; revoked or not — it was a real relationship). Not an
+ *   additional doctor's: the Hospital Admin who links accounts makes those, for
+ *   any patient with a record (ADR-065), and cannot vouch for their own act,
  * - a COMPLETED appointment (a pending or confirmed booking is not enough),
  * - an encounter (`medical_records`), a lab order or a prescription.
  *
@@ -93,7 +95,8 @@ export const LINK_CODE_EXPIRED_GRACE_HOURS = 1;
 export function clinicalRelationshipAt(patientColumn: Prisma.Sql, hospitalId: string): Prisma.Sql {
   return Prisma.sql`(
     EXISTS (SELECT 1 FROM public.patient_doctor_assignments r
-             WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid)
+             WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+               AND r.role = 'primary')
     OR EXISTS (SELECT 1 FROM public.appointments r
                 WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
                   AND r.status = 'completed'::public.appointment_status AND r.deleted_at IS NULL)

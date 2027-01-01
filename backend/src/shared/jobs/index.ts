@@ -45,6 +45,14 @@ export {
   nextRunAfter,
 } from './job-schedule';
 
+/**
+ * ADR-065: looks for critical results that today's treating doctors were not
+ * told about. Named here because two modules need it and may not import each
+ * other: `notifications` registers it, and `patients` runs it at once when a
+ * care team changes.
+ */
+export const CRITICAL_LAB_RERAISE_JOB = 'notifications.critical-lab-reraise';
+
 export { DEFAULT_RETRY, FREQUENT_RETRY, backoffDelayMs } from './retry-policy';
 
 export {

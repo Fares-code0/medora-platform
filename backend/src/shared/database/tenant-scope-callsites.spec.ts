@@ -106,7 +106,9 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/hospitals/repositories/hospital-staffing.repository.ts':
     "revoking a departing user's own grants and requests inside the authorized staffing transaction, ending their care assignments at the hospital they leave, and clearing their unread counts; narrows access only (XH-03, #203, ADR-065)",
   'modules/patients/repositories/patient.repository.ts':
-    'clearing the unread counts of the care threads of a patient removed in the same authorized transaction; returns only the ids of the participants (#203)',
+    'ending the care assignments, and clearing the unread counts of the care threads, of a patient removed in the same authorized transaction; returns only the ids of the participants (#203, ADR-065)',
+  'modules/patients/repositories/treating-doctor.repository.ts':
+    "for one patient at the caller's hospital: whether a critical laboratory result was ever there, which is not answered to the caller; ending an assignment that a past employment left behind, in the transaction that makes the doctor's new one as the caller; and clearing one doctor's unread counts of the care threads, in the transaction that ended the assignment as the caller; returns nothing else (ADR-065)",
 };
 
 function sources(directory: string): string[] {

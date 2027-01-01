@@ -7,7 +7,7 @@ import { DomainEventRepository } from '../src/modules/notifications/repositories
 import { NotificationDeliveryService } from '../src/modules/notifications/services/notification-delivery.service';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 import { runAsSystem } from '../src/shared/database';
-import { JobRegistry } from '../src/shared/jobs';
+import { type InlineJobQueue, JOB_QUEUE, JobRegistry } from '../src/shared/jobs';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
 import {
   asJob,
@@ -44,6 +44,9 @@ const API = '/api/v1';
 const PASSWORD = 'Medora123!';
 const TOPIC = 'lab_result.critical';
 const RERAISE = 'notifications.critical-lab-reraise';
+const SUMMARY = 'notifications.critical-lab-summary';
+/** About a hospital and not about one order; this file raises those of its own hospitals only. */
+const HOSPITAL_TOPICS = ['hospital.lab_review_summary', 'hospital.staffing_escalated'];
 /** Fixed for the whole run, so that midnight does not make it the next day. */
 const TODAY = new Date();
 const TOMORROW = new Date(TODAY.getTime() + 86_400_000);
@@ -66,8 +69,10 @@ let A = '';
 let B = '';
 /** The hospital of the cases that need one without an administrator. */
 let C = '';
-/** That of the case with two administrators. */
+/** Those of the cases that change who administers a hospital. */
 let D = '';
+let E = '';
+let F = '';
 let adminA: Session;
 let adminB: Session;
 let platform: Session;
@@ -189,12 +194,44 @@ async function audited(order: string) {
   });
 }
 
-/** The job as the scheduler runs it. */
-async function reraise(now = TODAY): Promise<void> {
-  const job = harness.app.get(JobRegistry).findRunnable(RERAISE);
-  expect(job, `${RERAISE} is registered`).not.toBeNull();
+/** A job as the scheduler runs it. */
+async function runJob(name: string, now: Date): Promise<void> {
+  const job = harness.app.get(JobRegistry).findRunnable(name);
+  expect(job, `${name} is registered`).not.toBeNull();
   await runAsSystem(async () => await job!.handler({ now, attempt: 1, trigger: 'schedule', correlationId: randomUUID() }));
 }
+const reraise = (now = TODAY) => runJob(RERAISE, now);
+
+/** 09:00 at the hospitals of this file (UTC), that many days from today: after the hour of the summary. */
+const morning = (days: number) => new Date(`${new Date(TODAY.getTime() + days * 86_400_000).toISOString().slice(0, 10)}T09:00:00.000Z`);
+
+/** The notices about a hospital and no order, in the order they were made. */
+async function hospitalNotices(title: string, people: Session[]) {
+  return harness.prisma.notification.findMany({
+    where: { title, recipientId: { in: people.map(({ userId }) => userId) } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true, recipientId: true, body: true, priority: true, hospitalId: true, patientId: true, labOrderId: true,
+      appointmentId: true, hospitalMedicalRecordId: true,
+    },
+  });
+}
+const summaries = (...people: Session[]) => hospitalNotices('Critical lab results are waiting for a review', people);
+const staffing = (...people: Session[]) => hospitalNotices('A hospital has nobody to answer an urgent alert', people);
+const hospitalEvents = (topic: string, hospitalId: string) =>
+  harness.prisma.domainEvent.findMany({
+    where: { topic, payload: { path: ['hospitalId'], equals: hospitalId } },
+    select: { id: true, status: true, payload: true },
+  });
+/** What is filed about the hospital itself. */
+const hospitalAudit = async (eventType: string, hospitalId: string) => {
+  const { publicId } = await harness.prisma.hospital.findUniqueOrThrow({ where: { id: hospitalId }, select: { publicId: true } });
+  return harness.prisma.auditEvent.findMany({
+    where: { eventType, target: `hospital:${publicId}` },
+    orderBy: { occurredAt: 'asc' },
+    select: { actorId: true, hospitalId: true, payload: true },
+  });
+};
 
 /** Drains until the order has no waiting event: each run tries one once. Returns the alarms raised. */
 async function drainAll(order: string): Promise<number> {
@@ -242,7 +279,8 @@ beforeAll(async () => {
   const outbox = harness.app.get<OutboxPort>(OUTBOX);
   const publish = outbox.publishWithin.bind(outbox);
   outbox.publishWithin = (tx, message) =>
-    message.topic === TOPIC && !orders.has(String(message.payload['labOrderId']))
+    (message.topic === TOPIC && !orders.has(String(message.payload['labOrderId']))) ||
+    (HOSPITAL_TOPICS.includes(message.topic) && ![A, B, C, D, E, F].includes(String(message.payload['hospitalId'])))
       ? Promise.resolve()
       : publish(tx, message);
   ownKeys = recordPublishedKeys(outbox);
@@ -278,8 +316,13 @@ afterAll(async () => {
     const { prisma } = harness;
     await prisma.domainEvent.deleteMany({ where: { dedupeKey: { in: [...ownKeys] } } });
     await prisma.notification.deleteMany({ where: { labOrder: { is: { publicId: { in: [...orders] } } } } });
+    const hospitals = [A, B, C, D, E, F].filter((id) => id !== '');
+    // The platform's notices have no hospital; every Platform Admin there is got them.
+    const named = await prisma.hospital.findMany({ where: { id: { in: hospitals } }, select: { name: true } });
+    await prisma.notification.deleteMany({
+      where: { OR: [{ hospitalId: { in: hospitals } }, ...named.map(({ name }) => ({ body: { startsWith: name } }))] },
+    });
     await destroyLabFixtures(harness, patients);
-    const hospitals = [A, B, C, D].filter((id) => id !== '');
     await prisma.hospitalRoleAssignment.deleteMany({ where: { hospitalId: { in: hospitals } } });
     await prisma.doctorEmployment.deleteMany({ where: { hospitalId: { in: hospitals } } });
     await harness.reset();
@@ -500,26 +543,350 @@ describe('when no treating doctor is available', () => {
     expect(await told(order)).toEqual(ids(first, second));
   });
 
-  it('asks the administrators again the next day, until it is reviewed', async () => {
+  it('does not ask an administrator about the same result every day: the daily summary does (D-065-03)', async () => {
     const doctor = await doctorAt(A);
     const patient = await patientOf(doctor);
     const order = await criticalResult(patient, doctor);
     await leaves(doctor, A);
     await drainAll(order);
+    for (let day = 0; day < 3; day += 1) {
+      await longAgo(order, 25);
+      await reraise();
+      await drainAll(order);
+    }
+    expect(await told(order)).toEqual(ids(adminA));
+    // A doctor who is found is told at once all the same.
+    const successor = await doctorAt(A);
+    await treats(successor, patient);
     await reraise();
+    await drainAll(order);
+    expect(await told(order)).toEqual(ids(adminA, successor));
+  });
+});
+
+describe('the daily summary for the administrators of a hospital (D-065-03)', () => {
+  const nameOf = async (patient: string) =>
+    (await harness.prisma.patient.findUniqueOrThrow({ where: { publicId: patient }, select: { fullName: true } })).fullName;
+  /** Everybody's summaries since the last look. */
+  const fresh = async (...people: Session[]) => {
+    const now = (await summaries(...people)).filter(({ id }) => !seen.has(id));
+    for (const { id } of now) seen.add(id);
+    return now;
+  };
+  const seen = new Set<string>();
+  const drained = () => dispatch.drain();
+
+  it('is one for everything that is open at the hospital, and names no patient, order or value', async () => {
+    const [doctor, leaver, doctorB] = [await doctorAt(A), await doctorAt(A), await doctorAt(B)];
+    const [first, second] = [await patientOf(doctor), await patientOf(leaver)];
+    const atA = [await criticalResult(first, doctor), await criticalResult(first, doctor), await criticalResult(second, leaver)];
+    const atB = await criticalResult(await patientOf(doctorB), doctorB);
+    await leaves(leaver, A);
+    for (const order of [...atA, atB]) await drainAll(order);
+    await fresh(adminA, adminB);
+
+    await runJob(SUMMARY, morning(1));
+    await drained();
+    const [summary, ...more] = await fresh(adminA);
+    expect(more).toEqual([]);
+    expect(summary).toMatchObject({
+      body: '3 critical lab results at your hospital wait for a doctor’s review. 1 has no available treating doctor. Assign one now.',
+      hospitalId: A, patientId: null, labOrderId: null, appointmentId: null, hospitalMedicalRecordId: null, priority: 'NORMAL',
+    });
+    expect(await fresh(adminB)).toMatchObject([
+      { body: '1 critical lab result at your hospital waits for a doctor’s review.', hospitalId: B },
+    ]);
+    // To nobody else, and with nothing in it that leads to a patient.
+    expect(await summaries(doctor, leaver, doctorB, platform)).toEqual([]);
+    const shown = (await get(adminA, '/notifications', { q: 'waiting for a review', pageSize: '100' })).text;
+    expect(shown).toContain(summary!.id);
+    for (const secret of [...atA, atB, first, second, await nameOf(first), '7.2', 'Potassium']) expect(shown).not.toContain(secret);
+
+    const [filed, ...others] = await hospitalAudit('lab_result.critical_summary_sent', A);
+    expect(others).toEqual([]);
+    expect(filed).toMatchObject({
+      actorId: null,
+      hospitalId: A,
+      payload: { day: morning(1).toISOString().slice(0, 10), waiting: 3, withoutDoctor: 1, blocked: 0, recipients: adminA.userId },
+    });
+  });
+
+  it('comes once a day, also when two replicas run at once, and stops when nothing waits', async () => {
+    const doctor = await doctorAt(A);
+    const order = await criticalResult(await patientOf(doctor), doctor);
+    await drainAll(order);
+    await fresh(adminA);
+
+    await Promise.all([1, 2, 3].map(() => runJob(SUMMARY, morning(2))));
+    await drained();
+    await runJob(SUMMARY, new Date(morning(2).getTime() + 3_600_000));
+    await drained();
+    expect(await fresh(adminA)).toHaveLength(1);
+    expect(await hospitalEvents(HOSPITAL_TOPICS[0]!, A)).toHaveLength(1);
+
+    await runJob(SUMMARY, morning(3));
+    await drained();
+    expect(await fresh(adminA)).toHaveLength(1);
+
+    // Reviewed after the event was raised and before it is sent: there is nothing to say.
+    await runJob(SUMMARY, morning(4));
+    await reviewedNow(order, doctor);
+    await drained();
+    await runJob(SUMMARY, morning(5));
+    await drained();
+    expect(await fresh(adminA)).toEqual([]);
+    expect(await told(order), 'the doctor was told once, as before').toEqual(ids(doctor));
+  });
+
+  it('does not hold back an alert to a treating doctor, before or after it', async () => {
+    const doctor = await doctorAt(A);
+    const patient = await patientOf(doctor);
+    const before = await criticalResult(patient, doctor);
+    await runJob(SUMMARY, morning(6));
+    await drained();
+    expect(await told(before)).toEqual(ids(doctor));
+    const after = await criticalResult(patient, doctor);
+    await drained();
+    expect(await alerts(after)).toMatchObject([{ recipientId: doctor.userId, priority: 'CRITICAL', pinned: true }]);
+  });
+
+  it('lets an alert pass that was raised after it', async () => {
+    const [doctor, doctorB] = [await doctorAt(A), await doctorAt(B)];
+    const patient = await patientOf(doctor);
+    for (const order of [await criticalResult(patient, doctor), await criticalResult(await patientOf(doctorB), doctorB)]) {
+      await drainAll(order);
+    }
+    await fresh(adminA, adminB);
+    await runJob(SUMMARY, morning(7));
+    const order = await criticalResult(patient, doctor);
+    // One event at a time: both summaries are older, and the alert is first.
+    await dispatch.drain(1);
+    expect(await told(order)).toEqual(ids(doctor));
+    expect(await fresh(adminA, adminB)).toEqual([]);
+    await drained();
+    expect(await fresh(adminA, adminB)).toHaveLength(2);
+  });
+
+  it('lets an alert pass that failed before, although the summaries never did', async () => {
+    const [doctor, doctorB] = [await doctorAt(A), await doctorAt(B)];
+    const patient = await patientOf(doctor);
+    for (const order of [await criticalResult(patient, doctor), await criticalResult(await patientOf(doctorB), doctorB)]) {
+      await drainAll(order);
+    }
+    await fresh(adminA, adminB);
+    const order = await criticalResult(patient, doctor);
+    const works = failing();
+    await drained();
+    works();
+    expect(await eventsOf(order)).toMatchObject([{ status: 'pending', attempts: 1 }]);
+    await harness.prisma.domainEvent.updateMany({ where: { dedupeKey: { in: [...ownKeys] } }, data: { nextAttemptAt: null } });
+    await runJob(SUMMARY, morning(8));
+    await dispatch.drain(1);
+    expect(await told(order)).toEqual(ids(doctor));
+    expect(await fresh(adminA, adminB)).toEqual([]);
+    await drained();
+    expect(await fresh(adminA, adminB)).toHaveLength(2);
+  });
+
+  it('counts the days from the oldest value that waits, not from the newest', async () => {
+    const doctor = await doctorAt(A);
+    const order = await criticalResult(await patientOf(doctor), doctor);
+    await drainAll(order);
+    await fresh(adminA);
+    // Potassium the evening before, Sodium five minutes after the hour of the summary.
+    const [evening, late] = [new Date(morning(9).getTime() - 12 * 3_600_000), new Date(morning(9).getTime() - 55 * 60_000)];
+    const { id: labOrderId } = await harness.prisma.labOrder.findUniqueOrThrow({ where: { publicId: order }, select: { id: true } });
+    const entered = (analyte: string, resultedAt: Date) =>
+      harness.prisma.labResult.updateMany({ where: { labOrderId, analyte }, data: { flag: 'CRITICAL_HIGH', resultedAt } });
+    expect([(await entered('Potassium', evening)).count, (await entered('Sodium', late)).count]).toEqual([1, 1]);
+    const reviewedAt = (at: Date | null) =>
+      harness.prisma.labOrder.update({
+        where: { id: labOrderId },
+        data: { reviewedAt: at, reviewedBy: at === null ? null : doctor.userId },
+      });
+
+    // Reviewed in between, only the later one waits, and it belongs to the next day.
+    await reviewedAt(new Date(evening.getTime() + 60_000));
+    await runJob(SUMMARY, morning(9));
+    expect(await hospitalEvents(HOSPITAL_TOPICS[0]!, A)).toEqual([]);
+    await reviewedAt(null);
+    await runJob(SUMMARY, morning(9));
+    await drained();
+    expect(await fresh(adminA)).toHaveLength(1);
+  });
+
+  it('comes again on the same day when the administrator left before it was sent, and to one who came since', async () => {
+    F = await makeHospital(harness, 'Critical F');
+    const first = await seedAdminToken(harness, 'admin-f1', { hospitalId: F });
+    const doctor = await doctorAt(F);
+    await drainAll(await criticalResult(await patientOf(doctor), doctor));
+    const inOffice = (userId: string, revokedAt: Date | null) =>
+      harness.prisma.hospitalRoleAssignment.updateMany({ where: { userId }, data: { revokedAt } });
+
+    await runJob(SUMMARY, morning(1));
+    await inOffice(first.userId, new Date());
+    await drained();
+    await runJob(SUMMARY, morning(1));
+    expect(await hospitalEvents(HOSPITAL_TOPICS[0]!, F), 'nobody to send it to').toHaveLength(1);
+
+    const second = await seedAdminToken(harness, 'admin-f2', { hospitalId: F });
+    for (let run = 0; run < 3; run += 1) {
+      await Promise.all([1, 2].map(() => runJob(SUMMARY, morning(1))));
+      await drained();
+    }
+    expect(await hospitalEvents(HOSPITAL_TOPICS[0]!, F)).toHaveLength(2);
+    expect((await summaries(first, second)).map(({ recipientId }) => recipientId)).toEqual([second.userId]);
+
+    // The first event is requeued by hand afterwards: the day has its summary already.
+    await harness.prisma.domainEvent.updateMany({
+      where: { topic: HOSPITAL_TOPICS[0]!, payload: { path: ['hospitalId'], equals: F } },
+      data: { status: 'pending', attempts: 0, deliveredAt: null, nextAttemptAt: null },
+    });
+    await drained();
+    expect((await hospitalEvents(HOSPITAL_TOPICS[0]!, F)).map(({ status }) => status)).toEqual(['delivered', 'delivered']);
+    expect(await summaries(first, second)).toHaveLength(1);
+  });
+
+  it('goes to those who administer the hospital when it is sent, and leaves with the office', async () => {
+    E = await makeHospital(harness, 'Critical E');
+    const [first, second] = [
+      await seedAdminToken(harness, 'admin-e1', { hospitalId: E }),
+      await seedAdminToken(harness, 'admin-e2', { hospitalId: E }),
+    ];
+    const doctor = await doctorAt(E);
+    await drainAll(await criticalResult(await patientOf(doctor), doctor));
+    await runJob(SUMMARY, morning(1));
+    await drained();
+    expect((await summaries(first, second)).map(({ recipientId }) => recipientId).sort()).toEqual(ids(first, second));
+    const [mine] = await summaries(first);
+    expect((await get(first, '/notifications', { pageSize: '100' })).text).toContain(mine!.id);
+
+    await runJob(SUMMARY, morning(2));
+    await harness.prisma.hospitalRoleAssignment.updateMany({ where: { userId: first.userId }, data: { revokedAt: new Date() } });
+    await drained();
+    expect(await summaries(first), 'raised while in office, sent after it').toHaveLength(1);
+    expect(await summaries(second)).toHaveLength(2);
+    // What they had is not shown to them any more, and nothing is emailed after them.
+    expect((await get(first, '/notifications', { pageSize: '100' })).text).not.toContain(mine!.id);
+    // Not even when they go on working there: it is for who administers the hospital.
+    const { id: roleId } = await harness.prisma.role.findUniqueOrThrow({ where: { code: 'reception' }, select: { id: true } });
+    await harness.prisma.hospitalRoleAssignment.create({ data: { userId: first.userId, hospitalId: E, roleId } });
+    await harness.prisma.notificationDelivery.updateMany({
+      where: { notificationId: mine!.id, channel: 'EMAIL' },
+      data: { status: 'pending', error: null, attempts: 0 },
+    });
+    const outcome = () =>
+      harness.prisma.notificationDelivery.findFirst({ where: { notificationId: mine!.id, channel: 'EMAIL' }, select: { status: true, error: true } });
+    for (let run = 0; run < 20 && (await outcome())?.status === 'pending'; run += 1) await delivery.run();
+    expect(await outcome()).toEqual({ status: 'skipped', error: 'left-hospital' });
+  });
+});
+
+describe('a hospital with no doctor and no administrator (D-065-04)', () => {
+  it('is named to the Platform Admins, once a day, without a patient or a way to one', async () => {
+    const hospital = await harness.prisma.hospital.findUniqueOrThrow({ where: { id: C }, select: { name: true, publicId: true } });
+    const earlier = new Set((await staffing(platform)).map(({ id }) => id));
+    const filedEarlier = (await hospitalAudit('hospital.staffing_escalated', C)).length;
+    const doctor = await doctorAt(C);
+    const patient = await patientOf(doctor);
+    const [first, second] = [await criticalResult(patient, doctor), await criticalResult(patient, doctor)];
+    await leaves(doctor, C);
+    // Operations hear of it as before: both alerts fail, and are kept.
+    expect((await drainAll(first)) + (await drainAll(second))).toBe(2);
+    await dispatch.drain();
+    expect([...(await eventsOf(first)), ...(await eventsOf(second))].map(({ status }) => status)).toEqual(['failed', 'failed']);
+
+    const notices = (await staffing(platform)).filter(({ id }) => !earlier.has(id));
+    expect(notices).toEqual([
+      {
+        id: expect.any(String) as string,
+        recipientId: platform.userId,
+        body: `${hospital.name} · No treating doctor is available and there is no Hospital Admin. Appoint a Hospital Admin now.`,
+        priority: 'NORMAL',
+        hospitalId: null, patientId: null, labOrderId: null, appointmentId: null, hospitalMedicalRecordId: null,
+      },
+    ]);
+    const { fullName, mrn } = await harness.prisma.patient.findUniqueOrThrow({
+      where: { publicId: patient }, select: { fullName: true, mrn: true },
+    });
+    const shown = (await get(platform, '/notifications', { q: hospital.name, pageSize: '100' })).text;
+    expect(shown).toContain(hospital.name);
+    for (const secret of [first, second, patient, fullName, mrn, '7.2', 'Potassium']) expect(shown).not.toContain(secret);
+
+    // It opens nothing: the platform reaches no patient, as before.
+    for (const path of [`/patients/${patient}`, `/lab-orders/${first}`, `/patients/${patient}/treating-doctors`]) {
+      expect([403, 404], path).toContain((await get(platform, path)).status);
+    }
+    // Nobody else hears of it, the administrators of other hospitals included.
+    expect(await staffing(adminA, adminB, doctor)).toEqual([]);
+    const filed = (await hospitalAudit('hospital.staffing_escalated', C)).slice(filedEarlier);
+    expect(filed).toMatchObject([
+      { actorId: null, hospitalId: C, payload: { problem: 'no_available_doctor_and_no_hospital_admin' } },
+    ]);
+    expect((filed[0]?.payload as { recipients: string }).recipients).toContain(platform.userId);
+    expect(JSON.stringify(filed)).not.toContain(patient);
+  });
+
+  it('is not named while it has an administrator', async () => {
+    const doctor = await doctorAt(A);
+    const order = await criticalResult(await patientOf(doctor), doctor);
+    await leaves(doctor, A);
+    await drainAll(order);
+    await dispatch.drain();
+    expect(await told(order)).toEqual(ids(adminA));
+    expect(await hospitalEvents(HOSPITAL_TOPICS[1]!, A)).toEqual([]);
+  });
+});
+
+describe('a doctor whom the Hospital Admin assigns (D-065-05)', () => {
+  const team = (patient: string) => `/patients/${patient}/treating-doctors`;
+  const reason = 'The treating doctor left the hospital';
+  /** The job that the request asked for, which runs on its own. */
+  const settled = () => harness.app.get<InlineJobQueue>(JOB_QUEUE).settle();
+
+  it('hears at once of the result that nobody was there for, and can review it', async () => {
+    const [leaver, successor] = [await doctorAt(A), await doctorAt(A)];
+    const patient = await patientOf(leaver);
+    const order = await criticalResult(patient, leaver);
+    await leaves(leaver, A);
     await drainAll(order);
     expect(await told(order)).toEqual(ids(adminA));
 
-    await longAgo(order, 25);
-    await reraise();
+    await read(post(adminA, team(patient), { doctorId: successor.doctorId, reason }));
+    await settled();
     await drainAll(order);
-    expect(await told(order)).toEqual(ids(adminA, adminA));
+    expect(await told(order)).toEqual(ids(adminA, successor));
+    expect((await audited(order)).at(-1)?.payload).toMatchObject({ doctorAvailable: true, orderingDoctorId: leaver.doctorId });
+    expect((await get(successor, `/lab-orders/${order}`)).status).toBe(200);
+  });
 
-    await longAgo(order, 25);
-    await reviewedNow(order, adminA);
-    await reraise();
+  it('hears of no result any more once it ended, and the administrator is asked again', async () => {
+    const [primary, second] = [await doctorAt(A), await doctorAt(A)];
+    const patient = await patientOf(primary);
+    const { id } = await read<{ id: string }>(post(adminA, team(patient), { doctorId: second.doctorId, reason }));
+    const order = await criticalResult(patient, primary);
     await drainAll(order);
-    expect(await told(order)).toEqual(ids(adminA, adminA));
+    expect(await told(order)).toEqual(ids(primary, second));
+    await leaves(primary, A);
+
+    await read(post(adminA, `${team(patient)}/${id}/end`, { reason }));
+    await settled();
+    await drainAll(order);
+    expect(await told(order), 'nobody treats the patient now').toEqual(ids(primary, second, adminA));
+    const next = await criticalResult(patient, second);
+    await drainAll(next);
+    expect(await told(next), 'ordering it does not make one a treating doctor').toEqual(ids(adminA));
+  });
+
+  it('is asked for at one hospital, and nobody at the other hears of it', async () => {
+    const [atA, atB, second] = [await doctorAt(A), await doctorAt(B), await doctorAt(A)];
+    const patient = await patientOf(atA, atB);
+    await read(post(adminA, team(patient), { doctorId: second.doctorId, reason }));
+    const [orderA, orderB] = [await criticalResult(patient, atA), await criticalResult(patient, atB)];
+    await drainAll(orderA);
+    await drainAll(orderB);
+    expect(await told(orderA)).toEqual(ids(atA, second));
+    expect(await told(orderB)).toEqual(ids(atB));
   });
 });
 

@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 145 (latest `20261231100300_notification_hospital`).
+Migrations: 147 (latest `20261231100500_treating_doctor_assignment`).
 
 | | Count |
 |---|---|
 | Tables | 139 |
 | Columns | 1652 |
 | Tables without a documented meaning | 7 |
-| Columns without a documented meaning | 1455 |
+| Columns without a documented meaning | 1454 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -3007,14 +3007,15 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 7 policies
 | `prescription_id` | uuid | null |  | FK → prescriptions | ⚑ definition needed (owner) |
 | `appointment_id` | uuid | null |  | FK → appointments | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
-| `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, FK → hospital_medical_records | A notice of a hospital: with a patient's record there, or about no patient (D-065-03). |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `source_event_id` | uuid | null |  | FK → domain_events, part of a UNIQUE key (partial) | The outbox event this was made from (#335). NULL for rows written before the column existed. Set by the relay only, and never changed. |
 
 Constraints:
 
-- CHECK `notifications_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL) AND (hospital_id IS NULL OR patient_id IS NOT NULL))`
+- CHECK `notifications_hospital_scope_pair_check`: `CHECK ( CASE WHEN hospital_medical_record_id IS NULL THEN hospital_id IS NULL OR patient_id IS NULL ELSE hospital_id IS NOT NULL AND patient_id IS NOT NULL END)`
 - FK `notifications_appointment_id_fkey`: `FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `notifications_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `notifications_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `notifications_lab_order_id_fkey`: `FOREIGN KEY (lab_order_id) REFERENCES lab_orders(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - FK `notifications_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE SET NULL`
@@ -3301,12 +3302,12 @@ Triggers:
 
 The care relationship (DB §13.1, ADR-010 group 1 — IN).  The most consequential table in M5.6, and the one with no UI. ADR-010 scopes it in because RM M7.2's `PatientScopeService` and M37.3's RLS are "both unimplementable without it": API §0.4 makes every clinical route care-scoped, and a care relationship is what a scope predicate resolves against.  `revoked_at` rather than a delete, because "this doctor used to be on this patient's care team" is exactly what an audit review of a past PHI access needs to establish. A deleted row would make a legitimate historical access look unauthorized.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 6 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 9 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `patient_id` | uuid | NOT NULL |  | FK → hospital_medical_records, FK → patients, UNIQUE (partial), part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
+| `patient_id` | uuid | NOT NULL |  | FK → hospital_medical_records, FK → patients, part of a UNIQUE key (partial), UNIQUE (partial) | ⚑ definition needed (owner) |
 | `doctor_id` | uuid | NOT NULL |  | FK → doctor_employments, FK → doctors, part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `role` | character varying(20) | NOT NULL | `'consulting'::character varying` |  | primary \| consulting — closed by CHECK; DB §13.1 names the values and §6's enum inventory does not carry them. |
 | `assigned_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
@@ -3333,8 +3334,9 @@ Indexes:
 - `CREATE INDEX patient_doctor_assignments_doctor_id_patient_id_idx ON public.patient_doctor_assignments USING btree (doctor_id, patient_id)`
 - `CREATE INDEX patient_doctor_assignments_hospital_scope_idx ON public.patient_doctor_assignments USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
 - `CREATE INDEX patient_doctor_assignments_live_idx ON public.patient_doctor_assignments USING btree (doctor_id, patient_id) WHERE (revoked_at IS NULL)`
+- `CREATE UNIQUE INDEX patient_doctor_assignments_one_live_legacy_pair ON public.patient_doctor_assignments USING btree (patient_id, doctor_id) WHERE ((revoked_at IS NULL) AND (hospital_id IS NULL))`
 - `CREATE UNIQUE INDEX patient_doctor_assignments_one_live_legacy_primary ON public.patient_doctor_assignments USING btree (patient_id) WHERE (((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NULL))`
-- `CREATE UNIQUE INDEX patient_doctor_assignments_one_live_per_pair ON public.patient_doctor_assignments USING btree (patient_id, doctor_id) WHERE (revoked_at IS NULL)`
+- `CREATE UNIQUE INDEX patient_doctor_assignments_one_live_per_hospital ON public.patient_doctor_assignments USING btree (patient_id, doctor_id, hospital_id) WHERE ((revoked_at IS NULL) AND (hospital_id IS NOT NULL))`
 - `CREATE UNIQUE INDEX patient_doctor_assignments_one_live_primary_per_hospital ON public.patient_doctor_assignments USING btree (patient_id, hospital_id) WHERE (((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NOT NULL))`
 - `CREATE INDEX patient_doctor_assignments_patient_id_idx ON public.patient_doctor_assignments USING btree (patient_id)`
 - `CREATE UNIQUE INDEX patient_doctor_assignments_pkey ON public.patient_doctor_assignments USING btree (id)`
@@ -3342,6 +3344,7 @@ Indexes:
 Triggers:
 
 - `hospitalscope_patient_assignments_trg`: `CREATE TRIGGER hospitalscope_patient_assignments_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id, doctor_employment_id ON patient_doctor_assignments FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id', 'doctor_employment_id')`
+- `patient_doctor_assignments_only_ends`: `CREATE TRIGGER patient_doctor_assignments_only_ends BEFORE UPDATE ON patient_doctor_assignments FOR EACH ROW EXECUTE FUNCTION app_rls.assignment_only_ends()`
 
 ### `patient_documents`
 

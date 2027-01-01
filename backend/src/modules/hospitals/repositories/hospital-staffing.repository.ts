@@ -434,7 +434,7 @@ export class HospitalStaffingRepository {
     employment: EmploymentRow,
     actorId: string,
     audit: RevocationAudit,
-  ): Promise<{ sessionsRevoked: number; revoked: RevokedControlledAccess }> {
+  ): Promise<{ sessionsRevoked: number; assignmentsEnded: number; revoked: RevokedControlledAccess }> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       await closeEmployment(tx, employment.id, now);
@@ -442,10 +442,10 @@ export class HospitalStaffingRepository {
         where: { sourceDoctorEmploymentId: employment.id, revokedAt: null },
         data: { revokedAt: now },
       });
-      await endCareAt(tx, employment, now);
+      const assignmentsEnded = await endCareAt(tx, employment, now);
       const revoked = await revokeControlledAccess(tx, employment.userId, actorId, now, audit);
       await bump(tx, employment.userId);
-      return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), revoked };
+      return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), assignmentsEnded, revoked };
     });
   }
 
@@ -456,7 +456,12 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
     actorId: string;
     audit: RevocationAudit;
-  }): Promise<{ employmentId: string; sessionsRevoked: number; revoked: RevokedControlledAccess }> {
+  }): Promise<{
+    employmentId: string;
+    sessionsRevoked: number;
+    assignmentsEnded: number;
+    revoked: RevokedControlledAccess;
+  }> {
     return this.prisma.$transaction(async (tx) => {
       await requireActiveDepartment(tx, input.departmentId, input.toHospitalId);
       const now = new Date();
@@ -465,7 +470,7 @@ export class HospitalStaffingRepository {
         where: { sourceDoctorEmploymentId: input.from.id, revokedAt: null },
         data: { revokedAt: now },
       });
-      await endCareAt(tx, input.from, now);
+      const assignmentsEnded = await endCareAt(tx, input.from, now);
       // Access approved for the care at the hospital being left does not
       // follow the doctor to the new one (OD-12, A3; audit XH-03).
       const revoked = await revokeControlledAccess(tx, input.from.userId, input.actorId, now, input.audit);
@@ -479,7 +484,7 @@ export class HospitalStaffingRepository {
       });
       await bump(tx, input.from.userId);
       const sessionsRevoked = await revokeSessions(tx, input.from.userId, now);
-      return { employmentId: created.id, sessionsRevoked, revoked };
+      return { employmentId: created.id, sessionsRevoked, assignmentsEnded, revoked };
     });
   }
 
@@ -705,6 +710,8 @@ async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise
  * them no assignment, so in their own scope this ended none. The doctor could
  * then not be given the care of the same patient at the next hospital, whose
  * critical results would have missed them (ADR-065).
+ *
+ * Answers how many assignments ended.
  */
 async function endCareAt(
   tx: Tx,
@@ -715,8 +722,8 @@ async function endCareAt(
     readonly hospitalId: string;
   },
   now: Date,
-): Promise<void> {
-  await runAsSystemWithin(tx, () =>
+): Promise<number> {
+  const { count } = await runAsSystemWithin(tx, () =>
     tx.patientDoctorAssignment.updateMany({
       where: {
         doctorId: employment.doctorId,
@@ -727,6 +734,7 @@ async function endCareAt(
     }),
   );
   await clearUnreadAt(tx, employment.userId, employment.hospitalId);
+  return count;
 }
 
 /**

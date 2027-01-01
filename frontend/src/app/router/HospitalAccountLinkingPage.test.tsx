@@ -19,7 +19,8 @@ import { HospitalAccountLinkingPage } from './HospitalAccountLinkingPage';
  * both to the administrator's hospital; the client never sends one.
  */
 
-const { can, toast } = vi.hoisted(() => ({
+const { can, scope, toast } = vi.hoisted(() => ({
+  scope: { current: null as { type: 'hospital'; hospital: { id: string; name: string } } | null },
   can: { permissions: ['patients.view', 'patients.manageAccounts'] as string[] },
   toast: vi.fn(),
 }));
@@ -34,6 +35,13 @@ vi.mock('@/app/providers', () => ({
   useToast: () => ({ toast }),
 }));
 
+// The treating doctors have their own tests (hospital-admin/treating-doctors.test.tsx);
+// without a hospital scope their panel asks for nothing.
+vi.mock('@/hooks/useAdminScope', () => ({
+  useAdminScope: () => ({ status: 'ready', scope: scope.current }),
+  useInvalidateAdminScope: () => vi.fn(),
+}));
+
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
   proto['showModal'] = function showModal(this: HTMLDialogElement) {
@@ -46,6 +54,7 @@ beforeAll(() => {
 
 afterEach(() => {
   can.permissions = ['patients.view', 'patients.manageAccounts'];
+  scope.current = null;
   toast.mockReset();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -103,6 +112,39 @@ async function fillAndSubmit(dialog: HTMLElement, code: string) {
   await fill(dialog, code);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Link account' }));
 }
+
+describe('the treating doctors of the patient who is open (ADR-065)', () => {
+  it('are those of that patient, and of the next one when another is opened', async () => {
+    scope.current = { type: 'hospital', hospital: { id: 'h-1', name: 'Al Noor Hospital' } };
+    const team = (fullName: string) =>
+      envelope([
+        {
+          id: `a-${fullName}`, doctorId: `d-${fullName}`, fullName, specialty: 'Cardiology', role: 'primary',
+          assignedAt: '2026-12-20T08:00:00.000Z', availability: 'available',
+        },
+      ]);
+    const api = stubApi({
+      'GET /patients': () => directory([AMIRA, OMAR]),
+      'GET /patients/PT-1001/treating-doctors': () => team('Dr Lina Haddad'),
+      'GET /patients/PT-2002/treating-doctors': () => team('Dr Samir Aziz'),
+    });
+    renderPage();
+    await userEvent.click(await screen.findByText('A**** H*****'));
+    const first = await screen.findByRole('dialog', { name: 'Link patient account' });
+    expect(await within(first).findByText(/Dr Lina Haddad/)).toBeInTheDocument();
+    await userEvent.click(within(first).getByRole('button', { name: /^Close/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByText('O*** N*****'));
+    const second = await screen.findByRole('dialog', { name: 'Link patient account' });
+    expect(await within(second).findByText(/Dr Samir Aziz/)).toBeInTheDocument();
+    expect(within(second).queryByText(/Dr Lina Haddad/)).toBeNull();
+    expect(api.requests.map(({ path }) => path).filter((path) => path.endsWith('/treating-doctors'))).toEqual([
+      '/patients/PT-1001/treating-doctors',
+      '/patients/PT-2002/treating-doctors',
+    ]);
+    expect(api.unmatched).toEqual([]);
+  });
+});
 
 describe('Hospital Admin: patient account linking', () => {
   it('finds the record in the masked directory and names it in the final confirmation', async () => {

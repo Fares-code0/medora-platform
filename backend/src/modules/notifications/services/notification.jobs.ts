@@ -41,10 +41,17 @@
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
-import { everyMinutes, FREQUENT_RETRY, JobRegistry, type RetryPolicy } from '../../../shared/jobs';
+import {
+  CRITICAL_LAB_RERAISE_JOB,
+  everyMinutes,
+  FREQUENT_RETRY,
+  JobRegistry,
+  type RetryPolicy,
+} from '../../../shared/jobs';
 
 import { CriticalLabRoutingService } from './critical-lab-routing.service';
 import { DELIVERY_JOB_TIMEOUT_MS, NotificationDeliveryService } from './notification-delivery.service';
+import { HospitalEscalationService } from './hospital-escalation.service';
 import { NotificationDispatchService } from './notification-dispatch.service';
 
 /**
@@ -61,6 +68,7 @@ export class NotificationJobs implements OnModuleInit {
     private readonly dispatch: NotificationDispatchService,
     private readonly delivery: NotificationDeliveryService,
     private readonly criticalLabs: CriticalLabRoutingService,
+    private readonly escalations: HospitalEscalationService,
   ) {}
 
   onModuleInit(): void {
@@ -105,8 +113,9 @@ export class NotificationJobs implements OnModuleInit {
 
     // ADR-065. Every five minutes is how often the staffing is compared, a
     // technical choice: it is not a clinical deadline for anybody to respond.
+    // It also runs at once when a doctor joins or leaves a patient's care team.
     this.registry.register({
-      name: 'notifications.critical-lab-reraise',
+      name: CRITICAL_LAB_RERAISE_JOB,
       summary: 'Raises an unreviewed critical lab result again for whoever should have it today and was not told since.',
       schedule: everyMinutes(5),
       retry: DRAIN_RETRY,
@@ -115,6 +124,21 @@ export class NotificationJobs implements OnModuleInit {
         const result = await this.criticalLabs.reraise(now, signal);
 
         return { unreviewed: result.unreviewed, reraised: result.reraised };
+      },
+    });
+
+    // D-065-03. Each hospital is due one at 08:00 on its own clock, so the run
+    // is more often than that; a hospital that had its summary gets no other.
+    this.registry.register({
+      name: 'notifications.critical-lab-summary',
+      summary: 'Sends the Hospital Admins one summary a day of the critical lab results that are still unreviewed.',
+      schedule: everyMinutes(15),
+      retry: DRAIN_RETRY,
+      timeoutMs: 60_000,
+      handler: async ({ now, signal }) => {
+        const result = await this.escalations.publishSummaries(now, signal);
+
+        return { published: result.published };
       },
     });
   }

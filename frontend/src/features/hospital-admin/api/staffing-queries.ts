@@ -184,10 +184,13 @@ export function useStaffingMutations() {
   const onError = (error: unknown) => {
     if (isForbidden(error)) invalidateScope();
   };
-  const refreshStaffing = () =>
-    queryClient.invalidateQueries({
+  const refreshStaffing = () => {
+    // A doctor who leaves stops treating the hospital's patients.
+    void queryClient.invalidateQueries({ queryKey: hospitalAdminKeys.treatingDoctors(hospitalId) });
+    return queryClient.invalidateQueries({
       queryKey: [...hospitalAdminKeys.hospital(hospitalId), 'staffing'],
     });
+  };
 
   const startEmployment = useMutation({
     mutationFn: (input: StartEmploymentInput) =>

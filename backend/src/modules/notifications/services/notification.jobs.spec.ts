@@ -17,6 +17,7 @@ import {
   type NotificationDeliveryService,
 } from './notification-delivery.service';
 import type { CriticalLabRoutingService } from './critical-lab-routing.service';
+import type { HospitalEscalationService } from './hospital-escalation.service';
 import type { NotificationDispatchService } from './notification-dispatch.service';
 import { DRAIN_RETRY, NotificationJobs } from './notification.jobs';
 
@@ -31,14 +32,16 @@ function registered(drain: NotificationDispatchService['drain']) {
   const dispatch = { drain: vi.fn(drain) };
   const delivery = { run: vi.fn().mockResolvedValue({ claimed: 0, sent: 0, failed: 0, skipped: 0, retried: 0 }) };
   const criticalLabs = { reraise: vi.fn().mockResolvedValue({ unreviewed: 2, reraised: 1 }) };
+  const escalations = { publishSummaries: vi.fn().mockResolvedValue({ published: 3 }) };
   new NotificationJobs(
     registry,
     dispatch as unknown as NotificationDispatchService,
     delivery as unknown as NotificationDeliveryService,
     criticalLabs as unknown as CriticalLabRoutingService,
+    escalations as unknown as HospitalEscalationService,
   ).onModuleInit();
 
-  return { registry, dispatch, delivery, criticalLabs };
+  return { registry, dispatch, delivery, criticalLabs, escalations };
 }
 
 const hooks: RunHooks = {
@@ -106,5 +109,22 @@ describe('notifications.critical-lab-reraise (ADR-065)', () => {
 
     expect(criticalLabs.reraise).toHaveBeenCalledWith(new Date('2026-12-01T09:00:00.000Z'), expect.any(AbortSignal));
     expect(report.outcome).toEqual({ unreviewed: 2, reraised: 1 });
+  });
+});
+
+describe('notifications.critical-lab-summary (ADR-065)', () => {
+  it('runs on its own schedule with the run’s own time, apart from the alerts', async () => {
+    const { registry, criticalLabs, escalations } = registered(() => Promise.reject(new Error('not the drain')));
+    const job = registry.findRunnable('notifications.critical-lab-summary');
+
+    const report = await new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()).runToCompletion(
+      job!,
+      'schedule',
+      hooks,
+    );
+
+    expect(escalations.publishSummaries).toHaveBeenCalledWith(new Date('2026-12-01T09:00:00.000Z'), expect.any(AbortSignal));
+    expect(criticalLabs.reraise).not.toHaveBeenCalled();
+    expect(report.outcome).toEqual({ published: 3 });
   });
 });

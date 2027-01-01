@@ -560,14 +560,18 @@ export class PatientRepository {
    * hard-deleted, and nothing here deletes a row: a booking at this hospital
    * opens the record again (`PatientBookingRepository.book`).
    *
-   * Answers the hospital's participants of the patient's conversations, or
-   * `null` when the hospital has removed the patient already.
+   * Answers the hospital's participants of the patient's conversations and the
+   * doctors whose care ended with it, or `null` when the hospital has removed
+   * the patient already.
    */
   async deactivate({
     patientId,
     hospitalId,
     hospitalMedicalRecordId,
-  }: ChartScope): Promise<readonly string[] | null> {
+  }: ChartScope): Promise<{
+    readonly badges: readonly string[];
+    readonly treatingDoctorsEnded: readonly string[];
+  } | null> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       // The patient first, as `update` locks them: one who is gone altogether has no chart to remove.
@@ -584,10 +588,15 @@ export class PatientRepository {
         where: { hospitalMedicalRecordId, hospitalId, patientId },
         data: { status: 'DISCHARGED' },
       });
-      await tx.patientDoctorAssignment.updateMany({
-        where: { patientId, hospitalId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      // `system`: only a Hospital Admin ends an assignment as themselves
+      // (D-065-05), and a doctor can remove the patient.
+      const ended = await runAsSystemWithin(tx, () =>
+        tx.patientDoctorAssignment.updateManyAndReturn({
+          where: { patientId, hospitalId, revokedAt: null },
+          data: { revokedAt: now },
+          select: { doctorId: true },
+        }),
+      );
       // The hospital's staff can no longer open their conversations with the
       // patient (#203), so what was unread must not stay on a badge. The
       // patient still reads them and keeps their own count. `system`: the
@@ -603,7 +612,10 @@ export class PatientRepository {
           select: { userId: true },
         }),
       );
-      return cleared.map(({ userId }) => userId);
+      return {
+        badges: cleared.map(({ userId }) => userId),
+        treatingDoctorsEnded: ended.map(({ doctorId }) => doctorId),
+      };
     });
   }
 

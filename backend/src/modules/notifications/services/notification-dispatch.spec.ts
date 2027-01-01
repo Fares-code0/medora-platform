@@ -14,6 +14,7 @@ import type { CacheService } from '../../../shared/cache';
 import type { PrismaService } from '../../../shared/database';
 
 import type { CriticalLabRoutingService } from './critical-lab-routing.service';
+import type { HospitalEscalationService } from './hospital-escalation.service';
 import { isCriticalEvent, NotificationDispatchService } from './notification-dispatch.service';
 import { NOTIFICATION_RULES } from './notification-rules';
 
@@ -114,6 +115,14 @@ function harness(script: Script) {
     record: vi.fn(() => Promise.resolve()),
   };
   const criticalLabs = { route: vi.fn(() => Promise.resolve(routing)) };
+  const hospitalNotice = (userId: string, hospitalId?: string) => ({
+    targets: [{ userId, patientId: null, labOrderId: null, appointmentId: null, hospitalId, notice: { body: 'Own text' } }],
+    record: routing.record,
+  });
+  const escalations = {
+    summary: vi.fn(() => Promise.resolve(hospitalNotice('user-admin', 'h1'))),
+    staffing: vi.fn(() => Promise.resolve(hospitalNotice('user-platform'))),
+  };
   const service = new NotificationDispatchService(
     prisma as unknown as PrismaService,
     events as unknown as DomainEventRepository,
@@ -121,12 +130,13 @@ function harness(script: Script) {
     cache as unknown as CacheService,
     {} as PermissionResolver,
     criticalLabs as unknown as CriticalLabRoutingService,
+    escalations as unknown as HospitalEscalationService,
   );
   const logger = (service as unknown as { logger: { error: () => void; warn: () => void } }).logger;
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-  return { service, events, tx, cache, logger, excluded, recipients, criticalLabs, routing };
+  return { service, events, tx, cache, logger, excluded, recipients, criticalLabs, escalations, routing };
 }
 
 /** `doctor.license_expiring` addresses one doctor: one write per event. */
@@ -264,6 +274,33 @@ describe('NotificationDispatchService.drain transitions', () => {
     await expect(service.drain(100, controller.signal)).rejects.toThrow('Tenant context revoked');
     expect(events.recordAttemptFailure).not.toHaveBeenCalled();
     expect(events.claimNext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an event about a hospital (ADR-065)', () => {
+  it.each([
+    ['hospital.lab_review_summary', 'summary', ['h1', '2026-12-31'], { recipientId: 'user-admin', hospitalId: 'h1' }],
+    ['hospital.staffing_escalated', 'staffing', ['h1'], { recipientId: 'user-platform' }],
+  ] as const)('%s asks who should know, and writes what they are told', async (topic, asked, args, written) => {
+    const { service, tx, escalations, routing } = harness({
+      queue: [event({ topic, payload: { hospitalId: 'h1', day: '2026-12-31' } })],
+    });
+    expect(await service.drain()).toMatchObject({ claimed: 1, failed: 0 });
+    expect(escalations[asked]).toHaveBeenCalledExactlyOnceWith(...args);
+    expect(tx.notification.createMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ data: expect.objectContaining({ ...written, body: 'Own text' }) as object }),
+    );
+    expect(JSON.stringify(tx.notification.createMany.mock.calls)).not.toMatch(/patientId|labOrderId/);
+    expect(routing.record).toHaveBeenCalledOnce();
+  });
+
+  it('never goes before a critical result: each claim asks for that one first, and for the summary last', async () => {
+    const { service, events } = harness({ queue: [] });
+    await service.drain();
+    expect(events.claimNext).toHaveBeenCalledWith([], expect.any(Number), {
+      first: 'lab_result.critical',
+      last: 'hospital.lab_review_summary',
+    });
   });
 });
 

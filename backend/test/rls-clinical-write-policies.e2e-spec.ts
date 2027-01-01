@@ -559,6 +559,13 @@ const TABLES: readonly Table[] = [
  */
 const RETIRED = new Set(['patient_chronic_conditions']);
 
+/**
+ * Who treats a patient is decided by the Hospital Admin, not by any member of
+ * staff (ADR-065, 20261231100500). What the administrator may write is in
+ * `rls-hospital-isolation.e2e-spec.ts`.
+ */
+const ADMIN_DECIDES = new Set(['patient_doctor_assignments']);
+
 function child(
   name: string,
   parent: string,
@@ -1586,10 +1593,23 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     ONE_ROW,
   ];
 
-  it.each(TABLES.filter((t) => !RETIRED.has(t.name)).map((t) => [t.name, t] as const))(
-    '%s: hospital A staff can UPDATE, DELETE and INSERT',
+  it.each(
+    TABLES.filter((t) => !RETIRED.has(t.name) && !ADMIN_DECIDES.has(t.name)).map(
+      (t) => [t.name, t] as const,
+    ),
+  )('%s: hospital A staff can UPDATE, DELETE and INSERT', async (_name, table) => {
+    expect(await writes(staffA, table)).toEqual(expectedWrites(table));
+  });
+
+  it.each(TABLES.filter((t) => ADMIN_DECIDES.has(t.name)).map((t) => [t.name, t] as const))(
+    '%s: hospital A staff read it and write nothing',
     async (_name, table) => {
-      expect(await writes(staffA, table)).toEqual(expectedWrites(table));
+      const [read, update, del] = [select(table), touch(table), remove(table)];
+      expect(await attempt(staffA, read.sql, read.params)).toEqual(ONE_ROW);
+      expect(await attempt(staffA, update.sql, update.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, del.sql, del.params)).toEqual(NO_ROWS);
+      const insert = probeInsert(table, staffPatient(table));
+      expect(await attempt(staffA, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
     },
   );
 

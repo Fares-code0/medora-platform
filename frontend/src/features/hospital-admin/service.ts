@@ -24,3 +24,7 @@ export type { HospitalInsuranceService } from './http/insurance-service';
 /** The record issues reported in this hospital, live only for the same reason. */
 export { hospitalRecordIssuesService } from './http/record-issues-service';
 export type { HospitalRecordIssuesService } from './http/record-issues-service';
+
+/** The doctors who treat a patient at this hospital, live only for the same reason. */
+export { hospitalTreatingDoctorsService } from './http/treating-doctors-service';
+export type { HospitalTreatingDoctorsService } from './http/treating-doctors-service';

@@ -10,6 +10,7 @@ import { DomainEventRepository } from './repositories/domain-event.repository';
 import { NotificationRecipientRepository } from './repositories/notification-recipient.repository';
 import { NotificationRepository } from './repositories/notification.repository';
 import { CriticalLabRoutingService } from './services/critical-lab-routing.service';
+import { HospitalEscalationService } from './services/hospital-escalation.service';
 import { NotificationDeliveryService } from './services/notification-delivery.service';
 import { NotificationDispatchService } from './services/notification-dispatch.service';
 import { NotificationJobs } from './services/notification.jobs';
@@ -69,6 +70,7 @@ import { NotificationService } from './services/notification.service';
     NotificationRecipientRepository,
     CriticalLabRecipientRepository,
     CriticalLabRoutingService,
+    HospitalEscalationService,
     NotificationPreferenceService,
     NotificationDeliveryService,
     NotificationJobs,

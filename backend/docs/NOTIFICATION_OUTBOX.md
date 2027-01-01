@@ -20,7 +20,7 @@ Columns used: `status` (CHECK `pending | delivered | failed`), `attempts`, `deli
    no event. `dedupe_key` collapses a republished event.
 2. **Claim an attempt.** The `notifications.event-drain` job (every minute, 60 s timeout,
    `system` RLS scope) calls `drain()`. `claimNext` takes the next unlocked `pending` row
-   (`FOR UPDATE SKIP LOCKED`, ordered by `attempts` then `created_at`) whose
+   (`FOR UPDATE SKIP LOCKED`, the daily summary last, then by `attempts`, a critical lab result first, then `created_at`) whose
    `next_attempt_at` is empty or past. It increments `attempts` and stores the next
    `next_attempt_at` in a statement that commits on its own. The row **stays `pending`**.
    If the row has already used `OUTBOX_MAX_ATTEMPTS` (5) attempts, the claim moves it to
@@ -57,6 +57,9 @@ That behaviour is unchanged.
 - **Nobody available, and nobody left to tell:** the fan-out fails. It is retried and ends in the critical dead letter. It is
   never `delivered` to nobody. When only a doctor on vacation could be told, that event is delivered, and the alarm follows with
   the next one.
+- **Nobody available and no Hospital Admin:** also one `hospital.staffing_escalated` per hospital and UTC day, for the Platform
+  Admins. It is an event of its own, so the alarm above does not depend on it. Its notice has the hospital's name and the problem,
+  and no patient, order or link.
 - The audit event `lab_result.critical_alert_sent` names the ordering doctor and every recipient, in the same transaction.
 
 `notifications.critical-lab-reraise` (every 5 minutes, at most 100 events) publishes the event again while a critical value is
@@ -66,11 +69,18 @@ unreviewed:
   an administrator was asked is told once more;
 - **for a Hospital Admin** when no doctor is available and they have no notice yet, or none since the value or since the last
   notice to a doctor;
-- **as a reminder** to those Hospital Admins every 24 hours. Not for a value entered after a review, and not for a patient whom the
-  hospital removed: nobody can review those today;
 - **as an alarm** once a day while nobody is available.
 
-Within one run, those who were not told come first, then the reminders, then the alarms.
+Within one run, those who were not told come first, then the alarms. The same job runs right after a Hospital Admin assigns a
+treating doctor or ends that (`POST /patients/:patientId/treating-doctors`), so that an open result does not wait for the schedule.
+
+`notifications.critical-lab-summary` (every 15 minutes) publishes one `hospital.lab_review_summary` per hospital and calendar day,
+from 08:00 on the hospital's clock. It goes to the Hospital Admins in office when it is sent, with the numbers of that moment, and
+takes the place of a daily reminder for each result. The key is the hospital and the day, so a second run or replica publishes
+nothing. Only after an event that told nobody does the same day get another (`…:2`, `…:3`), and the notice to the platform
+(`hospital.staffing_escalated`, per UTC day) follows the same rule. With nothing open by then, after its day, or when another try of
+the day has arrived, it is delivered to nobody. It is filed as `lab_result.critical_summary_sent`, and the notice to the
+platform as `hospital.staffing_escalated`.
 
 It writes to those people only. A value entered after a review counts as unreviewed here. The review itself stays as it is, and
 the banner and the action queue do not show that value again: whether it reopens the review is the Clinical Lead's decision.
@@ -82,7 +92,8 @@ A notice of a hospital is shown, counted and sent only while its recipient works
 
 This path is interim. Who is on it, how fast, and who covers out of hours need clinical approval (ADR-061 item 26).
 
-Code: `critical-lab-routing.service.ts`, `critical-lab-recipient.repository.ts`. Tests: `test/critical-lab-alerts.e2e-spec.ts`.
+Code: `critical-lab-routing.service.ts`, `hospital-escalation.service.ts`, `critical-lab-recipient.repository.ts`. Tests:
+`test/critical-lab-alerts.e2e-spec.ts`, `test/treating-doctors.e2e-spec.ts`.
 
 ## The guarantee
 
@@ -92,7 +103,7 @@ Code: `critical-lab-routing.service.ts`, `critical-lab-recipient.repository.ts`.
 | Notifications per (event, recipient) | **Exactly once when the fan-out commits; none when it doesn't.** The notification rows and the `delivered` flip are one transaction, so a retry never finds a partial fan-out. A unique index on (`source_event_id`, `recipient_id`) holds the same rule on the rows, so an event that is processed twice notifies nobody twice. |
 | Concurrent drains (several replicas) | **No duplicate.** Only the holder of the row lock writes. Another drain skips the locked row, or finds it no longer `pending` and writes nothing. |
 | Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. The stored wait is 20 s (`OUTBOX_RETRY_DELAY_SECONDS`), below the interval, so it normally does not change the spacing. An event claimed more than about 40 s into a run waits one more tick, so about two minutes. |
-| Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count, the oldest goes first. |
+| Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count a critical lab result goes first (`lab_result.critical`, ADR-065), then the oldest. |
 | Dead letter | `status = 'failed'`, masked `last_error`, an error log line (below), and the counts `deadLettered` / `criticalDeadLettered` in the job outcome. |
 | Per-channel external send (email, push) | At-least-once, by `notification-delivery.service.ts`: see "Per-channel sending". |
 
@@ -217,6 +228,6 @@ A recipient whose notification was deleted since would also be notified again.
 - `notifications_source_event_recipient_key` is unique on (`source_event_id`, `recipient_id`).
   The fan-out inserts with `ON CONFLICT DO NOTHING` and writes no delivery rows for a recipient
   who is skipped.
-- `domain_events_pending_claim_idx` serves the claim's order over the pending rows only.
+- `domain_events_pending_claim_idx` finds the pending rows, by attempts; the claim sorts those of the lowest count.
 - Rollback: deploy a build that does not use the columns, then run
   `prisma/rollbacks/20261231030000_outbox_source_event_next_attempt.down.sql`.

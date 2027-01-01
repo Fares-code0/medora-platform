@@ -34,6 +34,7 @@ export const hospitalAdminKeys = {
     ['hospital-admin', hospitalId, kind, 'list', query] as const,
   detail: (hospitalId: string, kind: EntityKind, id: string) =>
     ['hospital-admin', hospitalId, kind, 'detail', id] as const,
+  treatingDoctors: (hospitalId: string) => ['hospital-admin', hospitalId, 'treating-doctors'] as const,
   /** The platform's catalogue: the same for every hospital. */
   catalogueDepartments: () => ['hospital-admin', 'catalogue-departments'] as const,
 };

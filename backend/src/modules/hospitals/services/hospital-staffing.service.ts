@@ -318,7 +318,7 @@ export class HospitalStaffingService {
     }
     if (employment.endedAt !== null) throw AppException.conflict('The employment has already ended');
 
-    const { sessionsRevoked, revoked } = await this.staffing.endEmployment(
+    const { sessionsRevoked, assignmentsEnded, revoked } = await this.staffing.endEmployment(
       employment,
       actor.id,
       this.revocationAudit(actor, employment.userId, 'employment_ended'),
@@ -331,6 +331,7 @@ export class HospitalStaffingService {
       next: 'none',
       reason: input.reason,
       sessionsRevoked,
+      assignmentsEnded,
       grantsRevoked: revoked.grants.length,
       informationRequestsRevoked: revoked.requests.length,
     });
@@ -369,6 +370,7 @@ export class HospitalStaffingService {
       startedEmploymentId: result.employmentId,
       reason: input.reason,
       sessionsRevoked: result.sessionsRevoked,
+      assignmentsEnded: result.assignmentsEnded,
       grantsRevoked: result.revoked.grants.length,
       informationRequestsRevoked: result.revoked.requests.length,
     });

@@ -52,11 +52,13 @@ import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import type { Prisma } from '../../../generated/prisma/client';
 import { NotificationPriority } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
-import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
+import { DomainEventRepository, OUTBOX_MAX_ATTEMPTS, type ClaimedEvent } from '../repositories/domain-event.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
-import { CriticalLabRoutingService } from './critical-lab-routing.service';
+import { CRITICAL_LAB_TOPIC, CriticalLabRoutingService } from './critical-lab-routing.service';
+import { HospitalEscalationService, SUMMARY_TOPIC } from './hospital-escalation.service';
 import { type Audience, isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
+import type { Routing, Target } from './routing';
 
 /** What one drain run did, for the job outcome, the operator log and tests. */
 export interface DrainResult {
@@ -72,16 +74,6 @@ export interface DrainResult {
   readonly deadLettered: number;
   /** Of `deadLettered`, the critical ones (see `isCriticalEvent`). */
   readonly criticalDeadLettered: number;
-}
-
-/** A resolved target: one account, plus the rows the feed deep-links to. */
-interface Target {
-  readonly userId: string;
-  readonly patientId: string | null;
-  readonly labOrderId: string | null;
-  readonly appointmentId: string | null;
-  /** This recipient's own text, instead of the rule's title and the event's body. */
-  readonly notice?: { readonly title: string; readonly body: string };
 }
 
 /** A target with the channel decisions taken for it, before the transaction. */
@@ -119,6 +111,7 @@ export class NotificationDispatchService {
     private readonly cache: CacheService,
     private readonly permissions: PermissionResolver,
     private readonly criticalLabs: CriticalLabRoutingService,
+    private readonly escalations: HospitalEscalationService,
   ) {}
 
   /**
@@ -138,7 +131,10 @@ export class NotificationDispatchService {
     let criticalDeadLettered = 0;
 
     while (tried.length < limit && !isAborted(signal)) {
-      const event = await this.events.claimNext(tried);
+      const event = await this.events.claimNext(tried, OUTBOX_MAX_ATTEMPTS, {
+        first: CRITICAL_LAB_TOPIC,
+        last: SUMMARY_TOPIC,
+      });
       if (event === null) break;
       tried.push(event.id);
 
@@ -236,10 +232,7 @@ export class NotificationDispatchService {
    * this event's notification is not counted.
    */
   private async fanOut(event: ClaimedEvent, rule: NotificationRule): Promise<number> {
-    // ADR-065: refused, not empty, when nobody can be told of a critical result.
-    const routing = rule.audiences.includes('treating-doctors')
-      ? await this.criticalLabs.route(str(event.payload['labOrderId']), event.payload['reraised'] === true)
-      : null;
+    const routing = await this.routed(event, rule);
     const targets = routing === null ? await this.resolve(event, rule) : routing.targets;
     const now = new Date();
     const planned: PlannedWrite[] = [];
@@ -286,6 +279,18 @@ export class NotificationDispatchService {
     return written;
   }
 
+  /** ADR-065: the audiences that decide for themselves, and refuse when nobody can be told who must be. */
+  private routed({ payload }: ClaimedEvent, { audiences }: NotificationRule): Promise<Routing | null> {
+    if (audiences.includes('treating-doctors')) {
+      return this.criticalLabs.route(str(payload['labOrderId']), payload['reraised'] === true);
+    }
+    if (audiences.includes('hospital-administrators')) {
+      return this.escalations.summary(str(payload['hospitalId']), str(payload['day']));
+    }
+    if (audiences.includes('platform-administrators')) return this.escalations.staffing(str(payload['hospitalId']));
+    return Promise.resolve(null);
+  }
+
   /**
    * One recipient's notification and its five delivery rows, inside the
    * event's transaction.
@@ -317,7 +322,7 @@ export class NotificationDispatchService {
               where: { id: target.appointmentId },
               select: { hospitalId: true, hospitalMedicalRecordId: true },
             })
-          : null;
+          : { hospitalId: target.hospitalId, hospitalMedicalRecordId: null };
     // Inserted without RETURNING, with the id chosen here: the request
     // writing a notification for someone else may not read it back under
     // Row-Level Security (the recipient alone reads it).

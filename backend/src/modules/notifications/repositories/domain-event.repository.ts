@@ -31,8 +31,9 @@
  * The claim also stores when the next attempt may start (`next_attempt_at`,
  * #335), so the wait holds however the attempt ends, a crash included. It is
  * shorter than the job interval, so the spacing is still the job's: a run
- * every minute, one attempt per run. The claim orders by `attempts` first, so
- * a repeatedly failing event never runs ahead of fresh ones. One notification
+ * every minute, one attempt per run. Apart from the topic that waits
+ * for all others, the claim orders by `attempts` first, so a repeatedly failing
+ * event never runs ahead of fresh ones. One notification
  * per (event, recipient) is held by a unique index as well, whatever becomes
  * of the event's status. See `backend/docs/NOTIFICATION_OUTBOX.md`.
  *
@@ -47,6 +48,7 @@ import { PrismaService } from '../../../shared/database';
 import { maskLoggedText } from '../../../common/logging/redaction';
 import { sanitizeDeadLetterError } from '../../../shared/jobs';
 import { AUTH_MAIL_TOPIC } from '../../../shared/outbox';
+import type { PublishedEvent } from '../services/daily-tries';
 
 /**
  * Attempts an event gets before it is dead-lettered (`failed`). Mirrors
@@ -120,10 +122,17 @@ export class DomainEventRepository {
    * `exclude` holds the events this drain run already attempted: an event is
    * tried at most once per run. An event whose `next_attempt_at` is still
    * ahead is not due; the time is the database's clock on both sides.
-   * Ordered by `attempts` first, so a failing event never runs ahead of a
-   * fresh one, then oldest first. `AUTH_MAIL_TOPIC` has a worker of its own.
+   * `last` is the topic that waits for every other one, also for one that has
+   * failed before (the daily summary, ADR-065 D-065-03). Otherwise ordered by
+   * `attempts`, so a failing event never runs ahead of a fresh one; then
+   * `first`, the topic that no fresh one goes before (a critical result); then
+   * oldest first. `AUTH_MAIL_TOPIC` has a worker of its own.
    */
-  async claimNext(exclude: readonly string[], max: number = OUTBOX_MAX_ATTEMPTS): Promise<ClaimedEvent | null> {
+  async claimNext(
+    exclude: readonly string[],
+    max: number = OUTBOX_MAX_ATTEMPTS,
+    { first, last }: { readonly first?: string; readonly last?: string } = {},
+  ): Promise<ClaimedEvent | null> {
     const rows = await this.prisma.$queryRaw<ClaimedEvent[]>`
       WITH next AS (
         SELECT id
@@ -132,7 +141,8 @@ export class DomainEventRepository {
           AND (next_attempt_at IS NULL OR next_attempt_at <= now())
           AND topic <> ${AUTH_MAIL_TOPIC}
           AND NOT (id = ANY(${[...exclude]}::uuid[]))
-        ORDER BY attempts, created_at
+        ORDER BY (topic IS NOT DISTINCT FROM ${last ?? null}::text), attempts,
+                 (topic IS NOT DISTINCT FROM ${first ?? null}::text) DESC, created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1
       )
@@ -229,14 +239,19 @@ export class DomainEventRepository {
     });
   }
 
-  /** Which of these keys an event was already published under. */
-  async published(dedupeKeys: readonly string[]): Promise<ReadonlySet<string>> {
-    const rows = await this.prisma.db.domainEvent.findMany({
-      where: { dedupeKey: { in: [...dedupeKeys] } },
-      select: { dedupeKey: true },
-    });
+  /**
+   * Of these keys, those an event was already published under, and whether that
+   * event is over without having told anybody: it failed for good, or there was
+   * nobody to tell.
+   */
+  async published(dedupeKeys: readonly string[]): Promise<ReadonlyMap<string, PublishedEvent>> {
+    const rows = await this.prisma.db.$queryRaw<{ key: string; over: boolean; told: boolean }[]>`
+      SELECT e.dedupe_key AS key, e.status <> 'pending' AS over,
+             EXISTS (SELECT 1 FROM notifications n WHERE n.source_event_id = e.id) AS told
+        FROM domain_events e
+       WHERE e.dedupe_key = ANY(${[...dedupeKeys]})`;
 
-    return new Set(rows.flatMap(({ dedupeKey }) => (dedupeKey === null ? [] : [dedupeKey])));
+    return new Map(rows.map(({ key, over, told }) => [key, { told, toldNobody: over && !told }]));
   }
 
   /** Test and operator visibility; the drain itself never reads this. */
