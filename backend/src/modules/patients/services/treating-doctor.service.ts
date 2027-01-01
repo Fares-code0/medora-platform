@@ -27,9 +27,9 @@
  * After a change the job that looks for critical results nobody was told about
  * runs at once: a new doctor hears of what is open, and a result that lost its
  * last doctor goes back to the Hospital Admin. If the queue does not take the
- * job, its own schedule does the same within minutes. A patient who never had a
- * critical result starts no run: one run looks at every hospital, and the jobs
- * that deliver alerts wait for it.
+ * job, or not within `RAISE_WAIT_MS`, its own schedule does the same within
+ * minutes. A patient who never had a critical result starts no run: one run
+ * looks at every hospital, and the jobs that deliver alerts wait for it.
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -53,6 +53,9 @@ import {
 
 /** What treating a patient takes: opening the record, and reviewing a laboratory result. */
 const CLINICAL: readonly Permission[] = ['records.view', 'labs.review'];
+
+/** How long an answer waits for the queue: `enqueue` itself waits for Redis without a bound. */
+export const RAISE_WAIT_MS = 3_000;
 
 const notFound = (): AppException => AppException.notFound('Patient not found');
 
@@ -180,13 +183,25 @@ export class TreatingDoctorService {
     return allowed;
   }
 
-  /** The change is committed: a queue that is down must not turn it into an error. */
+  /**
+   * The change is committed: a queue that is down must not turn it into an
+   * error, and one that stops answering must not hold the answer. A job that is
+   * taken after the wait only runs once more, and finds nothing new to raise.
+   */
   private async raiseOpenResults(chart: HospitalChart): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
     try {
       if (!(await this.doctors.hasCriticalResult(chart))) return;
-      await this.jobs.enqueue(CRITICAL_LAB_RERAISE_JOB, 'manual');
+      await Promise.race([
+        this.jobs.enqueue(CRITICAL_LAB_RERAISE_JOB, 'manual'),
+        new Promise((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('The job queue did not answer in time')), RAISE_WAIT_MS);
+        }),
+      ]);
     } catch {
       this.logger.warn('The open critical lab results are raised by the next scheduled run instead of at once');
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
