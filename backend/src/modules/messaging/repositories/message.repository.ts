@@ -262,8 +262,6 @@ export class MessageRepository {
   }): Promise<number> {
     if (!UUID.test(input.messageId) || !UUID.test(input.authorId)) return 0;
 
-    const now = new Date();
-
     return this.prisma.$transaction(async (tx) => {
       // Locked, so that two edits at once keep both earlier texts.
       const [before] = await tx.$queryRaw<{ body: string }[]>`
@@ -271,6 +269,9 @@ export class MessageRepository {
          WHERE id = ${input.messageId}::uuid AND author_id = ${input.authorId}::uuid AND deleted_at IS NULL
            FOR UPDATE`;
       if (before === undefined) return 0;
+
+      // Read under the lock: the time of the replacement, in the order of the edits.
+      const now = new Date();
 
       // Before the new text: the database takes only the text the message has.
       // `createMany`, because nobody may read the row back.

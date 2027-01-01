@@ -611,7 +611,7 @@ describe('the edit window and the delete refusal — M20.3', () => {
     }
   });
 
-  it('keeps both texts that two edits at once replace', async () => {
+  it('keeps both texts that two edits at once replace, in the order in which they were replaced', async () => {
     const id = await newThread(alice, [bob]);
     const messageId = await send(alice, id, 'start');
     // Both are under way before either can write.
@@ -626,13 +626,19 @@ describe('the edit window and the delete refusal — M20.3', () => {
           SELECT pid FROM pg_stat_activity WHERE pg_blocking_pids(pid) && ARRAY(SELECT pid FROM first)`;
         return waiting.length === 2 ? true : undefined;
       }, 'both edits to wait for the message');
-      return { answers };
+      return { answers, held: Date.now() };
     }, { timeout: 20_000 });
     expect((await both.answers).map((answer) => answer.status)).toEqual([200, 200]);
 
-    const last = (await harness.prisma.db.message.findUniqueOrThrow({ where: { id: messageId } })).body;
-    const replaced = (await earlierTexts(messageId)).map((row) => row.body);
-    expect([...replaced, last].sort()).toEqual(['left', 'right', 'start']);
+    const last = await harness.prisma.db.message.findUniqueOrThrow({ where: { id: messageId } });
+    const replaced = await earlierTexts(messageId);
+    expect([...replaced.map((row) => row.body), last.body].sort()).toEqual(['left', 'right', 'start']);
+
+    // Each time is that of the replacement, not of the request that waited for it.
+    const at = (own: boolean) => replaced.find((row) => (row.body === 'start') === own)!.replacedAt.getTime();
+    expect(at(true)).toBeGreaterThanOrEqual(both.held);
+    expect(at(false)).toBeGreaterThanOrEqual(at(true));
+    expect(last.editedAt?.getTime()).toBe(at(false));
   });
 
   it('refuses at minute six with 409, not 403', async () => {
