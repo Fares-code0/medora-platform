@@ -84,14 +84,16 @@ describe('with an Idempotency-Key (ADR-014)', () => {
   /**
    * A handler behind both interceptors, in the application's order, with the
    * real store on a tracked adapter. Like Prisma's, its queries start when
-   * they are awaited.
+   * they are awaited. `failedReleases` is how often giving the key back fails.
    */
-  async function withKey(handler: (run: (sql: string) => Promise<void>) => Promise<unknown>) {
+  async function withKey(handler: (run: (sql: string) => Promise<void>) => Promise<unknown>, failedReleases = 0) {
     const { run } = trackedAdapter();
     const statements: string[] = [];
+    let toFail = failedReleases;
     const query = (sql: string, result: unknown) => ({
       then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
         statements.push(sql);
+        if (sql.startsWith('DELETE') && toFail-- > 0) return Promise.reject(busy).then(resolve, reject);
         return run(sql).then(() => result).then(resolve, reject);
       },
     });
@@ -135,6 +137,18 @@ describe('with an Idempotency-Key (ADR-014)', () => {
     expect(outcome).toBeInstanceOf(HttpException);
     expect((outcome as HttpException).getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     expect(outcome).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });
+  });
+
+  it('is still a retryable 503 when the key is given back at the second attempt', async () => {
+    const { outcome, statements } = await withKey(() => Promise.reject(busy), 1);
+    expect(statements.filter((sql) => sql.startsWith('DELETE'))).toHaveLength(2);
+    expect(outcome).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });
+  });
+
+  it('is NOT a retryable 503 when the key could not be given back: a retry would be refused', async () => {
+    const { outcome, statements } = await withKey(() => Promise.reject(busy), 2);
+    expect(statements.filter((sql) => sql.startsWith('DELETE'))).toHaveLength(2);
+    expect(outcome).toBe(busy);
   });
 
   it('busy after the handler committed a write is NOT turned into a retryable 503', async () => {

@@ -417,6 +417,36 @@ describe('a busy database, with and without a key (ADR-057)', () => {
     expect(await messages()).toBe(before + 1);
   });
 
+  it('gives the key back at a second attempt, so the retry sends the message once', async () => {
+    const key = uniqueKey('busy-release');
+    const before = await messages();
+    vi.spyOn(MessageRepository.prototype, 'send').mockRejectedValueOnce(busy());
+    vi.spyOn(IdempotencyStore.prototype, 'release').mockRejectedValueOnce(busy());
+
+    expect((await send(key)).status).toBe(503);
+    expect(await keys(key)).toBe(0);
+
+    expect((await send(key)).status).toBe(201);
+    expect(await messages()).toBe(before + 1);
+  });
+
+  it('does not ask for a retry when the key could not be given back', async () => {
+    const key = uniqueKey('busy-held');
+    const before = await messages();
+    vi.spyOn(MessageRepository.prototype, 'send').mockRejectedValueOnce(busy());
+    vi.spyOn(IdempotencyStore.prototype, 'release').mockRejectedValue(busy());
+
+    const failed = await send(key);
+    expect(failed.status).toBe(500);
+    expect(failed.headers['retry-after']).toBeUndefined();
+
+    // Nothing was sent, and a new key sends it.
+    expect(errorBody(await send(key)).code).toBe('idempotency_request_in_progress');
+    expect(await messages()).toBe(before);
+    expect((await send(uniqueKey('busy-held-new'))).status).toBe(201);
+    expect(await messages()).toBe(before + 1);
+  });
+
   it('does not ask for a retry when the message was saved, and a retry does not send it again', async () => {
     const key = uniqueKey('busy-after');
     const before = await messages();

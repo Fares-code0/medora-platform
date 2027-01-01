@@ -7,7 +7,7 @@
  * make it the widest import in the codebase and rebuild half the app on
  * any schema change.
  */
-export { withoutCountingWrites } from './commit-tracking';
+export { noteCommittedWrite, withoutCountingWrites } from './commit-tracking';
 export { retryableWhenBusy } from './database-busy.interceptor';
 export { DatabaseModule } from './database.module';
 export {

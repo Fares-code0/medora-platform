@@ -42,7 +42,8 @@ booking/availability (`isTransactionUnavailable`, `isPoolExhausted`); elsewhere 
   (e.g. a password reset that commits, then an audit write starved of a connection) the error is left unchanged (500),
   so a client is never told to retry something that already happened. Taking and giving back an `Idempotency-Key` is
   the request's own bookkeeping and does not count (`withoutCountingWrites`, used by `IdempotencyStore`); what the
-  handler commits, the key's own marker included, does. Limits: a `SELECT` that calls a writing function
+  handler commits, the key's own marker included, does. Giving the key back is tried twice; if it still fails, the
+  error is left unchanged (500) as well, because a retry with a key that is still taken is refused. Limits: a `SELECT` that calls a writing function
   is not detected (none exists; a new one must call `noteCommittedWrite()`); writes by an interceptor outside this one
   are not seen. Before any commit all three conditions mean the work was rolled back or never started, so a retry is safe. Any other database error stays a 500. 
 * `PrismaService` now builds the `pg.Pool` itself (passed to the adapter with `disposeExternalPool`) so

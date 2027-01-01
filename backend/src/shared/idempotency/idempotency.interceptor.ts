@@ -14,7 +14,7 @@ import { catchError, concatMap, from, type Observable, of, throwError } from 'rx
 
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { AppException } from '../../common/errors/app.exception';
-import { currentTenantContext } from '../database';
+import { currentTenantContext, noteCommittedWrite } from '../database';
 
 import { runWithIdempotencyClaim } from './idempotency.context';
 import { IDEMPOTENT, type IdempotentMetadata } from './idempotent.decorator';
@@ -186,13 +186,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
             // and the committed result is returned.
             return runWithIdempotencyClaim(claim.id, () => next.handle()).pipe(
               catchError((error: unknown) =>
-                from(this.store.release(claim.id)).pipe(
-                  catchError((releaseError: unknown) => {
-                    this.logger.error({ err: releaseError }, 'Could not release an Idempotency-Key');
-                    return of(undefined);
-                  }),
-                  concatMap(() => throwError(() => error)),
-                ),
+                from(this.releaseAfterFailure(claim.id)).pipe(concatMap(() => throwError(() => error))),
               ),
               concatMap((body: unknown) =>
                 from(this.completeAfterCommit(claim.id, body)).pipe(concatMap(() => of(body))),
@@ -201,6 +195,26 @@ export class IdempotencyInterceptor implements NestInterceptor {
         }
       }),
     );
+  }
+
+  /**
+   * Gives the key back, with one further attempt, like the completion write.
+   * A key that stays taken answers every retry with 409, so the failure must
+   * not ask for one: it counts as a committed write, and a busy database then
+   * stays a 500 (ADR-057).
+   */
+  private async releaseAfterFailure(id: string): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await this.store.release(id);
+        return;
+      } catch (error) {
+        if (attempt === 1) {
+          noteCommittedWrite();
+          this.logger.error({ err: error }, 'Could not release an Idempotency-Key');
+        }
+      }
+    }
   }
 
   private async completeAfterCommit(id: string, body: unknown): Promise<void> {
