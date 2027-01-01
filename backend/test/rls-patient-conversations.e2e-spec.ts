@@ -27,7 +27,11 @@ const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 const MIGRATION = '20261231060000_patient_care_conversations';
 const SCOPE_MIGRATION = '20261231090500_care_thread_scope';
 /** Written on top of the two above, so rolled back before them (newest first) and applied after them. */
-const LATER = ['20261231100000_hospital_patient_isolation', '20261231100100_staff_conversation_hospital'] as const;
+const LATER = [
+  '20261231100000_hospital_patient_isolation',
+  '20261231100100_staff_conversation_hospital',
+  '20261231110300_message_revisions',
+] as const;
 
 interface Context {
   readonly scope: TenantScope;
@@ -810,6 +814,59 @@ describe('a party changes only its own part of a care thread', () => {
       expect(await set(message, 'conversation_id = $2', id.internalThread)).toBe(DENIED);
     }
     expect(await attempt(self, 'DELETE FROM messages WHERE conversation_id = $1', [id.careThread])).toBe(0);
+  });
+
+  it.each(parties)('$name keeps the text that an edit of their own message replaces, and no other', async ({ self, other, own, theirs }) => {
+    const keep = (context: Context, message: string, by: string | undefined, text?: string) =>
+      attempt(
+        context,
+        `INSERT INTO message_revisions (message_id, body, replaced_by)
+         SELECT $1, COALESCE($3, (SELECT body FROM messages WHERE id = $1)), $2`,
+        [message, by, text ?? null],
+      );
+    expect(await keep(self, own, self.userId)).toBe(1);
+    expect(await keep(self, theirs, self.userId)).toBe(DENIED);
+    expect(await keep(self, theirs, other.userId)).toBe(DENIED);
+    expect(await keep(self, own, other.userId)).toBe(DENIED);
+    expect(await keep(self, own, undefined)).toBe(DENIED);
+    expect(await keep(self, own, self.userId, 'never written')).toBe(DENIED);
+    for (const context of [platform, system]) expect(await keep(context, own, self.userId, 'hello')).toBe(DENIED);
+
+    // Nor after the conversation has closed: the text is final then.
+    await whileChanged(
+      'UPDATE patient_doctor_assignments SET revoked_at = now() WHERE doctor_id = $1',
+      'UPDATE patient_doctor_assignments SET revoked_at = NULL WHERE doctor_id = $1',
+      [id.doctor],
+      async () => expect(await keep(patient, id.patientMessage, patient.userId)).toBe(DENIED),
+    );
+  });
+
+  it('lets nobody read, change or remove an earlier text', async () => {
+    const revision = randomUUID();
+    await owner.query('INSERT INTO message_revisions (id, message_id, body, replaced_by) VALUES ($1, $2, $3, $4)', [
+      revision, id.patientMessage, 'before', id.patientUser,
+    ]);
+    try {
+      for (const context of [patient, doctor, colleague, consultant, platform, system]) {
+        for (const sql of [
+          'SELECT 1 FROM message_revisions',
+          `UPDATE message_revisions SET body = 'x'`,
+          'DELETE FROM message_revisions',
+        ]) {
+          expect(await attempt(context, sql, []), sql).toBe(0);
+        }
+      }
+      // The row goes with its message, and keeps its text when the account goes.
+      expect(await attempt(system, 'DELETE FROM messages WHERE id = $1', [id.patientMessage])).toBe(1);
+      await owner.query('BEGIN');
+      await owner.query('UPDATE patients SET user_id = NULL WHERE id = $1', [id.patient]);
+      await owner.query('DELETE FROM users WHERE id = $1', [id.patientUser]);
+      const { rows } = await owner.query('SELECT body, replaced_by FROM message_revisions WHERE id = $1', [revision]);
+      await owner.query('ROLLBACK');
+      expect(rows).toEqual([{ body: 'before', replaced_by: null }]);
+    } finally {
+      await owner.query('DELETE FROM message_revisions WHERE id = $1', [revision]);
+    }
   });
 
   it.each(parties)('$name marks what the other side wrote as delivered and read', async ({ self, own, theirs }) => {

@@ -431,12 +431,24 @@ describe('reading and answering', () => {
     const theirs = await patch(patient, `/me/conversations/${id}/messages/${reply.id}`, { body: 'x' });
     expect(theirs.status).toBeGreaterThanOrEqual(400);
     expect(theirs.status).toBeLessThan(500);
+    expect((await patch(own, `/conversations/${id}/messages/${reply.id}`, { body: 'the doctor’s, fixed' })).status).toBe(200);
 
     await harness.prisma.message.update({
       where: { id: mine.id },
       data: { sentAt: new Date(Date.now() - 6 * 60_000) },
     });
     expect((await patch(patient, `/me/conversations/${id}/messages/${mine.id}`, { body: 'late' })).status).toBe(409);
+
+    // Each side's edit keeps the text it replaced; a refused one writes nothing.
+    const earlier = await harness.prisma.messageRevision.findMany({
+      where: { message: { conversationId: id } },
+      orderBy: { replacedAt: 'asc' },
+      select: { messageId: true, body: true, replacedBy: true },
+    });
+    expect(earlier).toEqual([
+      { messageId: mine.id, body: 'typo', replacedBy: patient.userId },
+      { messageId: reply.id, body: 'theirs', replacedBy: own.userId },
+    ]);
 
     expect((await remove(patient, `/me/conversations/${id}/messages/${mine.id}`)).status).toBe(405);
     expect((await remove(patientOfB, `/me/conversations/${id}/messages/${mine.id}`)).status).toBe(404);
@@ -647,7 +659,7 @@ describe('the words of a conversation', () => {
     vi.restoreAllMocks();
   });
 
-  it('are stored in the message, and in the answer kept for a repeated request, and nowhere else', async () => {
+  it('are stored in the message, with the text an edit replaced, and in the answer kept for a repeated request, and nowhere else', async () => {
     const id = await opened('marker-first-words', 'marker-topic-words');
     const answered = await post(own, `/conversations/${id}/messages`, { body: 'marker-answer-words' });
     expect(answered.status).toBe(201);
@@ -667,7 +679,7 @@ describe('the words of a conversation', () => {
       );
       if (row?.found === true) holding.push(name);
     }
-    expect(holding.sort()).toEqual(['conversations', 'idempotency_records', 'messages']);
+    expect(holding.sort()).toEqual(['conversations', 'idempotency_records', 'message_revisions', 'messages']);
 
     for (const [session, path] of [
       [patient, '/notifications?pageSize=100'],
@@ -906,6 +918,7 @@ describe('when an edit and the end of the relationship overlap', () => {
       expect(refused.status, JSON.stringify(refused.body)).toBe(expected);
       const stored = await harness.prisma.message.findUniqueOrThrow({ where: { id: mine.id } });
       expect(stored.body).toBe('as it was');
+      expect(await harness.prisma.messageRevision.count({ where: { messageId: mine.id } })).toBe(0);
     } finally {
       spy.mockRestore();
     }

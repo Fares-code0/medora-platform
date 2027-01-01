@@ -20,7 +20,7 @@ Also seeded into `public.retention_policies` (migration
 | appointments | appointments, events, reschedule proposals/requests, queue, waiting room, satisfaction_surveys | Kept, soft delete. |
 | legacy_clinical_provenance | legacy_clinical_entries | Append-only by trigger (D-12). |
 | ai_conversations | ai_conversations, ai_messages | Kept; `ai.usage-log-retention` is registered **blocked**. Personal patient-mode threads are deleted at account unlink (R-04). |
-| messages | conversations, messages, participants, shared links, flags, access requests | Kept; `retention.messageDays` not enforced. |
+| messages | conversations, messages, the earlier text of edited messages (message_revisions), participants, shared links, flags, access requests | Kept; `retention.messageDays` not enforced. |
 | notifications | notifications, notification_deliveries | Kept. |
 | domain_events | domain_events (outbox) | Kept after delivery. |
 | audit_logs | audit_events (monthly partitions) | `audit.retention-sweep` / `npm run audit:retention` drops whole partitions older than `retention.auditLogDays` (default 365), only as the audit maintenance role; the runtime role cannot (H1, `DATABASE_ROLES.md` §4). |

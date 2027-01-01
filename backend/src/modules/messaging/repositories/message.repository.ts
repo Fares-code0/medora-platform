@@ -245,7 +245,8 @@ export class MessageRepository {
   }
 
   /**
-   * API §9.5 — edit, keeping the history.
+   * API §9.5 — edit, keeping the history: the text it replaces goes to
+   * `message_revisions` in the same transaction, for both kinds of thread.
    *
    * `updateMany` scoped by author *and* conversation, so a caller can
    * only edit their own message and only in a thread they are in. The
@@ -261,12 +262,28 @@ export class MessageRepository {
   }): Promise<number> {
     if (!UUID.test(input.messageId) || !UUID.test(input.authorId)) return 0;
 
-    const result = await this.prisma.db.message.updateMany({
-      where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
-      data: { body: input.body, editedAt: new Date() },
-    });
+    const now = new Date();
 
-    return result.count;
+    return this.prisma.$transaction(async (tx) => {
+      // Locked, so that two edits at once keep both earlier texts.
+      const [before] = await tx.$queryRaw<{ body: string }[]>`
+        SELECT body FROM messages
+         WHERE id = ${input.messageId}::uuid AND author_id = ${input.authorId}::uuid AND deleted_at IS NULL
+           FOR UPDATE`;
+      if (before === undefined) return 0;
+
+      // Before the new text: the database takes only the text the message has.
+      // `createMany`, because nobody may read the row back.
+      await tx.messageRevision.createMany({
+        data: [{ messageId: input.messageId, body: before.body, replacedAt: now, replacedBy: input.authorId }],
+      });
+      const result = await tx.message.updateMany({
+        where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
+        data: { body: input.body, editedAt: now },
+      });
+
+      return result.count;
+    });
   }
 
   /**

@@ -78,6 +78,8 @@ const POST_PROPOSAL_TABLES = new Set([
   'holidays',
   // DR-03: created by 20261231100000, after the proposal.
   'hospital_patient_states',
+  // Created by 20261231110300, after the proposal.
+  'message_revisions',
 ]);
 
 const PROPOSAL = readFileSync(

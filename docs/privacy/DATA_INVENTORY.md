@@ -753,7 +753,13 @@ sweep after 24 hours.
 | `patient_chronic_conditions` | Not used. Kept, readable by `system` only, until the owner decides on its removal |
 | `conversations` | `staff_hospital_id`: the hospital of a conversation between colleagues. Only its current staff take part |
 
-So `public` has 140 tables and 49 of them a direct `hospital_id`.
+**`message_revisions` (new, `public`, `20261231110300`).** The text a message had before an edit, with the time and the author of
+the edit: one row per edit. Texts that were replaced before the migration are not recovered. Subjects: patient and staff.
+Health/clinical (special category), free text, PHI. RLS: the author adds a row while they may edit the message; no scope of the
+application reads, changes or deletes one, `system` included. Kept as long as the message, in the category `messages` of
+`retention_policies`. No application path exports or erases it; it goes with the message. FK: `replaced_by`→users (set null).
+
+So `public` has 141 tables now, 136 of them with RLS on and 51 with a direct `hospital_id`.
 
 So **G-11 no longer applies**: `doctor_specialties` has RLS now. The other gaps were not reviewed again here. The draft requirements
 matrix is [REQUIREMENTS_MATRIX.md](REQUIREMENTS_MATRIX.md).

@@ -116,6 +116,7 @@ model Message {
   author       User?               @relation("MessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   attachments  MessageAttachment[]
   flags        MessageFlag[]
+  revisions    MessageRevision[]
 
   /// DB §8 — the thread view, newest first.
   @@index([conversationId, sentAt(sort: Desc)])
@@ -125,6 +126,29 @@ model Message {
   /// DB §8 — own-thread full-text search.
   @@index([body(ops: raw("gin_trgm_ops"))], type: Gin, map: "messages_body_trgm_idx")
   @@map("messages")
+}
+
+/// The text a message had before an edit (UX §2.8: "full history is retained
+/// for audit"). One row per edit, written in the transaction of the edit.
+///
+/// **Insert-only, and read by no scope of the application:** there is no
+/// `updatedAt`, no `deletedAt`, no route, and no SELECT policy (migration
+/// 20261231110300). So write it without asking for the row back.
+model MessageRevision {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+
+  /// The text as it was until `replaced_at`.
+  body       String
+  replacedAt DateTime @default(now()) @map("replaced_at") @db.Timestamptz(3)
+  /// The author, who alone may edit. SET NULL when the account is removed.
+  replacedBy String?  @map("replaced_by") @db.Uuid
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  editor  User?   @relation("MessageRevisionEditor", fields: [replacedBy], references: [id], onDelete: SetNull)
+
+  @@index([messageId, replacedAt])
+  @@map("message_revisions")
 }
 
 /// A file on a message (DB §G4).

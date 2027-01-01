@@ -311,7 +311,7 @@ describe('the role the probes use', () => {
            FROM pg_roles WHERE rolname = current_user`,
         [['patients', 'hospital_medical_records', 'hospital_medical_record_conditions', 'patient_chronic_conditions',
           'patient_emergency_contacts', 'patient_doctor_assignments', 'conversations', 'conversation_participants', 'messages', 'message_attachments',
-          'message_flags', 'conversation_shared_links', 'files', 'notifications']],
+          'message_revisions', 'message_flags', 'conversation_shared_links', 'files', 'notifications']],
       );
       expect(rows[0]).toEqual({ super: false, bypass: false, filtered: true });
     } finally {
@@ -755,6 +755,29 @@ describe('a conversation between colleagues', () => {
       if (!NOTHING.includes(result)) done.push(`${sql}: ${String(result)}`);
     }
     expect(done).toEqual([]);
+  });
+
+  it('takes the earlier text of an edit from the author who works there now, and shows it to nobody', async () => {
+    const system: Context = { scope: 'system' };
+    const keep = (context: Context | null, message: string, by: string | undefined) =>
+      run(context, `INSERT INTO message_revisions (message_id, body, replaced_by) VALUES ($1, 'hello', $2)`, [message, by]);
+    expect(await keep(stays, id.message, id.stays)).toBe(1);
+    expect(await keep(colleague, id.message, id.colleague)).toBe(DENIED);
+    // The one who left wrote this one.
+    for (const context of [leaver, leaverStale, atB, intruder, thePatient, platform, system, null]) {
+      expect(await keep(context, id.reply, id.leaver)).toBe(DENIED);
+    }
+
+    await owner.query(`INSERT INTO message_revisions (message_id, body, replaced_by) VALUES ($1, 'before', $2)`, [id.message, id.stays]);
+    try {
+      for (const context of [stays, colleague, leaver, leaverStale, atB, intruder, thePatient, platform, system, null]) {
+        expect(await run(context, 'SELECT 1 FROM message_revisions')).toBe(0);
+        expect(await run(context, `UPDATE message_revisions SET body = 'x'`)).toBe(0);
+        expect(await run(context, 'DELETE FROM message_revisions')).toBe(0);
+      }
+    } finally {
+      await owner.query('DELETE FROM message_revisions WHERE message_id = $1', [id.message]);
+    }
   });
 
   it('is still answered by its current staff, and joined by them', async () => {

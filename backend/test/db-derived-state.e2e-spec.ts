@@ -7,7 +7,8 @@
  *  - erasing the account that last edited a platform-settings slice does not
  *    move the slice's revision (#389);
  *  - what a safety warning was found against is not lost by a rollback (#477);
- *  - the guards of the clinical history go and come back as a whole.
+ *  - the guards of the clinical history go and come back as a whole;
+ *  - the earlier text of an edited message is not lost by a rollback.
  *
  * The outbox columns (20261231030000, #335) on rows written before them.
  *
@@ -459,5 +460,43 @@ describe('the guards of the clinical history (20261231110400)', () => {
 
     await db.query(migration(name));
     expect(await policies()).toEqual(before);
+  });
+});
+
+describe('message_revisions (20261231110300)', () => {
+  const name = '20261231110300_message_revisions';
+  const location = async () =>
+    (await db.query<{ l: string }>(`SELECT data_location AS l FROM retention_policies WHERE category = 'messages'`)).rows[0]?.l;
+
+  async function message(edited: boolean): Promise<string> {
+    const { rows } = await db.query<{ id: string }>(
+      `WITH thread AS (INSERT INTO conversations (topic, updated_at) VALUES ('Derived state spec', now()) RETURNING id)
+       INSERT INTO messages (conversation_id, body, edited_at, updated_at)
+       SELECT id, 'now', CASE WHEN $1 THEN now() END, now() FROM thread RETURNING id`,
+      [edited],
+    );
+    return rows[0]!.id;
+  }
+
+  it('applies to a database with an edited message, and invents no earlier text', async () => {
+    await message(true);
+    const before = await location();
+    expect(before).toContain('messages, message_revisions, conversation_participants');
+
+    await db.query(rollback(name));
+    expect((await db.query<{ t: string | null }>(`SELECT to_regclass('message_revisions') AS t`)).rows).toEqual([{ t: null }]);
+    expect(await location()).toBe(before?.replace('message_revisions, ', ''));
+
+    await db.query(migration(name));
+    expect(await location()).toBe(before);
+    expect((await db.query('SELECT 1 FROM message_revisions')).rowCount).toBe(0);
+  });
+
+  it('refuses to roll back while an earlier text is stored', async () => {
+    const id = await message(false);
+    await db.query(`INSERT INTO message_revisions (message_id, body) VALUES ($1, 'before')`, [id]);
+    expect(await sqlState(db.query(rollback(name)))).toBe('55000');
+    await db.query('ROLLBACK');
+    expect((await db.query('SELECT body FROM message_revisions WHERE message_id = $1', [id])).rows).toEqual([{ body: 'before' }]);
   });
 });

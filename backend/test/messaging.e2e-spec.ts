@@ -568,6 +568,16 @@ describe('thread access is membership — API §9.3', () => {
 });
 
 describe('the edit window and the delete refusal — M20.3', () => {
+  /** What the message said before each edit, oldest first. */
+  const earlierTexts = (messageId: string) =>
+    harness.prisma.db.messageRevision.findMany({
+      where: { messageId },
+      orderBy: { replacedAt: 'asc' },
+      select: { body: true, replacedAt: true, replacedBy: true },
+    });
+  const edit = (messageId: string, thread: string, body: string) =>
+    request(harness.server).patch(`${CONV}/${thread}/messages/${messageId}`).set(as(alice)).send({ body });
+
   it('edits within five minutes and marks it edited', async () => {
     const id = await newThread(alice, [bob]);
     const messageId = await send(alice, id, 'orignal');
@@ -581,6 +591,48 @@ describe('the edit window and the delete refusal — M20.3', () => {
     const view = dataOf<{ body: string; editedAt: string | null }>(response);
     expect(view.body).toBe('original');
     expect(view.editedAt).not.toBeNull();
+  });
+
+  it('keeps every text an edit replaces, with its author and time, and shows it nowhere', async () => {
+    const id = await newThread(alice, [bob]);
+    const messageId = await send(alice, id, 'wording-one');
+    const first = dataOf<{ editedAt: string }>(await edit(messageId, id, 'wording-two').expect(200));
+    const second = dataOf<{ editedAt: string }>(await edit(messageId, id, 'wording-three').expect(200));
+
+    expect(await earlierTexts(messageId)).toEqual([
+      { body: 'wording-one', replacedAt: new Date(first.editedAt), replacedBy: alice.userId },
+      { body: 'wording-two', replacedAt: new Date(second.editedAt), replacedBy: alice.userId },
+    ]);
+
+    for (const reader of [alice, bob]) {
+      const seen = await request(harness.server).get(`${CONV}/${id}/messages`).set(as(reader)).expect(200);
+      expect(JSON.stringify(seen.body)).toContain('wording-three');
+      expect(JSON.stringify(seen.body)).not.toMatch(/wording-(one|two)/);
+    }
+  });
+
+  it('keeps both texts that two edits at once replace', async () => {
+    const id = await newThread(alice, [bob]);
+    const messageId = await send(alice, id, 'start');
+    // Both are under way before either can write.
+    const both = await harness.prisma.$transaction(async (tx) => {
+      const [me] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid FROM messages WHERE id = ${messageId}::uuid FOR UPDATE`;
+      const answers = Promise.all([edit(messageId, id, 'left'), edit(messageId, id, 'right')]);
+      await waitUntil(async () => {
+        const waiting = await harness.prisma.$queryRaw<unknown[]>`
+          WITH first AS (SELECT pid FROM pg_stat_activity WHERE ${me!.pid}::int = ANY (pg_blocking_pids(pid)))
+          SELECT pid FROM first UNION
+          SELECT pid FROM pg_stat_activity WHERE pg_blocking_pids(pid) && ARRAY(SELECT pid FROM first)`;
+        return waiting.length === 2 ? true : undefined;
+      }, 'both edits to wait for the message');
+      return { answers };
+    }, { timeout: 20_000 });
+    expect((await both.answers).map((answer) => answer.status)).toEqual([200, 200]);
+
+    const last = (await harness.prisma.db.message.findUniqueOrThrow({ where: { id: messageId } })).body;
+    const replaced = (await earlierTexts(messageId)).map((row) => row.body);
+    expect([...replaced, last].sort()).toEqual(['left', 'right', 'start']);
   });
 
   it('refuses at minute six with 409, not 403', async () => {
@@ -600,6 +652,7 @@ describe('the edit window and the delete refusal — M20.3', () => {
       .set(as(alice))
       .send({ body: 'nope' })
       .expect(409);
+    expect(await earlierTexts(messageId)).toEqual([]);
   });
 
   it('lets only the author edit', async () => {
@@ -611,6 +664,7 @@ describe('the edit window and the delete refusal — M20.3', () => {
       .set(as(bob))
       .send({ body: 'not yours' })
       .expect(403);
+    expect(await earlierTexts(messageId)).toEqual([]);
   });
 
   it('refuses a message id from another thread as 404', async () => {

@@ -120,6 +120,7 @@ describe('a removed message', () => {
     const row = await harness.prisma.message.findUniqueOrThrow({ where: { id: removed } });
     expect(row.body).toBe('removed message');
     expect(row.editedAt).toBeNull();
+    expect(await harness.prisma.messageRevision.count({ where: { messageId: removed } })).toBe(0);
   });
 
   it('is not given a read receipt, while the live messages around it are', async () => {

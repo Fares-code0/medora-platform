@@ -149,6 +149,7 @@ model User {
 
   conversations        ConversationParticipant[]
   authoredMessages     Message[]                    @relation("MessageAuthor")
+  messageRevisions     MessageRevision[]            @relation("MessageRevisionEditor")
   sharedLinks          ConversationSharedLink[]     @relation("LinkSharedBy")
   raisedFlags          MessageFlag[]                @relation("FlagRaisedBy")
   resolvedFlags        MessageFlag[]                @relation("FlagResolvedBy")

@@ -73,7 +73,7 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
   notice of a hospital to recipients who work there now, and to the patient it is about (`20261231100300`, ADR-065);
   patient-role sessions need a patient policy, not a hospital one.
 
-### 3.2 Clinical children, ownership derived through a parent (policy: `EXISTS` parent in context) — 29 tables
+### 3.2 Clinical children, ownership derived through a parent (policy: `EXISTS` parent in context) — 30 tables
 `record_allergies`, `record_attachments`, `record_diagnoses`, `record_issue_reports`, `record_medications`,
 `record_notes`, `record_timeline_events`, `record_treatment_plan_items`, `record_versions` → `medical_records`;
 `lab_results`, `lab_specimens`, `lab_attachments`, `lab_timeline_events` → `lab_orders`;
@@ -81,7 +81,7 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
 `prescription_timeline_events` → `prescriptions`; `appointment_events`, `appointment_reschedule_proposals`
 → `appointments`; `ai_messages` → `ai_conversations`; `messages`, `conversation_participants`,
 `conversation_shared_links`, `communication_access_requests` → `conversations`; `message_attachments`,
-`message_flags` → `messages`; `notification_deliveries` → `notifications`; plus `files` (H) and
+`message_flags`, `message_revisions` (since `20261231110300`) → `messages`; `notification_deliveries` → `notifications`; plus `files` (H) and
 `report_exports` (via `files`).
 
 - `EXISTS` policies cost a parent lookup per row; every parent FK is indexed. Measured on 2026-12-31 (#19):
@@ -282,6 +282,10 @@ where they work now. Since these migrations the database holds both rules:
   `system` (restrictive policies `patient_doctor_assignments_who_assigns`, `…_who_ends`, `…_who_deletes`).
 - `platform` reads messages between colleagues only with an approved access request, as before. An account that once took
   part gets nothing from that.
+- **The text an edit replaces** is kept in `message_revisions` (`20261231110300`), for a conversation between colleagues and for
+  one with a patient. The author adds it, with the text the message has at that moment, in a conversation that they may open and
+  that is open, in their own hospital or record. No scope, `system` included, reads, changes or deletes a row; it goes only with
+  its message. The insert policy uses the functions of `20261231090500`, so this migration is rolled back before that one.
 
 The application holds the same rules in its queries, because the table owner (and any environment without the restricted
 role) is not bound by policies. Tests: `test/hospital-isolation.e2e-spec.ts` (HTTP, both roles),
@@ -362,6 +366,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `medications` | Global/reference | id | — | — | Reference | Read-only for the runtime role: `medications_read` (SELECT, all rows) + `signed_tenant_context`; no write policy (G-7, 20261216110000) | Yes |
 | `message_attachments` | Indirect | id | messages → conversations | files, messages | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); refused on a care conversation (#203) | Yes |
 | `message_flags` | Indirect | id | messages → conversations | messages, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
+| `message_revisions` | Indirect | id | messages → conversations | messages, users | PHI | INSERT only, by the author of the message, with its present text, in a conversation that is open to them (`20261231110300`); no SELECT, UPDATE or DELETE policy for any scope | Yes |
 | `messages` | Indirect | id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); care conversations: its two parties only, no write after it closed, nothing for `platform` (#203) | Yes |
 | `notification_deliveries` | Indirect | id | notifications | notifications | PHI | Scope `system`, or a notice the caller can read (`20261231100300`) | Yes |
 | `notification_preferences` | Global/reference | user_id | — | users | PII | Identity/self rows: own rows by context user, `system`/`platform` as the migration states (`20261205120000_identity_table_protection`) | Yes |
