@@ -9384,6 +9384,12 @@
             "null"
           ]
         },
+        "against": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "detail": {
           "type": "string"
         },
@@ -9403,6 +9409,7 @@
       "required": [
         "acknowledgedAt",
         "acknowledgedReason",
+        "against",
         "detail",
         "id",
         "kind",

@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 147 (latest `20261231100500_treating_doctor_assignment`).
+Migrations: 153 (latest `20261231110500_removed_patient_per_hospital`).
 
 | | Count |
 |---|---|
-| Tables | 139 |
-| Columns | 1652 |
+| Tables | 140 |
+| Columns | 1658 |
 | Tables without a documented meaning | 7 |
-| Columns without a documented meaning | 1454 |
+| Columns without a documented meaning | 1457 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -444,7 +444,7 @@ Triggers:
 
 Every appointment transition, with actor and timestamp (DB §C2).  UX §2.4's detail drawer and §3.5's admin drawer both render this, and it is what makes an accept/reject/reschedule reviewable after the fact. Insert-only in practice: an event that can be edited is not a history.  `actor_id` is SET NULL and `actor_name` is a snapshot written at insert time. ADR-003 §4 classes this as a **historical fact**: the FK may go null when an account is removed, and the snapshot keeps the trail readable. Serving the snapshot rather than resolving the FK is also what stops a later rename rewriting history.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1734,7 +1734,7 @@ Triggers:
 
 A chronic condition as one hospital records it.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2248,7 +2248,7 @@ Triggers:
 
 Files attached to a lab order (DB §E6).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 16 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 17 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2474,7 +2474,7 @@ Triggers:
 
 The lab workflow timeline (DB §E7).  `actor` is NOT NULL here, unlike the record and appointment timelines: DB §E7 types it that way, and a lab step with no attributed actor breaks the chain of custody the specimen record exists to keep.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 17 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 18 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2866,6 +2866,31 @@ Triggers:
 
 - `message_flags_set_updated_at`: `CREATE TRIGGER message_flags_set_updated_at BEFORE UPDATE ON message_flags FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
+### `message_revisions`
+
+The text a message had before an edit (UX §2.8: "full history is retained for audit"). One row per edit, written in the transaction of the edit.  **Insert-only, and read by no scope of the application:** there is no `updatedAt`, no `deletedAt`, no route, and no SELECT policy (migration 20261231110300). So write it without asking for the row back.
+
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 2 policies
+
+| Column | Type | Null | Default | Keys | Meaning |
+|---|---|---|---|---|---|
+| `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
+| `message_id` | uuid | NOT NULL |  | FK → messages | ⚑ definition needed (owner) |
+| `body` | text | NOT NULL |  |  | The text as it was until `replaced_at`. |
+| `replaced_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+| `replaced_by` | uuid | null |  | FK → users | The author, who alone may edit. SET NULL when the account is removed. |
+
+Constraints:
+
+- FK `message_revisions_message_id_fkey`: `FOREIGN KEY (message_id) REFERENCES messages(id) ON UPDATE CASCADE ON DELETE CASCADE`
+- FK `message_revisions_replaced_by_fkey`: `FOREIGN KEY (replaced_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- PK `message_revisions_pkey`: `PRIMARY KEY (id)`
+
+Indexes:
+
+- `CREATE INDEX message_revisions_message_id_replaced_at_idx ON public.message_revisions USING btree (message_id, replaced_at)`
+- `CREATE UNIQUE INDEX message_revisions_pkey ON public.message_revisions USING btree (id)`
+
 ### `messages`
 
 A message (DB §G3).  `edited_at` within five minutes of `sent_at` is UX 2.8's edit window. It is *not* a CHECK: the window is a policy the platform settings can change, and a constraint would make yesterday's messages illegal the moment an administrator widened it.
@@ -3189,7 +3214,7 @@ Triggers:
 
 Allergies (DB §B4) — safety-critical.  UX §1.5.4: "Critical information cannot be missed." `allergen` is matched against `medications.allergy_class` in the prescription safety screen, and API §7.7 gives an allergy conflict **no override path**.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3261,7 +3286,7 @@ Indexes:
 
 Fixed, non-dismissible banner content (DB §B12).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3350,7 +3375,7 @@ Triggers:
 
 Uploaded patient files (DB §B8).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3428,8 +3453,8 @@ Indexes:
 
 - `CREATE INDEX patient_emergency_contacts_deleted_at_idx ON public.patient_emergency_contacts USING btree (deleted_at)`
 - `CREATE INDEX patient_emergency_contacts_hospital_scope_idx ON public.patient_emergency_contacts USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
-- `CREATE UNIQUE INDEX patient_emergency_contacts_legacy_one_primary ON public.patient_emergency_contacts USING btree (patient_id) WHERE (is_primary AND (hospital_medical_record_id IS NULL))`
-- `CREATE UNIQUE INDEX patient_emergency_contacts_one_primary ON public.patient_emergency_contacts USING btree (hospital_medical_record_id) WHERE (is_primary AND (hospital_medical_record_id IS NOT NULL))`
+- `CREATE UNIQUE INDEX patient_emergency_contacts_legacy_one_primary ON public.patient_emergency_contacts USING btree (patient_id) WHERE (is_primary AND (hospital_medical_record_id IS NULL) AND (deleted_at IS NULL))`
+- `CREATE UNIQUE INDEX patient_emergency_contacts_one_primary ON public.patient_emergency_contacts USING btree (hospital_medical_record_id) WHERE (is_primary AND (hospital_medical_record_id IS NOT NULL) AND (deleted_at IS NULL))`
 - `CREATE INDEX patient_emergency_contacts_patient_id_idx ON public.patient_emergency_contacts USING btree (patient_id)`
 - `CREATE UNIQUE INDEX patient_emergency_contacts_pkey ON public.patient_emergency_contacts USING btree (id)`
 
@@ -3488,7 +3513,7 @@ Triggers:
 
 The medical-history timeline (DB §B10).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3533,7 +3558,7 @@ Triggers:
 
 The current-medication list (DB §B13).  Rows are usually materialized from a prescription, but not always: external and self-reported medications exist with no Rx, which is why `prescription_id` is nullable. The safety screen reads this list, so a self-reported drug still participates in interaction checking.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3583,7 +3608,7 @@ Triggers:
 
 Clinical notes on the patient (DB §B9).  `signed` gates the record: an unsigned note appears in the Overview action queue and cannot be part of a final record. RESTRICT on the author, because an unattributable clinical note is not a note.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3628,7 +3653,7 @@ Triggers:
 
 Lab and imaging study placeholders (DB §B14).  Radiology has no module yet (ADR-010 group 10 — OUT), and this is its confirmed foothold: the Imaging tab renders these rows.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3674,7 +3699,7 @@ Triggers:
 
 Vital-sign snapshots (DB §B11, and §D3).  One physical table serves both the profile's "latest vitals" and the per-encounter capture: DB §D3 records that `VitalSigns` and `RecordVitalSigns` are the same shape, and sets `record_id` when the reading was taken during an encounter. A second table would be the same columns with a different name and two places to change a range.  **Blood pressure is two columns**, not the string `"128/82"` the frontend carries (DB §14.5-14). A single string cannot be range-checked and cannot be charted, and both are requirements here.  `bmi` is a **stored generated column** — Postgres computes it from weight and height on write. DB §14.5-6 says derived values should not be double-stored; a generated column is the form of storage that cannot disagree with its inputs.
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 11 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3986,7 +4011,7 @@ Triggers:
 
 The medication-history entries shown on the detail page (DB §F6).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 15 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4011,7 +4036,7 @@ Indexes:
 
 Notes on a prescription (DB §F5).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4058,6 +4083,7 @@ Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
 | `acknowledged_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `found_against` | text[] | NOT NULL | `ARRAY[]::text[]` |  | What the check made at the signature found this warning against: recorded allergies or medicines. For a notice this can include an entry added after the check the doctor saw (#477, decision 8). Empty on a warning stored before migration 20261231110100, which did not keep it. |
 
 Constraints:
 
@@ -4079,7 +4105,7 @@ Triggers:
 
 The prescription lifecycle timeline (DB §F7).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 15 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4273,7 +4299,7 @@ Triggers:
 
 Allergies as documented at the encounter (DB §D6).  A snapshot, deliberately not a join onto `patient_allergies` — see the file header. The record says what was known then.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4304,7 +4330,7 @@ Triggers:
 
 Files attached to the record (DB §D8).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4411,7 +4437,7 @@ Triggers:
 
 Medications prescribed within the encounter (DB §D5).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4447,7 +4473,7 @@ Triggers:
 
 Clinical notes on the record (DB §D7).
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4486,7 +4512,7 @@ Triggers:
 
 The record's own timeline (DB §D9).  Same ADR-003 §4 treatment as `appointment_events`: FK plus a name snapshot, because this is a historical fact rather than current state.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 15 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4544,7 +4570,7 @@ Triggers:
 
 The before/after trail behind `GET /medical-records/{id}/versions` (API §6.8, RM M12.6).  Two consumers want the same thing from different directions: UX 1.5.3's version history on the record itself, and the logs diff viewer of API §14. Both render *what changed*, so that is what is stored — a diff, not a snapshot. A snapshot per update would copy the whole clinical document, children included, on every save; the diff is bounded by the size of the change.  **Insert-only.** There is no `updatedAt` and no `deletedAt`: a version row that can be edited is not a history, and one that can be deleted is worse than none, because it makes "nothing changed" and "the change was removed" indistinguishable.  `version` is per record and dense from 1, assigned inside the update's transaction. `@@unique([recordId, version])` is what makes two concurrent updates collide rather than silently share a number.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 15 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|

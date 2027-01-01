@@ -9445,6 +9445,12 @@
               "null"
             ]
           },
+          "against": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "detail": {
             "type": "string"
           },
@@ -9464,6 +9470,7 @@
         "required": [
           "acknowledgedAt",
           "acknowledgedReason",
+          "against",
           "detail",
           "id",
           "kind",
@@ -51364,6 +51371,17 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "ageBand": {
+                    "default": "all",
+                    "enum": [
+                      "all",
+                      "0-17",
+                      "18-39",
+                      "40-64",
+                      "65+"
+                    ],
+                    "type": "string"
+                  },
                   "category": {
                     "enum": [
                       "overview",
@@ -51388,6 +51406,15 @@
                   },
                   "from": {
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "gender": {
+                    "default": "all",
+                    "enum": [
+                      "all",
+                      "female",
+                      "male"
+                    ],
                     "type": "string"
                   },
                   "range": {

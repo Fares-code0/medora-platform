@@ -1179,6 +1179,14 @@ erDiagram
   }
   %% Prisma index: MessageFlag @@index([status, createdAt])
   %% Prisma index: MessageFlag @@index([messageId])
+  MessageRevision {
+    String id PK
+    String messageId FK
+    String body
+    DateTime replacedAt
+    String replacedBy FK
+  }
+  %% Prisma index: MessageRevision @@index([messageId, replacedAt])
   Notification {
     String id PK
     String recipientId FK
@@ -1430,8 +1438,8 @@ erDiagram
     String hospitalId FK
     String hospitalMedicalRecordId FK
   }
-  %% Prisma constraint: PatientEmergencyContact @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL"), map: "patient_emergency_contacts_one_primary")
-  %% Prisma constraint: PatientEmergencyContact @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
+  %% Prisma constraint: PatientEmergencyContact @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL AND deleted_at IS NULL"), map: "patient_emergency_contacts_one_primary")
+  %% Prisma constraint: PatientEmergencyContact @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL AND deleted_at IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
   %% Prisma index: PatientEmergencyContact @@index([patientId])
   %% Prisma index: PatientEmergencyContact @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_emergency_contacts_hospital_scope_idx")
   %% Prisma index: PatientEmergencyContact @@index([deletedAt])
@@ -1698,6 +1706,7 @@ erDiagram
     SafetyWarningSeverity severity
     String title
     String detail
+    String_array against
     String acknowledgedBy FK
     String acknowledgedReason
     DateTime acknowledgedAt
@@ -2414,6 +2423,8 @@ erDiagram
   User o|--o{ MessageFlag : "flagger"
   Message ||--o{ MessageFlag : "message"
   User o|--o{ MessageFlag : "resolver"
+  User o|--o{ MessageRevision : "editor"
+  Message ||--o{ MessageRevision : "message"
   Appointment o|--o{ Notification : "appointment"
   Hospital o|--o{ Notification : "hospital"
   HospitalMedicalRecord o|--o{ Notification : "hospital_medical_record"
