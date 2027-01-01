@@ -713,29 +713,33 @@ async function generate(
   log('notifications', notificationCount);
 
   // ── Conversations between doctors ──────────────────────────────────
-  const conversationIds: string[] = [];
-  for (let i = 0; i < v.conversations; i += 1) {
-    const created = await prisma.conversation.create({
-      data: {
-        kind: 'DIRECT',
-        topic: `Case review ${String(i)}`,
-        lastActivityAt: new Date(now - Math.floor(random() * 90) * DAY),
-      },
+  // Staff talk within one hospital: both doctors work there and the thread
+  // names it, or nobody can open it (migration 20261231100100). The random
+  // numbers keep their order, so with one hospital the data is the same as
+  // the one an older version's generator writes (`compare/`).
+  const lastActivity = Array.from(
+    { length: v.conversations },
+    () => new Date(now - Math.floor(random() * 90) * DAY),
+  );
+  const participants: Prisma.ConversationParticipantCreateManyInput[] = [];
+  const pairs: { conversationId: string; authors: string[] }[] = [];
+  for (const [i, lastActivityAt] of lastActivity.entries()) {
+    const a = doctors[skewed(doctors.length)] as (typeof doctors)[number];
+    const staffHospitalId = hospitalOf.get(a.id) as string;
+    const colleagues = doctors.filter((doctor) => hospitalOf.get(doctor.id) === staffHospitalId);
+    let b = pick(colleagues);
+    if (b.userId === a.userId)
+      b = colleagues[(colleagues.indexOf(b) + 1) % colleagues.length] as typeof b;
+    const { id: conversationId } = await prisma.conversation.create({
+      data: { kind: 'DIRECT', topic: `Case review ${String(i)}`, lastActivityAt, staffHospitalId },
       select: { id: true },
     });
-    conversationIds.push(created.id);
+    // One author only where a hospital has a single doctor.
+    const authors = [...new Set([a.userId, b.userId])];
+    for (const userId of authors)
+      participants.push({ conversationId, userId, unreadCount: Math.floor(random() * 3) });
+    pairs.push({ conversationId, authors });
   }
-  const participants: Prisma.ConversationParticipantCreateManyInput[] = [];
-  const pairs = conversationIds.map((conversationId) => {
-    const a = doctors[skewed(doctors.length)] as { userId: string };
-    let b = pick(doctors);
-    if (b.userId === a.userId) b = doctors[(doctors.indexOf(b) + 1) % doctors.length] as typeof b;
-    participants.push(
-      { conversationId, userId: a.userId, unreadCount: Math.floor(random() * 3) },
-      { conversationId, userId: b.userId, unreadCount: Math.floor(random() * 3) },
-    );
-    return { conversationId, authors: [a.userId, b.userId] };
-  });
   await prisma.conversationParticipant.createMany({ data: participants });
   const messages: Prisma.MessageCreateManyInput[] = [];
   for (const { conversationId, authors } of pairs) {
@@ -752,7 +756,7 @@ async function generate(
   for (let i = 0; i < messages.length; i += BATCH) {
     await prisma.message.createMany({ data: messages.slice(i, i + BATCH) });
   }
-  log('conversations', conversationIds.length);
+  log('conversations', pairs.length);
   log('messages', messages.length);
 
   // ── Audit events: the last sixty days ──────────────────────────────
