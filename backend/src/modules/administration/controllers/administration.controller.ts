@@ -552,14 +552,15 @@ export class AdministrationController {
 
   /**
    * The thin recent feed. The full audit surface — filters, export,
-   * incident bookmarks — is **M28**.
+   * incident bookmarks — is **M28**. Each read writes an
+   * `audit_ledger.read` event, as on that surface.
    */
   @NotPhi('audit ledger metadata; carries identifiers, never clinical content')
   @Get('audit-events')
-  auditEvents(@Query('limit') limit?: string) {
+  auditEvents(@CurrentUser() actor: AuthenticatedUser, @Query('limit') limit?: string) {
     const parsed = Number.parseInt(limit ?? '25', 10);
     const take = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 100) : 25;
 
-    return this.operations.recentAuditEvents(take);
+    return this.operations.recentAuditEvents(actor, take);
   }
 }

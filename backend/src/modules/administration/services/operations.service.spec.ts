@@ -109,6 +109,52 @@ describe('OperationsService.shifts audit (OD-07, #283)', () => {
   });
 });
 
+describe('OperationsService.recentAuditEvents', () => {
+  const ROW = {
+    id: 'ev-1',
+    occurredAt: new Date(0),
+    actorId: 'u-2',
+    actorRole: 'doctor',
+    category: 'USER_ACTION',
+    eventType: 'patient.view',
+    severity: 'INFO',
+    summary: 'Patient viewed',
+    target: 'patient:PT-9',
+  };
+
+  function setupFeed(record: ReturnType<typeof vi.fn>) {
+    return new OperationsService(
+      { recentAuditEvents: vi.fn().mockResolvedValue([ROW]) } as unknown as OperationsRepository,
+      {} as unknown as TenantContextResolver,
+      {} as unknown as HospitalOperationalAccess,
+      {} as unknown as AdminScopeService,
+      { record } as unknown as MandatoryAuditWriter,
+    );
+  }
+
+  it('records the read with its size and nothing of its rows', async () => {
+    const record = vi.fn().mockResolvedValue(undefined);
+    expect(await setupFeed(record).recentAuditEvents(actor, 5)).toHaveLength(1);
+    expect(record.mock.calls).toEqual([
+      [
+        {
+          action: 'audit_ledger.read',
+          actor: { userId: 'u-1', role: 'admin', sessionId: 's-1' },
+          entityType: 'audit_ledger',
+          entityId: 'recent',
+          hospitalId: null,
+          metadata: { limit: 5, count: 1 },
+        },
+      ],
+    ]);
+  });
+
+  it('hands out nothing when the read cannot be recorded', async () => {
+    const refused = new AppException(503, { message: 'not recorded', code: 'audit_unavailable' });
+    await expect(setupFeed(vi.fn().mockRejectedValue(refused)).recentAuditEvents(actor, 5)).rejects.toBe(refused);
+  });
+});
+
 /* ── #261, D-261-01 (ADR-062): announcements are hospital-owned ── */
 
 describe('OperationsService announcements are hospital-owned (#261)', () => {

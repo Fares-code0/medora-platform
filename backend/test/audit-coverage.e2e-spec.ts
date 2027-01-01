@@ -284,6 +284,31 @@ describe('the flagged flows write their row, in the right category', () => {
     expect(row?.severity).toBe('WARNING');
   });
 
+  it('records each read of the recent audit feed, with its size and none of its rows', async () => {
+    const reads = () =>
+      harness.prisma.auditEvent.findMany({
+        where: { eventType: 'audit_ledger.read', actorId: adminUserId, target: 'audit_ledger:recent' },
+        orderBy: { occurredAt: 'desc' },
+      });
+    const before = (await reads()).length;
+
+    const response = await request(harness.server)
+      .get('/api/v1/administration/audit-events?limit=5')
+      .set(as(adminToken));
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(dataOf<unknown[]>(response)).toHaveLength(5);
+
+    const rows = await reads();
+    expect(rows).toHaveLength(before + 1);
+    expect(rows[0]).toMatchObject({
+      actorRole: 'admin',
+      category: 'ADMIN_ACTIVITY',
+      hospitalId: null,
+      payload: { limit: 5, count: 5 },
+    });
+    expect(rows[0]?.sessionId).not.toBeNull();
+  });
+
   it('records a permission matrix edit as admin_activity/critical', async () => {
     const matrix = dataOf<{ matrix: Record<string, string[]>; revision: number }>(
       await request(harness.server).get('/api/v1/roles/matrix').set(as(adminToken)),

@@ -716,8 +716,19 @@ export class OperationsService {
 
   /* ── M23.7 — the thin audit feed ───────────────────────────── */
 
-  async recentAuditEvents(limit: number) {
-    return (await this.operations.recentAuditEvents(limit)).map((row) => ({
+  /** Platform Admins only. The read is recorded before the rows are handed out, or it is a 503. */
+  async recentAuditEvents(actor: AuthenticatedUser, limit: number) {
+    const rows = await this.operations.recentAuditEvents(limit);
+    await this.audit.record({
+      action: 'audit_ledger.read',
+      actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
+      entityType: 'audit_ledger',
+      entityId: 'recent',
+      hospitalId: null,
+      metadata: { limit, count: rows.length },
+    });
+
+    return rows.map((row) => ({
       id: row.id,
       at: row.occurredAt.toISOString(),
       actorId: row.actorId,
