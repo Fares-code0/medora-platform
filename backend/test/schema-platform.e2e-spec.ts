@@ -591,6 +591,14 @@ describe('platform, audit and triggers (RM M5.10)', () => {
      * reads `author_id = $1 AND sent_at >= $2 AND sent_at < $3`. The catalog
      * assertion pins the column order; the plan shows the index is usable
      * for that predicate.
+     *
+     * In `sent_at` order and with sorting off, as for the calendar index
+     * above: only `(author_id, sent_at)` can answer that. Without it the cost
+     * decides, and in a parallel run that is a matter of luck. Suites read
+     * messages by conversation all the time, which clears dead entries out of
+     * that index, and hardly ever by author, so this one grows (7 pages
+     * against 2 after 60 rounds of inserts and deletes) until the planner
+     * prefers the conversation index and filters on the author.
      */
     it('indexes messages by author and sent_at for the report snapshot', async () => {
       const definition = await prisma.$queryRawUnsafe<{ indexdef: string }[]>(`
@@ -600,13 +608,18 @@ describe('platform, audit and triggers (RM M5.10)', () => {
 
       expect(definition[0]?.indexdef).toContain('USING btree (author_id, sent_at)');
 
-      const plan = await planFor(`
+      const plan = await planFor(
+        `
         SELECT sent_at FROM messages
         WHERE author_id = '${clinic.doctorId}'
           AND sent_at >= now() - interval '366 days' AND sent_at < now()
-      `);
+        ORDER BY sent_at
+      `,
+        ['sort'],
+      );
 
       expect(plan).toContain('messages_author_id_sent_at_idx');
+      expect(plan).not.toMatch(/\bSort\b/);
     });
 
     it('uses the partial index for critical unreviewed labs', async () => {
