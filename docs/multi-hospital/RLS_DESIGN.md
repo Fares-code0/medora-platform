@@ -247,7 +247,7 @@ Under `app.scope = 'patient'` the database admits only what the approved patient
 Pre-apply check `prisma/roles/patient-read-deny-preapply-check.sql`; rollback `prisma/rollbacks/20261208100000_patient_scope_clinical_read_deny.down.sql`; tests `test/rls-patient-scope-read-deny.e2e-spec.ts`.
 
 
-## What belongs to one hospital (migrations `20261231100000` to `20261231100200` and `20261231100500`)
+## What belongs to one hospital (migrations `20261231100000` to `20261231100200`, `20261231100500` and `20261231110300`)
 
 DR-03 gives every hospital its own Medical Record of a patient, and OD-12 lets staff take part in a conversation only
 where they work now. Since these migrations the database holds both rules:

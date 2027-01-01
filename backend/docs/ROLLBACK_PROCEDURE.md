@@ -94,6 +94,11 @@ to after that release has run, and the release must be rolled forward instead.
 | `20261231100300_notification_hospital` | Nothing breaks: notices of a hospital that the recipient has left are not shown | Nothing. It can stay installed when the older rollback files are run |
 | `20261231100400_hospital_notice` | Nothing breaks: an earlier build writes no notice of a hospital without a patient | Nothing. As above |
 | `20261231100500_treating_doctor_assignment` | It ends no care assignment when a patient is removed or a doctor leaves, and reports no error: it does so as the doctor or the administrator, from whom the database hides those rows | Do not run it. Roll forward, or run the rollback file together with the earlier build |
+| `20261231110000_badge_counts_signed` (#576) | Nothing breaks: it counts unread notices and messages with its own queries | Nothing. Run the rollback file only after the earlier build serves again: the newer build asks the function for the two numbers |
+| `20261231110100_prescription_warning_found_against` (#477) | Nothing breaks: it neither reads nor writes what a warning was found against | Nothing. Its rollback file refuses while that is stored for a warning |
+| `20261231110200_emergency_contact_primary_replaced` (#574) | Nothing breaks: the newer indexes refuse less than the older ones | Nothing. Its rollback file refuses once a removed primary contact was replaced, and runs before the one of `20261231100200` |
+| `20261231110300_message_revisions` | Nothing breaks, but an edit keeps the new text only | Nothing. Its rollback file refuses while an earlier text is stored, and runs before those of `20261231090500` and `20261231060000` |
+| `20261231110400_clinical_history_append_only` | Nothing breaks: it changes and deletes none of the rows that are now kept | Nothing. Its rollback file removes rules only |
 
 The rollback files of `20261231100000` to `20261231100500` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
 patient whose hospitals disagree on status, risk level or removal, a chronic condition that not every hospital of the patient
@@ -101,6 +106,7 @@ has recorded, a conversation with a participant who no longer works there, an em
 patient would then read, a notice of a hospital to somebody who no longer works there, a daily summary that was sent, or a doctor who treats the same patient at two
 hospitals. Expect that wherever patients have records at
 two hospitals, and plan to roll forward. No version of the rollback keeps both sides, so the decision is the privacy owner's.
+Those of `20261231110100`, `20261231110200` and `20261231110300` refuse in the same way when they would lose what only the new shape holds.
 
 Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while
 `20261231090500_care_thread_scope` is installed.

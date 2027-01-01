@@ -97,7 +97,8 @@ department is recorded on the **employment**, not on `Doctor`.
 Migrations `20261231100000_hospital_patient_isolation`, `20261231100100_staff_conversation_hospital`,
 `20261231100200_emergency_contact_hospital`, `20261231100300_notification_hospital` (rules and indexes, no column),
 `20261231100400_hospital_notice` (a notice of a hospital that is about no patient) and `20261231100500_treating_doctor_assignment`
-(unique indexes and rules, no column). The rules are in
+(unique indexes and rules, no column). `20261231110200_emergency_contact_primary_replaced` lets a hospital name a new primary
+contact after it removed the old one. The rules are in
 [RLS_DESIGN.md](RLS_DESIGN.md), "What belongs to one hospital".
 
 | Was one value for all hospitals | Is now | Existing rows |
