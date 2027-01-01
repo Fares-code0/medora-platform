@@ -19,14 +19,15 @@ export interface RoutedRequest {
  * handler, because Express matches the route after the middleware has run.
  *
  * A wildcard is not an endpoint: Nest mounts module middleware registered
- * `forRoutes('*')` (the correlation id) as a route layer, so a path no
- * controller serves arrives here with `/api/v1/*` as its route. It is
- * counted as unmatched, which is what it is.
+ * `forRoutes('*')` (the correlation id) as two route layers, so a path no
+ * controller serves arrives here with `/api/v1/*` as its route, and the bare
+ * prefix with `/api/v1$`. Both are counted as unmatched, which is what they are.
  */
 export function routeOf(request: RoutedRequest): string {
   const route = request.route;
   if (typeof route !== 'object' || route === null || !('path' in route)) return UNMATCHED_ROUTE;
   const path = route.path;
-  if (typeof path !== 'string' || path === '*' || path.endsWith('/*')) return UNMATCHED_ROUTE;
+  if (typeof path !== 'string' || path === '*') return UNMATCHED_ROUTE;
+  if (path.endsWith('/*') || path.endsWith('$')) return UNMATCHED_ROUTE;
   return `${request.baseUrl ?? ''}${path}`;
 }

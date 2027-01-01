@@ -272,6 +272,8 @@ describe('request log patient-id masking (#55, ADR-061 §3 item 11)', () => {
       await ask('get', `/api/v1/nope/${value}/x`, '<unmatched>');
       await ask('delete', `${PATIENTS}/${value}/notes`, '<unmatched>');
     }
+    // Nor is the bare prefix a route.
+    await ask('get', '/api/v1', '<unmatched>');
     // Identifiers of the platform's own making stay, to search the log by.
     const conversationId = randomUUID();
     await ask(

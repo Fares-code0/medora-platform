@@ -18,10 +18,12 @@ async function logged(path: string): Promise<string> {
     });
     next();
   });
-  // As Nest mounts middleware for every path: a route layer of its own.
-  app.all('/api/v1/*', (_req, _res, next) => {
-    next();
-  });
+  // As Nest mounts middleware for every path: two route layers of its own.
+  for (const mount of ['/api/v1$', '/api/v1/*']) {
+    app.all(mount, (_req, _res, next) => {
+      next();
+    });
+  }
   for (const route of [
     '/api/v1/patients',
     '/api/v1/patients/:patientId',
@@ -73,6 +75,7 @@ describe('loggablePath', () => {
     ['/API/v1/Patients/PT-1001/', '/api/v1/patients/PT-****01'],
     // No route: nothing of what was asked for.
     ['/api/v1/nope/PT-1001/x', '<unmatched>'],
+    ['/api/v1', '<unmatched>'],
     ['/', '<unmatched>'],
   ])('logs %s as %s', async (path, expected) => {
     expect(await logged(path)).toBe(expected);
