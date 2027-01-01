@@ -571,6 +571,40 @@ describe('emergency contacts belong to one hospital', () => {
     expect(await harness.prisma.patientEmergencyContact.count({ where: { patientId: patient.id } })).toBe(3);
   });
 
+  it('takes a new primary contact after the old one is removed, or makes another one primary (#574)', async () => {
+    const patient = await sharedPatient();
+    const [first] = [await add(doctorA, patient, 'Aya'), await add(doctorB, patient, 'Basma')];
+    expect((await remove(doctorA, `${contactsPath(patient)}/${first.id}`)).status).toBe(204);
+    const second = await add(doctorA, patient, 'Amal');
+    expect(await contactsOf(doctorA, patient)).toEqual(['Amal*']);
+
+    const third = await add(doctorA, patient, 'Azza', false);
+    expect((await remove(doctorA, `${contactsPath(patient)}/${second.id}`)).status).toBe(204);
+    expect((await patch(colleagueA, `${contactsPath(patient)}/${third.id}`, { isPrimary: true })).status).toBe(200);
+    expect(await contactsOf(doctorA, patient)).toEqual(['Azza*']);
+    expect(await contactsOf(doctorB, patient)).toEqual(['Basma*']);
+    // The removed ones keep what they were.
+    const kept = await harness.prisma.patientEmergencyContact.findMany({ where: { id: { in: [first.id, second.id] } } });
+    expect(kept.map((row) => [row.isPrimary, row.deletedAt !== null])).toEqual([[true, true], [true, true]]);
+  });
+
+  it('has one primary contact when several are named at the same moment, at each hospital', async () => {
+    const patient = await sharedPatient();
+    const ordinary = await add(doctorA, patient, 'Ordinary', false);
+    await add(doctorB, patient, 'Basma');
+    const names = ['Aya', 'Amal', 'Azza', 'Asma', 'Abla'];
+    const answers = await Promise.all([
+      ...names.map((name, i) =>
+        post(i % 2 === 0 ? doctorA : colleagueA, contactsPath(patient), { name, relationship: 'sister', phone: '+20 100 555 0101', isPrimary: true })),
+      patch(doctorA, `${contactsPath(patient)}/${ordinary.id}`, { isPrimary: true }),
+    ]);
+    expect(answers.map((answer) => answer.status)).toEqual([201, 201, 201, 201, 201, 200]);
+    const shown = await contactsOf(doctorA, patient);
+    expect(shown).toHaveLength(names.length + 1);
+    expect(shown.filter((name) => name.endsWith('*'))).toHaveLength(1);
+    expect(await contactsOf(doctorB, patient)).toEqual(['Basma*']);
+  });
+
   it('answers 404 to the other hospital that edits or removes one by its id, and changes nothing', async () => {
     const patient = await sharedPatient();
     const [ofA, ofB] = [await add(doctorA, patient, 'Aya'), await add(doctorB, patient, 'Basma')];

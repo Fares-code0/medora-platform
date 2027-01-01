@@ -24,6 +24,7 @@ import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './
 const PATIENTS = '20261231100000_hospital_patient_isolation';
 const CONVERSATIONS = '20261231100100_staff_conversation_hospital';
 const CONTACTS = '20261231100200_emergency_contact_hospital';
+const PRIMARY = '20261231110200_emergency_contact_primary_replaced';
 const NOTICES = '20261231100300_notification_hospital';
 const HOSPITAL_NOTICES = '20261231100400_hospital_notice';
 const CARE = '20261231100500_treating_doctor_assignment';
@@ -582,6 +583,31 @@ describe('the rollback', () => {
     expect(await up(NOTICES)).toBe('done');
     expect(await rules()).toBe(2);
     expect(await kept()).toBe(left);
+  });
+
+  it('refuses while a removed primary contact was replaced, and applies again (#574)', async () => {
+    const someone = await patient([[A, 30]]);
+    const rows = await kept();
+    expect(await down(PRIMARY)).toBe('done');
+    const [removed, next] = [randomUUID(), randomUUID()];
+    const add = (id: string) =>
+      owner.query(
+        `INSERT INTO patient_emergency_contacts (id, patient_id, name, relationship, phone, is_primary, hospital_id, hospital_medical_record_id, updated_at)
+         SELECT $1, h.patient_id, 'Next', 'brother', '+1 555 000 0005', true, h.hospital_id, h.id, now()
+           FROM hospital_medical_records h WHERE h.patient_id = $2 AND h.hospital_id = $3`,
+        [id, someone, A],
+      );
+    await add(removed);
+    await owner.query('UPDATE patient_emergency_contacts SET deleted_at = now() WHERE id = $1', [removed]);
+    await expect(add(next)).rejects.toMatchObject({ code: '23505' }); // the fault
+    expect(await up(PRIMARY)).toBe('done');
+    await add(next);
+    await expect(add(randomUUID())).rejects.toMatchObject({ code: '23505' }); // never two in force
+    expect(await down(PRIMARY)).toBe('55000');
+    await owner.query('DELETE FROM patient_emergency_contacts WHERE id = ANY($1)', [[removed, next]]);
+    expect(await down(PRIMARY)).toBe('done');
+    expect(await up(PRIMARY)).toBe('done');
+    expect(await kept()).toBe(rows);
   });
 
   it('refuses while a hospital would read the contacts of another, or a patient has two primary ones', async () => {

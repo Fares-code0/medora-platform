@@ -251,8 +251,8 @@ model PatientEmergencyContact {
   @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_emergency_contacts_hospital_scope_idx")
 
   @@index([deletedAt])
-  @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL"), map: "patient_emergency_contacts_one_primary")
-  @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
+  @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL AND deleted_at IS NULL"), map: "patient_emergency_contacts_one_primary")
+  @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL AND deleted_at IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
   @@map("patient_emergency_contacts")
 }
 

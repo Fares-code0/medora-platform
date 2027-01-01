@@ -159,6 +159,16 @@ const stamped = (scope: ChartScope) => ({
   hospitalMedicalRecordId: scope.hospitalMedicalRecordId,
 });
 
+/**
+ * One at a time for a patient at a hospital: two requests that each name a
+ * primary contact must not both find none to replace (#574).
+ */
+async function lockPrimary(tx: Prisma.TransactionClient, scope: ChartScope): Promise<void> {
+  await tx.$queryRaw`
+    SELECT 1 AS locked FROM hospital_medical_records
+     WHERE id = ${scope.hospitalMedicalRecordId}::uuid AND hospital_id = ${scope.hospitalId}::uuid FOR NO KEY UPDATE`;
+}
+
 /** Rolls back `updateContact`'s transaction when its target matched nothing. */
 class ContactNotFound extends Error {}
 
@@ -266,6 +276,7 @@ export class PatientTabsRepository {
   }): Promise<ContactRow> {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPrimary) {
+        await lockPrimary(tx, input.scope);
         await tx.patientEmergencyContact.updateMany({
           where: { ...owned(input.scope), isPrimary: true, deletedAt: null },
           data: { isPrimary: false },
@@ -325,6 +336,7 @@ export class PatientTabsRepository {
   ): Promise<ContactRow> {
     return this.prisma.$transaction(async (tx) => {
       if (data.isPrimary === true) {
+        await lockPrimary(tx, scope);
         await tx.patientEmergencyContact.updateMany({
           where: { ...owned(scope), isPrimary: true, id: { not: contactId }, deletedAt: null },
           data: { isPrimary: false },
