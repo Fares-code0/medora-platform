@@ -181,6 +181,8 @@ export class ActionQueueRepository {
    * A doctor's notes are also confined to their current hospital (F-01,
    * #56): after a transfer the former hospital's drafts, and the patient
    * names on them, leave the queue — the note is unreachable there anyway.
+   * So do the drafts on a patient whom the hospital has removed: the record
+   * answers 404 (DR-03), and takes no signature until a booking opens it again.
    * An account with no `doctors` row keeps the authorship scope alone.
    */
   unsignedNotes(userId: string, doctorId: string | null = null): Promise<readonly UnsignedNoteRow[]> {
@@ -189,7 +191,13 @@ export class ActionQueueRepository {
         signed: false,
         deletedAt: null,
         authorId: userId,
-        ...(doctorId === null ? {} : { record: atPractice(doctorId) }),
+        ...(doctorId === null
+          ? {}
+          : {
+              record: {
+                hospitalMedicalRecord: { is: { ...atPractice(doctorId).hospitalMedicalRecord.is, deletedAt: null } },
+              },
+            }),
       },
       select: {
         title: true,

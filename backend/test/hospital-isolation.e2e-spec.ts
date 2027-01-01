@@ -7,6 +7,7 @@ import { NotificationDispatchService } from '../src/modules/notifications/servic
 import { FILE_STORAGE, type FileStoragePort, type FileUpload, type StoredFile } from '../src/shared/files';
 import {
   type AuthHarness,
+  clinicalStampFor,
   createAuthHarness,
   dataOf,
   makeClinicalDoctor,
@@ -191,6 +192,35 @@ async function alsoTreatedBy(patient: TestPatient, doctor: Doctor): Promise<void
   });
 }
 
+/** What a booking by the patient does to the record of a hospital that removed them. */
+async function reopened(patient: TestPatient, hospitalId: string): Promise<void> {
+  await harness.prisma.hospitalMedicalRecord.update({
+    where: { patientId_hospitalId: { patientId: patient.id, hospitalId } },
+    data: { deletedAt: null },
+  });
+}
+
+/** A signed prescription of the patient, `RX-…`. */
+async function prescribe(doctor: Doctor, patient: TestPatient): Promise<string> {
+  const { id: medicationId } = await harness.prisma.medication.findFirstOrThrow({ where: { name: 'Amoxil' }, select: { id: true } });
+  const draft = await read<{ id: string }>(
+    post(doctor, '/prescriptions', {
+      patientId: patient.publicId,
+      medicationId,
+      strength: '500 mg',
+      dosage: '500 mg',
+      frequency: 'Three times daily',
+      durationDays: 7,
+      quantity: 21,
+      refillsAllowed: 0,
+      instructions: 'Isolation',
+      startDate: new Date().toISOString(),
+    }),
+  );
+  await read(post(doctor, `/prescriptions/${draft.id}/sign`));
+  return draft.id;
+}
+
 /** A patient at both hospitals: registered at A, then treated at B as well. */
 async function sharedPatient(over: Record<string, unknown> = {}): Promise<TestPatient> {
   const patient = await patientOf(doctorA, over);
@@ -318,6 +348,114 @@ describe('removing a patient belongs to one hospital', () => {
       .toEqual({ chiefComplaint: `A ${RUN}`, deletedAt: null });
     expect((await get(doctorB, `/medical-records/${atB.id}`)).text).toContain(`B ${RUN}`);
     await read(post(doctorB, `/medical-records/${atB.id}/notes`, { title: 'Next', body: 'Still open at B' }));
+  });
+
+  it('takes the patient’s prescriptions off the prescriber’s list, export and counts there, and not at the other', async () => {
+    const patient = await sharedPatient();
+    const shown = async (doctor: Doctor) => {
+      const list = await get(doctor, '/prescriptions', { pageSize: '100' });
+      const file = await get(doctor, '/prescriptions/export');
+      expect([list.status, file.status]).toEqual([200, 200]);
+      const { total, active } = await read<{ total: number; active: number }>(get(doctor, '/prescriptions/summary'));
+      return { text: list.text + file.text, total, active };
+    };
+    const atA = await prescribe(doctorA, patient);
+    const atB = await prescribe(doctorB, patient);
+    const [before, other] = [await shown(doctorA), await shown(doctorB)];
+    expect(before.text).toContain(atA);
+
+    expect((await remove(doctorA, `/patients/${patient.publicId}`)).status).toBe(204);
+    const after = await shown(doctorA);
+    expect(after.text).not.toContain(atA);
+    expect(after.text).not.toContain(patient.name);
+    expect(after).toMatchObject({ total: before.total - 1, active: before.active - 1 });
+    expect((await get(doctorA, `/prescriptions/${atA}`)).status).toBe(404);
+    expect(await shown(doctorB)).toEqual(other);
+    expect((await get(doctorB, `/prescriptions/${atB}`)).status).toBe(200);
+
+    // A booking at A opens the record again, and the prescriptions come back with it.
+    await reopened(patient, A);
+    expect(await shown(doctorA)).toEqual(before);
+    expect((await get(doctorA, `/prescriptions/${atA}`)).status).toBe(200);
+  });
+
+  it('takes the patient’s chart off the doctor’s overview, and leaves what still waits for the doctor', async () => {
+    // A doctor of their own: the feed is short, and the other cases fill it.
+    const doctor = await doctorAt('overview-a', A);
+    const patient = await patientOf(doctor);
+    const { id: reference } = await read<{ id: string }>(
+      post(doctor, '/medical-records', {
+        patientId: patient.publicId,
+        visitDate: new Date().toISOString(),
+        visitType: 'Consultation',
+        chiefComplaint: 'Isolation',
+        historyOfPresentIllness: 'Isolation',
+        physicalExamination: 'Isolation',
+      }),
+    );
+    await read(post(doctor, `/medical-records/${reference}/notes`, { title: 'Signed', body: 'Signed' }));
+    const { notes } = await read<{ notes: { id: string }[] }>(get(doctor, `/medical-records/${reference}`));
+    await read(post(doctor, `/medical-records/${reference}/notes/${notes[0]?.id ?? ''}/sign`));
+    await read(post(doctor, `/medical-records/${reference}/notes`, { title: 'Unsigned', body: 'Unsigned' }));
+    await prescribe(doctor, patient);
+    const [test, visitType] = await Promise.all([
+      harness.prisma.labTestCatalogue.findFirstOrThrow({ select: { id: true } }),
+      harness.prisma.visitType.findFirstOrThrow({ select: { id: true } }),
+    ]);
+    const own = { ...(await clinicalStampFor(harness.prisma, doctor.doctorId, patient.id)), patientId: patient.id };
+    const order = (id: string, reviewed: boolean) => ({
+      ...own,
+      publicId: `LAB-HI${RUN}${id}`,
+      testId: test.id,
+      orderedBy: doctor.doctorId,
+      clinicalIndication: 'Isolation',
+      status: 'COMPLETED' as const,
+      completedAt: new Date(),
+      hasCriticalResult: true,
+      ...(reviewed && { reviewedAt: new Date(), reviewedBy: doctor.userId }),
+    });
+    await harness.prisma.labOrder.createMany({ data: [order('1', true), order('2', false)] });
+    await harness.prisma.appointment.create({
+      data: {
+        ...own,
+        publicId: `APT-HI${RUN}`,
+        doctorId: doctor.doctorId,
+        visitTypeId: visitType.id,
+        startsAt: new Date(Date.now() + 3 * 86_400_000),
+        reason: 'Isolation',
+        status: 'PENDING',
+      },
+    });
+
+    const overview = async () => {
+      const queue = await read<{ items: { kind: string }[]; counts: { unsignedNotes: number } }>(
+        get(doctor, '/dashboard/doctor/action-queue'),
+      );
+      const activity = await read<{ kind: string; patientName: string }[]>(get(doctor, '/dashboard/doctor/recent-activity'));
+      return {
+        queue: queue.items.map(({ kind }) => kind).sort(),
+        unsignedNotes: queue.counts.unsignedNotes,
+        activity: activity.map(({ kind }) => kind).sort(),
+      };
+    };
+    const open = {
+      queue: ['appointment-request', 'critical-lab', 'unsigned-note'],
+      unsignedNotes: 1,
+      activity: ['lab-released', 'lab-released', 'note-signed', 'prescription-issued'],
+    };
+    expect(await overview()).toEqual(open);
+
+    expect((await remove(doctor, `/patients/${patient.publicId}`)).status).toBe(204);
+    // The request and the result nobody reviewed still wait for an answer.
+    expect(await overview()).toEqual({
+      queue: ['appointment-request', 'critical-lab'],
+      unsignedNotes: 0,
+      activity: ['lab-released'],
+    });
+    expect((await get(doctor, '/lab-orders', { pageSize: '100' })).text).toContain(`LAB-HI${RUN}2`);
+
+    await reopened(patient, A);
+    expect(await overview()).toEqual(open);
   });
 
   it('is decided at each hospital, in either order', async () => {

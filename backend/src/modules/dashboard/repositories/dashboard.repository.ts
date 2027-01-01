@@ -206,7 +206,8 @@ export class DashboardRepository {
 
   /**
    * The recent-activity feed, from three clinical sources the caller
-   * owns.
+   * owns. Of a patient whom the hospital has removed it keeps only a result
+   * that nobody reviewed, which still waits for the doctor.
    *
    * Deliberately **not** `user_activity_log`: that table's seven kinds
    * are account events (profile, password, login, settings, security,
@@ -223,7 +224,7 @@ export class DashboardRepository {
     const [notes, prescriptions, labs] = await Promise.all([
       this.lastSignedNotes(doctorId, userId, limit),
       this.prisma.db.prescription.findMany({
-        where: { prescribingDoctorId: doctorId, signedAt: { not: null }, ...atPractice(doctorId) },
+        where: { prescribingDoctorId: doctorId, signedAt: { not: null }, ...onOpenChart(doctorId) },
         select: {
           id: true,
           signedAt: true,
@@ -234,7 +235,12 @@ export class DashboardRepository {
         take: limit,
       }),
       this.prisma.db.labOrder.findMany({
-        where: { orderedBy: doctorId, completedAt: { not: null }, ...atPractice(doctorId) },
+        where: {
+          orderedBy: doctorId,
+          completedAt: { not: null },
+          ...atPractice(doctorId),
+          OR: [{ reviewedAt: null }, { hospitalMedicalRecord: { is: { deletedAt: null } } }],
+        },
         select: {
           id: true,
           completedAt: true,
@@ -291,7 +297,7 @@ export class DashboardRepository {
   private async lastSignedNotes(doctorId: string, userId: string, limit: number) {
     const read = (signedAt: { gte: Date } | { not: null }) =>
       this.prisma.db.recordNote.findMany({
-        where: { authorId: userId, signed: true, signedAt, record: atPractice(doctorId) },
+        where: { authorId: userId, signed: true, signedAt, record: onOpenChart(doctorId) },
         select: {
           id: true,
           signedAt: true,
@@ -324,5 +330,15 @@ function atPractice(doctorId: string) {
     hospitalMedicalRecord: {
       is: { hospital: { is: { doctorEmployments: { some: { doctorId, endedAt: null } } } } },
     },
+  } as const;
+}
+
+/**
+ * `atPractice`, for what belongs to the patient's chart: that hospital has not
+ * removed the patient (DR-03), as the record and prescription lists have it.
+ */
+function onOpenChart(doctorId: string) {
+  return {
+    hospitalMedicalRecord: { is: { ...atPractice(doctorId).hospitalMedicalRecord.is, deletedAt: null } },
   } as const;
 }
