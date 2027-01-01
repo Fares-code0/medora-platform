@@ -120,8 +120,10 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app_rls TO __RUNTIME_ROLE__;
 
 -- Tables, sequences and functions created by later migrations (as the owner)
 -- are granted automatically. Note: the append-only rule above must be
--- repeated for any new append-only table, and a new view, which these defaults
--- cover too, must be cut back to SELECT by its migration and above.
+-- repeated for any new append-only table (unless its migration refuses the
+-- change with a restrictive policy, as 20261231110400 does), and a new view,
+-- which these defaults cover too, must be cut back to SELECT by its migration
+-- and above.
 ALTER DEFAULT PRIVILEGES FOR ROLE __OWNER_ROLE__ IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO __RUNTIME_ROLE__;
 ALTER DEFAULT PRIVILEGES FOR ROLE __OWNER_ROLE__ IN SCHEMA public

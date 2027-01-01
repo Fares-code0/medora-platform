@@ -1,12 +1,13 @@
 /**
  * Rules the database keeps on its own (migrations 20261231080000 to
- * 20261231110100):
+ * 20261231110400):
  *  - `lab_orders.has_critical_result` is right after two results of one order
  *    are written at the same time;
  *  - `patient_vital_signs.temperature_c` keeps its limits until a clinical review changes them;
  *  - erasing the account that last edited a platform-settings slice does not
  *    move the slice's revision (#389);
- *  - what a safety warning was found against is not lost by a rollback (#477).
+ *  - what a safety warning was found against is not lost by a rollback (#477);
+ *  - the guards of the clinical history go and come back as a whole.
  *
  * The outbox columns (20261231030000, #335) on rows written before them.
  *
@@ -438,5 +439,25 @@ describe('prescription_safety_warnings.found_against (#477)', () => {
     await expect(refused).rejects.toMatchObject({ code: '55000' });
     await db.query('ROLLBACK');
     expect(await foundAgainst(id)).toEqual([{ found_against: ['Latex'] }]);
+  });
+});
+
+describe('the guards of the clinical history (20261231110400)', () => {
+  const name = '20261231110400_clinical_history_append_only';
+
+  it('go with the rollback, come back with the migration, and no other policy changes', async () => {
+    const policies = async () =>
+      (await db.query<{ p: string }>(
+        `SELECT concat_ws(' ', tablename, policyname, permissive, roles, cmd, qual, with_check) AS p FROM pg_policies ORDER BY 1`,
+      )).rows.map((row) => row.p);
+    const before = await policies();
+
+    await db.query(rollback(name));
+    const without = await policies();
+    expect(before.filter((policy) => !without.includes(policy))).toHaveLength(21);
+    expect(without.filter((policy) => !before.includes(policy))).toEqual([]);
+
+    await db.query(migration(name));
+    expect(await policies()).toEqual(before);
   });
 });

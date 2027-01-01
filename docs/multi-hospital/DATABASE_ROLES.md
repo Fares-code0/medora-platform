@@ -100,7 +100,8 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    that right back by hand, or drop the role and run the template again. `pg_dump` stops with an error if the role loses `BYPASSRLS`; it never
    leaves rows out silently. A provider without a superuser may not allow this role: then the owner role takes the backup.
    `backend/test/backup-role.e2e-spec.ts` covers all of it.
-4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated).
+4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated),
+   unless the migration itself refuses the change with a restrictive policy (§7).
    **4a. The migration ledger is read-only for the runtime role (#274).** The template revokes every
    privilege on `_conventions_reference` and leaves only `SELECT` on `_prisma_migrations` (the staging boot
    check reads it; nothing reads `_conventions_reference`). No migration can name the runtime role, so an
@@ -539,7 +540,16 @@ inside a request reuses only that request's own signed context, for at most 300 
   `record_timeline_events`) carry a RESTRICTIVE `FOR DELETE USING (false)` policy
   (`<table>_no_hard_delete`, migration `20261205110100`, WS4-H2): no scope, `system` included, hard-deletes
   them as the runtime role; the owner (migrations, operator tooling) and FK referential actions are exempt;
-  soft delete is unchanged.
+  soft delete is unchanged. `record_diagnoses` and `record_treatment_plan_items` carry it since
+  `20261213100000`, and since `20261231110400` also the clinical rows that hang on a patient, a record, an
+  order or a prescription: `patient_notes`, `patient_allergies`, `patient_medications`,
+  `patient_medical_history`, `patient_vital_signs`, `patient_clinical_alerts`, `patient_documents`,
+  `patient_studies`, `hospital_medical_record_conditions`, `record_notes`, `record_allergies`,
+  `record_medications`, `record_attachments`, `lab_attachments` and `prescription_notes`.
+* An entry of the clinical history is not changed either: `record_versions`, `appointment_events`,
+  `record_timeline_events`, `lab_timeline_events`, `prescription_timeline_events` and
+  `prescription_history_entries` carry a RESTRICTIVE `FOR UPDATE USING (false)` policy
+  (`<table>_no_update`, migration `20261231110400`), with the same exemptions.
 * `create_audit_events_partition` creates only last month … 24 months ahead unless the caller is the
   ledger owner or the audit maintenance role (F-11, migration `20261205110000`). CREATE on `public` is
   revoked from PUBLIC.

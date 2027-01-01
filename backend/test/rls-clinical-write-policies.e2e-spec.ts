@@ -566,6 +566,19 @@ const RETIRED = new Set(['patient_chronic_conditions']);
  */
 const ADMIN_DECIDES = new Set(['patient_doctor_assignments']);
 
+/**
+ * Insert-only history, with the column that says what happened: no scope
+ * changes an entry as the runtime role (20261231110400).
+ */
+const HISTORY: Readonly<Record<string, string>> = {
+  record_versions: 'reason',
+  record_timeline_events: 'detail',
+  lab_timeline_events: 'detail',
+  prescription_history_entries: 'detail',
+  prescription_timeline_events: 'detail',
+  appointment_events: 'reason',
+};
+
 function child(
   name: string,
   parent: string,
@@ -1586,12 +1599,56 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     'prescription_timeline_events', 'record_timeline_events',
     // #278 (20261213100000): a record edit soft-deletes its diagnoses and plan lines.
     'record_diagnoses', 'record_treatment_plan_items',
+    // 20261231110400: the clinical rows that the application only retires.
+    'patient_notes', 'patient_allergies', 'patient_medications', 'patient_medical_history', 'patient_vital_signs',
+    'patient_clinical_alerts', 'patient_documents', 'patient_studies', 'hospital_medical_record_conditions',
+    'record_notes', 'record_allergies', 'record_medications', 'record_attachments', 'lab_attachments',
+    'prescription_notes',
   ]);
   const expectedWrites = (table: Table): Outcome[] => [
-    ONE_ROW,
+    table.name in HISTORY ? NO_ROWS : ONE_ROW,
     NO_HARD_DELETE.has(table.name) ? NO_ROWS : ONE_ROW,
     ONE_ROW,
   ];
+
+  it.each(Object.entries(HISTORY))('%s: what an entry says cannot be changed, by staff or by a job', async (name, column) => {
+    const entry = where(byName(name));
+    for (const context of [staffA, system]) {
+      expect(
+        await attempt(context, `UPDATE ${name} SET ${column} = 'rewritten' WHERE ${entry.sql}`, entry.params),
+      ).toEqual(NO_ROWS);
+    }
+  });
+
+  it.each(['patient_notes', 'record_notes'])('%s: edited, signed and retired as before, and removed at no point', async (name) => {
+    const note = where(byName(name));
+    const statements: [string, number][] = [
+      [`UPDATE ${name} SET body = 'edited' WHERE ${note.sql}`, 1],
+      [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
+      [`UPDATE ${name} SET signed = true, signed_at = now() WHERE ${note.sql}`, 1],
+      [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
+      [`UPDATE ${name} SET deleted_at = now() WHERE ${note.sql}`, 1],
+    ];
+    await probe(staffA, async (query) => {
+      for (const [sql, rows] of statements) expect((await query(sql, note.params)).rowCount, sql).toBe(rows);
+    });
+  });
+
+  it('a removed account leaves its entries without its name, as before', async () => {
+    const actor = randomUUID();
+    const entry = where(byName('record_timeline_events'));
+    await seedUser(actor, 'history');
+    try {
+      await owner.query(`UPDATE record_timeline_events SET actor_id = '${actor}' WHERE ${entry.sql}`, entry.params);
+      const left = await probe(system, async (query) => {
+        expect((await query('DELETE FROM users WHERE id = $1', [actor])).rowCount).toBe(1);
+        return (await query(`SELECT actor_id FROM record_timeline_events WHERE ${entry.sql}`, entry.params)).rows;
+      });
+      expect(left).toEqual([{ actor_id: null }]);
+    } finally {
+      await owner.query('DELETE FROM users WHERE id = $1', [actor]);
+    }
+  });
 
   it.each(
     TABLES.filter((t) => !RETIRED.has(t.name) && !ADMIN_DECIDES.has(t.name)).map(
@@ -1831,7 +1888,7 @@ describe.each([
     it('A’s own staff still write while the grant is live', async () => {
       for (const table of TABLES.filter((t) => t.kind !== 'parent' && !RETIRED.has(t.name))) {
         expect(await attempt(staffA, touch(table).sql, touch(table).params), table.name).toEqual(
-          ONE_ROW,
+          table.name in HISTORY ? NO_ROWS : ONE_ROW,
         );
       }
     });

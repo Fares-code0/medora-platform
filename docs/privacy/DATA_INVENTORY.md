@@ -736,6 +736,13 @@ long as the prescription. Export: in scope (#139). Erasure: only together with t
 today. If the request that signed carried an `Idempotency-Key`, the answer is also in `idempotency_records` until the hourly
 sweep after 24 hours.
 
+**Clinical history and clinical rows (`20261231110400`).** Each of these tables has one policy more than section 3 says.
+
+| Rule for every application scope | Tables |
+|---|---|
+| An entry is added and never changed (`<table>_no_update`) | `record_versions`, `record_timeline_events`, `lab_timeline_events`, `prescription_timeline_events`, `prescription_history_entries`, `appointment_events` |
+| A row is retired and never hard-deleted (`<table>_no_hard_delete`, as `20261205110100` does for the clinical roots) | `patient_notes`, `patient_allergies`, `patient_medications`, `patient_medical_history`, `patient_vital_signs`, `patient_clinical_alerts`, `patient_documents`, `patient_studies`, `hospital_medical_record_conditions`, `record_notes`, `record_allergies`, `record_medications`, `record_attachments`, `lab_attachments`, `prescription_notes` |
+
 **What one hospital decides about a patient (`20261231100000`, `20261231100100`).**
 
 | Table | Now |

@@ -887,7 +887,11 @@ describe('an access grant for labs reads and never writes', () => {
   });
 
   it.each(['doctorA', 'laboratory', 'customDoctor'] as const)('the control: %s of the hospital writes with the same statements', async (person) => {
-    for (const [name, result] of Object.entries(await run(staff(person)))) expect(result, name).toBe('rows:1');
+    // An attachment is retired and not removed, and the timeline is not rewritten (20261231110400).
+    const kept = ['attachment delete', 'timeline update'];
+    for (const [name, result] of Object.entries(await run(staff(person)))) {
+      expect(result, name).toBe(kept.includes(name) ? 'rows:0' : 'rows:1');
+    }
   });
 });
 

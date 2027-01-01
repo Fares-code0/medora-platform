@@ -603,8 +603,25 @@ describe('clinical roots and their history are never hard-deleted (H2)', () => {
         'prescriptions', 'record_timeline_events', 'record_versions',
         // #278 (20261213100000): replaced diagnoses and plan lines are soft-deleted, never removed.
         'record_diagnoses', 'record_treatment_plan_items',
+        // 20261231110400: clinical rows that the application only retires.
+        'hospital_medical_record_conditions', 'lab_attachments', 'patient_allergies', 'patient_clinical_alerts',
+        'patient_documents', 'patient_medical_history', 'patient_medications', 'patient_notes', 'patient_studies',
+        'patient_vital_signs', 'prescription_notes', 'record_allergies', 'record_attachments', 'record_medications',
+        'record_notes',
       ].sort(),
     );
+  });
+
+  it('lets nobody change an entry of the history', async () => {
+    const guarded = await owner.query<{ t: string }>(
+      `SELECT c.relname AS t FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+        WHERE p.polname = c.relname || '_no_update' AND NOT p.polpermissive AND p.polcmd = 'w' AND p.polroles = '{0}'
+          AND pg_get_expr(p.polqual, p.polrelid) = 'false' ORDER BY 1`,
+    );
+    expect(guarded.rows.map((row) => row.t)).toEqual([
+      'appointment_events', 'lab_timeline_events', 'prescription_history_entries', 'prescription_timeline_events',
+      'record_timeline_events', 'record_versions',
+    ]);
   });
 
   it('still soft-deletes', async () => {
