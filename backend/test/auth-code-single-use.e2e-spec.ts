@@ -24,7 +24,7 @@ import { captureLogs } from './support/captured-logs';
 import { as, PASSWORD } from './support/hospital-admin-fixture';
 import { closeThenDrop, createIsolatedDatabase } from './support/isolated-database';
 import { raceOnRow } from './support/row-race';
-import { forgetUsedCode, totpCode } from './support/totp';
+import { awayFromStepEnd, forgetUsedCode, totpCode } from './support/totp';
 
 /**
  * #413 (RFC 6238 §5.2): an authenticator code is accepted once per account,
@@ -285,7 +285,9 @@ describe('what still works', () => {
     const { email, secret } = await enrolled('amelia');
     await forgetUsedCode(harness, email);
 
-    await verify(await challenge(email), totpCode(secret, -1)).expect(200);
+    const slow = await challenge(email);
+    await awayFromStepEnd();
+    await verify(slow, totpCode(secret, -1)).expect(200);
     await verify(await challenge(email), totpCode(secret, 1)).expect(200);
     // Not backwards: an older code may have been read from the screen earlier.
     expect(answer(await verify(await challenge(email), totpCode(secret)))).toEqual([401, 'otp_invalid']);

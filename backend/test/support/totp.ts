@@ -13,6 +13,15 @@ export function totpCode(secret: string, steps = 0): string {
 }
 
 /**
+ * Waits for the next time step when the current one is about to end. A code of
+ * the step before is two steps old once it has, and the server refuses it.
+ */
+export async function awayFromStepEnd(): Promise<void> {
+  const left = 30_000 - (Date.now() % 30_000);
+  if (left < 5_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
+}
+
+/**
  * The code to sign in with straight after enrolling. The current one was used
  * up by `enable`, and a code works once per account (#413); the server accepts
  * one step ahead, so a test need not wait 30 seconds.

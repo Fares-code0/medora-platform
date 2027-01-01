@@ -622,13 +622,19 @@ describe('platform, audit and triggers (RM M5.10)', () => {
       expect(plan).not.toMatch(/\bSort\b/);
     });
 
+    // With sorting off, as above: `lab_orders_critical_idx` also finds these
+    // rows, costs about the same on a few of them, and cannot order them.
     it('uses the partial index for critical unreviewed labs', async () => {
-      const plan = await planFor(`
+      const plan = await planFor(
+        `
         SELECT * FROM lab_orders
         WHERE has_critical_result AND reviewed_at IS NULL ORDER BY requested_at
-      `);
+      `,
+        ['sort'],
+      );
 
       expect(plan).toContain('lab_orders_critical_unreviewed_idx');
+      expect(plan).not.toMatch(/\bSort\b/);
     });
 
     it('uses a trigram index for patient identifier search', async () => {
