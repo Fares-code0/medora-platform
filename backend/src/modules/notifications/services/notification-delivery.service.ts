@@ -46,6 +46,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { MAILER, type Mailer, SEND_LIMITS } from '../../../shared/mail';
+import { ESCALATION_TITLE } from '../repositories/critical-lab-recipient.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 
 import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
@@ -85,6 +86,12 @@ interface ClaimedDelivery {
    * longer administers it (ADR-065).
    */
   readonly leftHospital: boolean;
+  /**
+   * A critical result to a doctor who no longer treats the patient at the
+   * hospital of the order (D-065-05). Not the one that asks a Hospital Admin
+   * for a doctor, and not a patient's own notice.
+   */
+  readonly assignmentEnded: boolean;
   readonly attempts: number;
 }
 
@@ -122,6 +129,8 @@ const HELD_PAGE = 500;
 const ACCOUNT_INACTIVE = 'account-inactive';
 /** Why a hospital's notice is not sent to somebody who has left that hospital. */
 const LEFT_HOSPITAL = 'left-hospital';
+/** Why a critical result is not sent to a doctor whose assignment to the patient has ended. */
+const ASSIGNMENT_ENDED = 'assignment-ended';
 
 /**
  * NOT-01 — crash recovery and retry, on the columns the table already has
@@ -364,6 +373,12 @@ export class NotificationDeliveryService {
               AND NOT EXISTS (SELECT 1 FROM hospital_role_assignments w
                                WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)
               END) AS "leftHospital",
+             (n.priority = 'critical' AND n.lab_order_id IS NOT NULL AND n.hospital_id IS NOT NULL
+              AND n.title <> ${ESCALATION_TITLE}
+              AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM patient_doctor_assignments a JOIN doctors s ON s.id = a.doctor_id
+                               WHERE s.user_id = u.id AND a.patient_id = n.patient_id AND a.hospital_id = n.hospital_id
+                                 AND a.revoked_at IS NULL)) AS "assignmentEnded",
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id
@@ -398,6 +413,14 @@ export class NotificationDeliveryService {
     // result `CriticalLabRoutingService.reraise` finds who should have it now.
     if (delivery.leftHospital) {
       await this.finish(delivery, 'skipped', LEFT_HOSPITAL, null);
+
+      return 'skipped';
+    }
+
+    // Likewise somebody who works there and no longer treats the patient: the
+    // end of the assignment raised the open results for whoever does.
+    if (delivery.assignmentEnded) {
+      await this.finish(delivery, 'skipped', ASSIGNMENT_ENDED, null);
 
       return 'skipped';
     }

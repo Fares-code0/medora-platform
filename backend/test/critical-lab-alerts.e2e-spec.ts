@@ -896,6 +896,56 @@ describe('a doctor whom the Hospital Admin assigns (D-065-05)', () => {
     expect(await told(next), 'ordering it does not make one a treating doctor').toEqual(ids(adminA));
   });
 
+  it('gets no email or push that was still waiting when it ended; the others get theirs', async () => {
+    const [primary, second] = [await doctorAt(A), await doctorAt(A)];
+    const patient = await patientOf(primary);
+    const { id } = await read<{ id: string }>(post(adminA, team(patient), { doctorId: second.doctorId, reason }));
+    const order = await criticalResult(patient, primary);
+    await drainAll(order);
+
+    // A critical notice to the patient about the same order is the patient's own.
+    const account = testEmail('patient-of-the-order');
+    await read(request(harness.server).post(`${API}/auth/register`).send(registrationBody({ email: account })));
+    const { id: patientUser } = await harness.prisma.user.findUniqueOrThrow({ where: { email: account }, select: { id: true } });
+    await harness.prisma.patient.update({ where: { publicId: patient }, data: { userId: patientUser } });
+    const notice = await harness.prisma.notification.findFirstOrThrow({
+      where: { recipientId: second.userId, labOrder: { is: { publicId: order } } },
+      select: {
+        title: true, body: true, category: true, priority: true, kind: true, sender: true, patientId: true,
+        hospitalId: true, hospitalMedicalRecordId: true, labOrderId: true,
+      },
+    });
+    await harness.prisma.notification.create({
+      data: { ...notice, recipientId: patientUser, deliveries: { create: { channel: 'EMAIL', status: 'pending' } } },
+    });
+
+    await read(post(adminA, `${team(patient)}/${id}/end`, { reason }));
+    await settled();
+
+    const outcome = (userId: string, channel: 'EMAIL' | 'PUSH') =>
+      harness.prisma.notificationDelivery.findFirstOrThrow({
+        where: { channel, notification: { is: { recipientId: userId, labOrder: { is: { publicId: order } } } } },
+        select: { status: true, error: true },
+      });
+    const waiting = [
+      [primary.userId, 'EMAIL'],
+      [second.userId, 'EMAIL'],
+      [second.userId, 'PUSH'],
+      [patientUser, 'EMAIL'],
+    ] as const;
+    for (const [userId, channel] of waiting) expect((await outcome(userId, channel)).status).toBe('pending');
+    for (const [userId, channel] of waiting) {
+      for (let run = 0; run < 20 && (await outcome(userId, channel)).status === 'pending'; run += 1) await delivery.run();
+    }
+    expect(await outcome(second.userId, 'EMAIL')).toEqual({ status: 'skipped', error: 'assignment-ended' });
+    expect(await outcome(second.userId, 'PUSH')).toEqual({ status: 'skipped', error: 'assignment-ended' });
+    for (const userId of [primary.userId, patientUser]) {
+      expect(await outcome(userId, 'EMAIL')).toEqual({ status: 'sent', error: null });
+    }
+    // The notice itself stays with them: they work there.
+    expect((await get(second, '/notifications')).text).toContain(order);
+  });
+
   it('is asked for at one hospital, and nobody at the other hears of it', async () => {
     const [atA, atB, second] = [await doctorAt(A), await doctorAt(B), await doctorAt(A)];
     const patient = await patientOf(atA, atB);

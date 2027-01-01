@@ -91,6 +91,10 @@ A notice of a hospital is shown, counted and sent only while its recipient works
 its Hospital Admins. A notice that carries no hospital stays with its recipient: what a Platform Admin is told, what is about an
 account or a doctor's licence, and notices from before the hospital column was filled.
 
+**A critical result is sent to a doctor only while they treat the patient** at the hospital of the order. A delivery that is still
+waiting when the assignment ends is `skipped` with `assignment-ended`, and the notice stays in the feed. It does not apply to the
+notice that asks a Hospital Admin for a doctor, nor to one to the patient.
+
 This path is interim. Who is on it, how fast, and who covers out of hours need clinical approval (ADR-061 item 26).
 
 Code: `critical-lab-routing.service.ts`, `hospital-escalation.service.ts`, `critical-lab-recipient.repository.ts`. Tests:
