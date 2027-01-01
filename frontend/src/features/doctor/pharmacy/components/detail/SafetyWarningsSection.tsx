@@ -31,6 +31,12 @@ function WarningAlert({ warning }: { warning: SafetyWarning }) {
       <p>
         <span className="font-medium text-text-primary">{kindLabel}.</span> {warning.detail}
       </p>
+      {warning.against !== undefined && warning.against.length > 0 ? (
+        <p className="mt-2 text-caption text-text-secondary">
+          <span className="font-medium text-text-primary">{t('rx.foundAgainst')}</span>{' '}
+          {warning.against.join(' · ')}
+        </p>
+      ) : null}
     </Alert>
   );
 }

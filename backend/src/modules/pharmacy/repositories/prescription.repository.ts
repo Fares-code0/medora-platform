@@ -427,6 +427,7 @@ export class PrescriptionRepository {
           severity: warning.severity,
           title: warning.title,
           detail: warning.detail,
+          against: [...warning.against],
           ...(acknowledged
             ? {
                 acknowledgedBy: input.actorId,
@@ -937,6 +938,7 @@ export interface PersistableWarning {
   readonly severity: SafetyWarningSeverity;
   readonly title: string;
   readonly detail: string;
+  readonly against: readonly string[];
 }
 
 /** Everything §7.4's full document projects. */
@@ -1006,6 +1008,7 @@ const DETAIL_SELECT = {
       severity: true,
       title: true,
       detail: true,
+      against: true,
       acknowledgedReason: true,
       acknowledgedAt: true,
     },

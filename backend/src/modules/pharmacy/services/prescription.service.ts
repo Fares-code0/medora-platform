@@ -933,6 +933,7 @@ function toPersistable(warning: ScreenWarning): PersistableWarning {
     severity: warning.severity.toUpperCase() as SafetyWarningSeverity,
     title: warning.title,
     detail: warning.detail,
+    against: warning.against,
   };
 }
 

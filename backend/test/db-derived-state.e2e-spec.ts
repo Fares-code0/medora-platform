@@ -1,18 +1,19 @@
 /**
- * Three rules the database keeps on its own (migrations 20261231080000 to
- * 20261231080300):
+ * Rules the database keeps on its own (migrations 20261231080000 to
+ * 20261231110100):
  *  - `lab_orders.has_critical_result` is right after two results of one order
  *    are written at the same time;
  *  - `patient_vital_signs.temperature_c` keeps its limits until a clinical review changes them;
  *  - erasing the account that last edited a platform-settings slice does not
- *    move the slice's revision (#389).
+ *    move the slice's revision (#389);
+ *  - what a safety warning was found against is not lost by a rollback (#477).
  *
  * The outbox columns (20261231030000, #335) on rows written before them.
  *
  * And the rollback of 20261231061000 (#410), which refuses while a role or an
  * account still holds the permission it takes out of the ceiling.
  *
- * It runs in a database of its own: the last part deletes an account and reads
+ * It runs in a database of its own: one part deletes an account and reads
  * the global settings rows, and each rollback script is executed for real.
  */
 
@@ -392,5 +393,50 @@ describe('the rollback of the full insurance number permission (#410)', () => {
     expect(await known()).toBe(0);
     await db.query(migration(name));
     expect(await inCeiling()).toBe(true);
+  });
+});
+
+describe('prescription_safety_warnings.found_against (#477)', () => {
+  const name = '20261231110100_prescription_warning_found_against';
+
+  /** A warning as the previous release writes it, without the column. */
+  async function oldWarning(): Promise<string> {
+    const prescription = randomUUID();
+    await db.query(
+      `INSERT INTO prescriptions (id, public_id, patient_id, medication_id, prescribing_doctor_id, strength, dosage,
+                                  frequency, route, duration_days, quantity, start_date, end_date, instructions, updated_at)
+       SELECT $1, $2, (SELECT id FROM patients LIMIT 1), m.id, (SELECT id FROM doctors LIMIT 1), '1 mg', '1 mg',
+              'Once daily', m.route, 7, 7, '2026-12-01', '2026-12-08', 'Derived state spec', now()
+         FROM medications m LIMIT 1`,
+      [prescription, `RX-DS${prescription.slice(0, 8)}`],
+    );
+    const row = await db.query<{ id: string }>(
+      `INSERT INTO prescription_safety_warnings (prescription_id, kind, severity, title, detail, updated_at)
+       VALUES ($1, 'allergy', 'info', 'Notice', 'Not matched', now()) RETURNING id`,
+      [prescription],
+    );
+    return row.rows[0]!.id;
+  }
+
+  const foundAgainst = async (id: string) =>
+    (await db.query<{ found_against: string[] }>('SELECT found_against FROM prescription_safety_warnings WHERE id = $1', [id])).rows;
+
+  it('takes a write from the previous release, and leaves an existing row empty', async () => {
+    const id = await oldWarning();
+    expect(await foundAgainst(id)).toEqual([{ found_against: [] }]);
+
+    await db.query(rollback(name));
+    await db.query(migration(name));
+    expect(await foundAgainst(id)).toEqual([{ found_against: [] }]);
+  });
+
+  it('refuses to roll back while a warning says what it was found against', async () => {
+    const id = await oldWarning();
+    await db.query('UPDATE prescription_safety_warnings SET found_against = $2 WHERE id = $1', [id, ['Latex']]);
+    const refused = db.query(rollback(name));
+    await expect(refused).rejects.toThrow(/found against/);
+    await expect(refused).rejects.toMatchObject({ code: '55000' });
+    await db.query('ROLLBACK');
+    expect(await foundAgainst(id)).toEqual([{ found_against: ['Latex'] }]);
   });
 });

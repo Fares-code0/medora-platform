@@ -194,6 +194,13 @@ describe('reads', () => {
     });
   });
 
+  it('reads what a stored warning was found against, and nothing on an API that does not say', () => {
+    const { against, ...older } = INTERACTION;
+    const read = (warning: object) => toPrescription(prescriptionView({ warnings: [warning] })).warnings[0]?.against;
+    expect(read(INTERACTION)).toEqual(against);
+    expect(read(older)).toEqual([]);
+  });
+
   it('still refuses a blood type in neither spelling', () => {
     let thrown: unknown = null;
     try {

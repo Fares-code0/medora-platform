@@ -224,6 +224,8 @@ function toWarning(value: unknown): SafetyWarning {
     severity: readEnum(dto, 'severity', SEVERITIES, what),
     title: readString(dto, 'title', what),
     detail: readString(dto, 'detail', what),
+    // Absent on an API from before the field.
+    against: dto.against === undefined ? [] : readStrings(dto, 'against', what),
   };
 }
 

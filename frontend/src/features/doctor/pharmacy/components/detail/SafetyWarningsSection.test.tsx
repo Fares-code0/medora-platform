@@ -80,6 +80,28 @@ describe('SafetyWarningsSection', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('names what a warning was found against, when the signature kept it', () => {
+    const notice: SafetyWarning = {
+      id: 'w-1',
+      kind: 'allergy',
+      severity: 'info',
+      title: 'Recorded allergies not matched to this medication — check them yourself',
+      detail: 'This is not a clear result.',
+    };
+    const { rerender } = render(
+      <SafetyWarningsSection
+        prescription={withWarnings([{ ...notice, against: ['Recorded allergy: Latex', '1 more'] }])}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Found against: Recorded allergy: Latex · 1 more',
+    );
+
+    // Signed before the server kept it: nothing is claimed.
+    rerender(<SafetyWarningsSection prescription={withWarnings([{ ...notice, against: [] }])} />);
+    expect(screen.queryByText('Found against:')).not.toBeInTheDocument();
+  });
+
   it('renders every warning, in the order the server sent them, at its own severity', () => {
     render(
       <SafetyWarningsSection

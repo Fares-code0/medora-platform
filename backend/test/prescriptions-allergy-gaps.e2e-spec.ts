@@ -20,6 +20,7 @@ import {
   makeClinicalDoctor,
   markVerified,
   purgeHospitalRecords,
+  recordPatientAt,
   registrationBody,
   testEmail,
 } from './support/auth-app';
@@ -87,6 +88,40 @@ const sign = (id: string) => post(`${PRESCRIPTIONS}/${id}/sign`);
 const statusOf = async (publicId: string) =>
   (await harness.prisma.prescription.findUniqueOrThrow({ where: { publicId }, select: { status: true } })).status;
 
+/** The warning rows as the signature stored them, every column. */
+const storedWarnings = (publicId: string) =>
+  harness.prisma.prescriptionSafetyWarning.findMany({ where: { prescription: { publicId } } });
+
+/** An allergy that another hospital recorded, or (without a hospital) a legacy row. */
+async function recordedElsewhere(publicId: string, allergen: string, hospitalId?: string): Promise<void> {
+  const { id: patientId } = await harness.prisma.patient.findUniqueOrThrow({ where: { publicId }, select: { id: true } });
+  await harness.prisma.patientAllergy.create({
+    data: {
+      patientId,
+      allergen,
+      severity: 'SEVERE',
+      reaction: 'Anaphylaxis',
+      ...(hospitalId === undefined
+        ? {}
+        : { hospitalId, hospitalMedicalRecordId: await recordPatientAt(harness.prisma, patientId, hospitalId) }),
+    },
+  });
+}
+
+async function visitWithAllergy(patientId: string, allergen: string): Promise<void> {
+  const visit = await post('/api/v1/medical-records', {
+    patientId,
+    visitDate: '2026-09-10T09:00:00.000Z',
+    visitType: 'Consultation',
+    priority: 'normal',
+    chiefComplaint: 'Persistent headache for two weeks',
+    historyOfPresentIllness: 'Gradual onset.',
+    physicalExamination: 'Alert and oriented.',
+    allergies: [{ allergen, ...SEVERE }],
+  });
+  expect(visit.status, JSON.stringify(visit.body)).toBe(201);
+}
+
 beforeAll(async () => {
   harness = await createAuthHarness('rx-allergy-gaps');
   const email = testEmail('rx-allergy-gaps');
@@ -151,8 +186,15 @@ describe('KNOWN GAP: an allergy written another way is signed, with a notice', (
       expect(await check(patientId)).toMatchObject([
         { kind: 'allergy', severity: 'info', blocking: false, against: [expect.stringContaining(allergen)] },
       ]);
-      expect((await sign(id)).status).toBe(200);
+      const signed = await sign(id);
+      expect(signed.status).toBe(200);
       expect(await statusOf(id)).toBe('ACTIVE');
+      // The signed prescription keeps what the check at the signature found.
+      const stored = [expect.objectContaining({ severity: 'info', against: [`Recorded allergy: ${allergen}`] })];
+      const read = await request(harness.server)
+        .get(`${PRESCRIPTIONS}/${id}`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(dataOf<{ warnings: Warning[] }>(read).warnings).toEqual(stored);
     },
   );
 
@@ -163,23 +205,72 @@ describe('KNOWN GAP: an allergy written another way is signed, with a notice', (
 
     expect((await post(`/api/v1/patients/${patientId}/allergies`, { allergen: 'Penicillins', ...SEVERE })).status).toBe(201);
     expect((await sign(id)).status).toBe(200);
+    // What is stored is the check at the signature, not the one on screen.
+    expect(await storedWarnings(id)).toMatchObject([{ severity: 'INFO', against: ['Recorded allergy: Penicillins'] }]);
+  });
+});
+
+describe('what a signed prescription keeps of the allergies that were not matched', () => {
+  const read200 = async (path: string) => {
+    const response = await request(harness.server).get(path).set('Authorization', `Bearer ${token}`);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    return response;
+  };
+
+  it('the names on this hospital’s list; the others are counted, and another hospital’s is not mentioned', async () => {
+    const patientId = await chart(['Penicillins']);
+    await recordedElsewhere(patientId, 'Ampicillin');
+    await recordedElsewhere(patientId, 'Augmentin', await fixtureHospital(harness.prisma, 'b'));
+    await visitWithAllergy(patientId, 'Penicilin');
+    const id = await draft(patientId);
+
+    expect((await sign(id)).status).toBe(200);
+
+    const rows = await storedWarnings(id);
+    expect(rows.map((row) => row.against)).toEqual([
+      [
+        'Recorded allergy: Penicillins',
+        '1 more: legacy record, source hospital unknown, not named here',
+        '1 written only in a visit record, not named here',
+      ],
+    ]);
+    for (const name of ['Ampicillin', 'Augmentin', 'Penicilin']) {
+      expect(JSON.stringify(rows), name).not.toContain(name);
+    }
+  });
+
+  it('stays as it was when the entry is taken off the list, and is in neither the export nor the audit trail', async () => {
+    const patientId = await chart(['Penicillins']);
+    const id = await draft(patientId);
+    expect((await sign(id)).status).toBe(200);
+
+    const [entry] = dataOf<{ id: string }[]>(await read200(`/api/v1/patients/${patientId}/allergies`));
+    const removed = await request(harness.server)
+      .delete(`/api/v1/patients/${patientId}/allergies/${entry?.id ?? ''}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(204);
+
+    const read = dataOf<{ patient: { allergies: unknown[] }; warnings: Warning[] }>(
+      await read200(`${PRESCRIPTIONS}/${id}`),
+    );
+    expect(read.patient.allergies).toEqual([]);
+    expect(read.warnings.map((warning) => warning.against)).toEqual([['Recorded allergy: Penicillins']]);
+
+    const file = (await read200(`${PRESCRIPTIONS}/export`)).text;
+    expect(file).toContain(id);
+    expect(file.split('\n').find((line) => line.includes(id))).not.toContain('Penicillins');
+    const audit = await harness.prisma.auditEvent.findMany({
+      where: { eventType: 'prescription.sign', target: { contains: id } },
+    });
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit)).not.toContain('Penicillins');
   });
 });
 
 describe('KNOWN GAP: an allergy written in an earlier visit record is signed, with a notice', () => {
   it('even "Penicillin" itself, and the notice does not name it', async () => {
     const patientId = await chart();
-    const visit = await post('/api/v1/medical-records', {
-      patientId,
-      visitDate: '2026-09-10T09:00:00.000Z',
-      visitType: 'Consultation',
-      priority: 'normal',
-      chiefComplaint: 'Persistent headache for two weeks',
-      historyOfPresentIllness: 'Gradual onset.',
-      physicalExamination: 'Alert and oriented.',
-      allergies: [{ allergen: 'Penicillin', ...SEVERE }],
-    });
-    expect(visit.status, JSON.stringify(visit.body)).toBe(201);
+    await visitWithAllergy(patientId, 'Penicillin');
     const id = await draft(patientId);
 
     expect(await check(patientId)).toMatchObject([

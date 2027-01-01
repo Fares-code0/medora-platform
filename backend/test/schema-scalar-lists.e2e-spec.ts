@@ -27,6 +27,7 @@ const NOT_NULL: readonly string[] = [
   'doctors.skills', // DB §B1
   'medications.durations_days', // DB §F1
   'medications.frequencies', // DB §F1
+  'prescription_safety_warnings.found_against', // #477; not in the dictionary
   'scheduled_reports.recipients', // DB §I2
   'staff_members.permissions', // DB §K2
   'staff_shift_assignments.days', // DB §K3

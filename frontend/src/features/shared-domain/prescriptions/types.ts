@@ -218,6 +218,13 @@ export interface SafetyWarning {
   readonly severity: SafetyWarningSeverity;
   readonly title: string;
   readonly detail: string;
+  /**
+   * What the check made at the signature found it against. For a notice this
+   * can include an entry added after the check the doctor saw (#477, decision
+   * 8). Empty or absent when the stored warning does not say (signed before the
+   * server kept it).
+   */
+  readonly against?: readonly string[];
 }
 
 /* ── Notes, history, timeline ───────────────────────────────────── */

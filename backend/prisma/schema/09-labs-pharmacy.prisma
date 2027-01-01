@@ -306,6 +306,11 @@ model PrescriptionSafetyWarning {
   severity SafetyWarningSeverity
   title    String                @db.VarChar(200)
   detail   String
+  /// What the check made at the signature found this warning against: recorded
+  /// allergies or medicines. For a notice this can include an entry added after
+  /// the check the doctor saw (#477, decision 8). Empty on a warning stored
+  /// before migration 20261231110100, which did not keep it.
+  against  String[]              @default([]) @map("found_against")
 
   acknowledgedBy     String?   @map("acknowledged_by") @db.Uuid
   acknowledgedReason String?   @map("acknowledged_reason") @db.VarChar(300)
