@@ -232,6 +232,19 @@ describe('request log patient-id masking (#55, ADR-061 §3 item 11)', () => {
       .filter((line) => line.startsWith('{') && line.includes('"responseTime"'));
   }
 
+  /**
+   * The log without what the logger itself puts on a line: the time, the
+   * process, the server and random ids. Any of these can hold four typed digits
+   * by chance: `"time":1798838070442` contains `0442`. Nothing typed below is a
+   * uuid, so leaving those out hides none of it.
+   */
+  function withoutOwnValues(log: string): string {
+    return log
+      .replace(/"(time|pid|responseTime)":\d+/gi, '"$1":0')
+      .replace(/"hostname":"[^"]*"/gi, '"hostname":""')
+      .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '<uuid>');
+  }
+
   it('writes the route and nothing a client typed into the path, one line per request', async () => {
     const token = await seedDoctor('logtyped');
     // What must not be found again, and the ways it is sent.
@@ -300,8 +313,12 @@ describe('request log patient-id masking (#55, ADR-061 §3 item 11)', () => {
 
     // In no line, in no case and no encoding.
     const log = captured.join('\n').toLowerCase();
+    const written = withoutOwnValues(log);
     for (const hidden of typed.flatMap(([words]) => words)) {
-      expect(log).not.toContain(hidden.toLowerCase());
+      expect(written).not.toContain(hidden.toLowerCase());
+      // A typed value is still found in every other part of a line.
+      const leak = `{"time":1798838070442,"req":{"id":"${randomUUID()}"},"path":"/x/${hidden}"}`;
+      expect(withoutOwnValues(leak)).toContain(hidden);
     }
 
     // The lines compared below are those of `expected` alone.
