@@ -1259,13 +1259,14 @@ describe('finalisation racing an edit (§6.4, §6.5, §6.6)', () => {
   async function completeDuring(
     reference: string,
     write: () => PromiseLike<request.Response>,
+    status = 'completed',
   ): Promise<request.Response> {
     let pending: Promise<request.Response> | undefined;
 
     await harness.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`
-          UPDATE medical_records SET status = 'completed'::record_status
+          UPDATE medical_records SET status = ${status}::record_status
           WHERE public_id = ${reference}`;
 
         const [self] = await tx.$queryRaw<Array<{ pid: number }>>`
@@ -1335,6 +1336,30 @@ describe('finalisation racing an edit (§6.4, §6.5, §6.6)', () => {
     expect(after.status).toBe('completed');
     expect(after.notes).toHaveLength(0);
     expect(after.timeline.some((event) => event.kind === 'note-added')).toBe(false);
+  });
+
+  it('refuses a signature that read the record before it was archived, and signs nothing', async () => {
+    const { doctor, reference } = await activeRecord('race-sign');
+    const added = await addNote(doctor.token, reference, { title: 'Unsigned', body: 'Not signed in time.' });
+    const noteId = dataOf<RecordDetailView>(added).notes[0]?.id ?? '';
+    expect((await move(doctor.token, reference, 'completed')).status).toBe(200);
+
+    const response = await completeDuring(
+      reference,
+      () =>
+        request(harness.server)
+          .post(`${RECORDS}/${reference}/notes/${noteId}/sign`)
+          .set('Authorization', `Bearer ${doctor.token}`)
+          .send({}),
+      'archived',
+    );
+
+    expect(response.status).toBe(409);
+    expect(errorBody(response).code).toBe('record_not_editable');
+
+    const after = dataOf<RecordDetailView>(await detail(doctor.token, reference));
+    expect(after.status).toBe('archived');
+    expect(after.notes).toMatchObject([{ id: noteId, signed: false, signedAt: null }]);
   });
 
   it('lets a finalisation that waited behind an edit see the edit', async () => {
@@ -1455,6 +1480,55 @@ describe('notes (§6.6)', () => {
     const second = await sign();
     expect(second.status).toBe(409);
     expect(errorBody(second).code).toBe('note_already_signed');
+  });
+
+  it('takes a signature on a draft, active or completed record, and none on an archived one', async () => {
+    const doctor = await seedDoctor('note-archived');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId);
+    const titles = ['Signed as draft', 'Signed as active', 'Signed as completed', 'Never signed'];
+    for (const title of titles) {
+      expect((await addNote(doctor.token, reference, { title, body: 'Body' })).status).toBe(201);
+    }
+    const { notes } = dataOf<RecordDetailView>(await detail(doctor.token, reference));
+    const sign = (title: string) =>
+      request(harness.server)
+        .post(`${RECORDS}/${reference}/notes/${notes.find((note) => note.title === title)?.id ?? ''}/sign`)
+        .set('Authorization', `Bearer ${doctor.token}`)
+        .send({});
+    const move = async (status: string) => {
+      const moved = await request(harness.server)
+        .post(`${RECORDS}/${reference}/status`)
+        .set('Authorization', `Bearer ${doctor.token}`)
+        .send({ status });
+      expect(moved.status).toBe(200);
+    };
+    const filed = async () => ({
+      audit: await harness.prisma.auditEvent.count({
+        where: { eventType: 'medical_record.note_sign', target: { contains: reference } },
+      }),
+      outbox: await harness.prisma.domainEvent.count({
+        where: { topic: 'medical_record.note_signed', payload: { path: ['recordId'], equals: reference } },
+      }),
+    });
+
+    expect((await sign('Signed as draft')).status).toBe(200);
+    await move('active');
+    expect((await sign('Signed as active')).status).toBe(200);
+    await move('completed');
+    expect((await sign('Signed as completed')).status).toBe(200);
+    expect(await filed()).toEqual({ audit: 3, outbox: 3 });
+
+    await move('archived');
+    const refused = await sign('Never signed');
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).code).toBe('record_not_editable');
+    // What was signed before says so, as on any record.
+    expect(errorBody(await sign('Signed as draft')).code).toBe('note_already_signed');
+
+    const after = dataOf<RecordDetailView>(await detail(doctor.token, reference));
+    expect(after.notes.find((note) => note.title === 'Never signed')).toMatchObject({ signed: false, signedAt: null });
+    expect(await filed()).toEqual({ audit: 3, outbox: 3 });
   });
 
   it('refuses a colleague signing someone else’s note', async () => {

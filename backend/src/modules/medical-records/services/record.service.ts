@@ -108,7 +108,7 @@ import {
   type Worklist,
 } from '../repositories/record.repository';
 
-import { assertEditable, recordStatusMachine } from './record-status.machine';
+import { assertEditable, assertSignable, recordStatusMachine } from './record-status.machine';
 import { toDetailView, toVersionView, toView } from './record-projection';
 
 /** One page of `GET …/{id}/versions`, newest first (#282). */
@@ -510,6 +510,9 @@ export class RecordService {
    * rather than 404, deliberately: the note is not hidden from this
    * caller — they can read it in the document they just fetched — so
    * masking the refusal would only be confusing.
+   *
+   * An archived record takes no signature: checked here and again under the
+   * row lock, as editability is for a note.
    */
   async signNote(
     user: AuthenticatedUser,
@@ -529,11 +532,21 @@ export class RecordService {
       throw AppException.conflict('The note is already signed', 'note_already_signed');
     }
 
-    const signed = await this.records.signNote(
-      current.id,
-      noteId,
-      this.eventWithin(current.publicId, 'medical_record.note_signed'),
-    );
+    assertSignable(current.status);
+
+    let signed: boolean;
+    try {
+      signed = await this.records.signNote(
+        current.id,
+        noteId,
+        assertSignable,
+        this.eventWithin(current.publicId, 'medical_record.note_signed'),
+      );
+    } catch (error) {
+      if (error instanceof RecordGone) throw recordNotFound();
+
+      throw error;
+    }
     if (!signed) throw AppException.conflict('The note is already signed', 'note_already_signed');
 
     await this.afterCommit(user, current.publicId, {

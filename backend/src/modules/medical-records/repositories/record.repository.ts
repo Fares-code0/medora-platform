@@ -858,14 +858,19 @@ export class RecordRepository {
    * note is already signed, rather than quietly moving `signedAt`
    * forward and making the freeze look like it happened later than it
    * did.
+   *
+   * The guard runs under the record's lock, for the reason `addNote` gives.
    */
   async signNote(
     recordId: string,
     noteId: string,
+    guard: StatusGuard,
     /** D-05: the outbox event, in the signature's commit. */
     within?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      guard(await lockForWrite(tx, recordId));
+
       const updated = await tx.recordNote.updateMany({
         where: { id: noteId, recordId, signed: false, deletedAt: null },
         data: { signed: true, signedAt: new Date() },
