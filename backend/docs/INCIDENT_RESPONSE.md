@@ -169,8 +169,8 @@ The `ref` in a 5xx body is the correlation id. Search the log store for `req.id 
 driver's message for a database error, which can quote the row (`error-description.ts`).
 Log lines carry no request or response bodies and no query strings (`logger.config.ts`).
 
-Every finished request leaves one line with `req.id`, `req.method`, `path`, `res.statusCode`
-and `responseTime`. `path` is the route that answered (`/api/v1/patients/:patientId/notes`),
+A request that reaches a route, or is answered 404 under `/api/v1`, leaves one line with
+`req.id`, `req.method`, `path`, `res.statusCode` and `responseTime`. `path` is the route that answered (`/api/v1/patients/:patientId/notes`),
 with the platform's own identifiers filled in: a uuid, `APT-…`, `MR-…`, `LAB-…`, `RX-…`, and a
 patient handle as `PT-****45`. Anything else a client put in the path stays as the parameter's
 name. Without a route, `path` is `<unmatched>` for a 404 and `<before routing>` for any other

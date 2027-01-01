@@ -282,22 +282,30 @@ describe('request log patient-id masking (#55, ADR-061 §3 item 11)', () => {
     await ask('get', '/api/v1/appointments/APT-1001', '/api/v1/appointments/APT-1001');
     // Refused before a route is looked for: an escape that cannot be decoded, a
     // body that is too large, is not JSON, or has an unknown encoding.
-    await request(harness.server).get(`${PATIENTS}/zqnadia%E0%A4%A/notes`).expect(400);
+    const refused = [await request(harness.server).get(`${PATIENTS}/zqnadia%E0%A4%A/notes`).expect(400)];
     const post = () =>
       request(harness.server)
         .post(`${PATIENTS}/Zqname%20Xavier/notes?q=Zqname`)
         .set('Authorization', `Bearer ${token}`)
         .set('Content-Type', 'application/json');
-    await post()
-      .send(JSON.stringify({ body: 'a'.repeat(2_000_000) }))
-      .expect(413);
-    await post().send('{"body": ').expect(400);
-    await post().set('Content-Encoding', 'zqunknown').send('{}').expect(415);
+    refused.push(
+      await post()
+        .send(JSON.stringify({ body: 'a'.repeat(2_000_000) }))
+        .expect(413),
+      await post().send('{"body": ').expect(400),
+      await post().set('Content-Encoding', 'zqunknown').send('{}').expect(415),
+    );
 
     // In no line, in no case and no encoding.
     const log = captured.join('\n').toLowerCase();
     for (const hidden of typed.flatMap(([words]) => words)) {
       expect(log).not.toContain(hidden.toLowerCase());
+    }
+
+    // The lines compared below are those of `expected` alone.
+    for (const { headers } of refused) {
+      expect(headers['x-correlation-id']).toBeDefined();
+      expect(log).not.toContain(headers['x-correlation-id']);
     }
 
     const lines = accessLines(captured);
