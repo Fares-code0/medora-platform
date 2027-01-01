@@ -15,6 +15,7 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * Roles & permissions over HTTP (RM M7.4, API §15).
@@ -147,7 +148,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -243,7 +244,7 @@ describe('GET /roles and GET /permissions (§15.1)', () => {
     expect(roles.find((role) => role.code === 'nurse')?.inMatrix).toBe(false);
   });
 
-  it('returns the 22-capability catalogue grouped by domain', async () => {
+  it('returns the 23-capability catalogue grouped by domain', async () => {
     const token = await adminToken('catalogue');
 
     const response = await request(harness.server)
@@ -255,8 +256,8 @@ describe('GET /roles and GET /permissions (§15.1)', () => {
       total: number;
     }>(response);
 
-    expect(catalogue.total).toBe(22);
-    expect(catalogue.groups.flatMap((group) => group.capabilities)).toHaveLength(22);
+    expect(catalogue.total).toBe(23);
+    expect(catalogue.groups.flatMap((group) => group.capabilities)).toHaveLength(23);
     // PHI-reaching capabilities are flagged so the confirmation screen
     // can highlight a grant that reaches patient data.
     expect(
@@ -606,6 +607,40 @@ describe('POST /roles (§15.4)', () => {
     expect(response.status).toBe(409);
   });
 
+  it.each(['system', 'SYSTEM', '  System '])('answers 422 for the reserved code "%s"', async (code) => {
+    const token = await adminToken('reserved');
+
+    const response = await request(harness.server)
+      .post(ROLES)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code, label: 'System', baseRole: 'reception', hospitalId });
+
+    expect(response.status, JSON.stringify(response.body)).toBe(422);
+    expect(errorBody(response).fieldErrors?.['code']).toEqual(['This code is reserved; choose another']);
+    expect(await harness.prisma.role.count({ where: { code: 'system', hospitalId } })).toBe(0);
+  });
+
+  it('reserves exactly that code, and still lists a role that already has it', async () => {
+    const token = await adminToken('nearly');
+    const code = `system-${Date.now().toString(36)}`;
+    const created = await request(harness.server)
+      .post(ROLES)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code, label: 'Systems Clerk', baseRole: 'reception', hospitalId });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+    // Written straight to the database, as one created before the rule.
+    await harness.prisma.role.create({
+      data: { code: 'system', label: 'Older Role', isSystem: false, hospitalId },
+    });
+    const listed = await request(harness.server).get(ROLES).set('Authorization', `Bearer ${token}`);
+    expect(listed.status).toBe(200);
+    expect(dataOf<RoleView[]>(listed).map((role) => role.code)).toEqual(
+      expect.arrayContaining(['system', code]),
+    );
+    await harness.prisma.role.delete({ where: { code: 'system' } });
+  });
+
   it('answers 422 for an unknown base role', async () => {
     const token = await adminToken('nobase');
 
@@ -774,6 +809,26 @@ describe('/users/{id}/permissions (§15.5)', () => {
     await expect(
       harness.prisma.session.count({ where: { userId: user.id, revokedAt: null } }),
     ).resolves.toBeGreaterThan(0);
+  });
+
+  it('stores a capability named twice in one list once', async () => {
+    const token = await adminToken('repeated');
+    const subject = await seedAccount('repeatedsubject');
+    const publicId = (
+      await harness.prisma.user.findUniqueOrThrow({
+        where: { email: subject },
+        select: { publicId: true },
+      })
+    ).publicId;
+
+    const response = await request(harness.server)
+      .put(`/api/v1/users/${publicId}/permissions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ granted: ['logs.view', 'logs.view'], revoked: ['ai.use', 'ai.use'] });
+
+    expect(response.status).toBe(200);
+    expect(dataOf<UserPermissionsView>(response).granted).toEqual(['logs.view']);
+    expect(dataOf<UserPermissionsView>(response).revoked).toEqual(['ai.use']);
   });
 
   it('rejects a body that both grants and revokes a capability', async () => {

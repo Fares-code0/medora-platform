@@ -230,6 +230,8 @@ export const mockRecordService: RecordService = {
     const note: RecordClinicalNote = {
       id: `${id}-note-1`,
       author: authoredBy,
+      // The port's author is always the signed-in doctor.
+      mine: true,
       authoredAt: now,
       title: draft.note.title.trim(),
       body: draft.note.body.trim(),
@@ -341,6 +343,8 @@ export const mockRecordService: RecordService = {
     const addendum: RecordClinicalNote = {
       id: `${recordId}-note-${String(current.notes.length + 1)}`,
       author,
+      // The port's author is always the signed-in doctor.
+      mine: true,
       authoredAt: now,
       title: title.trim(),
       body: body.trim(),

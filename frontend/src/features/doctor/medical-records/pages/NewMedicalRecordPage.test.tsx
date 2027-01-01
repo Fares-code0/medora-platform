@@ -303,6 +303,33 @@ describe('creating the record', () => {
 });
 
 describe('the encounter step', () => {
+  it('starts from the doctor’s own department, which the list offers', async () => {
+    const user = userEvent.setup();
+    renderFlow('?patient=PT-1001');
+    await screen.findByRole('heading', { name: 'Encounter' }, LOAD);
+
+    // The demo doctor's department is not one of the built-in five.
+    const select = screen.getByRole('combobox', { name: /Department/ });
+    expect(select).toHaveTextContent('Internal Medicine');
+    await user.click(select);
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+    await user.click(select);
+
+    await user.type(screen.getByLabelText(/Encounter date/), '2026-08-01');
+    await user.click(screen.getByRole('combobox', { name: /Visit type/ }));
+    await user.click(await screen.findByRole('option', { name: 'Follow-up' }));
+    await user.type(screen.getByRole('textbox', { name: /Chief complaint/ }), 'Routine review');
+    await user.type(
+      screen.getByRole('textbox', { name: /History of present illness/ }),
+      'Stable since the last visit.',
+    );
+    await user.type(screen.getByRole('textbox', { name: /Physical examination/ }), 'No findings.');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    // Accepted without the doctor choosing a department.
+    expect(await screen.findByRole('heading', { name: 'Clinical' }, LOAD)).toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
   it('will not advance without the history and the examination', async () => {
     const user = userEvent.setup();
     renderFlow('?patient=PT-1001');
@@ -318,6 +345,16 @@ describe('the encounter step', () => {
 });
 
 describe('the unsaved-changes guard (UX §2.3)', () => {
+  it('lets an untouched encounter go without asking — a default is not an entry', async () => {
+    const user = userEvent.setup();
+    renderFlow('?patient=PT-1001');
+    await screen.findByRole('heading', { name: 'Encounter' }, LOAD);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(await screen.findByRole('heading', { name: 'Records list' }, LOAD)).toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
   it('blocks an in-app navigation once anything has been entered', async () => {
     const user = userEvent.setup();
     renderFlow('?patient=PT-1001');

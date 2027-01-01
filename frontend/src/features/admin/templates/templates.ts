@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
+  ifVersion,
   malformedResponse,
   readBoolean,
   readData,
@@ -25,9 +26,11 @@ import {
  *
  * - The list is a **bare array** in the `{ data }` envelope, ordered by name.
  *   Archived rows are included; the screen's filter decides what to show.
- * - A row is `{ id, name, kind, description | null, usageCount, archived }`.
- *   There is **no body/layout and no updated-at**, so the live screen shows
- *   neither. `usageCount` is counted by the server and never sent back.
+ * - A row is `{ id, name, kind, description | null, usageCount, archived,
+ *   updatedAt }`. There is **no body/layout**, so the live screen shows none.
+ *   `usageCount` is counted by the server and never sent back.
+ * - `updatedAt` is the row's version, sent as `If-Match` on an edit (#534). The
+ *   screen does not show it.
  * - `description` is optional text on create and cannot be `null` on PATCH:
  *   an empty string clears it.
  * - A PATCH changes only the fields it names. DELETE is a soft delete.
@@ -54,6 +57,8 @@ export interface LiveTemplate {
   readonly description: string | null;
   readonly usageCount: number;
   readonly archived: boolean;
+  /** The row's version (ISO instant); `null` from a server that does not send it. */
+  readonly updatedAt: string | null;
 }
 
 export interface NewTemplate {
@@ -68,7 +73,7 @@ export type TemplateChanges = Partial<NewTemplate & { readonly archived: boolean
 export interface TemplatesService {
   list(): Promise<readonly LiveTemplate[]>;
   create(draft: NewTemplate): Promise<LiveTemplate>;
-  update(id: string, changes: TemplateChanges): Promise<LiveTemplate>;
+  update(id: string, changes: TemplateChanges, updatedAt: string | null): Promise<LiveTemplate>;
   remove(id: string): Promise<void>;
 }
 
@@ -82,6 +87,7 @@ function toTemplate(value: unknown): LiveTemplate {
     description: readOptionalString(record, 'description', what),
     usageCount: readNumber(record, 'usageCount', what),
     archived: readBoolean(record, 'archived', what),
+    updatedAt: readOptionalString(record, 'updatedAt', what),
   };
 }
 
@@ -100,8 +106,10 @@ const PATH = '/administration/document-templates';
 export const httpTemplatesService: TemplatesService = {
   list: async () => toTemplates(await apiClient.get(PATH)),
   create: async (draft) => toTemplateRow(await apiClient.post(PATH, draft)),
-  update: async (id, changes) =>
-    toTemplateRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
+  update: async (id, changes, updatedAt) =>
+    toTemplateRow(
+      await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes, ifVersion(updatedAt)),
+    ),
   remove: async (id) => {
     await apiClient.delete(`${PATH}/${encodeURIComponent(id)}`);
   },

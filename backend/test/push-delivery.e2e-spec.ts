@@ -46,25 +46,14 @@ import {
  *   provider was never called. The two files now exclude each other
  *   (`support/delivery-worker-lock.ts`).
  * · A row this file's worker claimed for another suite could be deleted
- *   by that suite before its outcome was written. The worker then throws
- *   on the missing row (`finish` uses `update`, which refuses a row that
- *   is gone), and every row claimed after it in that batch is left in
- *   `sending`. **That is a production defect, and it is not fixed here**:
- *   changing `finish` is a production change that needs its own decision.
- *   The last case in this file pins today's behaviour so the finding is
- *   executable, and fails the moment the behaviour changes. What this
- *   file does instead is keep other suites' rows out of its own batches:
- *   `drainBacklog()` runs the worker over whatever is already pending
- *   before each case creates its rows, tolerating that defect on rows
- *   that are not this file's.
+ *   by that suite before its outcome was written. The worker drops that
+ *   outcome and goes on (last case in this file). To keep other suites'
+ *   rows out of its own runs, this file calls `drainBacklog()`, which runs
+ *   the worker over whatever is already pending before each case creates
+ *   its rows.
  * · The claim takes the 50 oldest rows. Other suites' leftovers are
  *   older, so one `run()` is not guaranteed to reach this file's row;
  *   `deliver()` runs the worker until it has.
- *
- * **Residual, test-side only:** another suite's row that becomes pending
- * *between* `drainBacklog()` and this case's own `run()`, and is deleted
- * by its owner while that run is in flight, still trips the defect above.
- * The window is milliseconds; closing it fully needs the worker change.
  */
 
 const REGISTER = '/api/v1/auth/register';
@@ -173,17 +162,13 @@ async function deliver(id: string): Promise<void> {
  *
  * Test isolation, not a workaround in production code: whatever another
  * suite left pending is delivered (or skipped) now, so it is not in the
- * same batch as this case's rows. A run that throws because one of those
+ * same run as this case's rows. A run that throws because one of those
  * foreign rows was deleted by its owner mid-run — the defect pinned by the
  * last case — is tolerated here, because the row is not this file's.
  */
 async function drainBacklog(): Promise<void> {
   for (let attempt = 0; attempt < MAX_RUNS; attempt += 1) {
-    try {
-      if ((await delivery.run()).claimed === 0) return;
-    } catch {
-      // A foreign row vanished mid-run; the next run claims the rest.
-    }
+    if ((await delivery.run()).claimed === 0) return;
   }
 }
 
@@ -400,23 +385,10 @@ describe('the push channel of the delivery worker', () => {
     );
   });
 
-  it('KNOWN DEFECT (not fixed; needs a decision): a claimed row deleted mid-run aborts the run and strands the rest of the batch in `sending`', async () => {
-    // Characterisation, not a fix. The worker claims a batch (status
-    // `pending` → `sending`), then delivers it row by row. When a row's
-    // notification is deleted in between — here, during its own send —
-    // `finish` calls `update` on a row that no longer exists, Prisma
-    // throws P2025, and `run()` rejects. Every row claimed after it in the
-    // same batch stays in `sending`, and `claim` only ever picks up
-    // `pending`, so nothing delivers those rows again.
-    //
-    // Production code does not delete notifications or deliveries today,
-    // so the path is not reachable in production as built; it is reached
-    // in this suite by another file's cleanup. See the file header.
+  it('a row deleted during its own send does not stop the run: the rows behind it still go out', async () => {
     await registerDevice(alice, { pushToken: 'token-vanish' });
-    // Two rows, told apart by title. The batch's delivery order is not
-    // specified (`claim` orders the claim, not the rows it returns), so
-    // the provider deletes the notification of whichever row it is
-    // actually asked to send first; the other row is the stranded one.
+    // Two rows, told apart by title: the provider deletes the notification
+    // of whichever it is asked to send first.
     const rows = new Map<string, string>([
       ['Vanishing A', await pendingPush(alice.id, 'Vanishing A')],
       ['Vanishing B', await pendingPush(alice.id, 'Vanishing B')],
@@ -439,18 +411,15 @@ describe('the push channel of the delivery worker', () => {
       }));
     };
 
-    await expect(delivery.run()).rejects.toMatchObject({ code: 'P2025' });
+    await delivery.run();
 
     const vanished = rows.get(vanishedTitle ?? '');
-    const stranded = [...rows.values()].find((id) => id !== vanished);
-    if (vanished === undefined || stranded === undefined)
+    const waiting = [...rows.values()].find((id) => id !== vanished);
+    if (vanished === undefined || waiting === undefined)
       throw new Error('fixture: no row vanished');
     // The vanished row is gone with its notification …
     expect(await harness.prisma.db.notificationDelivery.count({ where: { id: vanished } })).toBe(0);
-    // … and the other row, claimed in the same batch, was never finished.
-    expect(await deliveryRow(stranded)).toMatchObject({ status: 'sending', providerRef: null });
-    // No later run picks it up again: `claim` takes only `pending`.
-    await delivery.run();
-    expect(await deliveryRow(stranded)).toMatchObject({ status: 'sending' });
+    // … and the other row went out in the same run.
+    expect(await deliveryRow(waiting)).toMatchObject({ status: 'sent', providerRef: 'ref-after' });
   });
 });

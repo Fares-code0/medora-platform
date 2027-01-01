@@ -26,10 +26,12 @@
  * connection, see `support/auth-app.ts`).
  */
 
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { PrismaService } from '../src/shared/database';
+import { PrismaService, runAsSystem, runWithTenantContext } from '../src/shared/database';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -249,6 +251,51 @@ describe('concurrent requests for different hospitals on a shared pool (#20)', (
     });
     expect(failures).toEqual([]);
     expect(responses.length).toBe(ROUNDS * DOCTORS.length * 6);
+  });
+
+  it('requests that ask in the same tick each keep their own context', async () => {
+    // Prisma queues these operations and sends the queue once per tick, from
+    // the request that came first (`request-batching.ts`). Over HTTP the same
+    // tick is a matter of luck; here it is every time.
+    const app = harness.app.get(PrismaService);
+    const restricted = (process.env['E2E_RUNTIME_DATABASE_URL'] ?? '') !== '';
+    const row = async (who: Who) =>
+      harness.prisma.medicalRecord.findUniqueOrThrow({
+        where: { publicId: own[who].records[0] ?? '' },
+        select: { id: true, hospitalId: true },
+      });
+    const [a, b] = [await row('tc-a'), await row('tc-b')];
+    const at = <T>(hospitalId: string | null, work: () => Promise<T>): Promise<T> =>
+      runWithTenantContext({ scope: 'hospital', hospitalId: hospitalId ?? '', userId: randomUUID() }, async () => await work());
+    const where = { hospitalId: { in: [a.hospitalId ?? '', b.hospitalId ?? ''] } };
+
+    for (const [first, second] of [[a, b], [b, a]] as const) {
+      const [mine, theirs, foreign, afterSystem] = await Promise.all([
+        at(first.hospitalId, () => app.db.medicalRecord.findUnique({ where: { id: first.id }, select: { id: true } })),
+        at(second.hospitalId, () => app.db.medicalRecord.findUnique({ where: { id: second.id }, select: { id: true } })),
+        at(second.hospitalId, () => app.db.medicalRecord.findUnique({ where: { id: first.id }, select: { id: true } })),
+        runAsSystem(async () => await app.db.medicalRecord.findUnique({ where: { id: first.id }, select: { id: true } })),
+      ]);
+      expect([mine?.id, theirs?.id, afterSystem?.id]).toEqual([first.id, second.id, first.id]);
+      if (restricted) expect(foreign).toBeNull();
+
+      const [inFirst, inSecond] = await Promise.all(
+        [first, second].map(({ hospitalId }) =>
+          at(hospitalId, () =>
+            app.db.$transaction([
+              app.db.medicalRecord.findMany({ where, select: { hospitalId: true } }),
+              app.db.medicalRecord.count({ where }),
+            ]),
+          ),
+        ),
+      );
+      if (restricted) {
+        for (const [answer, { hospitalId }] of [[inFirst, first], [inSecond, second]] as const) {
+          expect(answer?.[1]).toBe(PER_HOSPITAL);
+          expect(new Set(answer?.[0].map((item) => item.hospitalId))).toEqual(new Set([hospitalId]));
+        }
+      }
+    }
   });
 
   it('the pool is still clean afterwards: no context survives on an idle connection', async () => {

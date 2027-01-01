@@ -103,6 +103,7 @@ function service(
       ? prisma
       : ({
           db: options.db,
+          patientInsurance: prisma.patientInsurance,
           $transaction: prisma.$transaction.bind(prisma),
         } as unknown as PrismaService);
   return new EnvelopeReencryptionService(

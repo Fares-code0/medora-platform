@@ -4,7 +4,11 @@ import { Stack } from '@/components/layout';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
-import { CANCELLATION_REASONS, cancellationReasonLabel } from '../model/prescription-service';
+import {
+  CANCELLATION_REASONS,
+  cancellationReasonLabel,
+  END_DETAILS_MAX,
+} from '../model/prescription-service';
 import { END_ACT_LABEL_KEY, type EndAct } from '../model/selectors';
 
 /**
@@ -106,6 +110,7 @@ export function EndPrescriptionDialog({
         <Textarea
           label={t('pharmacy.end.details')}
           placeholder={t('pharmacy.end.detailsPlaceholder')}
+          maxLength={END_DETAILS_MAX}
           value={details}
           onChange={(event) => setDetails(event.target.value)}
           rows={3}

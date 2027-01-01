@@ -95,7 +95,8 @@ export interface PrivacyState {
 
 export interface ProfileService {
   get(): Promise<PatientProfile>;
-  update(values: Partial<Record<ProfileFieldId, string>>): Promise<PatientProfile>;
+  /** Resolves once the write is made; the caller re-reads the profile. */
+  update(values: Partial<Record<ProfileFieldId, string>>): Promise<void>;
   listSessions(): Promise<readonly ActiveSession[]>;
   revokeSession(id: string): Promise<void>;
   /** Ends every session except the one this phone holds. */

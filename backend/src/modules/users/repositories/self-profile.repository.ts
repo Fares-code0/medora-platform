@@ -40,7 +40,6 @@ export const PROFILE_SELECT = {
       fullName: true,
       dateOfBirth: true,
       gender: true,
-      bloodType: true,
       phone: true,
       email: true,
       address: true,
@@ -262,25 +261,5 @@ export class SelfProfileRepository {
 
       return { fileId: file.id };
     });
-  }
-
-  /**
-   * Every active administrator's user id — who a re-opened verification
-   * notifies (API §3.2).
-   *
-   * By capability rather than by role code would be better and is not
-   * available here: `roles.manage` is resolved by the authz kernel, and
-   * the notification only has to reach the people who work the
-   * verification queue. `admin` is the role that holds `doctors.verify`
-   * in the seeded matrix, and M19's routing rules are where a per-user
-   * subscription belongs.
-   */
-  async administratorUserIds(): Promise<readonly string[]> {
-    const rows = await this.prisma.db.user.findMany({
-      where: { role: { code: 'admin' }, status: 'ACTIVE' },
-      select: { id: true },
-    });
-
-    return rows.map((row) => row.id);
   }
 }

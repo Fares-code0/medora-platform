@@ -57,6 +57,7 @@ export const mockDashboardService: DashboardService = {
       schedule: MOCK_SCHEDULE,
       pendingRequests: Number(pending),
       alerts: MOCK_NOTIFICATIONS,
+      moreAlerts: 0,
       statistics: MOCK_STATISTICS,
       trend: MOCK_APPOINTMENTS_TREND,
       // Labelled per call, so the stars follow the active language.

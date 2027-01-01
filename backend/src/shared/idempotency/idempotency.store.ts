@@ -2,7 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../common/errors/app.exception';
 
-import { isUniqueViolation, PrismaService } from '../database';
+import { isUniqueViolation, PrismaService, withoutCountingWrites } from '../database';
 import type { Prisma } from '../../generated/prisma/client';
 
 import { currentIdempotencyClaim } from './idempotency.context';
@@ -70,7 +70,16 @@ export class IdempotencyClaimLost extends AppException {
 export class IdempotencyStore {
   constructor(private readonly prisma: PrismaService) {}
 
-  async claim(request: IdempotencyRequest, now: Date = new Date()): Promise<IdempotencyClaim> {
+  /**
+   * The claim commits before the handler runs, and it is not the request's
+   * work: a database that is busy afterwards is still a retryable 503
+   * (ADR-057). The same holds for `release`, after a failure.
+   */
+  claim(request: IdempotencyRequest, now: Date = new Date()): Promise<IdempotencyClaim> {
+    return withoutCountingWrites(() => this.takeKey(request, now));
+  }
+
+  private async takeKey(request: IdempotencyRequest, now: Date): Promise<IdempotencyClaim> {
     // Two passes at most: the second runs only after an expired row was
     // removed, and a third would mean another request claimed the key in
     // between — which the second pass reports as it finds it.
@@ -157,9 +166,11 @@ export class IdempotencyStore {
    * retry execute that work again.
    */
   async release(id: string): Promise<void> {
-    await this.prisma.db.idempotencyRecord.deleteMany({
-      where: { id, status: 'in_progress', completedAt: null },
-    });
+    await withoutCountingWrites(() =>
+      this.prisma.db.idempotencyRecord.deleteMany({
+        where: { id, status: 'in_progress', completedAt: null },
+      }),
+    );
   }
 
   /** The sweep: every row past its window. */

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { ConfirmationDialog, Textarea } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
@@ -21,8 +21,10 @@ export function EndAccessDialog({
   titleKey,
   bodyKey,
   confirmKey,
+  subject,
   submitting,
   error,
+  failure,
   onClose,
   onConfirm,
 }: {
@@ -30,8 +32,12 @@ export function EndAccessDialog({
   titleKey: MessageKey;
   bodyKey: MessageKey;
   confirmKey: MessageKey;
+  /** Whom it is about, where the texts do not say. */
+  subject?: ReactNode;
   submitting: boolean;
   error: unknown;
+  /** Shown for a failure instead of the plain refusal. */
+  failure?: ReactNode;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
@@ -65,9 +71,10 @@ export function EndAccessDialog({
       loading={submitting}
     >
       <div className="flex flex-col gap-3">
-        {error === null || error === undefined ? null : (
-          <RefusalAlert titleKey="hospitalAdmin.staffing.notEnded" error={error} />
-        )}
+        {subject}
+        {error === null || error === undefined
+          ? null
+          : (failure ?? <RefusalAlert titleKey="hospitalAdmin.staffing.notEnded" error={error} />)}
         <Textarea
           name="reason"
           label={t('hospitalAdmin.staffing.reason')}

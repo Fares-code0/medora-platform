@@ -3,9 +3,8 @@
  *
  * ## At-least-once, with the fan-out committed exactly once
  *
- * An event is processed in three short steps, none of which needs a column
- * the table does not already have (`status` is CHECK-closed to
- * `pending | delivered | failed`; `attempts` and `last_error` exist):
+ * An event is processed in three short steps (`status` is CHECK-closed to
+ * `pending | delivered | failed`):
  *
  * 1. **Claim an attempt** (`claimNext`, its own committed statement). The
  *    oldest unlocked `pending` row is taken `FOR UPDATE SKIP LOCKED` and its
@@ -29,11 +28,14 @@
  *    and stays `pending` otherwise. Guarded on `status = 'pending'`, so it
  *    never overwrites a row another drain delivered in the meantime.
  *
- * Without a `next_attempt_at` column there is no stored backoff. The drain
- * attempts an event at most once per run, and the run is scheduled every
- * minute, so the retry spacing is the job interval; the claim orders by
- * `attempts` first so a repeatedly failing event never runs ahead of fresh
- * ones. See `backend/docs/NOTIFICATION_OUTBOX.md`.
+ * The claim also stores when the next attempt may start (`next_attempt_at`,
+ * #335), so the wait holds however the attempt ends, a crash included. It is
+ * shorter than the job interval, so the spacing is still the job's: a run
+ * every minute, one attempt per run. Apart from the topic that waits
+ * for all others, the claim orders by `attempts` first, so a repeatedly failing
+ * event never runs ahead of fresh ones. One notification
+ * per (event, recipient) is held by a unique index as well, whatever becomes
+ * of the event's status. See `backend/docs/NOTIFICATION_OUTBOX.md`.
  *
  * Raw SQL where Prisma cannot express it (`FOR UPDATE SKIP LOCKED`, the
  * CASE on the row's own value) — ADR-023 §4's rule exactly.
@@ -45,6 +47,8 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 import { maskLoggedText } from '../../../common/logging/redaction';
 import { sanitizeDeadLetterError } from '../../../shared/jobs';
+import { AUTH_MAIL_TOPIC } from '../../../shared/outbox';
+import type { PublishedEvent } from '../services/daily-tries';
 
 /**
  * Attempts an event gets before it is dead-lettered (`failed`). Mirrors
@@ -52,6 +56,17 @@ import { sanitizeDeadLetterError } from '../../../shared/jobs';
  * of retrying a transient fault (a deploy, a lock timeout, a failover).
  */
 export const OUTBOX_MAX_ATTEMPTS = 5;
+
+/**
+ * How long after an attempt starts the next one may start (#335).
+ *
+ * Below the drain's one-minute interval on purpose: attempts stay about a
+ * minute apart, as before. What it adds is that a second drain cannot spend
+ * another attempt between a claim and the lock its fan-out takes. Longer or
+ * growing waits for critical alerts are a clinical and operational decision
+ * (#270); this is the one place that sets them.
+ */
+export const OUTBOX_RETRY_DELAY_SECONDS = 20;
 
 /**
  * The `last_error` of a row dead-lettered because its attempts ran out
@@ -105,25 +120,38 @@ export class DomainEventRepository {
    * so the caller can count and report it.
    *
    * `exclude` holds the events this drain run already attempted: an event is
-   * tried at most once per run, so the job interval is the retry spacing.
-   * Ordered by `attempts` first, so a failing event never runs ahead of a
-   * fresh one, then oldest first.
+   * tried at most once per run. An event whose `next_attempt_at` is still
+   * ahead is not due; the time is the database's clock on both sides.
+   * `last` is the topic that waits for every other one, also for one that has
+   * failed before (the daily summary, ADR-065 D-065-03). Otherwise ordered by
+   * `attempts`, so a failing event never runs ahead of a fresh one; then
+   * `first`, the topic that no fresh one goes before (a critical result); then
+   * oldest first. `AUTH_MAIL_TOPIC` has a worker of its own.
    */
-  async claimNext(exclude: readonly string[], max: number = OUTBOX_MAX_ATTEMPTS): Promise<ClaimedEvent | null> {
+  async claimNext(
+    exclude: readonly string[],
+    max: number = OUTBOX_MAX_ATTEMPTS,
+    { first, last }: { readonly first?: string; readonly last?: string } = {},
+  ): Promise<ClaimedEvent | null> {
     const rows = await this.prisma.$queryRaw<ClaimedEvent[]>`
       WITH next AS (
         SELECT id
         FROM domain_events
         WHERE status = 'pending'
+          AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+          AND topic <> ${AUTH_MAIL_TOPIC}
           AND NOT (id = ANY(${[...exclude]}::uuid[]))
-        ORDER BY attempts, created_at
+        ORDER BY (topic IS NOT DISTINCT FROM ${last ?? null}::text), attempts,
+                 (topic IS NOT DISTINCT FROM ${first ?? null}::text) DESC, created_at
         FOR UPDATE SKIP LOCKED
         LIMIT 1
       )
       UPDATE domain_events AS e
       SET attempts = CASE WHEN e.attempts >= ${max} THEN e.attempts ELSE e.attempts + 1 END,
           status = CASE WHEN e.attempts >= ${max} THEN 'failed' ELSE 'pending' END,
-          last_error = CASE WHEN e.attempts >= ${max} THEN ${OUTBOX_EXHAUSTED_ERROR} ELSE e.last_error END
+          last_error = CASE WHEN e.attempts >= ${max} THEN ${OUTBOX_EXHAUSTED_ERROR} ELSE e.last_error END,
+          next_attempt_at = CASE WHEN e.attempts >= ${max} THEN NULL
+                                 ELSE now() + make_interval(secs => ${OUTBOX_RETRY_DELAY_SECONDS}::double precision) END
       FROM next
       WHERE e.id = next.id
       RETURNING e.id, e.topic, e.payload, e.correlation_id AS "correlationId",
@@ -209,6 +237,21 @@ export class DomainEventRepository {
       where: { id: eventId },
       data: { status: 'failed', lastError: maskOutboxError(error) },
     });
+  }
+
+  /**
+   * Of these keys, those an event was already published under, and whether that
+   * event is over without having told anybody: it failed for good, or there was
+   * nobody to tell.
+   */
+  async published(dedupeKeys: readonly string[]): Promise<ReadonlyMap<string, PublishedEvent>> {
+    const rows = await this.prisma.db.$queryRaw<{ key: string; over: boolean; told: boolean }[]>`
+      SELECT e.dedupe_key AS key, e.status <> 'pending' AS over,
+             EXISTS (SELECT 1 FROM notifications n WHERE n.source_event_id = e.id) AS told
+        FROM domain_events e
+       WHERE e.dedupe_key = ANY(${[...dedupeKeys]})`;
+
+    return new Map(rows.map(({ key, over, told }) => [key, { told, toldNobody: over && !told }]));
   }
 
   /** Test and operator visibility; the drain itself never reads this. */

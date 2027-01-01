@@ -65,6 +65,7 @@ import {
   type BoundEntity,
   type BoundPatient,
 } from '../repositories/ai-context.repository';
+import type { ThreadReader } from '../repositories/ai-conversation.repository';
 
 export interface ResolvedContext {
   readonly mode: string;
@@ -84,6 +85,18 @@ export class AiContextService {
     private readonly context: AiContextRepository,
     private readonly scope: PatientScopeService,
   ) {}
+
+  /**
+   * Who is asking for stored threads, and the hospital they work in now.
+   * Derived per request, never kept: a stored patient-bound thread follows
+   * the owner's current employment, like the context below (OD-12).
+   */
+  async readerOf(user: AuthenticatedUser): Promise<ThreadReader> {
+    return {
+      ownerId: user.id,
+      hospitalId: await this.scope.clinicalHospitalOf(principalOf(user)),
+    };
+  }
 
   /** Resolves, or refuses. Never returns a partially bound context. */
   async resolve(user: AuthenticatedUser, input: AiContextInput): Promise<ResolvedContext> {

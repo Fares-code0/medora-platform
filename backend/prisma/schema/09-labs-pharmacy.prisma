@@ -81,6 +81,8 @@ model LabOrder {
   doctorEmployment DoctorEmployment? @relation(fields: [doctorEmploymentId, hospitalId, orderedBy], references: [id, hospitalId, doctorId], onDelete: Restrict, map: "lab_orders_doctor_employment_fkey")
 
   @@index([requestedAt], where: raw("has_critical_result AND reviewed_at IS NULL"), map: "lab_orders_critical_unreviewed_idx")
+  /// ADR-065: the critical results whose alert may have to be raised again.
+  @@index([id], where: raw("has_critical_result"), map: "lab_orders_critical_idx")
   @@index([hospitalId, hospitalDepartmentId], map: "lab_orders_hospital_department_idx")
   @@map("lab_orders")
 }
@@ -304,6 +306,11 @@ model PrescriptionSafetyWarning {
   severity SafetyWarningSeverity
   title    String                @db.VarChar(200)
   detail   String
+  /// What the check made at the signature found this warning against: recorded
+  /// allergies or medicines. For a notice this can include an entry added after
+  /// the check the doctor saw (#477, decision 8). Empty on a warning stored
+  /// before migration 20261231110100, which did not keep it.
+  against  String[]              @default([]) @map("found_against")
 
   acknowledgedBy     String?   @map("acknowledged_by") @db.Uuid
   acknowledgedReason String?   @map("acknowledged_reason") @db.VarChar(300)

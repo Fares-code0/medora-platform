@@ -29,7 +29,8 @@
 
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
+import { UNPAGED_TAKE } from '../../../common/http/optional-paging';
+import { Prisma } from '../../../generated/prisma/client';
 import type {
   AlertSeverity,
   AllergySeverity,
@@ -38,7 +39,7 @@ import type {
   PatientStatus,
   RiskLevel,
 } from '../../../generated/prisma/enums';
-import { PrismaService, withPatientPrescribingLock } from '../../../shared/database';
+import { PrismaService, runAsSystemWithin, withPatientPrescribingLock } from '../../../shared/database';
 import type { ChartScope } from './patient-tabs.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +49,7 @@ const LIVE_APPOINTMENT_STATUSES = [
   'SCHEDULED',
   'CONFIRMED',
   'PENDING',
+  'RESCHEDULED',
   'AWAITING_PATIENT',
 ] as const;
 
@@ -75,7 +77,8 @@ const REVEAL_SELECT = {
 
 export type RevealRow = Prisma.PatientGetPayload<{ select: typeof REVEAL_SELECT }>;
 
-const PATIENT_SELECT = {
+/** The patient row without its allergies, for a read that bounds them itself (#282). */
+const PATIENT_HEADER_SELECT = {
   id: true,
   publicId: true,
   mrn: true,
@@ -87,13 +90,22 @@ const PATIENT_SELECT = {
   email: true,
   address: true,
   photoUrl: true,
-  status: true,
-  riskLevel: true,
   registeredAt: true,
   lastVisitAt: true,
-  // The row's version — the `ETag` of ADR-055; never projected to the wire.
+  // Part of the chart's version, the `ETag` of ADR-055 (`chartVersion`).
   updatedAt: true,
   userId: true,
+  // DR-03: status and risk level are each hospital's own. The service keeps
+  // the one of the hospital it reads for (`atHospital`) and never shows a
+  // chart without choosing one. `patients.status` and `patients.risk_level`
+  // are the values from before and are not read.
+  hospitalMedicalRecords: {
+    where: { deletedAt: null },
+    select: {
+      hospitalId: true,
+      state: { select: { status: true, riskLevel: true, updatedAt: true } },
+    },
+  },
   // D-11: the primary doctor is per hospital. The live primary assignments
   // (attributed ones only — a legacy, hospital-less row belongs to no chart)
   // replace the global `patients.assigned_doctor_id` shortcut, which named
@@ -107,6 +119,10 @@ const PATIENT_SELECT = {
       doctor: { select: { id: true, fullName: true, specialty: true } },
     },
   },
+} as const;
+
+const PATIENT_SELECT = {
+  ...PATIENT_HEADER_SELECT,
   // `deletedAt: null` is stated explicitly, and it is not redundant. The
   // soft-delete extension rewrites the **top-level** `where` of an
   // operation and nothing else, so a relation pulled through a `select`
@@ -120,6 +136,8 @@ const PATIENT_SELECT = {
 } as const;
 
 export type PatientRow = Prisma.PatientGetPayload<{ select: typeof PATIENT_SELECT }>;
+export type PatientHeaderRow = Prisma.PatientGetPayload<{ select: typeof PATIENT_HEADER_SELECT }>;
+export type HospitalStateRow = NonNullable<PatientRow['hospitalMedicalRecords'][number]['state']>;
 export type AllergyRow = Prisma.PatientAllergyGetPayload<{ select: typeof ALLERGY_SELECT }>;
 
 const ALERT_SELECT = {
@@ -132,6 +150,28 @@ const ALERT_SELECT = {
 } as const;
 
 export type AlertRow = Prisma.PatientClinicalAlertGetPayload<{ select: typeof ALERT_SELECT }>;
+
+/**
+ * The version of one hospital's view of a chart: the patient row's and the
+ * hospital's own state's, in one number. It changes when either does, and a
+ * change that another hospital makes to its own state never changes it.
+ */
+export function chartVersion(patientUpdatedAt: Date, stateUpdatedAt: Date): Date {
+  return new Date(patientUpdatedAt.getTime() + stateUpdatedAt.getTime());
+}
+
+export interface RowWindow {
+  readonly skip: number;
+  readonly take: number;
+}
+
+function alertsWhere(scope: ChartScope, activeOnly: boolean): Prisma.PatientClinicalAlertWhereInput {
+  return {
+    patientId: scope.patientId,
+    hospitalId: scope.hospitalId,
+    ...(activeOnly ? { active: true } : {}),
+  };
+}
 
 export interface PatientListCriteria {
   readonly q?: string | undefined;
@@ -154,11 +194,9 @@ export interface PatientListCriteria {
   readonly pageSize: number;
 }
 
-/** The columns a `PATCH /patients/:id` may write. */
+/** The person's columns a `PATCH /patients/:id` may write; every hospital sees them. */
 function patientData(
   data: {
-    readonly status?: PatientStatus | undefined;
-    readonly riskLevel?: RiskLevel | undefined;
     readonly phone?: string | undefined;
     readonly email?: string | null | undefined;
     readonly address?: string | null | undefined;
@@ -167,8 +205,6 @@ function patientData(
   actorId: string,
 ): Prisma.PatientUpdateManyMutationInput & { updatedBy?: string } {
   return {
-    ...(data.status === undefined ? {} : { status: data.status }),
-    ...(data.riskLevel === undefined ? {} : { riskLevel: data.riskLevel }),
     ...(data.phone === undefined ? {} : { phone: data.phone }),
     ...(data.email === undefined ? {} : { email: data.email }),
     ...(data.address === undefined ? {} : { address: data.address }),
@@ -206,22 +242,24 @@ export class PatientRepository {
       where = await this.directoryWhere(criteria, directoryHospitalId);
     } else return { rows: [], totalItems: 0 };
 
-    const [rows, totalItems] = await Promise.all([
-      this.prisma.db.patient.findMany({
+    // One transaction: the tenant context is set once for the page, its
+    // details and the total, not once for each of their statements. Not the
+    // array form of `$transaction`: Prisma sends the arrays of concurrent
+    // requests together, and then each would run in the context of the first.
+    return this.prisma.db.$transaction(async (tx) => {
+      const rows = await tx.patient.findMany({
         where,
         select: PATIENT_SELECT,
         // The masked directory has one order, by the handle it shows.
-        orderBy: care === null ? { publicId: 'asc' } : orderFor(criteria.sort),
+        orderBy: care === null ? { publicId: 'asc' } : [orderFor(criteria.sort), { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
-      }),
-      this.prisma.db.patient.count({ where }),
-    ]);
-
-    return { rows, totalItems };
+      });
+      return { rows, totalItems: await tx.patient.count({ where }) };
+    });
   }
 
-  /** Whether the patient holds a Hospital Medical Record at `hospitalId`. */
+  /** Whether `hospitalId` has the patient: a Hospital Medical Record it has not removed. */
   async hasRecordAt(patientId: string, hospitalId: string): Promise<boolean> {
     return (await this.prisma.db.hospitalMedicalRecord.count({ where: { patientId, hospitalId } })) > 0;
   }
@@ -231,6 +269,17 @@ export class PatientRepository {
     return this.prisma.db.patient.findFirst({
       where: { publicId },
       select: PATIENT_SELECT,
+    });
+  }
+
+  /**
+   * `findByPublicId` without the allergies, which it loads all of. The type
+   * has no `allergies`, so nothing can take "not read" for "none".
+   */
+  findHeaderByPublicId(publicId: string): Promise<PatientHeaderRow | null> {
+    return this.prisma.db.patient.findFirst({
+      where: { publicId },
+      select: PATIENT_HEADER_SELECT,
     });
   }
 
@@ -264,8 +313,8 @@ export class PatientRepository {
   }
 
   /**
-   * The next live appointment per patient — the derived `nextAppointment`
-   * (M10.6).
+   * The next live appointment per patient at one hospital — the derived
+   * `nextAppointment` (M10.6). What another hospital has booked is not shown.
    *
    * One `groupBy` for the whole page rather than a query per row. The
    * minimum `starts_at` over live statuses from now on *is* the next
@@ -274,6 +323,7 @@ export class PatientRepository {
    */
   async nextAppointments(
     patientIds: readonly string[],
+    hospitalId: string,
   ): Promise<Readonly<Record<string, Date>>> {
     if (patientIds.length === 0) return {};
 
@@ -281,6 +331,9 @@ export class PatientRepository {
       by: ['patientId'],
       where: {
         patientId: { in: [...patientIds] },
+        hospitalId,
+        // `groupBy` does not get the soft-delete filter.
+        deletedAt: null,
         startsAt: { gte: new Date() },
         status: { in: [...LIVE_APPOINTMENT_STATUSES] },
       },
@@ -391,8 +444,11 @@ export class PatientRepository {
       }
 
       if (input.conditionIds.length > 0) {
-        await tx.patientChronicCondition.createMany({
+        await tx.hospitalMedicalRecordCondition.createMany({
           data: input.conditionIds.map((conditionId) => ({
+            // Recorded at the registering hospital, and its alone (DR-03).
+            hospitalMedicalRecordId: record.id,
+            hospitalId: input.hospitalId,
             patientId: patient.id,
             conditionId,
             ...(UUID.test(input.actorId) ? { recordedBy: input.actorId } : {}),
@@ -421,8 +477,14 @@ export class PatientRepository {
     });
   }
 
+  /**
+   * Status and risk level go to the state of this hospital only; the contact
+   * details are the person's and go to the patient row. A row that has nothing
+   * to change is not written, so one hospital's risk level leaves no trace on
+   * what the others read.
+   */
   async update(
-    patientId: string,
+    { patientId, hospitalId, hospitalMedicalRecordId }: ChartScope,
     actorId: string,
     data: {
       readonly status?: PatientStatus | undefined;
@@ -432,49 +494,128 @@ export class PatientRepository {
       readonly address?: string | null | undefined;
       readonly medicalNotes?: string | null | undefined;
     },
-    /**
-     * ADR-055: the `updated_at` the client's `If-Match` named. When given,
-     * the write is one `UPDATE … WHERE id AND updated_at` and a stale
-     * version is `null` with nothing written.
-     */
-    expectedUpdatedAt?: Date,
-  ): Promise<PatientRow | null> {
-    if (expectedUpdatedAt !== undefined) {
-      return this.prisma.$transaction(async (tx) => {
-        const moved = await tx.patient.updateMany({
-          where: { id: patientId, updatedAt: expectedUpdatedAt, deletedAt: null },
-          data: patientData(data, actorId),
-        });
-        if (moved.count === 0) return null;
-        return tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: PATIENT_SELECT });
+    /** ADR-055: the `chartVersion` the client's `If-Match` named. */
+    expected?: Date,
+  ): Promise<{ readonly row: PatientRow; readonly before: HospitalStateRow } | null> {
+    const { status, riskLevel, ...person } = data;
+    const writesPerson = Object.values(person).some((value) => value !== undefined);
+    // `null` with nothing written: the version is stale, or the chart was
+    // removed after the caller's reach check (#280).
+    return this.prisma.$transaction(async (tx) => {
+      // The three rows are locked, always in this order, before the version is
+      // compared: nothing can change between the comparison and the writes.
+      const [patient] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+        SELECT updated_at AS "updatedAt" FROM patients
+         WHERE id = ${patientId}::uuid AND deleted_at IS NULL
+         ${writesPerson ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.sql`FOR SHARE`}`;
+      if (patient === undefined) return null;
+      const held = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id::text AS id FROM hospital_medical_records
+         WHERE id = ${hospitalMedicalRecordId}::uuid AND hospital_id = ${hospitalId}::uuid
+           AND patient_id = ${patientId}::uuid AND deleted_at IS NULL
+           FOR SHARE`;
+      if (held.length === 0) return null;
+      const key = { hospitalMedicalRecordId, hospitalId, patientId };
+      await tx.$queryRaw`
+        SELECT 1 AS locked FROM hospital_patient_states
+         WHERE hospital_medical_record_id = ${hospitalMedicalRecordId}::uuid FOR NO KEY UPDATE`;
+      const before = await tx.hospitalPatientState.findUniqueOrThrow({
+        where: { hospitalMedicalRecordId_hospitalId_patientId: key },
+        select: { status: true, riskLevel: true, updatedAt: true },
       });
-    }
+      if (
+        expected !== undefined &&
+        chartVersion(patient.updatedAt, before.updatedAt).getTime() !== expected.getTime()
+      ) {
+        return null;
+      }
 
-    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
-    return this.prisma.db.patient.update({
-      where: { id: patientId },
-      data: patientData(data, actorId),
-      select: PATIENT_SELECT,
+      if (writesPerson) {
+        await tx.patient.updateMany({
+          where: { id: patientId, deletedAt: null },
+          data: patientData(person, actorId),
+        });
+      }
+      if (status !== undefined || riskLevel !== undefined) {
+        await tx.hospitalPatientState.updateMany({
+          where: key,
+          data: {
+            ...(status === undefined ? {} : { status }),
+            ...(riskLevel === undefined ? {} : { riskLevel }),
+          },
+        });
+      }
+      const row = await tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: PATIENT_SELECT });
+      return { row, before };
     });
   }
 
   /**
    * Soft deactivation — API §4: "patient deletion does not exist".
    *
-   * `deleted_at`, which the soft-delete extension then hides from every
-   * ordinary read. DB §7 is categorical that PHI is never hard-deleted,
-   * and the row is referenced by appointments, records and orders that
-   * would be orphaned by a delete.
+   * One hospital removes the patient from **its own** list (DR-03): the
+   * `deleted_at` of its Hospital Medical Record, its own status, and its care
+   * assignments. The patient row, and every other hospital's record, state and
+   * assignments, are not touched. DB §7 is categorical that PHI is never
+   * hard-deleted, and nothing here deletes a row: a booking at this hospital
+   * opens the record again (`PatientBookingRepository.book`).
+   *
+   * Answers the hospital's participants of the patient's conversations and the
+   * doctors whose care ended with it, or `null` when the hospital has removed
+   * the patient already.
    */
-  async deactivate(patientId: string, actorId: string): Promise<void> {
-    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
-    await this.prisma.db.patient.update({
-      where: { id: patientId },
-      data: {
-        deletedAt: new Date(),
-        status: 'DISCHARGED',
-        ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
-      },
+  async deactivate({
+    patientId,
+    hospitalId,
+    hospitalMedicalRecordId,
+  }: ChartScope): Promise<{
+    readonly badges: readonly string[];
+    readonly treatingDoctorsEnded: readonly string[];
+  } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // The patient first, as `update` locks them: one who is gone altogether has no chart to remove.
+      const [patient] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id::text AS id FROM patients
+         WHERE id = ${patientId}::uuid AND deleted_at IS NULL FOR SHARE`;
+      if (patient === undefined) return null;
+      const removed = await tx.hospitalMedicalRecord.updateMany({
+        where: { id: hospitalMedicalRecordId, hospitalId, patientId, deletedAt: null },
+        data: { deletedAt: now },
+      });
+      if (removed.count !== 1) return null;
+      await tx.hospitalPatientState.updateMany({
+        where: { hospitalMedicalRecordId, hospitalId, patientId },
+        data: { status: 'DISCHARGED' },
+      });
+      // `system`: only a Hospital Admin ends an assignment as themselves
+      // (D-065-05), and a doctor can remove the patient.
+      const ended = await runAsSystemWithin(tx, () =>
+        tx.patientDoctorAssignment.updateManyAndReturn({
+          where: { patientId, hospitalId, revokedAt: null },
+          data: { revokedAt: now },
+          select: { doctorId: true },
+        }),
+      );
+      // The hospital's staff can no longer open their conversations with the
+      // patient (#203), so what was unread must not stay on a badge. The
+      // patient still reads them and keeps their own count. `system`: the
+      // caller need not be a party to them. Every row, not only those with a
+      // count: the update then waits for a message being sent right now.
+      const cleared = await runAsSystemWithin(tx, () =>
+        tx.conversationParticipant.updateManyAndReturn({
+          where: {
+            conversation: { is: { withPatient: true, patientId, hospitalId } },
+            NOT: { user: { is: { patient: { is: { id: patientId } } } } },
+          },
+          data: { unreadCount: 0 },
+          select: { userId: true },
+        }),
+      );
+      return {
+        badges: cleared.map(({ userId }) => userId),
+        treatingDoctorsEnded: ended.map(({ doctorId }) => doctorId),
+      };
     });
   }
 
@@ -502,16 +643,9 @@ export class PatientRepository {
    *
    * ## Why a restore and not always an insert
    *
-   * `patient_allergies_hospital_unique (hospital_medical_record_id,
-   * allergen)` does not exclude soft-deleted rows, so once an allergy has
-   * been removed an insert of the same allergen on the same record fails
-   * the index — and the row it collides with is invisible to the chart and
-   * to the prescribing safety screen (both read `deletedAt: null`). Without
-   * this path a mistakenly removed allergy could never be put back, and
-   * prescribing would go on without it. The proper fix is the Database
-   * team's partial unique index on `deleted_at IS NULL` (#271, migration
-   * 20261212100000, now applied); this path keeps "re-add" meaning "restore
-   * the removed row", so its id and provenance survive.
+   * The unique index does not count removed rows (#271, migration
+   * 20261212100000), so an insert would be accepted. Putting the removed row
+   * back instead keeps its id and provenance: "re-add" means "restore".
    *
    * The key is the one that index uses. `ChartScope` always carries the
    * Hospital Medical Record, so this route only ever writes the hospital
@@ -665,16 +799,40 @@ export class PatientRepository {
     return result.count;
   }
 
-  alerts(scope: ChartScope, activeOnly: boolean): Promise<readonly AlertRow[]> {
-    return this.prisma.db.patientClinicalAlert.findMany({
-      where: {
-        patientId: scope.patientId,
-        hospitalId: scope.hospitalId,
-        ...(activeOnly ? { active: true } : {}),
-      },
-      select: ALERT_SELECT,
-      orderBy: [{ severity: 'asc' }, { createdAt: 'desc' }],
+  /**
+   * One window of this hospital's allergies on the chart (#282). The hospital
+   * is in the `where`, not filtered afterwards: a limit applied first would
+   * let another hospital's rows push this one's out.
+   *
+   * For the profile and the paged list only. Prescribing reads the whole
+   * list, and must never be given a window of it.
+   */
+  allergies(scope: ChartScope, window: RowWindow): Promise<readonly AllergyRow[]> {
+    return this.prisma.db.patientAllergy.findMany({
+      where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
+      select: ALLERGY_SELECT,
+      orderBy: [{ recordedAt: 'desc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countAllergies(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientAllergy.count({
+      where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
+    });
+  }
+
+  alerts(scope: ChartScope, activeOnly: boolean, window: RowWindow): Promise<readonly AlertRow[]> {
+    return this.prisma.db.patientClinicalAlert.findMany({
+      where: alertsWhere(scope, activeOnly),
+      select: ALERT_SELECT,
+      orderBy: [{ severity: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+      ...window,
+    });
+  }
+
+  countAlerts(scope: ChartScope, activeOnly: boolean): Promise<number> {
+    return this.prisma.db.patientClinicalAlert.count({ where: alertsWhere(scope, activeOnly) });
   }
 
   createAlert(input: {
@@ -733,7 +891,13 @@ export class PatientRepository {
     });
   }
 
-  /** The profile bundle's satellites, in one round trip each (API §4.4). */
+  /**
+   * The profile bundle's satellites, in one round trip each (API §4.4).
+   *
+   * `emergencyContacts`, `allergies` and `alerts` stop at `UNPAGED_TAKE`
+   * rows: the caller must refuse a list longer than `UNPAGED_ROW_LIMIT`,
+   * not show it.
+   */
   async bundleFor(scope: ChartScope): Promise<{
     latestVitals: Prisma.PatientVitalSignGetPayload<{
       select: {
@@ -761,13 +925,25 @@ export class PatientRepository {
         prescription: { select: { publicId: true } };
       };
     }>[];
+    activeMedications: number;
     conditions: readonly string[];
     emergencyContacts: readonly Prisma.PatientEmergencyContactGetPayload<{
       select: { id: true; name: true; relationship: true; phone: true; isPrimary: true };
     }>[];
+    allergies: readonly AllergyRow[];
     alerts: readonly AlertRow[];
   }> {
-    const [latestVitals, medications, conditions, emergencyContacts, alerts] = await Promise.all([
+    const whole = { skip: 0, take: UNPAGED_TAKE };
+    const active = { patientId: scope.patientId, hospitalId: scope.hospitalId, status: 'ACTIVE' } as const;
+    const [
+      latestVitals,
+      medications,
+      activeMedications,
+      conditions,
+      emergencyContacts,
+      allergies,
+      alerts,
+    ] = await Promise.all([
       this.prisma.db.patientVitalSign.findFirst({
         where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
         select: {
@@ -785,7 +961,7 @@ export class PatientRepository {
         orderBy: { recordedAt: 'desc' },
       }),
       this.prisma.db.patientMedication.findMany({
-        where: { patientId: scope.patientId, hospitalId: scope.hospitalId, status: 'ACTIVE' },
+        where: active,
         select: {
           id: true,
           name: true,
@@ -798,30 +974,37 @@ export class PatientRepository {
           // note on `PatientMedicationView` for why the card must say.
           prescription: { select: { publicId: true } },
         },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ startDate: 'desc' }, { id: 'asc' }],
         // The summary card, not the tab. §4.5's `/medications` is the
         // full list; ten is what the card can show without scrolling.
         take: 10,
       }),
-      // Patient-level, not hospital-owned: the conditions and contacts are
-      // the person's, shared by every hospital that holds their record.
-      this.prisma.db.patientChronicCondition.findMany({
-        where: { patientId: scope.patientId },
+      // The card says how many there are, which ten rows cannot (#538).
+      this.prisma.db.patientMedication.count({ where: active }),
+      // As this hospital recorded them; another hospital's are its own (DR-03).
+      this.prisma.db.hospitalMedicalRecordCondition.findMany({
+        where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
         select: { condition: { select: { name: true } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
+      // Each hospital has its own contacts for the patient (ADR-065).
       this.prisma.db.patientEmergencyContact.findMany({
-        where: { patientId: scope.patientId },
+        where: { patientId: scope.patientId, hospitalId: scope.hospitalId },
         select: { id: true, name: true, relationship: true, phone: true, isPrimary: true },
         orderBy: { isPrimary: 'desc' },
+        take: UNPAGED_TAKE,
       }),
-      this.alerts(scope, true),
+      this.allergies(scope, whole),
+      this.alerts(scope, true, whole),
     ]);
 
     return {
       latestVitals,
       medications,
+      activeMedications,
       conditions: conditions.map((row) => row.condition.name),
       emergencyContacts,
+      allergies,
       alerts,
     };
   }
@@ -879,7 +1062,9 @@ export class PatientRepository {
     { q, scope }: PatientListCriteria,
     hospitalId: string,
   ): Promise<Prisma.PatientWhereInput> {
-    const where: Prisma.PatientWhereInput = { hospitalMedicalRecords: { some: { hospitalId } } };
+    const where: Prisma.PatientWhereInput = {
+      hospitalMedicalRecords: { some: { hospitalId, deletedAt: null } },
+    };
     if (q === undefined) return where;
 
     switch (scope ?? detectScope(q)) {
@@ -902,6 +1087,7 @@ export class PatientRepository {
       SELECT p.id
         FROM patients p
         JOIN hospital_medical_records r ON r.patient_id = p.id AND r.hospital_id = ${hospitalId}::uuid
+         AND r.deleted_at IS NULL
        WHERE p.deleted_at IS NULL AND lower(p.full_name) = lower(${name})`;
     return rows.map((row) => row.id);
   }
@@ -921,14 +1107,31 @@ export class PatientRepository {
       careAssignments: {
         some: { doctorId: care.doctorId, hospitalId: care.hospitalId, revokedAt: null },
       },
-      hospitalMedicalRecords: { some: { hospitalId: care.hospitalId } },
+      // Status, risk level and conditions are asked of that record too: they
+      // are this hospital's own, and another hospital's must not decide which
+      // patients a filter finds (DR-03). `deletedAt` is stated: the
+      // soft-delete extension does not rewrite a relation filter.
+      hospitalMedicalRecords: {
+        some: {
+          hospitalId: care.hospitalId,
+          deletedAt: null,
+          ...(criteria.status === undefined && criteria.riskLevel === undefined
+            ? {}
+            : {
+                state: {
+                  is: {
+                    ...(criteria.status === undefined ? {} : { status: criteria.status }),
+                    ...(criteria.riskLevel === undefined ? {} : { riskLevel: criteria.riskLevel }),
+                  },
+                },
+              }),
+          ...(criteria.condition === undefined
+            ? {}
+            : { chronicConditions: { some: { deletedAt: null, condition: { name: criteria.condition } } } }),
+        },
+      },
       ...searchWhere(criteria.q, criteria.scope),
-      ...(criteria.status === undefined ? {} : { status: criteria.status }),
       ...(criteria.gender === undefined ? {} : { gender: criteria.gender }),
-      ...(criteria.riskLevel === undefined ? {} : { riskLevel: criteria.riskLevel }),
-      ...(criteria.condition === undefined
-        ? {}
-        : { chronicConditions: { some: { condition: { name: criteria.condition } } } }),
       // Age is derived, so the filter is expressed as a date-of-birth
       // range — which is what an index can serve. `ageMin` is the *older*
       // bound, so it becomes the *earlier* birth date, and getting that

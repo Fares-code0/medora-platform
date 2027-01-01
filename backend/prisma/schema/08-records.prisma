@@ -217,6 +217,9 @@ model RecordNote {
   author User          @relation("RecordNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict)
 
   @@index([recordId, authoredAt(sort: Desc)])
+  /// The dashboard reads notes by author: unsigned ones, and the last signed ones.
+  @@index([authorId, authoredAt], where: raw("((signed = false) AND (deleted_at IS NULL))"), map: "record_notes_author_unsigned_idx")
+  @@index([authorId, signedAt])
   @@map("record_notes")
 }
 

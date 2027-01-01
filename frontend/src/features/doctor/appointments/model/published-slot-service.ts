@@ -16,7 +16,8 @@ import type { Paginated } from '@/types/api';
  *   clinical employment gets an empty page;
  * - `POST   /me/published-slots` — one `{ startsAt, durationMin }` or an
  *   array of up to 100, all or nothing; strict, so nothing else is sent.
- *   `durationMin` is 5–480; a slot must start in the future (422), must not
+ *   `durationMin` is 5–480; a slot must start in the future (422), at most
+ *   90 clinic days ahead (422 `beyond_publishing_horizon`), must not
  *   run past the clinic's midnight, and must not overlap time off, a live
  *   appointment (buffer included), another of the doctor's live slots or
  *   another slot in the same request (all `409 slot_conflict`);
@@ -62,6 +63,8 @@ export interface PublishSlotInput {
 export const SLOT_DURATION_MIN = 5;
 export const SLOT_DURATION_MAX = 480;
 export const MAX_SLOTS_PER_REQUEST = 100;
+/** Clinic calendar days after today a slot may still be on (`PUBLISHING_HORIZON_DAYS`). */
+export const PUBLISHING_HORIZON_DAYS = 90;
 
 export interface PublishedSlotService {
   list(query: PublishedSlotListQuery): Promise<Paginated<PublishedSlot>>;

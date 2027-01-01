@@ -82,6 +82,46 @@ to after that release has run, and the release must be rolled forward instead.
    and an older checkout must never be used to run migrations against a newer schema.
 7. **Record** the time, the tags used, and the reason, in the incident record (`INCIDENT_RESPONSE.md`).
 
+**Migrations that rule out an application-only rollback.** They break the rule in §2 on purpose:
+
+| Migration | What the earlier build does against it | So |
+|---|---|---|
+| `20261231030200_patient_lab_order_status_view` (#236) | A patient's lab list is empty, and the patient assistant is told that no lab test is on file. No other patient's rows appear | Stop patient traffic, deploy, start the new build, then open traffic. To go back, run its rollback file together with the earlier build. No shared environment ran an earlier build when this was written (2026-12-31); check that again before the first deployment |
+| `20261231090000_lab_order_isolation` (#236) | The same as the row above, in the same release. An environment that runs without the tenant context (development only) shows a patient an empty lab list | As above. Its rollback file runs before the one of `20261231030200` |
+| `20261231100000_hospital_patient_isolation` | It cannot remove a patient or change a status or a risk level in scope `hospital` (the database refuses), shows the values from before, and shows no chronic conditions | Do not run it. Roll forward, or run the rollback files, newest first, together with the earlier build |
+| `20261231100100_staff_conversation_hospital` | It opens conversations between colleagues only as far as the policies allow; without the restricted role it opens them to former staff | As above |
+| `20261231100200_emergency_contact_hospital` | It cannot add an emergency contact in scope `hospital` (the database refuses one without a hospital) | As above, `20261231100200` before the other two |
+| `20261231100300_notification_hospital` | Nothing breaks: notices of a hospital that the recipient has left are not shown | Nothing. It can stay installed when the older rollback files are run |
+| `20261231100400_hospital_notice` | Nothing breaks: an earlier build writes no notice of a hospital without a patient | Nothing. As above |
+| `20261231100500_treating_doctor_assignment` | It ends no care assignment when a patient is removed or a doctor leaves, and reports no error: it does so as the doctor or the administrator, from whom the database hides those rows | Do not run it. Roll forward, or run the rollback file together with the earlier build |
+| `20261231110000_badge_counts_signed` (#576) | Nothing breaks: it counts unread notices and messages with its own queries | Nothing. Run the rollback file only after the earlier build serves again: the newer build asks the function for the two numbers |
+| `20261231110100_prescription_warning_found_against` (#477) | Nothing breaks: it neither reads nor writes what a warning was found against | Nothing. Its rollback file refuses while that is stored for a warning |
+| `20261231110200_emergency_contact_primary_replaced` (#574) | Nothing breaks: the newer indexes refuse less than the older ones | Nothing. Its rollback file refuses once a removed primary contact was replaced, and runs before the one of `20261231100200` |
+| `20261231110300_message_revisions` | Nothing breaks, but an edit keeps the new text only | Nothing. Its rollback file refuses while an earlier text is stored, and runs before those of `20261231090500` and `20261231060000` |
+| `20261231110400_clinical_history_append_only` | Nothing breaks: it changes and deletes none of the rows that are now kept | Nothing. Its rollback file removes rules only |
+| `20261231110500_removed_patient_per_hospital` | Nothing breaks: it copies the date of an earlier removal to a column that the earlier build does not read | Nothing. There is no rollback file, and its header says why |
+
+The rollback files of `20261231100000` to `20261231100500` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
+patient whose hospitals disagree on status, risk level or removal, a chronic condition that not every hospital of the patient
+has recorded, a conversation with a participant who no longer works there, an emergency contact that another hospital of the
+patient would then read, a notice of a hospital to somebody who no longer works there, a daily summary that was sent, or a doctor who treats the same patient at two
+hospitals. Expect that wherever patients have records at
+two hospitals, and plan to roll forward. No version of the rollback keeps both sides, so the decision is the privacy owner's.
+Those of `20261231110100`, `20261231110200` and `20261231110300` refuse in the same way when they would lose what only the new shape holds.
+
+Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while
+`20261231090500_care_thread_scope` is installed.
+
+`20261231090100_context_ok_length_checks` rules out nothing: it changes how `app_rls.context_ok()` checks the
+form of a signature, not what it accepts, so any build runs with it and without it. Its rollback file
+restores the previous function text exactly and can run while the application is serving; the check is only
+slower again. To see which text a database has, use the query in
+[`DATABASE_INCIDENTS.md`](../../docs/runbooks/DATABASE_INCIDENTS.md) that lists its three length rules.
+
+One **command** does the same, without a migration: after `npm run insurance:encrypt -- --confirm --clear-plain` (#410) no
+earlier build can read an insurance number, and the rollback file of `20261231090200_patient_insurance_number_encryption`
+refuses to run. Before that command both work. See `PRODUCTION_SETUP.md` §2.2.
+
 Rolling back the application does **not** undo applied migrations. That is intended: the expand phase
 was written so the old code runs against the new schema.
 
@@ -89,11 +129,13 @@ was written so the old code runs against the new schema.
 
 ## 4. Data-backup prerequisites — open items
 
-**No backup pipeline exists in this repository.** A manual procedure and drill tooling do exist:
+**No production backup pipeline exists in this repository.** The staging server kit (`deploy/staging/staging.sh`) takes a nightly
+encrypted backup on the server itself; no run of it is recorded. A manual procedure and drill tooling do exist:
 `docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md` (logical backup §2, PITR §3, restore §5, post-restore
 verification §6, scheduled drill §10) and `backend/prisma/ops/restore-drill.sh`. That drill has been run on
 disposable databases only: on 2026-11-28, and on 2026-12-12 for databases upgraded to the current migrations
-(`audit-reports/2026-12-12-database-workstream-completion.md`). Neither has been run against a real
+(`audit-reports/2026-12-12-database-workstream-completion.md`), and on 2026-12-31 from PostgreSQL 16 to 19
+(`audit-reports/2026-12-31-postgresql-19-rehearsal.md`). Neither has been run against a real
 environment's backup, because none exists. Two roadmap items own the automation, and neither is done:
 
 - **M24.5** — backup endpoints. `POST` (manual backup) and `POST …/{id}/restore` are not implemented
@@ -202,6 +244,7 @@ The rotation and its rollback are not rehearsed on staging either.
 - [ ] The reason and the decision (roll back vs roll forward, §1) are recorded.
 - [ ] Every migration since the target image is expand-phase (`db:status` lists them; read their SQL).
 - [ ] Envelope write format is legacy, or no earlier build is needed (§6).
+- [ ] `insurance:encrypt` has not cleared the plain numbers, or the target build can read the encrypted ones (§3).
 - [ ] Secrets and `DATABASE_URL` are unchanged.
 - [ ] The previous image starts and `GET /api/v1/ready` returns 200.
 - [ ] `db:deploy` is **not** run for the rollback.

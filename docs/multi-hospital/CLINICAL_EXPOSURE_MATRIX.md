@@ -31,8 +31,8 @@ Ending a relationship: a revoked assignment (`revoked_at`) leaves list scopes at
 | P2 | Patient | Internal doctor notes (`patient_notes`, `record_notes`, `prescription_notes`, `medical_notes`) | No `/me` route; never selected; patient-scope RLS deny | C\* | — |
 | P3 | Patient | Patient-published instructions | No data and no publication flag exist | C (nothing exposed) | Not built. OPEN O1 |
 | P4 | Patient | Lab results | `available:false / release_policy_pending`; no release flag exists | C | OPEN O2 (ADR-031 proposed) |
-| P5 | Patient | Blood type (`/me/profile`) | Returned when the column holds a value (column is `NOT NULL`, no default, never assumed). No publication flag | OPEN | Kept: P2.1 contract + patient-app require the field. OPEN O3 |
-| P6 | Patient | `appointments.notes`, `appointment_events.reason` (staff-typed) | Returned on `GET /me/appointments/:id` | OPEN | Unchanged. OPEN O4 |
+| P5 | Patient | Blood type (`/me/profile`) | `null`, and the column is not read: only a verified value may be shown, and no verification is recorded (#79, owner decision 2026-12-09) | **RESTRICTED** | Showing a verified value needs a recorded verification first |
+| P6 | Patient | `appointments.reason` / `notes` / `cancelled_reason`, `appointment_events.reason` | Staff-typed text is never returned. `reason` and `notes` only when the patient wrote them; the cancellation and event reasons as the closed code, without the note | C\* | #79, ADR-061 decisions 33–35 |
 | D1 | Doctor | Chart of a patient | Reach = employed at a hospital holding the patient's record; **not** limited to assigned patients. Other-hospital doctor and non-employed doctor: 404 | OPEN (partly compliant) | Not restricted: it would remove shipped access and requires the owner to define "valid relationship" among assignment / appointment / order. Cross-hospital denial pinned. OPEN O5 |
 | D2 | Doctor | Appointment book | Own appointments only (`doctor_id`) | C | — |
 | D3 | Doctor | Blood type default on registration | Registration requires an explicit `bloodType`; the service fell back to `O_POSITIVE` for an unrecognised value | **FIXED** | Fallback removed; unrecognised/missing value is a 422 (`documentedBloodType`). Column unchanged. OPEN O3 |
@@ -55,7 +55,7 @@ Ending a relationship: a revoked assignment (`revoked_at`) leaves list scopes at
 - Backend assumed value removed: `patient.service.ts` `?? 'O_POSITIVE'` (unreachable behind the request schema, now an explicit 422).
 - Other backend occurrences are demo/perf data only: `prisma/seed/demo.ts` (five named demo patients with explicit values), `perf/dataset/generate.ts` (random), `test/support/patient-fixture.ts` (fixture).
 - Frontend (reported): `frontend/src/features/doctor/**` reads `patient.bloodType` as a required enum (patients list/profile, labs, medical-records). Doctor-facing; unaffected.
-- Patient app (reported): `patient-app/src/features/profile/service.ts:50` is a **mock** service that hard-codes `value: 'O+'`; the HTTP service (`http-profile-service.ts:109`) uses the API value or `null`; `api/endpoints/profile.ts:74` validates `bloodType: z.string()` (required, non-null). Returning null from the API would fail that parse, so the contract is kept.
+- Patient app (reported): `patient-app/src/features/profile/service.ts:50` is a **mock** service that hard-codes `value: 'O+'`; the HTTP service (`http-profile-service.ts:109`) uses the API value or `null`; `api/endpoints/profile.ts:74` accepts `null` since #79. A build from before that change refuses a profile with `null`, so it must be updated.
 
 ## 5. Client compatibility of what was removed
 

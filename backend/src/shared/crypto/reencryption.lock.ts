@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Client } from 'pg';
 
 import { ConfigService, databaseConnectionTls, type DatabaseConnectionTls } from '../../config';
+import { systemTransactionStatement } from '../database';
 
 /**
  * One re-encryption at a time, across every machine that can reach the
@@ -40,6 +41,12 @@ import { ConfigService, databaseConnectionTls, type DatabaseConnectionTls } from
  *   server `statement_timeout` and `lock_timeout`, and TCP keepalive. A
  *   timeout on the lock session is treated as a lost lock: the run stops
  *   and the connection is closed, which ends the session and its lock.
+ * - **Sees every row (#410).** The session is outside the Prisma pool, so it
+ *   takes the tenant context itself: `system`, signed, for the transaction of
+ *   one write and only after that transaction was seen on the lock's own
+ *   backend. It ends with the transaction, so no later statement has it.
+ *   Without it Row-Level Security hides every row from the runtime role, and
+ *   each write would match nothing.
  * - **Released by a crash.** The lock belongs to the session, so a killed
  *   process or a dropped network ends it (a blackholed network: once the
  *   server's own TCP keepalive gives up; until then new runs are refused,
@@ -147,6 +154,8 @@ export interface SwapKey {
 export interface SwapSpec {
   readonly table: string;
   readonly column: string;
+  /** A text column derived from the same value under the same key, written in the same statement. */
+  readonly derived?: { readonly column: string; readonly value: string };
   readonly keys: readonly SwapKey[];
   readonly from: Uint8Array;
   readonly to: Uint8Array;
@@ -239,9 +248,11 @@ function pidOf(rows: readonly { pid?: unknown }[]): number | null {
 export class ReencryptionLock {
   /** #342: the same verified TLS as the application pool (`database-tls.ts`). */
   private readonly tls: DatabaseConnectionTls;
+  private readonly systemContext: ReturnType<typeof systemTransactionStatement>;
 
   constructor(config: ConfigService) {
     this.tls = databaseConnectionTls(config.env);
+    this.systemContext = systemTransactionStatement(config.env);
   }
 
   /** The R8 bounds. Overridden only by tests that need them short. */
@@ -358,7 +369,7 @@ export class ReencryptionLock {
         }
       }
 
-      const held = new Session(client, pid);
+      const held = new Session(client, pid, this.systemContext);
       try {
         await held.assertHeld();
       } catch (error) {
@@ -444,6 +455,7 @@ class Session implements HeldLock {
   constructor(
     private readonly client: LockSessionClient,
     readonly backendPid: number,
+    private readonly systemContext: ReturnType<typeof systemTransactionStatement>,
   ) {
     // The connection failing between statements (the server terminated the
     // backend, the network dropped) means the lock is gone. The next
@@ -467,7 +479,30 @@ class Session implements HeldLock {
     }
   }
 
+  /**
+   * One write. With a tenant context it is a transaction of its own, so the
+   * context cannot stay on the server session: not after a failure, and not
+   * behind a pooler. The backend is checked before the context is sent.
+   */
   async guardedSwap(spec: SwapSpec): Promise<boolean> {
+    if (this.systemContext === undefined) return this.swap(spec);
+
+    await this.run('BEGIN', [], false);
+    try {
+      await this.assertHeld();
+      const { text, values } = this.systemContext();
+      await this.run(text, values, false);
+      const swapped = await this.swap(spec);
+      await this.run('COMMIT', [], true);
+      return swapped;
+    } catch (error) {
+      this.broken = true;
+      await bounded(this.client.query('ROLLBACK'));
+      throw error;
+    }
+  }
+
+  private async swap(spec: SwapSpec): Promise<boolean> {
     // $5: the backend that took the lock. The guard admits the write only
     // there — not on any backend that happens to hold the lock — so even a
     // statement a pooler routes elsewhere cannot write (R2, R3).
@@ -480,6 +515,11 @@ class Session implements HeldLock {
         : `${quoted(key.column)}::text = ${placeholder}`;
     });
     const column = quoted(spec.column);
+    let derived = '';
+    if (spec.derived !== undefined) {
+      values.push(spec.derived.value);
+      derived = `, ${quoted(spec.derived.column)} = $${String(values.length)}`;
+    }
 
     const rows = await this.run<{ pid: number; held: boolean; updated: number }>(
       `WITH guard AS (
@@ -487,7 +527,7 @@ class Session implements HeldLock {
                      (pg_backend_pid() = $5::int AND ${HELD_HERE}) AS held
             ),
             swapped AS (
-              UPDATE ${quoted(spec.table)} SET ${column} = $3
+              UPDATE ${quoted(spec.table)} SET ${column} = $3${derived}
               WHERE ${column} = $4 AND ${conditions.join(' AND ')}
                 AND (SELECT held FROM guard)
               RETURNING 1
@@ -595,8 +635,13 @@ export function statementFailureOutcome(error: unknown): StatementFailureOutcome
 
 /** `end()`, bounded: a blackholed socket must not hang the command (R8). */
 async function closeQuietly(client: LockSessionClient): Promise<void> {
+  await bounded(client.end());
+}
+
+/** Waits for `work`, but not for long, and ignores its failure. */
+async function bounded(work: Promise<unknown>): Promise<void> {
   await Promise.race([
-    client.end().catch(() => undefined),
+    work.catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, LOCK_RELEASE_TIMEOUT_MS).unref()),
   ]);
 }

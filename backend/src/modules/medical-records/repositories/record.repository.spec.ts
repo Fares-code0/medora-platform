@@ -72,7 +72,10 @@ function harnessFor(
       findFirst: log('recordVersion.findFirst', null),
       create: log('recordVersion.create'),
     },
-    recordNote: { create: log('recordNote.create', { id: 'note-1' }) },
+    recordNote: {
+      create: log('recordNote.create', { id: 'note-1' }),
+      updateMany: log('recordNote.updateMany', { count: 1 }),
+    },
     recordTimelineEvent: { create: log('recordTimelineEvent.create') },
   };
 
@@ -117,6 +120,10 @@ function addNoteWith(repository: RecordRepository, guard: (status: RecordStatus)
   });
 }
 
+function signNoteWith(repository: RecordRepository, guard: (status: RecordStatus) => void) {
+  return repository.signNote(RECORD_ID, 'note-1', guard);
+}
+
 async function refusal(work: Promise<unknown>): Promise<AppException> {
   try {
     await work;
@@ -131,6 +138,7 @@ async function refusal(work: Promise<unknown>): Promise<AppException> {
 const WRITERS = [
   ['update (§6.4)', updateWith],
   ['addNote (§6.6)', addNoteWith],
+  ['signNote (§6.6)', signNoteWith],
 ] as const;
 
 describe.each(WRITERS)('RecordRepository.%s', (_name, write) => {

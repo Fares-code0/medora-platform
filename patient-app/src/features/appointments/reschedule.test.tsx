@@ -174,6 +174,32 @@ describe('the request screen', () => {
     expect(view.queryByTestId('reschedule-submit')).toBeNull();
   });
 
+  it('says the request is waiting when its answer was lost but the hospital has it', async () => {
+    jest
+      .spyOn(appointmentService, 'requestReschedule')
+      .mockRejectedValue(Object.assign(new Error('x'), { kind: 'network' as const }));
+    const view = setup([slot('SL-2', 48)]);
+    jest.spyOn(appointmentService, 'listRescheduleRequests').mockResolvedValue([request()]);
+    fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
+
+    // Filed: the re-read that follows every attempt no longer offers it.
+    jest
+      .spyOn(appointmentService, 'getById')
+      .mockResolvedValue(
+        detail({ availableActions: ['cancel'], pendingRescheduleRequest: request() }),
+      );
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+
+    expect(await view.findByText('Waiting for the hospital')).toBeTruthy();
+    expect(view.getByTestId('reschedule-pending')).toBeTruthy();
+    expect(view.queryByTestId('reschedule-unavailable')).toBeNull();
+    expect(view.queryByTestId('reschedule-submit')).toBeNull();
+    fireEvent.press(view.getByTestId('reschedule-back'));
+    expect(view.nav.goBack).toHaveBeenCalledTimes(1);
+  });
+
   it('on a taken time, refreshes the list, clears the pick and keeps the note', async () => {
     const send = jest
       .spyOn(appointmentService, 'requestReschedule')

@@ -64,6 +64,8 @@ export interface StaffInvitation {
 export interface AccessCapabilities {
   /** "Reset defaults" on the matrix — the live API has no such route. */
   readonly resetMatrix: boolean;
+  /** A custom role belongs to a hospital, which its creator names — the demo has no hospitals. */
+  readonly hospitalRoles: boolean;
 }
 
 /**
@@ -89,6 +91,8 @@ export interface CreateRoleInput {
   readonly code: string;
   readonly label: string;
   readonly baseRole: PlatformRole;
+  /** The hospital the role belongs to; required by the live API of a Platform Admin. */
+  readonly hospitalId?: string;
 }
 
 export interface AccessService {

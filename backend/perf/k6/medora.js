@@ -2,7 +2,7 @@
  * Medora load suite (RM M32.1 / M32.2) — k6.
  *
  *   k6 run -e BASE_URL=http://localhost:3200/api/v1 -e PERF_PASSWORD=… \
- *          -e PROFILE=smoke|load|stress|badge-herd|compare  perf/k6/medora.js
+ *          -e PROFILE=smoke|load|stress|badge-herd|soak|compare  perf/k6/medora.js
  *
  * It signs in the synthetic doctors `perf/dataset/generate.ts` creates
  * (`perf-doctor-NNN@perf.medora.test`) and drives the API the way the
@@ -21,10 +21,11 @@
  * |---|---|---|
  * | `BASE_URL` | `http://localhost:3200/api/v1` | The API under test — never production |
  * | `PERF_PASSWORD` | *(required)* | The synthetic doctors' password |
- * | `PROFILE` | `smoke` | `smoke`, `load`, `stress`, `badge-herd`, `compare` |
+ * | `PROFILE` | `smoke` | `smoke`, `load`, `stress`, `badge-herd`, `soak`, `compare` |
  * | `DOCTORS` | `40` | How many synthetic doctors to sign in |
  * | `VUS` | per profile | Readers (load / stress peak) |
  * | `DURATION` | per profile | e.g. `3m` |
+ * | `SOAK_RATE` | `1` | `soak`: reader iterations started per second |
  * | `BADGE_CLIENTS` | `100` | Polling clients in the badge herd |
  * | `READ_P95`, `BADGE_P95`, `WRITE_P95` | `200`, `50`, `500` | ms |
  * | `MAX_ERROR_RATE` | `0.01` | Fraction of failed requests allowed |
@@ -32,7 +33,7 @@
  * | `REQUEST_TIMEOUT` | `10s` | Per request; timeouts also count in `medora_timeouts` |
  * | `ACCEPT_ENCODING` | `gzip, deflate, br` | `identity` measures the uncompressed path |
  * | `STAGGER` | `1` (`0` for stress) | Spread each poller's first poll over its interval |
- * | `STRICT` | `0` | `1` enforces the latency budgets on smoke too |
+ * | `STRICT` | `0` | `1` enforces the latency budgets on smoke and soak too |
  *
  * `perf/README.md` has the profiles and how to run it.
  */
@@ -40,6 +41,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 
@@ -84,6 +86,9 @@ const ENDPOINTS = [
   'patient-create',
   'login',
 ];
+
+/** The kinds `soak` reports for the first and the last quarter of the run. */
+const SOAK_KINDS = ['read', 'badge', 'write'];
 
 /**
  * The baseline comparison (perf/README.md): a fixed 65 requests/s, however
@@ -205,6 +210,30 @@ function scenarios() {
       const d = duration || '3m';
       return { badge: herd(BADGE_CLIENTS, d) };
     }
+    // Steady, and at a fixed arrival rate, so an API that gets slower over the
+    // run is not sent less work.
+    case 'soak': {
+      const d = duration || '30m';
+      const rate = Number(__ENV.SOAK_RATE || 1);
+      if (!Number.isInteger(rate) || rate < 1)
+        throw new Error('SOAK_RATE must be a whole number of iterations per second, 1 or more');
+      return {
+        reads: {
+          executor: 'constant-arrival-rate',
+          exec: 'reader',
+          rate,
+          timeUnit: '1s',
+          duration: d,
+          preAllocatedVUs: rate * 10,
+          maxVUs: rate * 40,
+        },
+        audit: { executor: 'constant-vus', exec: 'auditReader', vus: 1, duration: d },
+        badge: herd(BADGE_CLIENTS, d),
+        dashboard: dashboards(DOCTORS, d),
+        writes: writes(1, d),
+        auth: logins(d),
+      };
+    }
     case 'compare':
       return compareScenarios();
     default:
@@ -222,8 +251,8 @@ function thresholds() {
   // mostly cold cache misses, so it gates on correctness only unless
   // STRICT=1. Every other profile gates on the roadmap's latency targets.
   // `compare` is judged against the baseline, not against the budgets, which
-  // the `load` profile enforces.
-  const latency = !['smoke', 'compare'].includes(PROFILE) || __ENV.STRICT === '1';
+  // the `load` profile enforces. `soak` has no approved targets yet (#151).
+  const latency = !['smoke', 'compare', 'soak'].includes(PROFILE) || __ENV.STRICT === '1';
   const result = {
     http_req_failed: [`rate<${MAX_ERROR_RATE}`],
     'http_req_failed{kind:setup}': ['rate<0.01'],
@@ -241,6 +270,10 @@ function thresholds() {
       result[`http_req_duration{kind:${kind},phase:measure}`] = ['p(95)<1000000000'];
     result['http_reqs{phase:measure}'] = ['count>0'];
   }
+  if (PROFILE === 'soak')
+    for (const kind of SOAK_KINDS)
+      for (const window of ['first', 'last'])
+        result[`http_req_duration{kind:${kind},window:${window}}`] = ['p(95)<1000000000'];
   for (const endpoint of ENDPOINTS)
     result[`http_req_duration{endpoint:${endpoint}}`] = ['p(95)<1000000000'];
   return result;
@@ -448,7 +481,32 @@ function auditPages(token) {
 }
 
 function doctorFor(data) {
-  return data.doctors[(__VU - 1) % data.doctors.length];
+  const doctor = data.doctors[(__VU - 1) % data.doctors.length];
+  if (PROFILE !== 'soak') return doctor;
+  tagWindow();
+  const token = soakToken(doctor.token, () => signIn(doctorEmail(doctor.n), 'auth'));
+  return Object.assign({}, doctor, { token });
+}
+
+/** Tags what this iteration sends with its quarter of the run: `first`, `last` or `middle`. */
+function tagWindow() {
+  const { progress } = exec.scenario;
+  exec.vu.metrics.tags.window = progress < 0.25 ? 'first' : progress >= 0.75 ? 'last' : 'middle';
+}
+
+/**
+ * `soak` outlives an access token (15 minutes by default), so each VU signs in
+ * again once 50 to 80% of its token's life is over; the spread keeps the VUs
+ * from doing it together. The other profiles are shorter than one token.
+ */
+const RENEW_AFTER = 0.5 + Math.random() * 0.3;
+let vuToken = null;
+
+function soakToken(fromSetup, renew) {
+  if (vuToken === null) vuToken = fromSetup;
+  const { iat, exp } = JSON.parse(encoding.b64decode(vuToken.split('.')[1], 'rawurl', 's'));
+  if (Date.now() / 1000 > iat + (exp - iat) * RENEW_AFTER) vuToken = renew() || vuToken;
+  return vuToken;
 }
 
 const think = (low, high) => sleep(low + Math.random() * (high - low));
@@ -496,24 +554,37 @@ export function reader(data) {
 
   // Audit pagination (keyset): one reader iteration in five, as the
   // auditor (the perf Platform Admin; see `signInAuditor`), walks three
-  // pages. A failed auditor sign-in already failed a setup check.
-  if (data.auditorToken && Math.random() < 0.2) {
-    const t = data.auditorToken;
-    let cursor = null;
-    for (let page = 0; page < 3; page += 1) {
-      const response = call(
-        'GET',
-        `/audit-events?pageSize=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-        'read',
-        'audit-events',
-        t,
-      );
-      check(response, { audit: ok });
-      cursor = response.status === 200 ? response.json('data.nextCursor') : null;
-      if (!cursor) break;
-    }
-  }
+  // pages. A failed auditor sign-in already failed a setup check. In `soak`
+  // that is `auditReader`'s work.
+  if (PROFILE !== 'soak' && data.auditorToken && Math.random() < 0.2) walkAudit(data.auditorToken);
   think(1, 3);
+}
+
+/** Three keyset pages of the audit log. */
+function walkAudit(token) {
+  let cursor = null;
+  for (let page = 0; page < 3; page += 1) {
+    const response = call(
+      'GET',
+      `/audit-events?pageSize=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      'read',
+      'audit-events',
+      token,
+    );
+    check(response, { audit: (r) => r.status === 200 });
+    cursor = response.status === 200 ? response.json('data.nextCursor') : null;
+    if (!cursor) break;
+  }
+}
+
+/**
+ * The auditor of `soak`: one VU of its own, so that a single VU renews the
+ * auditor's two-step sign-in, not every reader.
+ */
+export function auditReader(data) {
+  tagWindow();
+  walkAudit(soakToken(data.auditorToken, signInAuditor));
+  think(3, 6);
 }
 
 /** The shell's badge poll, every 10–15 s (the M32.1 herd). */
@@ -684,6 +755,12 @@ export function handleSummary(summary) {
     const values = pick(`http_req_duration{kind:${kind}}`);
     if (values && values.count) line(`kind:${kind}`, values);
   }
+  if (PROFILE === 'soak')
+    for (const kind of SOAK_KINDS)
+      for (const window of ['first', 'last']) {
+        const values = pick(`http_req_duration{kind:${kind},window:${window}}`);
+        if (values && values.count) line(`${kind}, ${window} quarter`, values);
+      }
   rows.push('');
   for (const endpoint of ENDPOINTS) {
     const values = pick(`http_req_duration{endpoint:${endpoint}}`);

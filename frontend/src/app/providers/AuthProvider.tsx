@@ -87,6 +87,9 @@ import { AuthContext, type AuthContextValue } from './auth-context';
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'wheel', 'touchstart'] as const;
 /** How often activity is written down for the other tabs, at most. */
 const ACTIVITY_WRITE_MS = 1_000;
+/** How long the browser goes unused before it warns that the session will lock. */
+const WARN_AFTER_MS = sessionPolicy.idleLockMs - sessionPolicy.idleWarningMs;
+const WARNING_CHECK_MS = 1_000;
 /** How often a sign-out the server did not confirm is tried again. */
 const SIGN_OUT_RETRY_MS = 10_000;
 
@@ -117,6 +120,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('booting');
   const [user, setUser] = useState<SessionUser | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [lockingSoon, setLockingSoon] = useState(false);
+  /** What a key press does while the idle limit is armed. */
+  const activityRef = useRef<() => void>(() => undefined);
+  const keepWorking = useCallback(() => activityRef.current(), []);
   const [previousUserId, setPreviousUserId] = useState<string | null>(null);
   const pendingRef = useRef<PendingSignIn | null>(null);
   /** Remember Me for the live session, so a refresh can re-persist it. */
@@ -649,7 +656,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     /** How long ago any tab was used, as far as this one can tell. */
     const idleFor = () => {
       const here = idleHere();
-      if (here < sessionPolicy.idleLockMs) return here;
+      if (here < WARN_AFTER_MS) return here;
       const now = Date.now();
       // A time still to come is a changed clock, not activity.
       const elsewhere = readLastActivity() ?? 0;
@@ -685,6 +692,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         lock();
         return;
       }
+      setLockingSoon(false);
       lastActive = Date.now();
       lastTick = performance.now();
       // At once after a quiet spell: the limit may be seconds away.
@@ -695,14 +703,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       recordActivity(lastActive);
     };
 
+    activityRef.current = onActivity;
+
     let timer: number;
     const check = () => {
       window.clearTimeout(timer);
       const idle = idleFor();
-      if (idle >= sessionPolicy.idleLockMs) lock();
-      else timer = window.setTimeout(check, sessionPolicy.idleLockMs - idle);
+      if (idle >= sessionPolicy.idleLockMs) {
+        lock();
+        return;
+      }
+      setLockingSoon(idle >= WARN_AFTER_MS);
+      // While it warns, it looks every second: another tab may be in use again.
+      const next =
+        idle < WARN_AFTER_MS
+          ? WARN_AFTER_MS - idle
+          : Math.min(WARNING_CHECK_MS, sessionPolicy.idleLockMs - idle);
+      timer = window.setTimeout(check, next);
     };
-    timer = window.setTimeout(check, sessionPolicy.idleLockMs - unusedFor);
+    timer = window.setTimeout(check, Math.max(0, WARN_AFTER_MS - unusedFor));
 
     ACTIVITY_EVENTS.forEach((event) =>
       window.addEventListener(event, onActivity, { passive: true }),
@@ -712,6 +731,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('pageshow', check);
     document.addEventListener('visibilitychange', check);
     return () => {
+      activityRef.current = () => undefined;
+      setLockingSoon(false);
       window.clearTimeout(timer);
       window.clearInterval(reporter);
       window.removeEventListener('focus', check);
@@ -730,6 +751,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // `logout` clears `sessionEnded`; every other end of a session sets it.
       signedOut: previousUserId !== null && !sessionEnded,
       signOutUnconfirmed: unconfirmedFor !== null,
+      lockingSoon,
+      keepWorking,
       login,
       logout,
       lock,
@@ -749,6 +772,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionEnded,
       previousUserId,
       unconfirmedFor,
+      lockingSoon,
+      keepWorking,
       login,
       logout,
       lock,

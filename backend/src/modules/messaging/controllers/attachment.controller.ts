@@ -28,6 +28,6 @@ export class AttachmentController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('attachmentId') attachmentId: string,
   ): Promise<{ url: string }> {
-    return this.attachments.downloadUrl(user.id, attachmentId);
+    return this.attachments.downloadUrl(user, attachmentId);
   }
 }

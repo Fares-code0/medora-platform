@@ -13,6 +13,7 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * Maintenance mode (RM M38.3, API §19.7).
@@ -87,7 +88,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

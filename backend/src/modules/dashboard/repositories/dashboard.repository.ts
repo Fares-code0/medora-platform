@@ -104,7 +104,7 @@ export class DashboardRepository {
           where: {
             ...mine,
             startsAt: { gte: now, lt: dayEnd },
-            status: { in: ['SCHEDULED', 'CONFIRMED', 'PENDING'] },
+            status: { in: ['SCHEDULED', 'CONFIRMED', 'PENDING', 'RESCHEDULED'] },
           },
           select: { startsAt: true },
           orderBy: { startsAt: 'asc' },
@@ -206,7 +206,10 @@ export class DashboardRepository {
 
   /**
    * The recent-activity feed, from three clinical sources the caller
-   * owns.
+   * owns. Nothing of a patient whom the hospital has removed: the chart is
+   * closed there (DR-03). What the feed leaves out is not a task lost: the
+   * laboratory worklist keeps a result that nobody reviewed, and the action
+   * queue a critical one.
    *
    * Deliberately **not** `user_activity_log`: that table's seven kinds
    * are account events (profile, password, login, settings, security,
@@ -221,18 +224,9 @@ export class DashboardRepository {
    */
   async recentActivity(doctorId: string, userId: string, limit: number): Promise<ActivityRow[]> {
     const [notes, prescriptions, labs] = await Promise.all([
-      this.prisma.db.recordNote.findMany({
-        where: { authorId: userId, signed: true, signedAt: { not: null }, record: atPractice(doctorId) },
-        select: {
-          id: true,
-          signedAt: true,
-          record: { select: { patient: { select: { fullName: true } } } },
-        },
-        orderBy: { signedAt: 'desc' },
-        take: limit,
-      }),
+      this.lastSignedNotes(doctorId, userId, limit),
       this.prisma.db.prescription.findMany({
-        where: { prescribingDoctorId: doctorId, signedAt: { not: null }, ...atPractice(doctorId) },
+        where: { prescribingDoctorId: doctorId, signedAt: { not: null }, ...onOpenChart(doctorId) },
         select: {
           id: true,
           signedAt: true,
@@ -243,7 +237,11 @@ export class DashboardRepository {
         take: limit,
       }),
       this.prisma.db.labOrder.findMany({
-        where: { orderedBy: doctorId, completedAt: { not: null }, ...atPractice(doctorId) },
+        where: {
+          orderedBy: doctorId,
+          completedAt: { not: null },
+          ...onOpenChart(doctorId),
+        },
         select: {
           id: true,
           completedAt: true,
@@ -283,7 +281,41 @@ export class DashboardRepository {
     // work across all three rather than the most recent of each.
     return rows.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
   }
+
+  /**
+   * The author's last signed notes, newest first.
+   *
+   * The last `RECENT_NOTES_DAYS` are read first. When they fill the list, the
+   * answer is complete: every older note comes after them. Only otherwise are
+   * all of the author's notes read, at the cost of a second statement.
+   *
+   * Why: without a start date PostgreSQL overestimates the work and first
+   * checks every medical record of the hospital (row policies). Restricted
+   * role, 400,000 synthetic notes: 1.6 s and 2.9 s for an ordinary and a very
+   * busy author without the date, 2 ms and 4 ms with it. It is not a cure for
+   * every case: with 60,000 notes the very busy author still waits 0.3 s.
+   */
+  private async lastSignedNotes(doctorId: string, userId: string, limit: number) {
+    const read = (signedAt: { gte: Date } | { not: null }) =>
+      this.prisma.db.recordNote.findMany({
+        where: { authorId: userId, signed: true, signedAt, record: onOpenChart(doctorId) },
+        select: {
+          id: true,
+          signedAt: true,
+          record: { select: { patient: { select: { fullName: true } } } },
+        },
+        orderBy: { signedAt: 'desc' },
+        take: limit,
+      });
+
+    const recent = await read({ gte: new Date(Date.now() - RECENT_NOTES_DAYS * 86_400_000) });
+
+    return recent.length === limit ? recent : read({ not: null });
+  }
 }
+
+/** The first look back of `lastSignedNotes`. It changes its speed, never its answer. */
+const RECENT_NOTES_DAYS = 30;
 
 /** Kept for the raw trend query's parameter typing. */
 export type { Prisma };
@@ -299,5 +331,15 @@ function atPractice(doctorId: string) {
     hospitalMedicalRecord: {
       is: { hospital: { is: { doctorEmployments: { some: { doctorId, endedAt: null } } } } },
     },
+  } as const;
+}
+
+/**
+ * `atPractice`, for what belongs to the patient's chart: that hospital has not
+ * removed the patient (DR-03), as the record and prescription lists have it.
+ */
+function onOpenChart(doctorId: string) {
+  return {
+    hospitalMedicalRecord: { is: { ...atPractice(doctorId).hospitalMedicalRecord.is, deletedAt: null } },
   } as const;
 }

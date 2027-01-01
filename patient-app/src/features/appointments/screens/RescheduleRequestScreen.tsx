@@ -17,6 +17,7 @@ import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { OptionRow } from '../components/OptionRow';
+import { RescheduleRequestPanel } from '../components/RescheduleRequestPanel';
 import { classifyActionError, type ActionFailure } from '../errors';
 import { useAppointment, useRequestReschedule, useSlots } from '../hooks';
 import type { AppointmentDetail, BookableSlot } from '../model/types';
@@ -49,7 +50,9 @@ const EMPTY_DRAFT: RescheduleDraft = { slotId: null, note: '' };
  * hospital are not offered (the server refuses a cross-hospital move);
  * that is narrowing a list the server sent, not computing availability.
  * Whether a patient may ask at all is `availableActions` — if the server
- * no longer lists `reschedule`, the form is replaced by an explanation.
+ * no longer lists `reschedule`, the form is replaced by an explanation:
+ * the open request itself when there is one. That is what a patient sees
+ * whose request was filed and whose answer was lost.
  *
  * ── Failure keeps the form ───────────────────────────────────────────
  * A taken time refreshes the list and clears only the selection; the
@@ -100,6 +103,20 @@ export function RescheduleRequestScreen({ navigation, route }: Props) {
         {(data) =>
           data.availableActions.includes('reschedule') ? (
             <RescheduleForm appointment={data} onDone={leave} />
+          ) : data.pendingRescheduleRequest !== null ? (
+            <>
+              <RescheduleRequestPanel
+                appointmentId={data.id}
+                pending={data.pendingRescheduleRequest}
+                timeZone={data.clinicTimezone}
+              />
+              <Button
+                label={t('action.back')}
+                tone="secondary"
+                testID="reschedule-back"
+                onPress={() => navigation.goBack()}
+              />
+            </>
           ) : (
             <Card tone="info" testID="reschedule-unavailable">
               <Text variant="body">{t('reschedule.unavailable')}</Text>

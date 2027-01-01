@@ -6,15 +6,19 @@ import { ModulesContainer } from '@nestjs/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AppModule } from '../src/app.module';
+import { PUBLISH_CONFLICT_REASONS } from '../src/modules/appointments/services/published-slot.service';
 import {
   GLOBAL_PREFIX,
   buildOpenApiDocument,
   collectControllers,
   diffSpecs,
+  discoverRoutes,
   operationKeys,
   loadResponseCatalog,
   renderDocument,
 } from '../src/openapi/openapi.generator';
+import { IDEMPOTENT } from '../src/shared/idempotency';
+import { PROTECTED_BUCKETS, RATE_LIMIT_BUCKET, RateLimited, type RateLimitBucket } from '../src/shared/rate-limit';
 
 import { buildResponseCatalog, renderCatalog } from '../tools/openapi-responses';
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
@@ -219,6 +223,113 @@ describe('contract module coverage', () => {
   });
 });
 
+describe('Idempotency-Key is documented (ADR-014)', () => {
+  it('on the routes that take one, required where its absence is refused, and nowhere else', () => {
+    const documented = new Map<string, unknown>();
+    const paths = generated['paths'] as Record<
+      string,
+      Record<string, { parameters?: { name: string; in: string; required: boolean }[] }>
+    >;
+    for (const [path, item] of Object.entries(paths)) {
+      for (const [method, operation] of Object.entries(item)) {
+        const header = operation.parameters?.find((parameter) => parameter.name === 'Idempotency-Key');
+        if (header === undefined) continue;
+        expect(header.in).toBe('header');
+        documented.set(`${method.toUpperCase()} ${path}`, header.required);
+      }
+    }
+
+    const marked = discoverRoutes(collectControllers(AppModule))
+      .filter((route) => Reflect.getMetadata(IDEMPOTENT, route.handler) !== undefined)
+      .map((route) => `${route.method} ${route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')}`);
+    expect([...documented.keys()].sort()).toEqual(marked.sort());
+    expect(documented.get('POST /api/v1/hospitals')).toBe(false);
+    expect([...documented].filter(([, required]) => required).map(([key]) => key).sort()).toEqual([
+      'POST /api/v1/me/appointments',
+      'POST /api/v1/me/appointments/{appointmentId}/reschedule-requests',
+      'POST /api/v1/me/conversations',
+      'POST /api/v1/me/conversations/{conversationId}/messages',
+    ]);
+  });
+});
+
+describe('rate-limit refusals are documented (#78)', () => {
+  interface Refusal {
+    readonly description: string;
+    readonly headers?: Record<string, { required?: boolean; schema: { type: string } }>;
+    readonly content?: unknown;
+  }
+  const responsesOf = (document: Record<string, unknown>, method: string, path: string) =>
+    (document['paths'] as Record<string, Record<string, { responses: Record<string, Refusal> }>>)[
+      path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')
+    ]![method.toLowerCase()]!.responses;
+
+  const expectRefusal = (refusal: Refusal | undefined, code: string, label: string): void => {
+    // Every 429 carries the header (AllExceptionsFilter); a 503 for another reason may not.
+    const required = code === 'rate_limited';
+    expect(refusal, label).toBeDefined();
+    expect(refusal!.description, label).toContain(`\`${code}\``);
+    expect(refusal!.headers?.['Retry-After'], label).toMatchObject({ required, schema: { type: 'integer' } });
+    expect(refusal!.content, label).toEqual({
+      'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+    });
+  };
+
+  it('documents 429 on exactly the rate-limited routes, and 503 on exactly the protected ones', () => {
+    const limited: string[] = [];
+    const guarded: string[] = [];
+    for (const route of discoverRoutes(collectControllers(AppModule))) {
+      const label = `${route.method} ${route.path}`;
+      const buckets = (Reflect.getMetadata(RATE_LIMIT_BUCKET, route.handler) ??
+        Reflect.getMetadata(RATE_LIMIT_BUCKET, route.controller) ??
+        []) as RateLimitBucket[];
+      const responses = responsesOf(generated, route.method, route.path);
+
+      if (buckets.length === 0) {
+        expect(responses, label).not.toHaveProperty('429');
+      } else {
+        limited.push(label);
+        expectRefusal(responses['429'], 'rate_limited', label);
+        for (const bucket of buckets) expect(responses['429']!.description, label).toContain(`\`${bucket}\``);
+      }
+      if (buckets.some((bucket) => PROTECTED_BUCKETS.includes(bucket))) {
+        guarded.push(label);
+        expectRefusal(responses['503'], 'rate_limit_unavailable', label);
+      } else {
+        expect(responses, label).not.toHaveProperty('503');
+      }
+    }
+    // Which routes carry which bucket is pinned by `rate-limit-route-inventory.spec.ts`.
+    expect(limited).toContain(`POST ${GLOBAL_PREFIX}/auth/login`);
+    expect(guarded).toContain(`POST ${GLOBAL_PREFIX}/patients/:patientId/account-link`);
+    expect(guarded.length).toBeLessThan(limited.length);
+  });
+
+  it('says which buckets are counted only while RATE_LIMIT_ENABLED is on', () => {
+    const { description } = responsesOf(generated, 'POST', `${GLOBAL_PREFIX}/patients/:patientId/account-link`)['429']!;
+    expect(description).toContain(
+      '`auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on)',
+    );
+    expect(description).toContain('`account_link` (per signed-in account; always counted in production');
+  });
+
+  it('reads a bucket declared on the controller, as the guard does', () => {
+    @RateLimited('auth')
+    @Controller('synthetic')
+    class LimitedController {
+      @Post()
+      send(): void {}
+    }
+    const responses = responsesOf(
+      buildOpenApiDocument([LimitedController], { version }),
+      'POST',
+      `${GLOBAL_PREFIX}/synthetic`,
+    );
+    expectRefusal(responses['429'], 'rate_limited', 'synthetic');
+    expect(responses).not.toHaveProperty('503');
+  });
+});
+
 describe('multipart uploads are documented as multipart', () => {
   type Operation = Record<string, unknown>;
   const operation = (path: string, method: string): Operation =>
@@ -259,6 +370,42 @@ describe('multipart uploads are documented as multipart', () => {
     expect(() => buildOpenApiDocument([UndeclaredUploadController], { version })).toThrow(
       /UndeclaredUploadController\.upload reads an @UploadedFile\(\)/,
     );
+  });
+});
+
+describe('documented conflicts (#91)', () => {
+  type Schema = Record<string, unknown>;
+  const conflictOf = (document: Schema): Schema[] => {
+    const paths = document['paths'] as Record<string, Record<string, { responses: Record<string, Schema> }>>;
+    const response = paths['/api/v1/me/published-slots']!['post']!.responses['409']! as {
+      content: { 'application/json': { schema: { anyOf: Schema[] } } };
+    };
+    return response.content['application/json'].schema.anyOf;
+  };
+  const partOf = (variant: Schema): { code: unknown; fieldErrors: Schema } => {
+    const [, own] = variant['allOf'] as [Schema, { properties: { code: { const: unknown }; fieldErrors: Schema } }];
+    return { code: own.properties.code.const, fieldErrors: own.properties.fieldErrors };
+  };
+  const reasonsOf = (fieldErrors: Schema): unknown =>
+    (fieldErrors['properties'] as { reason: { items: { enum: unknown } } }).reason.items.enum;
+
+  it('POST /me/published-slots names every reason the service can send, with the slot index', () => {
+    const [slot, employment, plain] = conflictOf(generated);
+    const conflict = partOf(slot!);
+    expect(conflict.code).toBe('slot_conflict');
+    expect(conflict.fieldErrors['required']).toEqual(['reason', 'slotIndex']);
+
+    const ended = partOf(employment!);
+    expect(ended.code).toBe('employment_ended');
+    // Request-level by design: it names no slot.
+    expect(ended.fieldErrors['required']).toEqual(['reason']);
+    expect(ended.fieldErrors['properties']).not.toHaveProperty('slotIndex');
+
+    expect([...(reasonsOf(conflict.fieldErrors) as string[]), ...(reasonsOf(ended.fieldErrors) as string[])]).toEqual([
+      ...PUBLISH_CONFLICT_REASONS,
+    ]);
+    // e.g. an Idempotency-Key conflict on the same route.
+    expect(plain).toEqual({ $ref: '#/components/schemas/ErrorEnvelope' });
   });
 });
 

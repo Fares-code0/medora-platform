@@ -1,7 +1,9 @@
 import { apiClient } from '@/api/client';
+import type { EntryKeyFor } from '@/api/entry-keys';
 import {
   asRecord,
   fetchAllPages,
+  LARGE_LIST_MAX_PAGES,
   malformedResponse,
   readArray,
   readBoolean,
@@ -12,7 +14,9 @@ import {
   readOptionalNumber,
   readOptionalDay,
   readOptionalString,
+  readPage,
   readString,
+  wholeOrPages,
 } from '@/api/http';
 import { toPatient } from '@/features/shared-domain/patient-identity';
 import { isApiError } from '@/types/api';
@@ -72,6 +76,13 @@ import type {
  * - **Medication prescriber** — the API links an Rx-originated entry to its
  *   `RX-…` id and marks the rest as patient-reported; that provenance is
  *   what the column shows.
+ *
+ * ## A chart with a very long list
+ *
+ * Over 1,000 emergency contacts, allergies or active alerts, the server
+ * refuses the bundle (422 `page_required`, #282) and the parts are read from
+ * their own routes instead (`readLongProfile`). No other route carries the
+ * chronic conditions, so that chart says they could not be loaded.
  */
 
 const ALLERGY_SEVERITIES: readonly AllergySeverity[] = ['mild', 'moderate', 'severe'];
@@ -159,7 +170,7 @@ function toHistoryEvent(value: unknown): MedicalHistoryEvent {
     id: readString(dto, 'id', what),
     kind: readEnum(dto, 'kind', HISTORY_KINDS, what),
     title: readString(dto, 'title', what),
-    date: readString(dto, 'occurredOn', what),
+    date: readDay(dto, 'occurredOn', what),
     detail: readOptionalString(dto, 'detail', what) ?? '',
     facility: readOptionalString(dto, 'facility', what),
   };
@@ -252,7 +263,7 @@ function toStudyCategories(groups: readonly unknown[]): {
         record: {
           id: readString(dto, 'id', what),
           name: readString(dto, 'name', what),
-          date: readString(dto, 'performedOn', what),
+          date: readDay(dto, 'performedOn', what),
           status: readEnum(dto, 'status', STUDY_STATUSES, what),
         },
       };
@@ -286,10 +297,11 @@ function contactBody(input: EmergencyContactInput) {
   };
 }
 
-function pages(patientId: string, name: string) {
+function pages(patientId: string, name: string, maxPages?: number) {
   return fetchAllPages(
     (page, pageSize) => apiClient.get(`/patients/${patientId}/${name}`, { page, pageSize }),
     `patient ${name}`,
+    maxPages,
   );
 }
 
@@ -303,41 +315,143 @@ async function scoped<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The server's count of active medications (#538). A server from before the
+ * field says only how many it listed.
+ */
+function activeMedicationCount(bundle: Record<string, unknown>): number {
+  return bundle.activeMedicationCount === undefined
+    ? readArray(bundle, 'medications', 'profile').length
+    : readNumber(bundle, 'activeMedicationCount', 'profile');
+}
+
+/**
+ * Stores a chart entry on a route the server marks `@Idempotent()`. The key is
+ * the form's (`createEntryKeys`), so it ends when the form does.
+ */
+async function createEntry(
+  patientId: string,
+  route: 'vitals' | 'alerts' | 'notes' | 'history',
+  body: unknown,
+  keyFor: EntryKeyFor | undefined,
+): Promise<unknown> {
+  return apiClient.post(
+    `/patients/${encodeURIComponent(patientId)}/${route}`,
+    body,
+    keyFor === undefined ? {} : { idempotencyKey: keyFor(body) },
+  );
+}
+
 async function readProfile(patientId: string): Promise<PatientProfileBundle> {
   const id = encodeURIComponent(patientId);
-  const [bundleBody, appointments] = await Promise.all([
-    apiClient.get(`/patients/${id}/profile`),
+  const [parts, appointments] = await Promise.all([
+    wholeOrPages(
+      () => readBundle(id),
+      () => readLongProfile(id),
+    ),
     pages(id, 'appointments'),
   ]);
 
-  const bundle = asRecord(readData(bundleBody, 'profile'), 'profile');
-  const conditions = readArray(bundle, 'chronicConditions', 'profile').map((condition) => {
-    if (typeof condition !== 'string') throw malformedResponse('profile.chronicConditions');
-    return condition;
-  });
-  const patientDto = asRecord(bundle.patient, 'profile.patient');
-
+  const patientDto = asRecord(parts.patient, 'profile.patient');
   return {
-    patient: toPatient(patientDto, conditions),
+    patient: toPatient(patientDto, parts.conditions ?? []),
     profile: {
       summary: '',
-      vitals: toVitals(bundle.latestVitals),
+      vitals: toVitals(parts.vitals),
       allergies: readArray(patientDto, 'allergies', 'profile.patient').map(toAllergy),
       // The bundle's current medications — active only, capped for the
       // summary card. The full history is the Medications tab.
-      medications: readArray(bundle, 'medications', 'profile').map(toMedication),
+      medications: parts.medications.map(toMedication),
+      activeMedicationCount: parts.activeMedicationCount,
       appointments: appointments.map(toAppointment),
-      emergencyContacts: readArray(bundle, 'emergencyContacts', 'profile').map(toEmergencyContact),
+      emergencyContacts: parts.contacts.map(toEmergencyContact),
       insurance: null,
-      alerts: readArray(bundle, 'clinicalAlerts', 'profile').map(toAlert),
+      alerts: parts.alerts.map(toAlert),
+      ...(parts.conditions === null ? { conditionsUnavailable: true } : {}),
     },
   };
 }
 
-async function readImaging(patientId: string): Promise<ProfileTabData['imaging']> {
-  const data = readData(await apiClient.get(`/patients/${patientId}/studies`), 'studies');
-  if (!Array.isArray(data)) throw malformedResponse('studies');
-  return toStudyCategories(data as readonly unknown[]).imaging;
+/** What the chart opens with, still as the API sent it. */
+interface ProfileParts {
+  readonly patient: unknown;
+  readonly vitals: unknown;
+  readonly medications: readonly unknown[];
+  readonly activeMedicationCount: number;
+  readonly contacts: readonly unknown[];
+  readonly alerts: readonly unknown[];
+  /** `null` when they could not be read, which is not "none". */
+  readonly conditions: readonly string[] | null;
+}
+
+async function readBundle(id: string): Promise<ProfileParts> {
+  const bundle = asRecord(
+    readData(await apiClient.get(`/patients/${id}/profile`), 'profile'),
+    'profile',
+  );
+  return {
+    patient: bundle.patient,
+    vitals: bundle.latestVitals,
+    medications: readArray(bundle, 'medications', 'profile'),
+    activeMedicationCount: activeMedicationCount(bundle),
+    contacts: readArray(bundle, 'emergencyContacts', 'profile'),
+    alerts: readArray(bundle, 'clinicalAlerts', 'profile'),
+    conditions: readArray(bundle, 'chronicConditions', 'profile').map((condition) => {
+      if (typeof condition !== 'string') throw malformedResponse('profile.chronicConditions');
+      return condition;
+    }),
+  };
+}
+
+/** The bundle's medications: the active ones, latest first, ten at most. */
+const SUMMARY_MEDICATIONS = 10;
+
+/** The same parts from their own routes, for a chart the bundle is refused for. */
+async function readLongProfile(id: string): Promise<ProfileParts> {
+  const [patient, vitals, medications, contacts, alerts] = await Promise.all([
+    apiClient.get(`/patients/${id}`),
+    apiClient.get(`/patients/${id}/vitals`, { page: 1, pageSize: 1 }),
+    // All of them, because no other route counts the active ones. Active come
+    // first, latest first (`patient-tabs.repository.ts`).
+    pages(id, 'medications', LARGE_LIST_MAX_PAGES),
+    pages(id, 'emergency-contacts', LARGE_LIST_MAX_PAGES),
+    pages(id, 'alerts', LARGE_LIST_MAX_PAGES),
+  ]);
+  const active = medications.filter(
+    (medication) => asRecord(medication, 'medication').status === 'active',
+  );
+  return {
+    patient: readData(patient, 'patient'),
+    vitals: readPage(vitals, 'patient vitals').items[0] ?? null,
+    medications: active.slice(0, SUMMARY_MEDICATIONS),
+    activeMedicationCount: active.length,
+    contacts,
+    alerts,
+    conditions: null,
+  };
+}
+
+function readImaging(patientId: string): Promise<ProfileTabData['imaging']> {
+  return wholeOrPages(
+    async () => {
+      const data = readData(await apiClient.get(`/patients/${patientId}/studies`), 'studies');
+      if (!Array.isArray(data)) throw malformedResponse('studies');
+      return toStudyCategories(data as readonly unknown[]).imaging;
+    },
+    async () =>
+      toStudyCategories(groupStudies(await pages(patientId, 'studies', LARGE_LIST_MAX_PAGES)))
+        .imaging,
+  );
+}
+
+/** A page lists studies ungrouped; these are the groups the whole answer has. */
+function groupStudies(studies: readonly unknown[]): readonly unknown[] {
+  const groups = new Map<string, unknown[]>();
+  for (const study of studies) {
+    const category = readString(asRecord(study, 'study'), 'categoryLabel', 'study');
+    groups.set(category, [...(groups.get(category) ?? []), study]);
+  }
+  return [...groups].map(([category, rows]) => ({ category, studies: rows }));
 }
 
 /** Each tab, read from its own endpoint — and so audited as its own view. */
@@ -359,30 +473,20 @@ export const httpProfileService: PatientProfileService = {
     return scoped(() => reader(encodeURIComponent(patientId)));
   },
 
-  recordVitals(patientId, input) {
+  recordVitals(patientId, input, keyFor) {
     return scoped(async () => {
       const vitals = toVitals(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/vitals`, input),
-          'vitals',
-        ),
+        readData(await createEntry(patientId, 'vitals', input, keyFor), 'vitals'),
       );
       if (vitals === null) throw malformedResponse('vitals');
       return vitals;
     });
   },
 
-  addAlert(patientId, input) {
+  addAlert(patientId, input, keyFor) {
+    const body = { severity: input.severity, message: input.message.trim() };
     return scoped(async () =>
-      toAlert(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/alerts`, {
-            severity: input.severity,
-            message: input.message.trim(),
-          }),
-          'alert',
-        ),
-      ),
+      toAlert(readData(await createEntry(patientId, 'alerts', body, keyFor), 'alert')),
     );
   },
 
@@ -400,17 +504,10 @@ export const httpProfileService: PatientProfileService = {
     );
   },
 
-  addNote(patientId, input) {
+  addNote(patientId, input, _author, keyFor) {
+    const body = { title: input.title.trim(), body: input.body.trim() };
     return scoped(async () =>
-      toNote(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/notes`, {
-            title: input.title.trim(),
-            body: input.body.trim(),
-          }),
-          'note',
-        ),
-      ),
+      toNote(readData(await createEntry(patientId, 'notes', body, keyFor), 'note')),
     );
   },
 
@@ -491,21 +588,19 @@ export const httpProfileService: PatientProfileService = {
     );
   },
 
-  addHistoryEvent(patientId, input) {
+  addHistoryEvent(patientId, input, keyFor) {
     const detail = input.detail.trim();
     const facility = input.facility.trim();
+    const body = {
+      kind: input.kind,
+      title: input.title.trim(),
+      occurredOn: input.occurredOn,
+      ...(detail === '' ? {} : { detail }),
+      ...(facility === '' ? {} : { facility }),
+    };
     return scoped(async () =>
       toHistoryEvent(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/history`, {
-            kind: input.kind,
-            title: input.title.trim(),
-            occurredOn: input.occurredOn,
-            ...(detail === '' ? {} : { detail }),
-            ...(facility === '' ? {} : { facility }),
-          }),
-          'history event',
-        ),
+        readData(await createEntry(patientId, 'history', body, keyFor), 'history event'),
       ),
     );
   },

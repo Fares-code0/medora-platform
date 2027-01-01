@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { Logger } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import request from 'supertest';
@@ -25,6 +27,10 @@ import {
  * by its `PT-…` handle on several clinical routes — in the case the router
  * issued, lower case, percent-encoded, and one that 404s — and every line
  * the process logs meanwhile is scanned.
+ *
+ * The second test is about everything else a client can put in a path: a name,
+ * an email address, a phone or record number. The line names the route that
+ * answered and none of it.
  *
  * ## How the log is captured
  *
@@ -217,5 +223,105 @@ describe('request log patient-id masking (#55, ADR-061 §3 item 11)', () => {
     // Appointment handles (`APT-…`) are excluded by the same boundary the
     // mask uses.
     expect(log).not.toMatch(/(?<![A-Za-z0-9_])pt(?:-|%2d)(?!\*{4})/i);
+  });
+
+  /** The access-log lines among what was captured, as raw text. */
+  function accessLines(captured: readonly string[]): string[] {
+    return captured
+      .flatMap((chunk) => chunk.split('\n'))
+      .filter((line) => line.startsWith('{') && line.includes('"responseTime"'));
+  }
+
+  it('writes the route and nothing a client typed into the path, one line per request', async () => {
+    const token = await seedDoctor('logtyped');
+    // What must not be found again, and the ways it is sent.
+    const typed: [hidden: string[], sent: string[]][] = [
+      [
+        ['Zqname', 'Xavier'],
+        ['Zqname%20Xavier', '%5Aqname+Xavier', 'PT-1001%20Zqname'],
+      ],
+      [['zqnadia'], ['zqnadia', 'zqnadia%2Fprofile']],
+      [
+        ['zqmail', 'patients.test'],
+        ['zqmail.x@patients.test', 'zqmail.x%40patients.test'],
+      ],
+      [['0442'], ['0442-20', 'MR-0442-20']],
+      [['201005550142'], ['%2B201005550142', '+201005550142']],
+    ];
+    const captured = captureLogs();
+
+    const expected: { id: string; method: string; path: string; status: number }[] = [];
+    const ask = async (method: 'get' | 'delete', url: string, path: string) => {
+      const response = await request(harness.server)[method](url).set('Authorization', `Bearer ${token}`);
+      const id = String(response.headers['x-correlation-id']);
+      expected.push({ id, method: method.toUpperCase(), path, status: response.status });
+    };
+    for (const value of typed.flatMap(([, sent]) => sent)) {
+      await ask('get', `${PATIENTS}/${value}`, `${PATIENTS}/:patientId`);
+      await ask(
+        'get',
+        `/API/v1/Patients/${value}/notes?q=${value}`,
+        `${PATIENTS}/:patientId/notes`,
+      );
+      await ask(
+        'get',
+        `/api/v1/conversations/${value}/messages`,
+        '/api/v1/conversations/:conversationId/messages',
+      );
+      // No such route, and no such method on the route.
+      await ask('get', `/api/v1/nope/${value}/x`, '<unmatched>');
+      await ask('delete', `${PATIENTS}/${value}/notes`, '<unmatched>');
+    }
+    // Nor is the bare prefix a route.
+    await ask('get', '/api/v1', '<unmatched>');
+    // Identifiers of the platform's own making stay, to search the log by.
+    const conversationId = randomUUID();
+    await ask(
+      'get',
+      `/api/v1/conversations/${conversationId}/messages`,
+      `/api/v1/conversations/${conversationId}/messages`,
+    );
+    await ask('get', '/api/v1/appointments/APT-1001', '/api/v1/appointments/APT-1001');
+    // Refused before a route is looked for: an escape that cannot be decoded, a
+    // body that is too large, is not JSON, or has an unknown encoding.
+    const refused = [await request(harness.server).get(`${PATIENTS}/zqnadia%E0%A4%A/notes`).expect(400)];
+    const post = () =>
+      request(harness.server)
+        .post(`${PATIENTS}/Zqname%20Xavier/notes?q=Zqname`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Content-Type', 'application/json');
+    refused.push(
+      await post()
+        .send(JSON.stringify({ body: 'a'.repeat(2_000_000) }))
+        .expect(413),
+      await post().send('{"body": ').expect(400),
+      await post().set('Content-Encoding', 'zqunknown').send('{}').expect(415),
+    );
+
+    // In no line, in no case and no encoding.
+    const log = captured.join('\n').toLowerCase();
+    for (const hidden of typed.flatMap(([words]) => words)) {
+      expect(log).not.toContain(hidden.toLowerCase());
+    }
+
+    // The lines compared below are those of `expected` alone.
+    for (const { headers } of refused) {
+      expect(headers['x-correlation-id']).toBeDefined();
+      expect(log).not.toContain(headers['x-correlation-id']);
+    }
+
+    const lines = accessLines(captured);
+    expect(lines).toHaveLength(expected.length);
+    for (const [index, { id, method, path, status }] of expected.entries()) {
+      const line = lines[index]!;
+      expect(JSON.parse(line)).toMatchObject({
+        req: { id, method },
+        res: { statusCode: status },
+        path,
+        responseTime: expect.any(Number) as number,
+      });
+      expect(line.split('"path":')).toHaveLength(2);
+      expect(line).not.toContain('"url"');
+    }
   });
 });

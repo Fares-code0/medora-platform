@@ -15,6 +15,7 @@ import {
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { AppException } from '../../../common/errors/app.exception';
+import { EmitsEntityTag, type IfMatch, IfMatchHeader } from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { HospitalScope, NotPhi, PhiRead, Roles } from '../../../shared/authz';
 import {
@@ -434,13 +435,15 @@ export class AdministrationController {
   }
 
   @HospitalScope()
+  @EmitsEntityTag({ ifMatch: true })
   @Patch('announcements/:id')
   updateAnnouncement(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body(zodBody(announcementPatchSchema)) body: AnnouncementPatchBody,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ) {
-    return this.operations.updateAnnouncement(user, id, body);
+    return this.operations.updateAnnouncement(user, id, body, precondition);
   }
 
   @HospitalScope()
@@ -476,13 +479,15 @@ export class AdministrationController {
   }
 
   @HospitalScope()
+  @EmitsEntityTag({ ifMatch: true })
   @Patch('policies/:id')
   updatePolicy(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body(zodBody(policyPatchSchema)) body: PolicyPatchBody,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ) {
-    return this.operations.updatePolicy(user, id, body);
+    return this.operations.updatePolicy(user, id, body, precondition);
   }
 
   @HospitalScope()
@@ -505,12 +510,14 @@ export class AdministrationController {
     return this.operations.createTemplate(body);
   }
 
+  @EmitsEntityTag({ ifMatch: true })
   @Patch('document-templates/:id')
   updateTemplate(
     @Param('id') id: string,
     @Body(zodBody(templatePatchSchema)) body: TemplatePatchBody,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ) {
-    return this.operations.updateTemplate(id, body);
+    return this.operations.updateTemplate(id, body, precondition);
   }
 
   @Delete('document-templates/:id')
@@ -545,14 +552,15 @@ export class AdministrationController {
 
   /**
    * The thin recent feed. The full audit surface — filters, export,
-   * incident bookmarks — is **M28**.
+   * incident bookmarks — is **M28**. Each read writes an
+   * `audit_ledger.read` event, as on that surface.
    */
   @NotPhi('audit ledger metadata; carries identifiers, never clinical content')
   @Get('audit-events')
-  auditEvents(@Query('limit') limit?: string) {
+  auditEvents(@CurrentUser() actor: AuthenticatedUser, @Query('limit') limit?: string) {
     const parsed = Number.parseInt(limit ?? '25', 10);
     const take = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 100) : 25;
 
-    return this.operations.recentAuditEvents(take);
+    return this.operations.recentAuditEvents(actor, take);
   }
 }

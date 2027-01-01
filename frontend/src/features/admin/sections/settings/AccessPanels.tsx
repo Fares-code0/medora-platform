@@ -225,7 +225,7 @@ export function UsersPanel() {
   const update = useUpdateAccessUserMutation();
   const invite = useInviteStaffMutation();
   const [inviting, setInviting] = useState(false);
-  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<Error | null>(null);
 
   const mutate = (account: AccessUser, changes: { role?: string; active?: boolean }) => {
     update.mutate(
@@ -266,7 +266,7 @@ export function UsersPanel() {
             }),
           });
         },
-        onError: (error) => setInviteError(adminRefusal(error)),
+        onError: setInviteError,
       },
     );
   };

@@ -1,9 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { defer, lastValueFrom } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
+import { AUTHENTICATED_USER } from '../../common/auth/authenticated-user';
 import { Prisma } from '../../generated/prisma/client';
+import { Idempotent, IdempotencyStore } from '../idempotency';
+import { IdempotencyInterceptor } from '../idempotency/idempotency.interceptor';
 
 import { commitTrackingFactory, hasCommittedWrite, isWriteSql, trackCommittedWrites } from './commit-tracking';
 import { DatabaseBusyInterceptor } from './database-busy.interceptor';
@@ -71,6 +75,88 @@ describe('DatabaseBusyInterceptor (ADR-057)', () => {
     const e = new Error('timeout exceeded when trying to connect');
     const out = (await run(e, () => trackedAdapter().run('SELECT * FROM users FOR UPDATE'))) as HttpException;
     expect(out.getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+  });
+});
+
+describe('with an Idempotency-Key (ADR-014)', () => {
+  const busy = new Error('timeout exceeded when trying to connect');
+
+  /**
+   * A handler behind both interceptors, in the application's order, with the
+   * real store on a tracked adapter. Like Prisma's, its queries start when
+   * they are awaited. `failedReleases` is how often giving the key back fails.
+   */
+  async function withKey(handler: (run: (sql: string) => Promise<void>) => Promise<unknown>, failedReleases = 0) {
+    const { run } = trackedAdapter();
+    const statements: string[] = [];
+    let toFail = failedReleases;
+    const query = (sql: string, result: unknown) => ({
+      then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+        statements.push(sql);
+        if (sql.startsWith('DELETE') && toFail-- > 0) return Promise.reject(busy).then(resolve, reject);
+        return run(sql).then(() => result).then(resolve, reject);
+      },
+    });
+    const store = new IdempotencyStore({
+      db: {
+        idempotencyRecord: {
+          create: () => query('INSERT INTO idempotency_records', { id: 'claim-1' }),
+          deleteMany: () => query('DELETE FROM idempotency_records', { count: 1 }),
+          updateMany: () => query('UPDATE idempotency_records', { count: 1 }),
+        },
+      },
+    } as never);
+    class Route {
+      @Idempotent()
+      handle(): void {}
+    }
+    const request = {
+      method: 'POST',
+      path: '/api/v1/x',
+      headers: { 'idempotency-key': 'key-1' },
+      body: {},
+      [AUTHENTICATED_USER]: { id: 'user-1' },
+    };
+    const context = {
+      getHandler: () => Route.prototype.handle,
+      getClass: () => Route,
+      switchToHttp: () => ({ getRequest: () => request, getResponse: () => ({ setHeader: () => undefined }) }),
+    } as never;
+    const idempotency = new IdempotencyInterceptor(new Reflector(), store);
+    const outcome = await lastValueFrom(
+      new DatabaseBusyInterceptor().intercept(context, {
+        handle: () => idempotency.intercept(context, { handle: () => defer(() => handler(run)) }),
+      }),
+    ).catch((error: unknown) => error);
+    return { outcome, statements };
+  }
+
+  it('busy before any work is a retryable 503: taking and giving back the key is not work', async () => {
+    const { outcome, statements } = await withKey(() => Promise.reject(busy));
+    expect(statements).toEqual(['INSERT INTO idempotency_records', 'DELETE FROM idempotency_records']);
+    expect(outcome).toBeInstanceOf(HttpException);
+    expect((outcome as HttpException).getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(outcome).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });
+  });
+
+  it('is still a retryable 503 when the key is given back at the second attempt', async () => {
+    const { outcome, statements } = await withKey(() => Promise.reject(busy), 1);
+    expect(statements.filter((sql) => sql.startsWith('DELETE'))).toHaveLength(2);
+    expect(outcome).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });
+  });
+
+  it('is NOT a retryable 503 when the key could not be given back: a retry would be refused', async () => {
+    const { outcome, statements } = await withKey(() => Promise.reject(busy), 2);
+    expect(statements.filter((sql) => sql.startsWith('DELETE'))).toHaveLength(2);
+    expect(outcome).toBe(busy);
+  });
+
+  it('busy after the handler committed a write is NOT turned into a retryable 503', async () => {
+    const { outcome } = await withKey(async (run) => {
+      await run('INSERT INTO messages VALUES (1)');
+      throw busy;
+    });
+    expect(outcome).toBe(busy);
   });
 });
 

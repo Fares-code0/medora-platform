@@ -480,7 +480,8 @@ describe('queue and waiting-room changes are recorded in the audit ledger', () =
   it.each(QUEUE_ACTIONS)('records one row for two concurrent identical queue %s requests', async (action) => {
     const entry = await seedQueue(hospitalA, `audit-race-${action}`);
     const statuses = await race('queue_entries', entry, () => move(adminA, 'queue', entry, action));
-    expect(statuses[0]).toBeLessThan(300);
+    // The second request to take the entry out finds it gone; the same room twice is no change.
+    expect(statuses).toEqual(action === 'assign-room' ? [200, 200] : [204, 404]);
     expect(await recorded(entry)).toHaveLength(1);
   });
 

@@ -124,6 +124,13 @@ describe('orphanedCapabilities', () => {
       'labs.review',
     ]);
   });
+
+  it('leaves out only the capability whose roles are not decided', () => {
+    // Otherwise every save of the matrix would be refused (#410).
+    expect(
+      PERMISSION_CAPABILITIES.filter((capability) => capability.mayBeUnheld).map((capability) => capability.id),
+    ).toEqual(['patients.insurance.view_full']);
+  });
 });
 
 describe('normalizePermissionMatrix', () => {

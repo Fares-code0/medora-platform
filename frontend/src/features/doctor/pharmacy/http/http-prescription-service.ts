@@ -224,6 +224,8 @@ function toWarning(value: unknown): SafetyWarning {
     severity: readEnum(dto, 'severity', SEVERITIES, what),
     title: readString(dto, 'title', what),
     detail: readString(dto, 'detail', what),
+    // Absent on an API from before the field.
+    against: dto.against === undefined ? [] : readStrings(dto, 'against', what),
   };
 }
 
@@ -276,7 +278,7 @@ export function toPrescription(value: unknown): Prescription {
       const item = asRecord(entry, 'prescription.history');
       return {
         id: readString(item, 'id', 'prescription.history'),
-        date: readString(item, 'date', 'prescription.history'),
+        date: readDay(item, 'date', 'prescription.history'),
         event: readString(item, 'event', 'prescription.history'),
         detail: readString(item, 'detail', 'prescription.history'),
       };

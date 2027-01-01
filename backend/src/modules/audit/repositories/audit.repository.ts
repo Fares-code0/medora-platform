@@ -17,9 +17,10 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { isDatabaseInstant } from '../../../common/validation/database-instant';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
-import type { AuditQuery } from '../dto/audit.schema';
+import { SYSTEM_ACTOR_ROLE, type AuditQuery } from '../dto/audit.schema';
 
 export interface AuditEventRow {
   readonly id: string;
@@ -364,7 +365,7 @@ export class AuditRepository {
       ...(query.q === undefined
         ? {}
         : { summary: { contains: query.q, mode: 'insensitive' } }),
-      ...(query.actorRole === undefined ? {} : { actorRole: query.actorRole }),
+      ...(query.actorRole === undefined ? {} : actorRoleCondition(query.actorRole)),
       ...(query.actorId === undefined ? {} : { actorId: query.actorId }),
       ...(query.category === undefined
         ? {}
@@ -395,15 +396,21 @@ export class AuditRepository {
               { occurredAt: cursor.occurredAt, id: { lt: cursor.id } },
             ],
           }),
-      ...(query.ip === undefined
-        ? {}
-        : {
-            // `inet` has no `LIKE`, so a prefix search is a cast. An
-            // exact address still uses `audit_events_ip_address_idx`.
-            ipAddress: query.ip.includes('/') ? { equals: query.ip } : { equals: query.ip },
-          }),
+      // One address or a range of them; `audit.schema.ts` decides which.
+      ...(query.ip === undefined ? {} : { ipAddress: query.ip }),
     };
   }
+}
+
+/**
+ * An event with no actor is stored with a NULL role, so `system` means "no
+ * actor recorded". A custom role may also carry that code; its events match
+ * too. Under `AND`, because the cursor's bound uses the top-level `OR`.
+ */
+function actorRoleCondition(role: string): Prisma.AuditEventWhereInput {
+  if (role !== SYSTEM_ACTOR_ROLE) return { actorRole: role };
+
+  return { AND: [{ OR: [{ actorRole: role }, { actorId: null, actorRole: null }] }] };
 }
 
 /** `<ISO>|<uuid>`, or `null` when absent or malformed. */
@@ -413,7 +420,7 @@ export function parseCursor(cursor: string | undefined): { occurredAt: Date; id:
   const separator = cursor.lastIndexOf('|');
   if (separator === -1) return null;
 
-  const at = Date.parse(cursor.slice(0, separator));
+  const at = new Date(cursor.slice(0, separator));
   const id = cursor.slice(separator + 1);
 
   // A malformed cursor is treated as no cursor rather than as an error:
@@ -421,7 +428,7 @@ export function parseCursor(cursor: string | undefined): { occurredAt: Date; id:
   // and the first page is a safe answer where a 422 would break paging.
   // Both halves are checked: an id that is not a uuid would otherwise
   // reach the keyset comparison on a uuid column and answer 500.
-  return Number.isNaN(at) || !UUID.test(id) ? null : { occurredAt: new Date(at), id };
+  return isDatabaseInstant(at) && UUID.test(id) ? { occurredAt: at, id } : null;
 }
 
 /** The cursor for the last row of a page. */

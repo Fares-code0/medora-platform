@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+} from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 
@@ -7,8 +14,8 @@ import { ConfigService } from '../../config';
 /**
  * Application-layer encryption at rest (RM M6.4, DB §10).
  *
- * The TOTP secret and the recovery codes are the only values in the
- * schema that must be **recoverable** rather than merely verifiable: the
+ * For values that must be **recoverable** rather than merely verifiable:
+ * the insurance number (#410) is shown again, and for the TOTP secret the
  * server has to re-derive the same 6-digit code the user's authenticator
  * shows, so a hash is useless. DB §10 classes them "never in API
  * responses; write-only in the UI", and `user_credentials` stores both
@@ -227,6 +234,24 @@ export class EnvelopeService {
     const opened = this.open(payload, aad);
     if (this.conforms(opened.keyIndex, opened.format)) return null;
     return this.encrypt(opened.plaintext, aad);
+  }
+
+  /**
+   * Keyed digests of `value` for finding an encrypted value by equality: one
+   * per ring key, the current key's first. Only the first is ever stored. The
+   * others find a row a key rotation has not rewritten yet.
+   *
+   * Each is HMAC-SHA-256 under a key derived from the ring key with HKDF, so
+   * it is not the cipher's key, and `purpose` keeps two columns apart. It
+   * rotates with the envelope: after a leaked key, a digest left under the old
+   * one could still be searched offline, because such values are short.
+   */
+  lookupDigests(purpose: string, value: string): readonly [string, ...string[]] {
+    const digest = (entry: RingKey): string => {
+      const key = Buffer.from(hkdfSync('sha256', entry.key, Buffer.alloc(0), purpose, 32));
+      return createHmac('sha256', key).update(value, 'utf8').digest('hex');
+    };
+    return [digest(this.current), ...this.ring.slice(1).map(digest)];
   }
 
   private conforms(keyIndex: number, format: EnvelopeFormat): boolean {

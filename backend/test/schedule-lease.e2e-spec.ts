@@ -55,6 +55,8 @@ interface Replica {
   holdNext: boolean;
   release: () => void;
   started: number;
+  /** The signal the last run was given; aborted when the run was ended. */
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -95,8 +97,9 @@ function replica(
     schedule: { kind: 'every', ms: options.everyMs ?? 60_000 },
     retry: { attempts: 1, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 },
     timeoutMs: 60_000,
-    handler: async () => {
+    handler: async ({ signal }) => {
       state.started += 1;
+      state.signal = signal;
       state.executed.push(currentSlot);
       if (state.holdNext) {
         state.holdNext = false;
@@ -166,6 +169,41 @@ async function rows(name: string) {
   });
 }
 
+/** Whether the lease of one slot has run out, by the database's clock. */
+async function expired(name: string, slot: Date): Promise<boolean> {
+  const found = await a.prisma.$queryRaw<{ expired: boolean }[]>`
+    SELECT expires_at <= now() AS expired FROM job_schedule_leases
+    WHERE job_name = ${name} AND slot_start = ${slot}`;
+
+  return found[0]?.expired === true;
+}
+
+/** The real store behind a connection that a test can cut. */
+function cuttable(harness: AuthHarness) {
+  const real = harness.app.get(ScheduleLeaseStore);
+  const link: { store: ScheduleLeaseStore; cut: boolean } = {
+    cut: false,
+    store: {
+      claim: (...args) => through(() => real.claim(...args)),
+      renew: (...args) => through(() => real.renew(...args)),
+      finish: (...args) => through(() => real.finish(...args)),
+      purgeOlderThan: (...args) => real.purgeOlderThan(...args),
+    },
+  };
+  function through<T>(call: () => Promise<T>): Promise<T> {
+    return link.cut ? Promise.reject(new Error('connection refused')) : call();
+  }
+
+  return link;
+}
+
+async function deadLetters(name: string) {
+  return a.prisma.jobDeadLetter.findMany({
+    where: { job: name },
+    select: { attempts: true, error: true },
+  });
+}
+
 /** Per-slot execution counts across replicas. */
 function executionsBySlot(replicas: readonly Replica[]): Map<number, number> {
   const counts = new Map<number, number>();
@@ -182,6 +220,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await a.prisma.jobScheduleLease.deleteMany({ where: { jobName: { startsWith: PREFIX } } });
+  await a.prisma.jobDeadLetter.deleteMany({ where: { job: { startsWith: PREFIX } } });
   await b.close();
   await a.close();
 });
@@ -285,15 +324,7 @@ describe('a crash, a long run, and a rolling deploy', () => {
     expect(survivor.executed).toEqual([]);
 
     dead = true;
-    await until(
-      async () =>
-        (
-          await a.prisma.$queryRaw<{ expired: boolean }[]>`
-        SELECT expires_at <= now() AS expired FROM job_schedule_leases
-        WHERE job_name = ${name} AND slot_start = ${slotAt(1)}`
-        )[0]?.expired === true,
-      'the dead lease to expire',
-    );
+    await until(() => expired(name, slotAt(1)), 'the dead lease to expire');
 
     // A late timer for the crashed slot is still refused: no re-run.
     await survivor.queue.fireScheduled(name, slotAt(1));
@@ -354,6 +385,146 @@ describe('a crash, a long run, and a rolling deploy', () => {
       [slotAt(1).getTime(), 1],
       [slotAt(3).getTime(), 1],
     ]);
+  });
+
+  it('an outage longer than the TTL does not end the run when nobody else took the lease', async () => {
+    const name = uniqueJob('outage');
+    const link = cuttable(a);
+    const only = replica(a, name, {
+      owner: 'ONLY',
+      ttlMs: 300,
+      renewEveryMs: 75,
+      store: link.store,
+    });
+    const other = replica(b, name, { owner: 'OTHER', ttlMs: 300, renewEveryMs: 75 });
+
+    only.holdNext = true;
+    await only.queue.fireScheduled(name, slotAt(1));
+    await until(() => only.started === 1, 'the run to start');
+    link.cut = true;
+    await until(() => expired(name, slotAt(1)), 'the lease to expire');
+    link.cut = false;
+    await until(async () => !(await expired(name, slotAt(1))), 'the lease to be taken again');
+
+    // It protects the run again: the next slot is skipped elsewhere.
+    await other.queue.fireScheduled(name, slotAt(2));
+    await other.queue.settle();
+    expect(other.executed).toEqual([]);
+
+    expect(only.signal?.aborted).toBe(false);
+    only.release();
+    await only.queue.settle();
+    expect(only.executed).toEqual([slotAt(1).getTime()]);
+    expect((await rows(name))[0]?.finishedAt).not.toBeNull();
+    expect(await deadLetters(name)).toEqual([]);
+  });
+
+  it('a run whose lease another replica took during an outage ends once it can ask again', async () => {
+    const name = uniqueJob('lost');
+    const link = cuttable(a);
+    const cutOff = replica(a, name, {
+      owner: 'CUT_OFF',
+      ttlMs: 300,
+      renewEveryMs: 75,
+      store: link.store,
+    });
+    const other = replica(b, name, { owner: 'OTHER', ttlMs: 300, renewEveryMs: 75 });
+
+    cutOff.holdNext = true;
+    await cutOff.queue.fireScheduled(name, slotAt(1));
+    await until(() => cutOff.started === 1, 'the run to start');
+    link.cut = true;
+    await until(async () => {
+      await other.queue.fireScheduled(name, slotAt(2));
+      await other.queue.settle();
+
+      return other.started === 1;
+    }, 'the next slot to run elsewhere');
+    // It cannot know yet: this is the overlap PRODUCTION_SETUP §3.4 describes.
+    expect(cutOff.signal?.aborted).toBe(false);
+
+    link.cut = false;
+    await until(() => cutOff.signal?.aborted === true, 'the older run to end');
+    // Its handler never returned, and the run is over all the same.
+    await cutOff.queue.settle();
+
+    expect(cutOff.executed).toEqual([slotAt(1).getTime()]);
+    expect(other.executed).toEqual([slotAt(2).getTime()]);
+    expect(await deadLetters(name)).toEqual([
+      { attempts: 1, error: 'JobLeaseLostError job_lease_lost' },
+    ]);
+  });
+
+  it('an expired lease can be renewed by its owner only, and only until a newer slot is claimed', async () => {
+    const name = uniqueJob('expired');
+    const store = a.app.get(ScheduleLeaseStore);
+    const other = b.app.get(ScheduleLeaseStore);
+    const expire = async () => {
+      expect(await store.renew(name, slotAt(1), 'OWNER', 1)).toBe(true);
+      await until(() => expired(name, slotAt(1)), 'the lease to expire');
+    };
+
+    expect(await store.claim(name, slotAt(1), 'OWNER', 30_000)).toBe(true);
+    await expire();
+    expect(await other.renew(name, slotAt(1), 'OTHER', 30_000)).toBe(false);
+    expect(await store.renew(name, slotAt(1), 'OWNER', 30_000)).toBe(true);
+    expect(await other.claim(name, slotAt(2), 'OTHER', 30_000)).toBe(false);
+
+    await expire();
+    expect(await other.claim(name, slotAt(2), 'OTHER', 30_000)).toBe(true);
+    expect(await store.renew(name, slotAt(1), 'OWNER', 30_000)).toBe(false);
+    // Also after the newer run has finished: its slot is the newer one for good.
+    await other.finish(name, slotAt(2), 'OTHER');
+    expect(await store.renew(name, slotAt(1), 'OWNER', 30_000)).toBe(false);
+  });
+
+  it('a renewal waits for a claim in progress and then sees its slot', async () => {
+    const name = uniqueJob('waits');
+    const store = a.app.get(ScheduleLeaseStore);
+    expect(await store.claim(name, slotAt(1), 'OWNER', 1)).toBe(true);
+    await until(() => expired(name, slotAt(1)), 'the lease to expire');
+
+    let renewal: Promise<boolean> | undefined;
+    let answered = false;
+    // What a claim does, held open before its commit.
+    await b.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT pg_advisory_xact_lock(hashtextextended('medora:job-schedule-lease:' || ${name}::text, 0))::text AS locked`;
+      await tx.$executeRaw`
+        INSERT INTO job_schedule_leases (job_name, slot_start, owner_instance, acquired_at, expires_at)
+        VALUES (${name}, ${slotAt(2)}, 'OTHER', now(), now() + interval '30 seconds')`;
+      renewal = store.renew(name, slotAt(1), 'OWNER', 30_000).finally(() => {
+        answered = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(answered).toBe(false);
+    });
+
+    expect(await renewal).toBe(false);
+  });
+
+  it('a renewal and a claim that race for an expired lease: exactly one wins, 60 times', async () => {
+    const one = a.app.get(ScheduleLeaseStore);
+    const two = b.app.get(ScheduleLeaseStore);
+    const winners = { renewal: 0, claim: 0 };
+
+    for (let round = 0; round < 60; round += 1) {
+      const name = uniqueJob('race');
+      expect(await one.claim(name, slotAt(1), 'ONE', 1)).toBe(true);
+      await until(() => expired(name, slotAt(1)), 'the lease to expire');
+      const renew = () => one.renew(name, slotAt(1), 'ONE', 30_000);
+      const claim = () => two.claim(name, slotAt(2), 'TWO', 30_000);
+      const [renewed, claimed] =
+        round % 2 === 0
+          ? await Promise.all([renew(), claim()])
+          : (await Promise.all([claim(), renew()])).reverse();
+
+      expect([renewed, claimed].filter(Boolean), `round ${String(round)}`).toHaveLength(1);
+      winners[renewed === true ? 'renewal' : 'claim'] += 1;
+    }
+    console.log(
+      `[lease138] race: renewal won ${String(winners.renewal)}, claim won ${String(winners.claim)}`,
+    );
   });
 
   it('a rolling deploy: old and new overlap, the old stops, then a gap — no slot twice, none lost while either is up, missed slots skipped', async () => {
@@ -461,7 +632,9 @@ describe.runIf(runtimeRoleRequired())('the restricted runtime role', () => {
     // scope the store runs in (the privileges above are unchanged). FORCE is
     // not used: the owner role bypasses RLS by design (RLS_DESIGN.md).
     expect(rls[0]?.enabled).toBe(true);
-    const policies = await a.prisma.$queryRaw<{ policyname: string; permissive: string; qual: string | null }[]>`
+    const policies = await a.prisma.$queryRaw<
+      { policyname: string; permissive: string; qual: string | null }[]
+    >`
       SELECT policyname, permissive, qual FROM pg_policies
        WHERE schemaname = 'public' AND tablename = 'job_schedule_leases' ORDER BY policyname`;
     expect(policies.map((p) => `${p.policyname}:${p.permissive}`)).toEqual([

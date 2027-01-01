@@ -45,6 +45,8 @@ const ids = {
   patientUser: id(),
   doctorA: id(),
   employmentA: id(),
+  doctorA2: id(),
+  employmentA2: id(),
   patient: id(),
   hmrA: id(),
   visitType: id(),
@@ -149,6 +151,17 @@ beforeAll(async () => {
     ids.doctorA,
     ids.hospitalA,
   ]);
+  // The colleague works at hospital A too: only its current staff join its conversations.
+  await owner.query(
+    `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone, updated_at)
+     VALUES ($1, $2, 'Events Colleague', 'GP', $3, $4, '+1 555 000 0003', now())`,
+    [ids.doctorA2, ids.doctorUserA2, `LIC-DEP2-${tag}`, `doctor2.${tag}@db-events.e2e.test`],
+  );
+  await owner.query(`INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`, [
+    ids.employmentA2,
+    ids.doctorA2,
+    ids.hospitalA,
+  ]);
   await owner.query(
     `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, user_id, updated_at)
      VALUES ($1, $2, $3, 'Events Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', $4, now())`,
@@ -185,7 +198,10 @@ beforeAll(async () => {
      VALUES ($1, $2, 'Probe', 'Probe', 'system', 'update', 'test')`,
     [ids.notification, ids.doctorUserA],
   );
-  await owner.query(`INSERT INTO conversations (id, updated_at) VALUES ($1, now())`, [ids.conversation]);
+  await owner.query(`INSERT INTO conversations (id, staff_hospital_id, updated_at) VALUES ($1, $2, now())`, [
+    ids.conversation,
+    ids.hospitalA,
+  ]);
   pool = new Pool({ connectionString: runtimeUrl(), max: 1 });
 }, 60_000);
 
@@ -204,8 +220,8 @@ afterAll(async () => {
   await owner.query('DELETE FROM visit_types WHERE id = $1', [ids.visitType]);
   await owner.query('DELETE FROM hospital_medical_records WHERE id = $1', [ids.hmrA]);
   await owner.query('DELETE FROM patients WHERE id = $1', [ids.patient]);
-  await owner.query('DELETE FROM doctor_employments WHERE id = $1', [ids.employmentA]);
-  await owner.query('DELETE FROM doctors WHERE id = $1', [ids.doctorA]);
+  await owner.query('DELETE FROM doctor_employments WHERE id = ANY($1::uuid[])', [[ids.employmentA, ids.employmentA2]]);
+  await owner.query('DELETE FROM doctors WHERE id = ANY($1::uuid[])', [[ids.doctorA, ids.doctorA2]]);
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
     [ids.doctorUserA, ids.doctorUserA2, ids.doctorUserB, ids.patientUser],
   ]);
@@ -352,6 +368,45 @@ describe('notification_deliveries need system or the recipient (F-09)', () => {
 
   it('accepts the dispatcher (system)', async () => {
     expect(await deliver({ scope: 'system' })).toBe('ok');
+  });
+});
+
+describe('only the relay says which event a notification came from (#335)', () => {
+  const event = randomUUID();
+  const INSERT = `INSERT INTO notifications (id, recipient_id, title, body, category, kind, sender, source_event_id)
+                  VALUES (gen_random_uuid(), $1, $2, 'b', 'system', 'update', 'Medora', $3)`;
+
+  beforeAll(async () => {
+    await owner.query(`INSERT INTO domain_events (id, topic, payload) VALUES ($1, $2, '{}')`, [event, `${TOPIC}.source`]);
+  });
+  afterAll(async () => {
+    await owner.query('DELETE FROM notifications WHERE title = $1', [TOPIC]);
+    await owner.query('DELETE FROM domain_events WHERE id = $1', [event]);
+  });
+
+  it('refuses any other scope that names one, so it cannot take the pair first', async () => {
+    const row = [ids.doctorUserA, TOPIC, event];
+    expect(await code(hospitalA(), INSERT, row)).toBe('42501');
+    expect(await code({ scope: 'self', userId: ids.doctorUserA }, INSERT, row)).toBe('42501');
+    // The same write without an event is still accepted.
+    expect(await code(hospitalA(), INSERT, [ids.doctorUserA, TOPIC, null])).toBe('ok');
+  });
+
+  it('accepts system once per recipient, and the recipient cannot change it but can read the notice', async () => {
+    const system = { scope: 'system' };
+    const recipient = { scope: 'self', userId: ids.doctorUserA };
+    expect(await code(system, INSERT, [ids.doctorUserA, TOPIC, event])).toBe('ok');
+    expect(await code(system, INSERT, [ids.doctorUserA, TOPIC, event])).toBe('23505');
+    const mine = 'WHERE recipient_id = $1 AND title = $2';
+    expect(
+      await code(recipient, `UPDATE notifications SET source_event_id = gen_random_uuid() ${mine}`, [ids.doctorUserA, TOPIC]),
+    ).toBe('42501');
+    expect(
+      await rows(recipient, `UPDATE notifications SET read_at = now() ${mine} AND source_event_id IS NOT NULL`, [
+        ids.doctorUserA,
+        TOPIC,
+      ]),
+    ).toBe(1);
   });
 });
 

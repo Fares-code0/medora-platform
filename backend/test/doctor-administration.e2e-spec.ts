@@ -16,6 +16,7 @@ import {
   patientRegistrationBody,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The administrator's doctor surface (RM M9.3, M9.5 — API §3.4–3.7).
@@ -144,7 +145,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -593,17 +594,18 @@ describe('suspension (§3.7, M9.5)', () => {
     const [patient] = await createPatientRecords(harness.prisma, 'dasus', 1);
     if (patient === undefined) throw new Error('fixture');
     const visitType = await harness.prisma.visitType.findFirstOrThrow({ select: { id: true } });
-    await harness.prisma.appointment.create({
-      data: {
-        publicId: `APT-SUS-${Date.now().toString(36)}`,
+    // One of the two was moved: it still takes place, so it still counts.
+    await harness.prisma.appointment.createMany({
+      data: (['CONFIRMED', 'RESCHEDULED'] as const).map((status, index) => ({
+        publicId: `APT-SUS-${String(index)}${Date.now().toString(36)}`,
         patientId: patient.id,
         doctorId,
         visitTypeId: visitType.id,
-        startsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        startsAt: new Date(Date.now() + (7 + index) * 24 * 60 * 60 * 1000),
         durationMin: 30,
-        status: 'CONFIRMED',
+        status,
         reason: 'Follow-up',
-      },
+      })),
     });
 
     // §3.5 carries the same number, so the confirmation dialog can be
@@ -611,7 +613,7 @@ describe('suspension (§3.7, M9.5)', () => {
     const detail = await request(harness.server)
       .get(`${DOCTORS}/${doctorId}`)
       .set('Authorization', `Bearer ${token}`);
-    expect(dataOf<AdminDoctorDetail>(detail).affectedAppointments).toBe(1);
+    expect(dataOf<AdminDoctorDetail>(detail).affectedAppointments).toBe(2);
 
     const response = await request(harness.server)
       .post(`${DOCTORS}/${doctorId}/suspend`)
@@ -621,7 +623,7 @@ describe('suspension (§3.7, M9.5)', () => {
     expect(response.status).toBe(200);
     expect(
       dataOf<{ practiceStatus: string; affectedAppointments: number }>(response),
-    ).toMatchObject({ practiceStatus: 'suspended', affectedAppointments: 1 });
+    ).toMatchObject({ practiceStatus: 'suspended', affectedAppointments: 2 });
 
     // Suspension is `practice_status`, not the account: the doctor still
     // signs in, and can still reach their own records.

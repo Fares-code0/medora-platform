@@ -83,8 +83,8 @@ new key (`PRODUCTION_SETUP.md` §2). Both steps are needed, in this order:
 
 ### 3.3 `DATA_ENCRYPTION_KEY` leaked
 
-The key encrypts TOTP secrets, recovery codes and integration credentials (AES-256-GCM,
-`shared/crypto/envelope.service.ts`). **Containment is a key rotation**
+The key encrypts TOTP secrets, recovery codes, integration credentials and the insurance numbers
+that `PRODUCTION_SETUP.md` §2.2 has encrypted (AES-256-GCM, `shared/crypto/envelope.service.ts`). **Containment is a key rotation**
 (`PRODUCTION_SETUP.md` §2.1). Pre-stage the new key as `DATA_ENCRYPTION_KEY_PREVIOUS`, swap
 it into `DATA_ENCRYPTION_KEY` with the leaked one as previous, then run
 `npm run crypto:reencrypt -- --confirm` until it exits 0. Exit 0 needs a clean verification
@@ -96,7 +96,8 @@ rolling change in which every instance can read every other instance's writes, s
 is locked out.
 
 That contains a leak of **the key alone**. The key and a copy of the database together expose
-every second factor in plaintext, and re-sealing them under a new key does not undo that.
+every second factor and every insurance number in plaintext, and re-sealing them under a new key
+does not undo that.
 Treat the combination as SEV-1. Rotate the key, then have every two-factor account
 re-enrol and receive new recovery codes. No bulk route exists for that (§7). Escalate to the
 owner.
@@ -110,6 +111,7 @@ What an attacker holds, by column:
 | Passwords | Argon2id hashes | Offline guessing only. Force a reset of every account (no bulk route exists; §7) |
 | Refresh tokens, invitation and reset tokens | SHA-256 of a random value | Not usable from the hash. Revoke sessions anyway (§3.2 step 1) |
 | TOTP secrets, recovery codes | AES-256-GCM under `DATA_ENCRYPTION_KEY` | Safe only while the key is not also exposed (§3.3) |
+| Insurance numbers | AES-256-GCM under `DATA_ENCRYPTION_KEY`, but **plain text** in every row and every older dump that `insurance:encrypt -- --confirm --clear-plain` has not reached (`PRODUCTION_SETUP.md` §2.2) | Encrypted: as the row above. Plain (`policy_number IS NOT NULL`): **disclosed** |
 | Patient records, messages, audit ledger | Plaintext columns | **Disclosed.** SEV-1; notify the owner now |
 
 ### 3.5 An attack on sign-in (credential stuffing, OTP cycling, registration spam)
@@ -117,7 +119,7 @@ What an attacker holds, by column:
 - Per-account lockout is always on (`SECURITY_LOGIN_ATTEMPT_LIMIT`,
   `SECURITY_LOCKOUT_MINUTES`, editable live under the platform's security settings). It stops
   one account being guessed. It does not stop one client trying many accounts.
-- The per-client limit on the ten public credential routes ships **off**
+- The per-client limit on the eleven public credential routes ships **off**
   (`RATE_LIMIT_ENABLED=false`). Turn it on only if `TRUST_PROXY` has been verified for the
   deployment's proxy chain. Behind an unverified load balancer every user shares one
   allowance, and the limit locks everyone out together (`RATE_LIMITING.md`). If the proxy is
@@ -141,10 +143,14 @@ Revoke it: `POST /api/v1/platform-settings/api-keys/{id}/revoke`. **Today no rou
 an API key** (RA-M24.1), so a leaked key grants nothing. Revoke it anyway, so it grants
 nothing on the day keys start authenticating.
 
+A revocation stops one key. If the answer names another key in `rotatedFrom` or `rotatedTo`
+with `revoked: false`, that key still works: revoke it too if it may have leaked. Do not rotate
+a leaked key instead: the old key then keeps working for the overlap.
+
 ### 3.8 Suspected misuse of patient data by a signed-in user
 
 1. Contain the account if the misuse is ongoing (§3.1).
-2. Reads of a patient's chart write audit rows: `patient_identity.reveal` for unmasking an
+2. Reads of a patient's chart write audit rows: `patient_insurance.reveal` for a full insurance number, `patient_identity.reveal` for unmasking an
    identity (`audit-coverage.e2e-spec.ts`) and `patient.profile_view` for the profile bundle
    (`patient.service.ts`). Query
    by actor and window: `GET /api/v1/audit-events?actorId=…&from=…&to=…`. Narrow it further
@@ -163,6 +169,15 @@ The `ref` in a 5xx body is the correlation id. Search the log store for `req.id 
 driver's message for a database error, which can quote the row (`error-description.ts`).
 Log lines carry no request or response bodies and no query strings (`logger.config.ts`).
 
+A request that reaches a route, or is answered 404 under `/api/v1`, leaves one line with
+`req.id`, `req.method`, `path`, `res.statusCode` and `responseTime`. `path` is the route that answered (`/api/v1/patients/:patientId/notes`),
+with the platform's own identifiers filled in: a uuid, `APT-…`, `MR-…`, `LAB-…`, `RX-…`, and a
+patient handle as `PT-****45`. Anything else a client put in the path stays as the parameter's
+name. Without a route, `path` is `<unmatched>` for a 404 and `<before routing>` for any other
+status. The 5xx line carries the same `path`.
+Any other line written while a request runs carries `req.id` and `req.method` and no address:
+take the route from the line that finished it.
+
 ### 4.2 The audit ledger
 
 `audit_events` is the record of who did what. It is append-only from the application, and
@@ -178,7 +193,8 @@ are in `login_events` with address, device and IP.
 - **Export the relevant audit window** before changing anything:
   `POST /api/v1/audit-events/export` (capability `logs.export`, CSV or JSON, at most 10,000
   rows per export; split a longer window by `from`/`to`). The export itself is audited
-  (`admin.audit_export`).
+  (`admin.audit_export`). That row names every filter used, but not what was typed into `q`, `ip` or
+  `incidentRef`: write those down with the evidence.
 - **Copy the logs** for the window out of the platform's log store. No retention policy is
   configured in this repository (M38.1 open), so how long they survive is the platform's
   default.

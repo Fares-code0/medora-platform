@@ -49,6 +49,7 @@ const ids = {
   appointment: '',
   appointmentOther: '',
   lab: '',
+  labOther: '',
   record: '',
   prescription: '',
 };
@@ -58,6 +59,7 @@ const rows = {
   appointment: '',
   appointmentOther: '',
   lab: '',
+  labOther: '',
   record: '',
   prescription: '',
 };
@@ -177,6 +179,15 @@ beforeAll(async () => {
   rows.lab = (
     await harness.prisma.labOrder.findUniqueOrThrow({
       where: { publicId: order.id },
+      select: { id: true },
+    })
+  ).id;
+
+  const orderOther = await orderTest(harness, tokenA, ptOther);
+  ids.labOther = orderOther.id;
+  rows.labOther = (
+    await harness.prisma.labOrder.findUniqueOrThrow({
+      where: { publicId: orderOther.id },
       select: { id: true },
     })
   ).id;
@@ -355,28 +366,34 @@ describe('notification related ids are public ids', () => {
     await notifyFor(patientUserId, rows.patient, {
       patientId: rows.patient,
       appointmentId: rows.appointment,
+      labOrderId: rows.lab,
     });
     const page = await feedOf(patientToken);
     expect(page.items[0]!.related['appointmentId']).toBe(ids.appointment);
+    // Their own order, through the view: a patient cannot read `lab_orders` (#236).
+    expect(page.items[0]!.related['labOrderId']).toBe(ids.lab);
     expect(page.items[0]!.related['patientId']).toBe(ptA);
     expect(JSON.stringify(page.items[0]!.related)).not.toMatch(UUID);
   });
 
   itRls(
-    "returns null, not a UUID, for a related row the patient cannot see (another patient's appointment)",
+    "shows a patient nothing of a notice about another patient's appointment or lab order (ADR-065)",
     async () => {
       // The database requires a notification's targets to share its patient, so
       // the "other" scope is the other patient's whole chart.
-      await notifyFor(patientUserId, rows.otherPatient, { appointmentId: rows.appointmentOther });
+      await notifyFor(patientUserId, rows.otherPatient, {
+        appointmentId: rows.appointmentOther,
+        labOrderId: rows.labOther,
+      });
+      // Neither the related rows, nor the notice itself.
       const page = await feedOf(patientToken);
-      expect(page.items[0]!.related['appointmentId']).toBeNull();
-      expect(page.items[0]!.related['patientId']).toBeNull();
-      expect(JSON.stringify(page.items[0]!.related)).not.toMatch(UUID);
+      expect(page.items).toEqual([]);
+      expect(JSON.stringify(page)).not.toContain(ids.labOther);
       expect(JSON.stringify(page)).not.toContain(ids.appointmentOther);
     },
   );
 
-  itRls("does not let another hospital's doctor resolve a public id through the feed", async () => {
+  itRls("shows another hospital's doctor nothing of the notice, so no public id either", async () => {
     await notifyFor(doctorBUserId, rows.patient, {
       patientId: rows.patient,
       appointmentId: rows.appointment,
@@ -384,15 +401,10 @@ describe('notification related ids are public ids', () => {
       recordId: rows.record,
       prescriptionId: rows.prescription,
     });
+    // Neither the related rows, nor the notice itself (ADR-065).
     const page = await feedOf(tokenB);
-    expect(page.items[0]!.related).toEqual({
-      patientId: null,
-      appointmentId: null,
-      labOrderId: null,
-      recordId: null,
-      prescriptionId: null,
-    });
-    expect(JSON.stringify(page.items[0]!.related)).not.toMatch(UUID);
+    expect(page.items).toEqual([]);
+    for (const publicId of [ptA, ...Object.values(ids)]) expect(JSON.stringify(page)).not.toContain(publicId);
   });
 });
 

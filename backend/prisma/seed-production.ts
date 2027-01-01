@@ -2,6 +2,7 @@ import 'dotenv/config';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 
+import { describeCliFailure } from '../src/cli/cli-failure';
 import { databaseScriptConnection } from '../src/config/database-tls';
 import { assertScriptRedisTls } from '../src/config/service-tls';
 import { PrismaClient } from '../src/generated/prisma/client';
@@ -30,8 +31,12 @@ const tls = databaseScriptConnection(process.env, connectionString);
 assertScriptRedisTls(process.env);
 const prisma = new PrismaClient({ adapter: new PrismaPg({ ...tls, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
 
+let connected = false;
+
 async function run(): Promise<void> {
   await prisma.$connect();
+  await prisma.$queryRaw`SELECT 1`; // the first query is what opens the connection
+  connected = true;
   const counts = await seedProduction(prisma);
   const summary = Object.entries(counts)
     .map(([table, count]) => `${table} ${String(count)}`)
@@ -47,7 +52,9 @@ run()
     await prisma.$disconnect();
   })
   .catch(async (error: unknown) => {
-    console.error('Production seed failed:', error);
+    // Before the connection there is no row to quote, and the operator needs the
+    // TLS reason. After it, described: a database error can quote the row (#301).
+    console.error('Production seed failed:', connected ? describeCliFailure(error) : error);
     await prisma.$disconnect();
     process.exit(1);
   });

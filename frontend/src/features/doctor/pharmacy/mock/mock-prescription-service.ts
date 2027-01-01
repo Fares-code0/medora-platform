@@ -303,6 +303,7 @@ export const mockPrescriptionService: PrescriptionService = {
       severity: warning.severity,
       title: warning.title,
       detail: warning.detail,
+      against: warning.against,
     }));
 
     const timeline: PrescriptionTimelineEvent[] = [

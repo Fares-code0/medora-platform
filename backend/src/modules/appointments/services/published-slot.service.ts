@@ -11,7 +11,8 @@
  *
  * Publishing refuses — under the doctor's schedule lock (BE-1), so a
  * concurrent booking or publish cannot slip between check and insert —
- * a slot that is not in the future, that falls outside the doctor's
+ * a slot that is not in the future, that is more than 90 hospital days ahead
+ * (`beyond_publishing_horizon`), that falls outside the doctor's
  * working hours or in a break (D5, `outside_working_hours`: the grid of the
  * doctor's CURRENT employment, evaluated in the HOSPITAL's timezone), that
  * crosses the hospital's local midnight (`past_midnight`), that overlaps the
@@ -33,16 +34,18 @@
  * (ADR-049), which never exposes the working-hours grid (AST-C6).
  */
 
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
-import type {
-  PublishedSlotListQuery,
-  PublishSlotsInput,
+import {
+  PUBLISHING_HORIZON_DAYS,
+  type PublishedSlotListQuery,
+  type PublishedSlotStatus,
+  type PublishSlotsInput,
 } from '../dto/published-slot.schema';
 import { AppointmentRepository } from '../repositories/appointment.repository';
 import {
@@ -50,6 +53,8 @@ import {
   type OwnSlotRow,
 } from '../repositories/published-slot.repository';
 
+import { addCivilDays } from './civil-day';
+import { civilDate } from './clinic-calendar';
 import { HospitalTimezoneResolver } from './hospital-timezone';
 import { mentionsConstraint } from './booking-errors';
 import { SlotConflictChecker } from './slot-conflict.checker';
@@ -80,8 +85,6 @@ export const PUBLISH_CONFLICT_REASONS = [
 
 export type PublishConflictReason = (typeof PUBLISH_CONFLICT_REASONS)[number];
 
-export type PublishedSlotStatus = 'published' | 'booked' | 'withdrawn' | 'past';
-
 export interface PublishedSlotView {
   readonly id: string;
   readonly startsAt: string;
@@ -109,7 +112,7 @@ export class PublishedSlotService {
     private readonly conflicts: SlotConflictChecker,
     private readonly scope: PatientScopeService,
     private readonly zones: HospitalTimezoneResolver,
-    @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
+    private readonly audit: MandatoryAuditWriter,
   ) {}
 
   /** `POST /me/published-slots` — all or nothing. */
@@ -132,6 +135,7 @@ export class PublishedSlotService {
     // D8: the hospital's own zone decides the weekday, the clock time and
     // the midnight limit — not the platform's, not the server's.
     const { timeZone } = await this.zones.forHospital(employment.hospitalId);
+    assertWithinHorizon(input, timeZone, now);
 
     const created = await this.conflicts
       .underScheduleLock([employment.doctorId], async (tx) => {
@@ -194,6 +198,18 @@ export class PublishedSlotService {
           tx,
         );
 
+        // The events commit with the slots, or nothing does (#72).
+        for (const row of inserted) {
+          await this.audit.recordIn(tx, {
+            action: 'published_slot.publish',
+            actor: { userId: user.id, role: user.role },
+            entityType: 'published_slot',
+            entityId: row.id,
+            hospitalId: employment.hospitalId,
+            metadata: { startsAt: row.startsAt.toISOString(), durationMin: row.durationMinutes },
+          });
+        }
+
         // D-06: the Idempotency-Key result commits with the slots, so a
         // retry after the commit replays rather than publishing twice.
         await commitIdempotencyWithin(
@@ -209,17 +225,6 @@ export class PublishedSlotService {
         throw translatePublishError(error);
       });
 
-    for (const row of created) {
-      await this.audit.record({
-        action: 'published_slot.publish',
-        actor: { userId: user.id, role: user.role },
-        entityType: 'published_slot',
-        entityId: row.id,
-        hospitalId: employment.hospitalId,
-        metadata: { startsAt: row.startsAt.toISOString(), durationMin: row.durationMinutes },
-      });
-    }
-
     return created.map((row) => toView(row, now));
   }
 
@@ -228,7 +233,7 @@ export class PublishedSlotService {
     const employment = await this.requireEmployment(user);
     const now = new Date();
 
-    const { row, changed } = await this.conflicts.underScheduleLock(
+    const row = await this.conflicts.underScheduleLock(
       [employment.doctorId],
       async (tx) => {
         const locked = await this.slots.lockOwnSlot(
@@ -248,23 +253,22 @@ export class PublishedSlotService {
         if (locked.withdrawnAt !== null) {
           // Already withdrawn: DELETE is idempotent, and the answer is the
           // slot as it stands.
-          return { row: await this.slots.ownSlot(locked.id, tx), changed: false };
+          return this.slots.ownSlot(locked.id, tx);
         }
 
-        return { row: await this.slots.withdraw(locked.id, now, tx), changed: true };
+        const withdrawn = await this.slots.withdraw(locked.id, now, tx);
+        await this.audit.recordIn(tx, {
+          action: 'published_slot.withdraw',
+          actor: { userId: user.id, role: user.role },
+          entityType: 'published_slot',
+          entityId: withdrawn.id,
+          hospitalId: employment.hospitalId,
+          metadata: { startsAt: withdrawn.startsAt.toISOString() },
+        });
+
+        return withdrawn;
       },
     );
-
-    if (changed) {
-      await this.audit.record({
-        action: 'published_slot.withdraw',
-        actor: { userId: user.id, role: user.role },
-        entityType: 'published_slot',
-        entityId: row.id,
-        hospitalId: employment.hospitalId,
-        metadata: { startsAt: row.startsAt.toISOString() },
-      });
-    }
 
     return toView(row, now);
   }
@@ -286,16 +290,17 @@ export class PublishedSlotService {
       };
     }
 
+    const now = new Date();
     const { rows, totalItems } = await this.slots.listOwn({
       doctorId: employment.doctorId,
       hospitalId: employment.hospitalId,
       from: query.from,
       to: query.to,
+      status: query.status,
+      now,
       page: query.page,
       pageSize: query.pageSize,
     });
-
-    const now = new Date();
 
     return {
       items: rows.map((row) => toView(row, now)),
@@ -317,6 +322,29 @@ export class PublishedSlotService {
     }
 
     return employment;
+  }
+}
+
+/**
+ * ADR-061 §2 item 3 (#72): a slot may start at most `PUBLISHING_HORIZON_DAYS`
+ * hospital calendar days after the hospital's today, that last day included.
+ * A 422 on the slot's own field, as for a past start, with its own `code`.
+ */
+export function assertWithinHorizon(
+  input: PublishSlotsInput,
+  timeZone: string,
+  now: Date,
+): void {
+  const lastDate = addCivilDays(civilDate(now, timeZone), PUBLISHING_HORIZON_DAYS);
+  const message = `A slot can be published at most ${String(PUBLISHING_HORIZON_DAYS)} days ahead`;
+  const fieldErrors: Record<string, string[]> = {};
+  input.forEach((slot, index) => {
+    if (civilDate(slot.startsAt, timeZone) > lastDate) {
+      fieldErrors[input.length === 1 ? 'startsAt' : `${String(index)}.startsAt`] = [message];
+    }
+  });
+  if (Object.keys(fieldErrors).length > 0) {
+    throw AppException.validation(fieldErrors, message, 'beyond_publishing_horizon');
   }
 }
 

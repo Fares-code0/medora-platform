@@ -134,7 +134,8 @@ function applyOverrides(
     if (!parsed.success) {
       logger.warn(
         { setting: key, reason: parsed.error.issues[0]?.message },
-        'Ignoring invalid platform policy override; keeping the environment default',
+        // The key is in the text too: the CLI logger withholds the fields.
+        `Ignoring invalid platform policy override for ${key}; keeping the environment default`,
       );
       continue;
     }

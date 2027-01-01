@@ -122,7 +122,7 @@ export class AccountRepository {
       this.prisma.db.userActivityLog.findMany({
         where,
         select: { id: true, occurredAt: true, kind: true, summary: true, detail: true },
-        orderBy: { occurredAt: 'desc' },
+        orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

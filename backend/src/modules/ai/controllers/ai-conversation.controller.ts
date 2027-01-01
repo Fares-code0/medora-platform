@@ -15,6 +15,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, PhiRead } from '../../../shared/authz';
+import { RateLimited } from '../../../shared/rate-limit';
 import type { AiConversationDetailView, AiConversationView } from '../dto/ai.dto';
 import {
   createConversationSchema,
@@ -72,6 +73,7 @@ export class AiConversationController {
   }
 
   /** API §11.1 — `POST /ai/conversations`; the context is bound here. */
+  @RateLimited('ai_doctor_thread')
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -98,6 +100,7 @@ export class AiConversationController {
    * deleted thread back would be handing a client the PHI it just asked
    * to have hidden.
    */
+  @RateLimited('ai_doctor_thread')
   @Delete(':conversationId')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

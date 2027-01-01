@@ -1,11 +1,12 @@
 # `perf/` — load suite and synthetic dataset (RM M32)
 
-Two tools and nothing else:
+Three tools and nothing else:
 
 | Path                  | What it is                                                             |
 | --------------------- | ---------------------------------------------------------------------- |
 | `dataset/generate.ts` | Fills a **disposable** database with a synthetic clinic (no real data) |
-| `k6/medora.js`        | The k6 suite: smoke, load, stress and badge-herd profiles              |
+| `k6/medora.js`        | The k6 suite: smoke, load, stress, badge-herd and soak profiles        |
+| `database-load.sh`    | What the database does meanwhile: sessions, lock waits, commits, cache |
 
 What was measured with them, and on what, is in [`docs/PERFORMANCE.md`](../docs/PERFORMANCE.md).
 The nightly run is [`.github/workflows/perf-nightly.yml`](../../.github/workflows/perf-nightly.yml).
@@ -87,6 +88,12 @@ docker rm -f medora-perf-db medora-perf-redis
 
 Medium generates in about three minutes and small in about 20 seconds on a 4-vCPU machine.
 
+**Several hospitals (#119).** `--hospitals N` spreads the same doctors and patients over N hospitals (default 1).
+Doctor number _i_ works at hospital _i_ mod N. A patient belongs to the hospital of their main doctor; a second doctor
+at another hospital gives them a second record there. With 1 every count and its spread is the same as before the option existed (`compare/fingerprint.sql`), so
+the nightly run and its baseline are unaffected. **No multi-hospital result has been measured yet**: take one on a quiet
+machine, with 1 and with N hospitals in turn, as the restricted role, and record it in `docs/PERFORMANCE.md`.
+
 **Skewed, not uniform.** Patients are spread across doctors by a power law
 (`⌊n^U⌋ − 1`), so a few doctors carry thousands of patients and most carry a few hundred. At
 medium: min 150, median 256, max 3,792 primary patients per doctor. 15% of patients also have a
@@ -109,12 +116,24 @@ script, so no credential is a constant in the repository.
 | `load`       | 20 readers, 100 badge pollers @ 10–15 s, one dashboard poller per doctor @ 10–15 s, 5 writes/s, 0.5 sign-ins/s, 3 min | Errors and the roadmap's latency budgets                                                                |
 | `stress`     | Readers ramp 20 → 40 → 80 over 3 min, then hold for 1 min; the badge herd starts in lockstep; 10 writes/s             | The same: a breach marks the breaking point                                                             |
 | `badge-herd` | The herd alone                                                                                                        | Badge budget                                                                                            |
+| `soak`       | 1 reader iteration/s, 100 badge pollers, one dashboard poller per doctor, 1 write/s, 0.5 sign-ins/s, 30 min           | Correctness, like `smoke`: latency is reported, and enforced only with `STRICT=1`                       |
 | `compare`    | A fixed 65 requests/s, 15 s of warm-up and 60 s measured; the baseline comparison runs it                             | Errors only: it is judged against the baseline                                                          |
 
 Readers walk the doctor's day: patients (list, search, profile), appointments (list and week),
 records, lab orders, prescriptions, notifications, conversations, the formulary and the lab
 catalogue. On 20% of iterations the auditor pages three keyset pages of `/audit-events`.
 Writes are 50% message sends, 40% notification reads and 10% patient creations.
+
+**`soak`** holds a modest, steady load for longer than the other profiles, to show what only time
+does: latency that creeps up, memory or connections that are not given back. `DURATION` and
+`SOAK_RATE` (reader iterations per second, about 12 requests each) set its length and rate. The
+summary also gives the latency of the first and the last quarter of the run. Watch the API's memory
+and the database's connections beside it; k6 sees neither. One auditor of its own pages the audit log, and
+the virtual users sign in again before their access token expires.
+
+Its duration, its rate and any limit on it are **not approved targets**: the workload and the capacity
+targets are still to be agreed (#151). A run that passes shows that nothing broke at that load for that
+time, on that machine. It proves no capacity and says nothing about production. No workflow runs it.
 
 Configuration, all as `-e NAME=value`:
 
@@ -125,13 +144,14 @@ Configuration, all as `-e NAME=value`:
 | `PROFILE`                            | `smoke`                        |                                                                    |
 | `DOCTORS`                            | `40`                           | How many synthetic doctors to sign in (`10` for the small dataset) |
 | `VUS`, `DURATION`                    | per profile                    |                                                                    |
+| `SOAK_RATE`                          | `1`                            | `soak`: reader iterations started per second, a whole number       |
 | `BADGE_CLIENTS`                      | `100`                          |                                                                    |
 | `READ_P95`, `BADGE_P95`, `WRITE_P95` | `200`, `50`, `500`             | ms                                                                 |
 | `MAX_ERROR_RATE`                     | `0.01`                         |                                                                    |
 | `REQUEST_TIMEOUT`                    | `10s`                          | A timed-out request also counts in `medora_timeouts`               |
 | `ACCEPT_ENCODING`                    | `gzip, deflate, br`            | What a browser sends; `identity` measures the uncompressed path    |
 | `STAGGER`                            | on (off for `stress`)          | Spread each poller's first poll over its interval                  |
-| `STRICT`                             | off                            | Enforce the latency budgets on `smoke` too                         |
+| `STRICT`                             | off                            | Enforce the latency budgets on `smoke` and `soak` too              |
 | `RESULTS_DIR`                        | `perf/results`                 |                                                                    |
 
 A breached threshold makes k6 exit non-zero (99), which is what fails the nightly workflow.
@@ -142,6 +162,19 @@ Before the scenarios start, `setup()` checks that the signed-in doctors see thei
 the auditor sees the ledger. Row-Level Security answers a wrong tenant context with `200` and no
 rows, which the scenarios' status checks would accept, so an unexpectedly empty list stops the run.
 The dataset's last doctor has no appointments or prescriptions of their own, by construction.
+
+## The database during a run
+
+k6 sees only the API. Beside it, as a login with `pg_monitor`:
+
+```bash
+OUT=perf/results/database-load bash perf/database-load.sh "postgresql://perf:perf@localhost:55432/medora_perf_medium" 180
+```
+
+It takes one sample a second and prints active sessions (median, p95, maximum), lock waits and the longest one, waits inside
+the server, commits per second, deadlocks, cache hits and temporary files; the samples go to a CSV file. Waits shorter than
+a second can be missed. No limit is set on any of these numbers: none has been agreed (#119, #151). Processor and memory
+come from the host, for example `docker stats`.
 
 ## What the nightly runs as (#246)
 

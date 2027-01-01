@@ -142,6 +142,33 @@ describe('LivePoliciesSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Policy published' });
   });
 
+  it('reads the list again when a policy is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      'GET /administration/policies': () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', title: 'Visitors' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/policies': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', title: 'Visitors' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish policy' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Publish policy' });
+    await userEvent.type(within(drawer).getByLabelText(/Policy title/), 'Visitors');
+    await userEvent.type(within(drawer).getByLabelText(/Category/), 'Safety');
+    await userEvent.type(within(drawer).getByLabelText(/Summary/), 'Two at a time.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Publish' }));
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Visitors', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Hand hygiene', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally before sending', async () => {
     const api = stubApi({ 'GET /administration/policies': () => envelope([]) });
     renderSection();
@@ -331,5 +358,50 @@ describe('LivePoliciesSection on the platform tier', () => {
     );
     await userEvent.click(await screen.findByRole('option', { name: 'Nile General' }));
     expect(await screen.findByText('Visiting hours')).toBeInTheDocument();
+  });
+});
+
+/** #534: a revision names the version it was made on, and a stale one is refused. */
+describe('LivePoliciesSection when the policy changed after it was opened', () => {
+  it('shows the latest text with the typed change on top, then saves it', async () => {
+    const LATER = '2026-12-01T09:00:00.000Z';
+    const tag = (iso: string) => `W/"${String(Date.parse(iso))}"`;
+    let current = row();
+    const api = stubApi({
+      'GET /administration/policies': () => envelope([current]),
+      'PATCH /administration/policies/p1': ({ headers, body }) => {
+        if (headers['If-Match'] === tag(LATER)) return envelope({ ...current, ...(body as object) });
+        current = row({ category: 'Nursing', summary: 'Wash for 20 s.', version: '4', updatedAt: LATER });
+        return json({ code: 'precondition_failed' }, 412);
+      },
+    });
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Revise|Edit/ }, LOAD),
+    );
+    const drawer = await screen.findByRole('dialog', { name: /policy/i });
+    const summary = within(drawer).getByLabelText(/Summary/);
+    await userEvent.clear(summary);
+    await userEvent.type(summary, 'Use gel.');
+    const save = within(drawer).getByRole('button', { name: /Save/ });
+    await userEvent.click(save);
+
+    const alert = await within(drawer).findByRole('alert', {}, LOAD);
+    expect(within(alert).getByText('Wash for 20 s.')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText(/Category/)).toHaveValue('Nursing');
+    expect(within(drawer).getByLabelText(/Summary/)).toHaveValue('Use gel.');
+
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' })),
+    );
+    expect(
+      api.requests
+        .filter((request) => request.method === 'PATCH')
+        .map(({ headers, body }) => [headers['If-Match'], body]),
+    ).toEqual([
+      [tag('2026-12-01T08:00:00.000Z'), { summary: 'Use gel.' }],
+      [tag(LATER), { summary: 'Use gel.' }],
+    ]);
   });
 });

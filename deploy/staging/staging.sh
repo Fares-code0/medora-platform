@@ -113,6 +113,8 @@ S
   { echo "$common"
     cat "$s/bucket.env"
     grep -E '^SMTP_(HOST|PORT|USER|PASSWORD|FROM)=' "$SITE"
+    # Optional. An empty or missing line leaves the setting off, so nothing is passed.
+    grep -E '^(PATIENT_APP_MINIMUM_VERSION|SECURITY_STAFF_TWO_FACTOR_START)=.' "$SITE" || true
     grep -E '^(JWT_SECRET|DATA_ENCRYPTION_KEY|DATABASE_CONTEXT_KEY|METRICS_TOKEN)=' "$app"
     cat << S
 PORT=3000
@@ -236,26 +238,58 @@ backup() {
   # A dump holds the context signing key, so it is encrypted before it reaches the disk.
   compose exec -T -u postgres postgres pg_dump -Fc -d medora < /dev/null |
     openssl enc -aes-256-cbc -pbkdf2 -salt -pass "file:$MEDORA_ETC/secrets/backup-key" -out "$file.part"
+  # The checksum shows a file that was cut short or changed later, before anybody relies on it.
+  (cd "$BACKUPS" && sha256sum "$(basename "$file").part" | sed 's/\.part$//' > "$file.sha256")
   mv "$file.part" "$file"
   find "$BACKUPS" -name 'medora-*.dump.enc' | sort | head -n "-$KEEP_BACKUPS" |
-    while read -r old; do rm -- "${old:?}"; done
+    while read -r old; do rm -f -- "${old:?}" "${old:?}.sha256"; done
   echo "Backup: $file"
+}
+
+matches_checksum() { (cd "$BACKUPS" && sha256sum -c "$(basename "$1").sha256"); }
+newest_backup() { find "$BACKUPS" -name 'medora-*.dump.enc' | sort | tail -n 1; }
+
+# Read-only. Exit status 1 when something needs a person; docs/runbooks/ALERTS.md says what.
+health() {
+  local file rc=0
+  file="$(newest_backup)"
+  # Nightly, so 26 hours leaves room for a slow run.
+  if [ -z "$file" ]; then echo "ALERT backup: there is none"; rc=1
+  elif [ -n "$(find "$file" -mmin +1560)" ]; then echo "ALERT backup: the newest is over 26 hours old ($(basename "$file"))"; rc=1
+  else echo "OK    backup: $(basename "$file")"; fi
+  sql -d medora -f /prisma/ops/health-check.sql 2>&1 | sed 's/^psql:[^ ]* NOTICE:  //' || rc=1
+  status || rc=1
+  return "$rc"
+}
+
+restore_check_cleanup() {
+  compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
+  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check WITH (FORCE)'
 }
 
 # Restores the newest backup into a second database, compares every table, drops it.
 restore_check() {
   local file rc=0
+  file="$(newest_backup)"
+  # The nightly file is checked first, while everything still runs.
+  if [ -n "$file" ]; then
+    matches_checksum "$file" || die "the newest backup does not match its checksum, or has none. The API was not stopped. Find out why, then run: staging.sh backup"
+  fi
   say "Restore check. The API stops while it runs"
+  # Whatever fails from here on, the API comes back and no readable copy stays behind.
+  trap 'restore_check_cleanup || true; start' EXIT
   compose stop api
-  backup; file="$(find "$BACKUPS" -name 'medora-*.dump.enc' | sort | tail -n 1)"
+  # The comparison needs a dump of the database as it is now, so it is made after the stop.
+  backup; file="$(newest_backup)"
+  matches_checksum "$file"
   openssl enc -d -aes-256-cbc -pbkdf2 -pass "file:$MEDORA_ETC/secrets/backup-key" -in "$file" |
     compose exec -T -u postgres postgres sh -c 'umask 077; cat > /tmp/check.dump'
   compose exec -T -u postgres -e SRC_HOST=/var/run/postgresql -e DST_HOST=/var/run/postgresql \
     -e SRC_DB=medora -e DST_DB=medora_restore_check -e DROP_DST=1 -e OWNER=medora_owner -e SUPERUSER=postgres \
     -e RUNTIME_ROLE=medora_app -e 'PREFLIGHT_ARGS=-v target_major=19 -v allow_no_statement_timeout=1' \
     -e DUMP=/tmp/check.dump -e OUT=/tmp/restore-check postgres bash /prisma/ops/restore-drill.sh || rc=$?
-  compose exec -T -u postgres postgres rm -rf /tmp/check.dump /tmp/restore-check
-  sql -d postgres -c 'DROP DATABASE IF EXISTS medora_restore_check'
+  restore_check_cleanup
+  trap - EXIT
   start
   [ "$rc" = 0 ] || die "the restore check FAILED"
   echo "The backup restores and matches."
@@ -273,6 +307,7 @@ case "${1:-}" in
   up) up ;;
   check) load; configure; echo "Settings and secrets are ready." ;;
   status) load; status ;;
+  health) load; health ;;
   rollback) rollback "${2:-}" ;;
   admin)
     load; [ -n "${2:-}" ] || die "usage: staging.sh admin <email>"
@@ -283,5 +318,5 @@ case "${1:-}" in
   schedule) load; schedule ;;
   metrics) load; compose exec -T api node -e "fetch('http://localhost:3000/api/v1/metrics',{headers:{authorization:'Bearer '+process.env.METRICS_TOKEN}}).then(async r=>console.log(await r.text()))" ;;
   logs) load; compose logs --tail 200 "${2:-api}" ;;
-  *) echo "usage: staging.sh check | up | status | admin <email> | seed [testers-file] | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
+  *) echo "usage: staging.sh check | up | status | health | admin <email> | seed [testers-file] | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
 esac

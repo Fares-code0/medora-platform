@@ -13,9 +13,8 @@ export interface RateLimitBootNotice {
  * the limit itself uses.
  *
  * With `RATE_LIMIT_ENABLED` unset the schema default is `false`. In production
- * that leaves the address-keyed credential routes (`auth`) and the AI send
- * routes (`patient_ai`, `ai_doctor`) **unlimited**; only the protected
- * buckets are still counted. That is the one state a deployment can reach
+ * that leaves the address-keyed credential routes (`auth`) **unlimited**;
+ * only the protected buckets, the assistants' among them, are still counted. That is the one state a deployment can reach
  * without ever having chosen it, so production says so as a warning.
  */
 export function rateLimitBootNotices(config: ConfigService): readonly RateLimitBootNotice[] {
@@ -55,7 +54,7 @@ function generalNotices(config: ConfigService): readonly RateLimitBootNotice[] {
         {
           level: 'warn',
           message:
-            'event=rate_limit_general_disabled RATE_LIMIT_ENABLED is off in production: the credential routes (auth) and the AI send routes (patient_ai, ai_doctor) are NOT rate limited. Only the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai_thread, patient_directory_search) are still enforced. Verify TRUST_PROXY, then set RATE_LIMIT_ENABLED=true (docs/RATE_LIMITING.md, docs/PRODUCTION_SETUP.md).',
+            'event=rate_limit_general_disabled RATE_LIMIT_ENABLED is off in production: the credential routes (auth) are NOT rate limited. Only the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai, patient_ai_thread, ai_doctor, ai_doctor_thread, patient_directory_search, patient_message, two_factor_reenroll) are still enforced. Verify TRUST_PROXY, then set RATE_LIMIT_ENABLED=true (docs/RATE_LIMITING.md, docs/PRODUCTION_SETUP.md).',
         },
       ];
     }

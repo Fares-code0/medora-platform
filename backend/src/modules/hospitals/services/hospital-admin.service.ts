@@ -7,6 +7,10 @@
  * | list / read hospitals | Platform Admin (all); Hospital Admin (its own) |
  * | clinics, locations, departments of hospital H | Platform Admin, or the Hospital Admin of H |
  *
+ * A new hospital starts with the standard departments, copied INACTIVE from
+ * the central catalogue by the server (#265 option D). The Platform Admin
+ * chooses none of them; the Hospital Admin activates and manages them.
+ *
  * Nothing is deleted: a clinic, location or department is deactivated
  * (`status`), a hospital is suspended or made inactive. A child addressed
  * under a hospital that does not own it is answered as unknown (404, the
@@ -20,9 +24,10 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { AdminScopeService, HospitalOperationalAccess } from '../../../shared/authz';
-import { isUniqueViolation } from '../../../shared/database';
+import { isUniqueViolation, isUnknownTimezoneRefusal } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import type {
   CreateClinicInput,
   CreateDepartmentInput,
@@ -69,12 +74,19 @@ export function pageView<T, R>(
   };
 }
 
-/** A unique-index violation is a 409, never a 500 (also covers a lost race). */
+/**
+ * A unique-index violation is a 409, never a 500 (also covers a lost race).
+ * A time zone that only the database refuses is a 422 on its field: `Intl`,
+ * which the request schema asks, accepts spellings such as `US/PACIFIC`.
+ */
 export async function orConflict<T>(write: () => Promise<T>, message: string): Promise<T> {
   try {
     return await write();
   } catch (error) {
     if (isUniqueViolation(error)) throw AppException.conflict(message);
+    if (isUnknownTimezoneRefusal(error)) {
+      throw AppException.validation({ timezone: ['Unknown IANA time zone'] });
+    }
     throw error;
   }
 }
@@ -172,6 +184,8 @@ export class HospitalAdminService {
     private readonly scopes: AdminScopeService,
     private readonly access: HospitalOperationalAccess,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
+    /** The provisioning event, written on the creation's own transaction (#265). */
+    private readonly provisioningAudit: MandatoryAuditWriter,
   ) {}
 
   /* ── hospitals ── */
@@ -192,14 +206,28 @@ export class HospitalAdminService {
     await this.scopes.requirePlatform(actor);
     const row = await orConflict(
       () =>
-        this.repo.createHospital({
-          publicId: `hsp_${randomUUID()}`,
-          name: input.name,
-          legalName: input.legalName ?? null,
-          ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
-          phone: input.phone ?? null,
-          email: input.email ?? null,
-        }),
+        this.repo.createHospital(
+          {
+            publicId: `hsp_${randomUUID()}`,
+            name: input.name,
+            legalName: input.legalName ?? null,
+            ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+            phone: input.phone ?? null,
+            email: input.email ?? null,
+          },
+          async (tx, created, departments) => {
+            await this.provisioningAudit.recordIn(tx, {
+              action: 'hospital.departments_provisioned',
+              actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
+              entityType: 'hospital',
+              entityId: created.publicId,
+              hospitalId: created.id,
+              metadata: { departments, source: 'system_provisioning' },
+            });
+            // D-06: a retry with the same key replays this hospital.
+            await commitIdempotencyWithin(tx, toHospital(created));
+          },
+        ),
       'A hospital with that email already exists',
     );
     await this.record(actor, 'hospital.created', row.id, 'hospital', row.publicId, {

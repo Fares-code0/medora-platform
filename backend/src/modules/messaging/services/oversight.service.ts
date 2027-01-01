@@ -48,15 +48,16 @@ import {
   type AuditDispatcher,
 } from '../../../shared/audit';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
-import { ReauthenticationPort } from '../../../shared/authz';
+import { HospitalContextService, ReauthenticationPort } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
-import { maskMrn } from '../../../shared/phi';
+import { maskExcerpt, maskMrn } from '../../../shared/phi';
 import type {
   AccessRequestBody,
   OversightQuery,
   ResolveFlagBody,
   FlagQuery,
 } from '../dto/oversight.schema';
+import { ConversationService } from './conversation.service';
 import { OversightRepository, type GrantRow } from '../repositories/oversight.repository';
 
 /**
@@ -89,25 +90,38 @@ export class OversightService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly reauth: ReauthenticationPort,
+    private readonly contexts: HospitalContextService,
+    private readonly conversations: ConversationService,
   ) {}
 
-  /** API §9.11 — metadata only, patient masked. */
-  async listConversations(query: OversightQuery) {
+  /**
+   * API §9.11 — metadata only, patient masked. Conversations with a patient
+   * (#203) are listed to platform oversight alone: a hospital's own staff and
+   * administrators get no access to them by default (ADR-061 item 39).
+   */
+  async listConversations(user: AuthenticatedUser, query: OversightQuery) {
     const { rows, totalItems } = await this.oversight.listConversations(
       query.page,
       query.pageSize,
+      await this.reachOf(user),
     );
 
     return {
       items: rows.map((row) => ({
         id: row.id,
         kind: row.kind,
-        topic: row.topic,
+        // Always null: a topic is free text and can name the patient, so it is
+        // content for every kind of conversation. Participants read it in
+        // `GET /conversations`. The key stays for the clients that parse it.
+        topic: null as string | null,
         // The MRN is masked by default (M7.3): this list exists so an
         // administrator can find a thread, not so they can learn which
         // patient it is about before justifying why they need to.
         patientMrn: row.patient === null ? null : maskMrn(row.patient.publicId),
-        participantCount: row.participants.length,
+        // A conversation with a patient has two parties by design (#203). Row-Level
+        // Security shows platform scope neither of them, so this is not a count:
+        // a seat that went with its account is still included.
+        participantCount: row.withPatient ? 2 : row.participants.length,
         messageCount: row._count.messages,
         readOnly: row.readOnly,
         lastActivityAt: row.lastActivityAt.toISOString(),
@@ -117,6 +131,16 @@ export class OversightService {
       totalItems,
       totalPages: Math.ceil(totalItems / query.pageSize),
     };
+  }
+
+  /**
+   * Platform oversight, or the hospital where the caller works now. Someone who
+   * works nowhere lists nothing, and a conversation nobody attributed to a
+   * hospital is left to platform oversight.
+   */
+  private async reachOf(user: AuthenticatedUser): Promise<'platform' | { hospitalId: string | null }> {
+    if ((await this.contexts.forRequest(user)).kind === 'platform') return 'platform';
+    return { hospitalId: (await this.conversations.viewerOf(user)).hospitalId };
   }
 
   /** API §9.11 — request access. Self-serve or pending, by policy. */
@@ -329,8 +353,9 @@ export class OversightService {
         source: row.source,
         // The excerpt is stored on the flag by whoever raised it; the
         // message body is not read here, because that would be a content
-        // view without a grant.
-        excerpt: row.excerpt,
+        // view without a grant. Its identifiers are masked, not verbatim
+        // (owner, 2026-08-18): reading them takes a grant as well.
+        excerpt: maskExcerpt(row.excerpt),
         status: row.status,
         resolution: row.resolution,
         resolutionNote: row.resolutionNote,

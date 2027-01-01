@@ -117,7 +117,7 @@ export class PatientAppointmentRepository {
       this.prisma.db.appointment.findMany({
         where,
         select: SUMMARY_SELECT,
-        orderBy: { startsAt: criteria.sort === 'startsAt:asc' ? 'asc' : 'desc' },
+        orderBy: [{ startsAt: criteria.sort === 'startsAt:asc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),

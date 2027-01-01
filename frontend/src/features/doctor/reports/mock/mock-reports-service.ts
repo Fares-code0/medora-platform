@@ -204,6 +204,7 @@ export const mockReportsService: ReportsService = {
   runExport,
   capabilities: {
     advancedFilters: ['department', 'status', 'medication', 'labTest', 'age', 'gender'],
+    categoriesWithoutPatientFilters: [],
     departmentOptions: DEPARTMENTS,
     renameSaved: true,
     favorites: true,

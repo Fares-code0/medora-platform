@@ -40,7 +40,22 @@ export const discoverySearchSchema = z
   .object({
     q: searchTerm.optional(),
     specialtyId: z.string().uuid().optional(),
-    departmentId: z.string().uuid().optional(),
+    /** Named as on `GET /patient/doctors`, where the same id has the same meaning (#328). */
+    hospitalDepartmentId: z
+      .string()
+      .uuid()
+      .describe(
+        "A hospital's own department (`departments[].id` of `GET /patient/hospitals/{id}`), not a catalogue department.",
+      )
+      .optional(),
+    departmentId: z
+      .string()
+      .uuid()
+      .describe(
+        "Deprecated: the old name of `hospitalDepartmentId`, with the same meaning. On `GET /patient/doctors`, `departmentId` is the catalogue department instead.",
+      )
+      .meta({ deprecated: true })
+      .optional(),
     hospitalId: z.string().uuid().optional(),
     clinicId: z.string().uuid().optional(),
     locationId: z.string().uuid().optional(),
@@ -53,7 +68,17 @@ export const discoverySearchSchema = z
   .refine((query) => query.sort !== 'distance' || query.near !== undefined, {
     path: ['near'],
     message: 'near is required when sort=distance',
-  });
+  })
+  .refine(
+    (query) =>
+      query.departmentId === undefined ||
+      query.hospitalDepartmentId === undefined ||
+      query.departmentId === query.hospitalDepartmentId,
+    {
+      path: ['departmentId'],
+      message: 'departmentId is the old name of hospitalDepartmentId; send only hospitalDepartmentId',
+    },
+  );
 
 export type DiscoverySearchQuery = z.infer<typeof discoverySearchSchema>;
 

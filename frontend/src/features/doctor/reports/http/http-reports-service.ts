@@ -331,10 +331,14 @@ function list(body: unknown, what: string): readonly unknown[] {
 
 /* ── Requests ────────────────────────────────────────────────────── */
 
+/** Message and assistant figures count the doctor's own use, not patients (API §12.1). */
+const WITHOUT_PATIENT_FILTERS: readonly ReportCategory[] = ['messages', 'ai'];
+
 /**
  * The analytics query. Only what the server applies is sent: department,
  * status, medication and lab test are not parameters (and the screens do
- * not offer them over this adapter). A custom range sends its bounds; the
+ * not offer them over this adapter), and age band and gender do not apply
+ * to every category. A custom range sends its bounds; the
  * server refuses one without both (422), which the page shows as an error.
  */
 function analyticsQuery(filters: ReportFilters): Record<string, unknown> {
@@ -344,8 +348,9 @@ function analyticsQuery(filters: ReportFilters): Record<string, unknown> {
     ...(filters.range === 'custom'
       ? { from: filters.customFrom ?? undefined, to: filters.customTo ?? undefined }
       : {}),
-    gender: filters.gender,
-    ageBand: filters.age,
+    ...(WITHOUT_PATIENT_FILTERS.includes(filters.category)
+      ? {}
+      : { gender: filters.gender, ageBand: filters.age }),
   };
 }
 
@@ -456,6 +461,7 @@ export const httpReportsService: ReportsService = {
 
   capabilities: {
     advancedFilters: ['age', 'gender'],
+    categoriesWithoutPatientFilters: WITHOUT_PATIENT_FILTERS,
     departmentOptions: [],
     renameSaved: false,
     favorites: false,

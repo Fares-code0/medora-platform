@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 
+import { calendarDate } from '../../../common/validation/calendar-date';
 import { patchOf } from '../../../common/validation/patch-schema';
 
 import { DOCUMENT_CATEGORY_VALUES } from './patient-enums';
@@ -26,7 +27,13 @@ export const HISTORY_KINDS = [
   'vaccination',
 ] as const;
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((value) => calendarDate.safeParse(value).success, {
+    message: 'Not a real date',
+    abort: true,
+  });
 
 /**
  * `POST …/history` — a timeline event.
@@ -122,6 +129,18 @@ export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type UpdateNoteInput = z.infer<typeof updateNoteSchema>;
 
 /**
+ * Whether the generated `bmi`, a `DECIMAL(4,1)`, can hold this reading:
+ * under 1000 once rounded to one decimal. Computed as the database does, from
+ * the stored weight (two decimals) and height (one), in whole numbers.
+ */
+function bmiFits(weightKg: number, heightCm: number): boolean {
+  const weight = Math.round(weightKg * 100);
+  const height = Math.round(heightCm * 10);
+
+  return weight * 1_000_000 < 99_995 * height * height;
+}
+
+/**
  * `POST …/vitals` — one reading.
  *
  * **Blood pressure is two numbers** (API §4.6's "systolic/diastolic
@@ -149,6 +168,10 @@ export const createVitalsSchema = z
   .refine((body) => body.systolic > body.diastolic, {
     message: 'Systolic pressure must exceed diastolic',
     path: ['systolic'],
+  })
+  .refine((body) => bmiFits(body.weightKg, body.heightCm), {
+    message: 'Check the height and weight: together they give an impossible BMI',
+    path: ['heightCm'],
   });
 
 export type CreateVitalsInput = z.infer<typeof createVitalsSchema>;

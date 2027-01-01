@@ -17,6 +17,7 @@ in CI/Compose. A superuser bypasses RLS always; a non-superuser owner bypasses i
 | **Owner / migration** (today `medora`) | `prisma migrate deploy`, seeds, DDL, ownership of all objects | Owns the schema objects; need not be a superuser in production | Everything on its objects; bypasses RLS as owner (required for migrations and seeds) |
 | **Runtime** (e.g. `medora_app`) | The application's `DATABASE_URL` | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`, `LOGIN` with a secret password; owns nothing | `USAGE` on `public`; `SELECT/INSERT/UPDATE/DELETE` on all tables; **only `SELECT/INSERT` on `audit_events`** (ADR-007 R2); `USAGE/SELECT` on sequences; functions only through `PUBLIC` plus explicit `EXECUTE` on `create_audit_events_partition` and the `app_rls` helpers — **no** blanket or default function grant, and **no** audit retention (H1); default privileges for future owner-created tables and sequences |
 | **Audit maintenance** (`medora_audit_maintenance` group + a login, e.g. `medora_audit_retention`) | Audit partition retention only, from `npm run audit:retention`, scheduled by operations | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`; owns nothing; never the application's `DATABASE_URL` | `SELECT` on `platform_settings` (the retention window); `EXECUTE` on `create_audit_events_partition` and `drop_audit_events_partition`; nothing else (template `prisma/roles/provision-audit-maintenance-role.sql`) |
+| **Backup** (e.g. `medora_backup`), optional | `pg_dump` for a scheduled backup, without the owner's password or a superuser (#111, #112). Given to the backup job only | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`, **`BYPASSRLS`**; owns nothing; read-only sessions by default | `pg_read_all_data` and nothing else: every row of every hospital, and the signing key, as a dump holds them. No write, no `EXECUTE` on our functions (template `prisma/roles/provision-backup-role.sql`; needs a superuser) |
 | Read-only | — | **Not created**: no current consumer needs it (reports run inside the application). Add only with a concrete user. | — |
 
 Not granted to the runtime role, on purpose: `CREATE` on the schema, `TRUNCATE`, `REFERENCES`, `TRIGGER`,
@@ -91,7 +92,16 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    role. Provision the audit maintenance role from `provision-audit-maintenance-role.sql`, give its
    login's URL to the scheduled `npm run audit:retention` as `AUDIT_MAINTENANCE_DATABASE_URL` (never to
    the application), and schedule it (daily is enough).
-4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated).
+   **3a. Backup role (proposed, for review by Security and the database lead).** Before the first scheduled backup, as a superuser:
+   `sed -e 's/__BACKUP_ROLE__/medora_backup/g' backend/prisma/roles/provision-backup-role.sql | psql "<administrator connection>" -X -v ON_ERROR_STOP=1`,
+   then its `LOGIN PASSWORD` through the secret channel. It is one transaction, and it makes a new role or renews
+   the one it made. It refuses an existing role that lacks either backup right (`BYPASSRLS`, `pg_read_all_data`), has `REPLICATION`, is a
+   superuser, owns anything, may write anything or is a member of another role. If the backup role itself lost one of the two rights, give
+   that right back by hand, or drop the role and run the template again. `pg_dump` stops with an error if the role loses `BYPASSRLS`; it never
+   leaves rows out silently. A provider without a superuser may not allow this role: then the owner role takes the backup.
+   `backend/test/backup-role.e2e-spec.ts` covers all of it.
+4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated),
+   unless the migration itself refuses the change with a restrictive policy (§7).
    **4a. The migration ledger is read-only for the runtime role (#274).** The template revokes every
    privilege on `_conventions_reference` and leaves only `SELECT` on `_prisma_migrations` (the staging boot
    check reads it; nothing reads `_conventions_reference`). No migration can name the runtime role, so an
@@ -353,6 +363,38 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    `lock_timeout`; if the timeout expires the migration aborts cleanly and can be re-run. Rollback:
    `backend/prisma/rollbacks/20261204150000_appointment_events_one_patient_cancel.down.sql`, shipped as a
    **new** migration together with removing the `@@unique` from `07-scheduling.prisma`.
+12. **Migration `20261231030100_patient_cancel_event_shape` (#174, owner decision L1 of 2026-12-10).** Applies
+   after step 11 and needs no pre-apply check: it adds one RESTRICTIVE insert policy,
+   `appointment_events_patient_cancel_shape`, and reads no stored row. In scope `patient` the CANCEL event
+   must carry exactly `{"by": "patient", "reasonCode": <known code>}`, a reason that starts with
+   `patient:<that code>` and equals the appointment's `cancelled_reason`, a status the patient may cancel
+   from, the account's own name and the present time. Staff and system events are not touched. **A new
+   patient reason code needs a migration as well as the application change.** Rollback:
+   `backend/prisma/rollbacks/20261231030100_patient_cancel_event_shape.down.sql`.
+13. **Migration `20261231030200_patient_lab_order_status_view` (#236).** Applies after step 12 and needs no
+   pre-apply check: it creates one view and changes two policies of `lab_orders`, and touches no row. **Deploy
+   it together with the application version that reads the view.** An older application answers patients an
+   empty lab list until it is replaced; a newer one before the migration answers `GET /me/lab-orders` with an
+   error. The migration grants `SELECT` on the view to every role that may read `lab_orders`. Afterwards run
+   `patient-scope-postapply-check.sql` (check 6). Rollback: the application first, then
+   `backend/prisma/rollbacks/20261231030200_patient_lab_order_status_view.down.sql`.
+14. **Migration `20261231090000_lab_order_isolation` (#236).** Applies after step 13, in the same release, and
+   needs no pre-apply check: it touches no row. It makes the view's rule hold for every role, cuts every grant
+   on it back to `SELECT` (none for PUBLIC), and adds the staff-category rule of `lab_orders`, of
+   writes to its four child tables and of lab-attachment files. It locks those six tables for the change (`lock_timeout`
+   5 s). A later migration that changes the view, one of these policies or `app_rls.lab_actor_ctx` must update check 6 too.
+   - **`SELECT` only, in both install orders.** The default privileges of `provision-runtime-role.sql` reach a
+     new view with write rights; the migration removes them. Provisioning after the migration, or again, ends
+     at `SELECT` too. A new view needs the same two steps.
+   - **Any role later given access to `lab_orders` or `files` also needs EXECUTE on
+     `app_rls.lab_actor_ctx(text, uuid)`**; without it its statements fail (closed). `provision-runtime-role.sql`
+     grants it to the runtime role.
+   - **The rule is only as strong as the signed context (§6).** Until a key is installed, `context_ok()` accepts
+     an unsigned one. In production and staging the application refuses to start without an installed, matching
+     key.
+   - Afterwards run `patient-scope-postapply-check.sql` (check 6). Rollback:
+     `backend/prisma/rollbacks/20261231090000_lab_order_isolation.down.sql`, before step 13's. It keeps the
+     grants at `SELECT`.
 
 ## Running the e2e suite as the runtime role (#136)
 
@@ -426,7 +468,7 @@ query, a leaked runtime URL).
 | The application signs every context it sets: `app.ctx_sig = v1.<key id>.<exp>.<HMAC-SHA256>` over `v1, key id, exp, scope, hospital_id, user_id, patient_id, registering_patient` (unit-separated). `exp` = now + 300 s. | `src/shared/database/tenant-context.ts`, `tenant-context.adapter.ts` |
 | The registration marker is re-signed by the adapter with the marker included (F-08); any other application statement that sets an `app.*` setting is refused before it reaches the database. | `tenant-context.adapter.ts` |
 | Key: `DATABASE_CONTEXT_KEY` (base64, ≥ 32 bytes) in the application; the same key in the owner-only `app_rls_private.context_key` (no USAGE for the runtime role). | `src/config/env.schema.ts`; migration `20261205190000_signed_tenant_context` |
-| `app_rls.context_ok()` — SECURITY DEFINER, `search_path = pg_catalog, pg_temp` — true when no context setting is present, or no key is installed (rollout), or the signature verifies with a non-retired key and `now ≤ exp ≤ now + 900 s`. | migration `20261205190000` |
+| `app_rls.context_ok()` — SECURITY DEFINER, `search_path = pg_catalog, pg_temp` — true when no context setting is present, or no key is installed (rollout), or the signature verifies with a non-retired key and `now ≤ exp ≤ now + 900 s`. The form is checked first: four parts, version `v1`, key id exactly 16 lower-case hexadecimal characters, expiry 1 to 12 digits, MAC exactly 64 lower-case hexadecimal characters. Since `20261231090100` each length is a test of its own beside the pattern for the characters, which is faster and allows the same; the two belong together (`test/rls-context-ok-lengths.e2e-spec.ts`). | migrations `20261205190000`, `20261231090100_context_ok_length_checks` |
 | One RESTRICTIVE policy `signed_tenant_context` on **every** RLS table: `USING ((SELECT NULLIF(app_rls.context_ok(), false)) IS NOT NULL)` and the same `WITH CHECK`. An InitPlan: verified once per statement. Written `IS NOT NULL` so the planner keeps its row estimates (a bare boolean security qual is estimated at 50%). | migration `20261205190000`; `app_rls_private.ensure_signed_context_policies()` for later tables |
 
 **Rollout.** With no key installed the database does not enforce signing (behaviour as before). The
@@ -451,8 +493,26 @@ role, signed hospital context, median of 7): 20.2 ms without the policy, 22.7 ms
 verification itself is one InitPlan of ≈ 0.1–0.3 ms per statement (≈ 118 µs per call warm). Row estimates
 unchanged.
 
+**Cost since `20261231090100`** (measured 2026-12-31 as the restricted role under a valid hospital context, on a
+shared, busy 4-core virtual machine with the Alpine images: CPU time of the PostgreSQL process, median of 24
+alternating rounds, before → after):
+
+| | PostgreSQL 19.0 | PostgreSQL 16.16 |
+|---|---|---|
+| One call of `context_ok()` | 34.0 → 12.6 µs | 33.6 → 12.4 µs |
+| Badge-count statement | 351 → 259 µs (−24%) | 478 → 382 µs (−17%) |
+| Lab-orders page, 20 of 500 rows | 734 → 598 µs (−20%) | 1383 → 1202 µs (−9%) |
+
+The percentages are the median of the differences round by round. The previous text measured against itself
+differed by up to 5%. The time a client waits improved less clearly, because the check is only one part of it.
+An earlier, separate measurement found about 39% less per call. So: the check is cheaper, but do not expect
+these percentages on other hardware or for a whole request. The number of calls per statement is the same as
+before, so this does not solve #175 (badge counts over their time limit under load), and it does not concern
+#554 (a performance dataset with several hospitals). Both stay open.
+
 **System scope.** `system` is still a signed context available to the application process (jobs and the
-request-path lookups that decide who the caller is — 18 files). A second LOGIN gated by
+request-path lookups that decide who the caller is; the reviewed list is in
+`backend/src/shared/database/tenant-scope-callsites.spec.ts`). A second LOGIN gated by
 `pg_has_role(session_user, …)` would only help once those request-path lookups become narrow SECURITY
 DEFINER functions, so the API pool no longer needs `system`; until then both pools live in one process
 and an attacker with code execution holds both. Owner decision (see the WS-A report).
@@ -480,15 +540,28 @@ inside a request reuses only that request's own signed context, for at most 300 
   `record_timeline_events`) carry a RESTRICTIVE `FOR DELETE USING (false)` policy
   (`<table>_no_hard_delete`, migration `20261205110100`, WS4-H2): no scope, `system` included, hard-deletes
   them as the runtime role; the owner (migrations, operator tooling) and FK referential actions are exempt;
-  soft delete is unchanged.
+  soft delete is unchanged. `record_diagnoses` and `record_treatment_plan_items` carry it since
+  `20261213100000`, and since `20261231110400` also the clinical rows that hang on a patient, a record, an
+  order or a prescription: `patient_notes`, `patient_allergies`, `patient_medications`,
+  `patient_medical_history`, `patient_vital_signs`, `patient_clinical_alerts`, `patient_documents`,
+  `patient_studies`, `hospital_medical_record_conditions`, `record_notes`, `record_allergies`,
+  `record_medications`, `record_attachments`, `lab_attachments` and `prescription_notes`.
+* An entry of the clinical history is not changed either: `record_versions`, `appointment_events`,
+  `record_timeline_events`, `lab_timeline_events`, `prescription_timeline_events` and
+  `prescription_history_entries` carry a RESTRICTIVE `FOR UPDATE USING (false)` policy
+  (`<table>_no_update`, migration `20261231110400`), with the same exemptions.
 * `create_audit_events_partition` creates only last month … 24 months ahead unless the caller is the
   ledger owner or the audit maintenance role (F-11, migration `20261205110000`). CREATE on `public` is
   revoked from PUBLIC.
 * PUBLIC executes no `app_rls` function; the roles with USAGE on `app_rls` do.
 * Hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`, once per
   database and again after a restore. See "What `harden-database.sql` needs" below.
-* Maintenance — audit retention, partitions outside the window, re-encryption, backfills, key
+* Maintenance — audit retention, partitions outside the window, the ownership backfill, key
   installation — runs under the owner or the audit maintenance role, never the runtime role.
+  Two commands are different because they need the application's `DATA_ENCRYPTION_KEY`:
+  `crypto:reencrypt` and `insurance:encrypt` start the application, which refuses the owner in
+  production and staging. They run as the runtime role under the signed `system` context, and stop
+  if Row-Level Security would hide a row from them.
 
 ### What `harden-database.sql` needs (#488)
 
@@ -503,7 +576,7 @@ Measured on PostgreSQL 19.0 and 16 with a database owner that has `CREATEROLE CR
 | `REVOKE EXECUTE` on `lo_import` (both) | as above | not needed: PUBLIC never holds it by default |
 | `database.harden` record | `INSERT` on the trail: the migration owner | works |
 
-Everything else needs no superuser: the 126 migrations (the four extensions are *trusted*) and the runtime
+Everything else needs no superuser: the migrations (the four extensions are *trusted*) and the runtime
 role, audit-maintenance and context-key scripts all ran as that same role.
 
 The script reads the privileges back. If PUBLIC still holds any, it exits 3, names them and records

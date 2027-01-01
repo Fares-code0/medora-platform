@@ -87,8 +87,18 @@ export function NewLabOrderPage() {
 
   // Applies the deep link once the roster has loaded, without making the
   // preset a second source of truth for the draft.
-  const effectiveDraft: LabOrderDraft =
-    draft.patient === null && preset !== null ? { ...draft, patient: preset } : draft;
+  // The doctor's department likewise: a live profile answers after first render.
+  // Not once an attempt has been sent: its retry has to be the same order.
+  const effectiveDraft: LabOrderDraft = {
+    ...draft,
+    patient: draft.patient ?? preset,
+    department:
+      draft.department === '' && attempts.length === 0 ? profile.department : draft.department,
+  };
+  const departments =
+    profile.department === '' || LAB_DEPARTMENTS.includes(profile.department)
+      ? LAB_DEPARTMENTS
+      : [profile.department, ...LAB_DEPARTMENTS];
   const effectiveStep: OrderStepId =
     step === 'patient' && effectiveDraft.patient !== null && preset !== null ? 'tests' : step;
 
@@ -111,6 +121,7 @@ export function NewLabOrderPage() {
   const submit = () => {
     if (orderable === null || submitting.current) return;
     submitting.current = true;
+    setDraft((previous) => ({ ...previous, department: orderable.department }));
     const version = orderVersion(orderable);
     orderLabs.mutate(orderable, {
       onSuccess: () => {
@@ -270,11 +281,12 @@ export function NewLabOrderPage() {
                 />
                 <Select
                   label={t('labs.order.department')}
-                  value={effectiveDraft.department}
+                  placeholder={t('records.new.visit.departmentPlaceholder')}
+                  value={effectiveDraft.department === '' ? null : effectiveDraft.department}
                   onChange={(value) => {
                     update({ department: value });
                   }}
-                  options={LAB_DEPARTMENTS.map((d) => ({ value: d, label: d }))}
+                  options={departments.map((d) => ({ value: d, label: d }))}
                 />
                 <Textarea
                   label={t('labs.field.clinicalIndication')}

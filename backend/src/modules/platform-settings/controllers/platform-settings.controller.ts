@@ -15,11 +15,13 @@ import { AppException } from '../../../common/errors/app.exception';
 import { zodBody } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi } from '../../../shared/authz';
 import {
+  apiKeyRotationSchema,
   apiKeySchema,
   integrationPatchSchema,
   isSettingsSlice,
   slicePatchSchema,
   type ApiKeyBody,
+  type ApiKeyRotationBody,
   type IntegrationPatchBody,
   type SlicePatchBody,
 } from '../dto/platform-settings.schema';
@@ -95,6 +97,21 @@ export class PlatformSettingsController {
   @HttpCode(HttpStatus.OK)
   revokeApiKey(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
     return this.apiKeys.revoke(actor, id);
+  }
+
+  /**
+   * #411 — a new key for the same hospital, owner and scopes; the old one ends
+   * after a short overlap. Not `@Idempotent()`, like issue: a stored replay
+   * would keep the key in the idempotency table.
+   */
+  @Post('api-keys/:id/rotate')
+  @HttpCode(HttpStatus.CREATED)
+  rotateApiKey(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(zodBody(apiKeyRotationSchema)) body: ApiKeyRotationBody,
+  ) {
+    return this.apiKeys.rotate(actor, id, body);
   }
 
   /* ── Backups (§19.6, M24.5) ──────────────────────────────────── */

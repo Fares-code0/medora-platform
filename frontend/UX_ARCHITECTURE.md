@@ -137,7 +137,7 @@ These patterns are defined once and reused by every section; individual sections
 
 **P3 — Record drawer.** Clicking a row where the user likely needs list context (labs, appointments, log entries) opens a right Drawer (8.15, md 480px) with the record's detail and a "Open full page" link. Full navigation happens only on explicit intent.
 
-**P4 — Confirm-with-reason modal.** Any action that affects another human (reject, cancel, revoke, suspend) uses a `sm/md` Modal: consequence-stating title, required reason (Select of common reasons + optional Textarea), consequence summary line ("The patient will be notified immediately"), verb-labeled destructive button. Reason is stored and audit-logged.
+**P4 — Confirm-with-reason modal.** Any action that affects another human (reject, cancel, revoke, suspend) uses a `sm/md` Modal: consequence-stating title, required reason (Select of common reasons + optional Textarea), consequence summary line ("The patient will be notified immediately"), verb-labeled destructive button. Reason is stored and the action is audit-logged. Of a clinical reason (stopping a prescription) the audit trail says that one was given; its text stays in the chart.
 
 **P5 — KPI card.** DS metric card variant: overline label · 30px/700 value (`tabular-nums`, **no count-up animation** per DS 9.4) · delta badge vs previous period with ▲/▼ + accessible text ("up 12% vs last week") · optional 32px sparkline · whole card links to its detail page.
 

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { Writable } from 'node:stream';
 
+import express from 'express';
 import pinoHttp, { type Options } from 'pino-http';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
@@ -180,9 +181,10 @@ describe('defect fixed: the request id on the access log', () => {
 describe('verified: what the access log carries and never carries', () => {
   it('writes id, method, masked path and status — no header, cookie, query or body', async () => {
     const lines: string[] = [];
-    const middleware = pinoHttp(productionOptions(), captureSink(lines));
-    const server = createServer((req, res) => {
-      middleware(req, res);
+    const app = express();
+    app.use(pinoHttp(productionOptions(), captureSink(lines)));
+    app.post('/api/v1/patients/:patientId/notes', (req, res) => {
+      req.log.warn('while the request runs');
       req.resume();
       req.on('end', () => {
         res.statusCode = 404;
@@ -190,7 +192,7 @@ describe('verified: what the access log carries and never carries', () => {
       });
     });
 
-    await request(server)
+    await request(app)
       .post(
         `/api/v1/patients/${HANDLE.toLowerCase()}/notes?q=${encodeURIComponent(NAME)}&email=${EMAIL}`,
       )
@@ -212,11 +214,46 @@ describe('verified: what the access log carries and never carries', () => {
       expect(text).not.toContain(leaked);
     }
     // Still debuggable: the request id, method, masked path, status and timing.
-    expect(firstLine(text)).toMatchObject({
-      req: { id: 'probe-observability-1', method: 'POST', url: `/api/v1/patients/${MASKED}/notes` },
+    const [during, after] = lines;
+    expect(JSON.parse(after ?? '')).toMatchObject({
+      req: { id: 'probe-observability-1', method: 'POST' },
+      path: `/api/v1/patients/${MASKED}/notes`,
       res: { statusCode: 404 },
+      responseTime: expect.any(Number) as number,
     });
-    expect(firstLine(text).responseTime).toEqual(expect.any(Number));
+    // A line written meanwhile carries the same id and no address.
+    const { req } = JSON.parse(during ?? '') as { req: unknown };
+    expect(req).toEqual({ id: 'probe-observability-1', method: 'POST' });
+    expect(during).not.toContain('/api/');
+  });
+});
+
+describe('verified: a platform API key sent as a header (#411)', () => {
+  it('is censored by its path when a request is logged with its headers', () => {
+    const lines: string[] = [];
+    // The production `req` serialiser writes no headers at all. Without it, the
+    // paths are the only thing between a header and the log.
+    const options = { ...productionOptions(), wrapSerializers: false, serializers: {} };
+    const headers = { 'x-api-key': 'synthetic-key-value', accept: 'text/plain' };
+    pinoHttp(options, captureSink(lines)).logger.warn({ req: { headers } }, 'probe');
+
+    expect(firstLine(lines.join('\n'))).toMatchObject({
+      req: { headers: { 'x-api-key': '[redacted]', accept: 'text/plain' } },
+    });
+  });
+});
+
+describe('verified: a stored insurance row (#410)', () => {
+  it('writes neither the number, its ciphertext nor its digest, in either spelling', () => {
+    const [number, cipher, digest] = ['POL-7741-9982', 'c1f0e7', 'd19e57'];
+    for (const row of [
+      { policyNumber: number, policyNumberEnc: cipher, policyNumberHash: digest },
+      { policy_number: number, policy_number_enc: cipher, policy_number_hash: digest },
+    ]) {
+      const text = logged((logger) => logger.warn({ row, ...row }, 'stored row'));
+      expect(text).toContain('stored row');
+      for (const value of [number, cipher, digest]) expect(text).not.toContain(value);
+    }
   });
 });
 

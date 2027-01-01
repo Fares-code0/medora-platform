@@ -266,7 +266,7 @@ What the backend must interoperate with. (Full detail: `FRONTEND_ARCHITECTURE.md
 
 ## 5.4 Design system / UX patterns
 
-P1 data-table pages (search/filter/sort/paginate/export/saved views), P2 detail pages (tabbed, lazy per-tab fetch), P3 record drawers, P4 confirm-with-reason (reason is **stored and audit-logged**), P5 KPI cards (delta vs previous period), P6 chart widgets (range + compare + view-as-table + export), P7 saved views, P8 single status→color vocabulary. Every list/detail/analytics endpoint in the contract exists to feed one of these patterns.
+P1 data-table pages (search/filter/sort/paginate/export/saved views), P2 detail pages (tabbed, lazy per-tab fetch), P3 record drawers, P4 confirm-with-reason (reason is **stored**, the action **audit-logged**; of a clinical reason the trail says that one was given, and its text stays in the chart), P5 KPI cards (delta vs previous period), P6 chart widgets (range + compare + view-as-table + export), P7 saved views, P8 single status→color vocabulary. Every list/detail/analytics endpoint in the contract exists to feed one of these patterns.
 
 ---
 

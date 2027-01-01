@@ -131,6 +131,15 @@ describe('notes', () => {
     expect(canAmend(record({ notes: [] }))).toBe(true);
     expect(canAmend(record({ status: 'archived', notes: [] }))).toBe(false);
   });
+
+  it('accepts one only while the server does: on a draft or active record', () => {
+    const amendable = (status: MedicalRecordStatus) =>
+      canAmend(record({ status, notes: [note({ signed: true })] }));
+    expect(amendable('draft')).toBe(true);
+    expect(amendable('active')).toBe(true);
+    expect(amendable('completed')).toBe(false);
+    expect(canAmend(record({ status: 'completed', notes: [] }))).toBe(false);
+  });
 });
 
 describe('assessNoteSignability — the fail-closed gate', () => {
@@ -172,6 +181,19 @@ describe('assessNoteSignability — the fail-closed gate', () => {
     });
     expect(outcome.signable).toBeNull();
     expect(outcome.blockedBy).toBe('not-the-author');
+  });
+
+  it('takes the server’s word for whose note it is over the names', () => {
+    const assess = (entry: Partial<RecordClinicalNote>, signedBy: string) =>
+      assessNoteSignability({
+        record: record({ notes: [note(entry)] }),
+        noteId: 'MR-1-note-1',
+        signedBy,
+      }).blockedBy;
+    // One clinician under two names: `doctors.fullName` and `users.displayName`.
+    expect(assess({ author: 'Amelia Chen', mine: true }, AUTHOR)).toBeNull();
+    // Two clinicians under one name.
+    expect(assess({ mine: false }, AUTHOR)).toBe('not-the-author');
   });
 
   it('refuses an unknown note, an archived record, and an unnamed signer', () => {

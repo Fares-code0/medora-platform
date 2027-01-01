@@ -16,6 +16,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The row's version, and the tag the server gives it (`optimistic-concurrency.ts`). */
+const AT = '2026-12-01T08:00:00.000Z';
+const TAG = 'W/"1796112000000"';
+
 function view(overrides: Record<string, unknown> = {}) {
   return {
     id: 'a1',
@@ -26,6 +30,7 @@ function view(overrides: Record<string, unknown> = {}) {
     archived: false,
     createdAt: '2026-12-01T08:00:00.000Z',
     expiresAt: '2026-12-31T21:59:59.000Z',
+    updatedAt: AT,
     ...overrides,
   };
 }
@@ -50,6 +55,7 @@ describe('httpAnnouncementsService', () => {
       archived: false,
       createdAt: '2026-12-01T08:00:00.000Z',
       expiresAt: '2026-12-31T21:59:59.000Z',
+      updatedAt: AT,
     });
     expect(rows[1]?.expiresAt).toBeNull();
   });
@@ -78,9 +84,10 @@ describe('httpAnnouncementsService', () => {
       'PATCH /administration/announcements/a%2F1': () => envelope(view({ archived: true })),
     });
 
-    const row = await httpAnnouncementsService.update('a/1', { archived: true, pinned: false });
+    const row = await httpAnnouncementsService.update('a/1', { archived: true, pinned: false }, AT);
 
     expect(api.unmatched).toEqual([]);
+    expect(api.requests[0]?.headers['If-Match']).toBe(TAG);
     expect(api.requests[0]?.body).toEqual({ archived: true, pinned: false });
     expect(row.archived).toBe(true);
   });
@@ -108,7 +115,9 @@ describe('httpAnnouncementsService', () => {
       'GET /administration/announcements': () => json({ code: 'forbidden' }, 403),
       'POST /administration/announcements': () =>
         json({ code: 'validation_failed', fieldErrors: { expiresAt: ['In the past'] } }, 422),
-      'PATCH /administration/announcements/a1': () => json({ code: 'not_found' }, 404),
+      'PATCH /administration/announcements/a1': ({ headers }) =>
+        // A server that sends no version gets no precondition.
+        'If-Match' in headers ? json({}, 400) : json({ code: 'not_found' }, 404),
     });
 
     await expect(httpAnnouncementsService.list()).rejects.toMatchObject({ kind: 'forbidden' });
@@ -121,7 +130,7 @@ describe('httpAnnouncementsService', () => {
         expiresAt: null,
       }),
     ).rejects.toMatchObject({ kind: 'validation' });
-    await expect(httpAnnouncementsService.update('a1', { pinned: true })).rejects.toMatchObject({
+    await expect(httpAnnouncementsService.update('a1', { pinned: true }, null)).rejects.toMatchObject({
       kind: 'not_found',
     });
   });

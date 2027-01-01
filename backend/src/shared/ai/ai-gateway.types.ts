@@ -102,6 +102,12 @@ export interface AiGatewayPort {
    * A provider failure halfway through is a third case the caller must
    * be able to tell apart, which is why this throws from inside the
    * iterator rather than yielding an error-shaped delta.
+   *
+   * A stream that simply ends means the answer is **whole**: the caller
+   * stores it `complete`. So an adapter throws, as an `AiGatewayError`, when
+   * the provider reports that it was cut off at the output limit, refused or
+   * blocked, sent nothing, or lost the connection midway. The adapter
+   * contract (`test/support/ai-gateway.contract.ts`) checks each.
    */
   generate(
     request: AiGenerationRequest,

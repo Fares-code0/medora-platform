@@ -5,6 +5,21 @@
 **Governing decisions (FINAL, `OWNER_DECISIONS.md`):** DR-09, DR-10, DR-11, DR-12, DR-13 (= OD-11),
 OD-08, OD-10, OD-14. DR-12's isolation rules bind the patient agent through `AI_CHECKLIST.md` F13.
 **Status:** PROPOSED. This is documentation. No agent code exists, and no provider is selected.
+**State of the code, 2026-12-31** (read before §1; where they differ, this table is right). The rest of
+this file is the plan as written in October 2026.
+
+| Part | State |
+|---|---|
+| AI Gateway | **Exists.** One port, `AI_GATEWAY`, with a deadline, a first-token timeout, cancellation, bounded retries and a circuit breaker ([`AI_GATEWAY.md`](../../backend/docs/AI_GATEWAY.md)) |
+| Provider interface | **Exists, text only.** Instructions and turns in, text out. No tool requests, structured output, stop reason or token counts (#497, waits for ADR-064 D1 and D2) |
+| Provider | **None.** `UnconfiguredAiGateway` refuses every call, so both assistants are off |
+| Patient assistant | **Exists** at `/me/ai/conversations` with its emergency check and data block; the patient app has a client for it (P0-3 and P0-8 below are out of date) |
+| Tool calling | **Does not exist** |
+| Agent orchestration (Agent Loop) | **Does not exist** in this repository. Whether one exists anywhere else: `UNVERIFIED - EXTERNAL SOURCE REQUIRED` |
+| Knowledge base (RAG) | **Does not exist** |
+| Evaluation | A harness with invented scenarios and scripted models. It **cannot establish clinical safety** and **cannot reliably select a production provider** ([`AI_EVALUATION_AND_TESTING.md`](AI_EVALUATION_AND_TESTING.md)) |
+| Hospital, slot and booking routes of §1.3 | **Exist now**: `GET /patient/hospitals`, `GET /patient/doctors/:doctorId/slots`, `POST /me/appointments` with a required `Idempotency-Key`, and a database rule against double booking. §1.2 and §1.3 were written before them. No AI code calls any of them |
+
 **Revision:** 2 (2026-10-10). Revision 1 was written from a read-only inspection of every integration
 branch. Revision 2 **unifies** it with the `backend` plan of PR #53 (see §1.1): one task vocabulary
 (`AG-*`, `AI_CHECKLIST.md` §6), one decision register (`KD-*`, `BACKEND_CHECKLIST.md` K.3), and one
@@ -202,6 +217,9 @@ Patient App (React Native)
 
 Option A with a hybrid is also viable: the eval suite and corpus could live in a separate tree under
 AI ownership while the runtime stays in the backend. Nothing is implemented until KD-1 is decided.
+
+**Note, 2026-12-30:** the owner accepted option A for their part ([ADR-064](../adr/ADR-064-ai-architecture.md) section 17). The backend lead and the
+AI engineer must still agree, so KD-1 stays open.
 
 ---
 

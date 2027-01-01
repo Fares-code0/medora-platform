@@ -12,11 +12,15 @@ import {
   dataOf,
   errorBody,
   makeClinicalDoctor,
+  makeClinicalStaff,
   markVerified,
+  recordPatientAt,
   registrationBody,
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 
 /**
@@ -67,6 +71,9 @@ let adminOne: Session;
 let adminTwo: Session;
 let doctor: Session;
 let conversationId = '';
+/** Between the same two doctors, about a patient: the one that colleagues who are not in it may list. */
+let aboutPatientId = '';
+const TAG = 'OVS';
 
 async function signUpDoctor(local: string): Promise<Session> {
   const email = testEmail(local);
@@ -85,6 +92,25 @@ async function signUpDoctor(local: string): Promise<Session> {
   });
 
   return { token, userId: row.id };
+}
+
+async function signUpReception(local: string): Promise<Session> {
+  const email = testEmail(local);
+  await request(harness.server).post(REGISTER).send(registrationBody({ email }));
+  await markVerified(harness.prisma, email);
+  const { id: userId } = await harness.prisma.db.user.update({
+    where: { email },
+    data: { role: { connect: { code: 'reception' } } },
+    select: { id: true },
+  });
+  await harness.prisma.doctor.deleteMany({ where: { userId } });
+  await makeClinicalStaff(harness.prisma, email);
+
+  const token = dataOf<{ accessToken: string }>(
+    await request(harness.server).post(LOGIN).send({ email, password: PASSWORD, rememberMe: false }),
+  ).accessToken;
+
+  return { token, userId };
 }
 
 /** ADR-035 §7's bootstrap: enrol a factor, take the role, step up. */
@@ -120,7 +146,7 @@ async function signUpAdmin(local: string, h: AuthHarness = harness): Promise<Ses
   const token = dataOf<{ accessToken: string }>(
     await request(h.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   const row = await h.prisma.db.user.findUniqueOrThrow({
@@ -179,10 +205,21 @@ beforeAll(async () => {
     .set(as(doctor))
     .send({ body: 'The patient is stable this morning.' })
     .expect(201);
+
+  const [patient] = await createPatientRecords(harness.prisma, TAG, 1);
+  await recordPatientAt(harness.prisma, patient!.id);
+  const about = await request(harness.server)
+    .post('/api/v1/conversations')
+    .set(as(doctor))
+    .send({ participantIds: [other.userId], topic: 'Ward round', patientId: patient!.id })
+    .expect(201);
+  aboutPatientId = dataOf<{ id: string }>(about).id;
 }, 90_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
+  await harness.prisma.conversation.deleteMany({ where: { patient: { publicId: { startsWith: `PT-T${TAG}` } } } });
+  await destroyPatientRecords(harness.prisma, TAG);
   await harness.reset();
   await harness.close();
 });
@@ -221,6 +258,38 @@ describe('metadata never exposes a body — API §9.11', () => {
 
     expect(serialised).not.toContain('The patient is stable this morning.');
     expect(serialised).toContain('"messageCount"');
+  });
+
+  /**
+   * A topic is typed by a person and can name the patient, so the list keeps
+   * it back from everyone who may read it; a participant has it in their own
+   * list.
+   */
+  it('returns no topic of a staff conversation, except to its participants', async () => {
+    const readers = {
+      'a platform administrator': adminOne,
+      'a doctor who is not in it': await signUpDoctor('oversight-outsider'),
+      reception: await signUpReception('oversight-reception'),
+    };
+
+    for (const [who, session] of Object.entries(readers)) {
+      const response = await request(harness.server)
+        .get(`${ADMIN}/conversations?pageSize=100`)
+        .set(as(session))
+        .expect(200);
+      const { items } = dataOf<{ items: { id: string; topic: string | null }[] }>(response);
+
+      // Listed, so the missing topic is not a missing row.
+      expect(items.find((item) => item.id === aboutPatientId), who).toMatchObject({ topic: null });
+      expect(items.every((item) => item.topic === null), who).toBe(true);
+      expect(JSON.stringify(response.body), who).not.toContain('Ward round');
+    }
+
+    const own = await request(harness.server).get('/api/v1/conversations').set(as(doctor)).expect(200);
+    const mine = dataOf<{ items: { id: string; topic: string | null }[] }>(own).items;
+    for (const id of [conversationId, aboutPatientId]) {
+      expect(mine.find((item) => item.id === id)).toMatchObject({ topic: 'Ward round' });
+    }
   });
 
   /**
@@ -581,7 +650,7 @@ describe('request validation', () => {
 });
 
 describe('the safety-flags queue', () => {
-  async function seedFlag(status = 'open'): Promise<string> {
+  async function seedFlag(status = 'open', excerpt = 'chest pain right now'): Promise<string> {
     const message = await harness.prisma.db.message.findFirstOrThrow({
       where: { conversationId },
       select: { id: true },
@@ -592,7 +661,7 @@ describe('the safety-flags queue', () => {
         messageId: message.id,
         category: 'emergency_language',
         source: 'auto',
-        excerpt: 'chest pain right now',
+        excerpt,
         status,
         // `message_flags_resolution_complete` is an equivalence: a
         // resolved flag names its outcome and when, an unresolved one
@@ -621,6 +690,18 @@ describe('the safety-flags queue', () => {
       .expect(200);
 
     expect(dataOf<{ totalItems: number }>(open).totalItems).toBe(1);
+  });
+
+  it('masks the identifiers in an excerpt and leaves the rest readable', async () => {
+    await seedFlag('open', 'see PT-2020, MRN 4485-33, call +20 1304148617 or a.b@patients.test');
+    await seedFlag('open');
+
+    const response = await request(harness.server).get(`${ADMIN}/message-flags`).set(as(adminOne)).expect(200);
+
+    const excerpts = dataOf<{ items: { excerpt: string }[] }>(response).items.map((item) => item.excerpt);
+    // The digits are gone, not only the numbers as they were written.
+    for (const part of ['2020', '4485', '5-33', '130414', 'a.b@']) expect(excerpts.join()).not.toContain(part);
+    expect(excerpts.sort()).toEqual(['chest pain right now', 'see PT-••••, MRN ••••-••, call ••• ••• 8617 or a•••@patients.test']);
   });
 
   it('resolves a flag and records who and why', async () => {

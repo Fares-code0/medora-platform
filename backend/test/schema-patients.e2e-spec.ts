@@ -208,7 +208,7 @@ describe('patients and availability (RM M5.4)', () => {
   });
 
   describe('partial unique constraints (DB §8)', () => {
-    it('allows one primary emergency contact and any number of others', async () => {
+    it('allows one primary emergency contact without a hospital and any number of others', async () => {
       await prisma.patientEmergencyContact.create({
         data: { patientId, name: 'Huda Nassar', relationship: 'Spouse', phone: '+20 100 000 0001' },
       });

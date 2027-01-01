@@ -138,6 +138,7 @@ const DETAIL_SELECT = {
       signedAt: true,
       aiAssisted: true,
       authoredAt: true,
+      authorId: true,
       author: { select: { displayName: true } },
     },
     orderBy: { authoredAt: 'desc' },
@@ -336,7 +337,7 @@ export class RecordRepository {
       this.prisma.db.medicalRecord.findMany({
         where,
         select: LIST_SELECT,
-        orderBy: { visitDate: criteria.sort === 'visitDate:asc' ? 'asc' : 'desc' },
+        orderBy: [{ visitDate: criteria.sort === 'visitDate:asc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),
@@ -857,14 +858,19 @@ export class RecordRepository {
    * note is already signed, rather than quietly moving `signedAt`
    * forward and making the freeze look like it happened later than it
    * did.
+   *
+   * The guard runs under the record's lock, for the reason `addNote` gives.
    */
   async signNote(
     recordId: string,
     noteId: string,
+    guard: StatusGuard,
     /** D-05: the outbox event, in the signature's commit. */
     within?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      guard(await lockForWrite(tx, recordId));
+
       const updated = await tx.recordNote.updateMany({
         where: { id: noteId, recordId, signed: false, deletedAt: null },
         data: { signed: true, signedAt: new Date() },
@@ -878,7 +884,10 @@ export class RecordRepository {
   }
 
   /** API §6.8 — the version history, newest first. */
-  versions(recordId: string): Promise<
+  versions(
+    recordId: string,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<
     readonly {
       version: number;
       changedAt: Date;
@@ -899,7 +908,12 @@ export class RecordRepository {
         changes: true,
       },
       orderBy: { version: 'desc' },
+      ...window,
     });
+  }
+
+  countVersions(recordId: string): Promise<number> {
+    return this.prisma.db.recordVersion.count({ where: { recordId } });
   }
 
   /** API §6.9 — flag a data error into the admin queue. */
@@ -1005,7 +1019,8 @@ export class RecordRepository {
  * The resource-level DR-05 predicate, in one place (audit F-01).
  *
  * A record is readable by a doctor practising at hospital H when the record
- * belongs to H and the patient holds a Hospital Medical Record at H. No care
+ * belongs to H and the patient holds a Hospital Medical Record at H that H has
+ * not removed: with the chart gone, its documents answer 404 too. No care
  * assignment is required (DR-05), and none is honoured: an assignment from a
  * hospital the doctor has left reaches nothing. A record another hospital
  * wrote — or an unstamped legacy record — is not part of H's chart, as
@@ -1019,7 +1034,7 @@ export class RecordRepository {
  * does not read the patient, and the patient's policies, for every row.
  */
 function careScope(hospitalId: string): Prisma.MedicalRecordWhereInput {
-  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId, deletedAt: null } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -1040,7 +1055,7 @@ function worklistScope(worklist: Worklist): Prisma.MedicalRecordWhereInput {
   const { hospitalId, doctorId } = worklist;
   return {
     hospitalId,
-    hospitalMedicalRecord: { is: { hospitalId, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
+    hospitalMedicalRecord: { is: { hospitalId, deletedAt: null, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
   };
 }
 

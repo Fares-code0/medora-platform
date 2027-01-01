@@ -75,7 +75,7 @@ Client reach: the doctor web SPA calls the clinical routes; reception/admin web 
 
 ### 4.3 The test (`backend/test/patient-exposure-contract.e2e-spec.ts`, pure — no database)
 1. Every column of the four tables is classified, none stale (schema scan of `prisma/schema/*.prisma`).
-2. Every patient-facing `select` reads only `projected`/`join` columns; actor name and event `detail` are never selected; doctor select equals the allowlist.
+2. Every patient-facing `select`, and the lab view `patient_lab_order_status` (#236, it replaced `STATUS_SELECT`), reads only `projected`/`join` columns; actor name and event `detail` are never selected; doctor select equals the allowlist.
 3. The mappers, fed rows carrying sentinel internal columns, emit exactly the allowlist and none of the sentinel values.
 4. The oversight row, masked directory row and reception queue / waiting-room selects carry no clinical key; queue `reason` is pinned (row 19).
 

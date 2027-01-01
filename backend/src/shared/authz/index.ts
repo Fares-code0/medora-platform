@@ -77,6 +77,7 @@ export {
   ROLES_METADATA,
   Roles,
 } from './authz.decorators';
+export { CARE_ROLE, liveCareAssignment } from './live-care-assignment';
 export { AuthorizationGuard } from './authorization.guard';
 export { PermissionResolver } from './permission-resolver.service';
 export { PatientScopeService } from './patient-scope.service';

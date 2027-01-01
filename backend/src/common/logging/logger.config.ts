@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { Params } from 'nestjs-pino';
 
+import type { RoutedRequest } from '../http/matched-route';
+
 import { getCorrelationId } from './correlation';
 import { describeLoggedErrors, serializeLoggedError } from './error-description';
 import {
-  loggableUrl,
+  loggablePath,
   maskLoggedText,
   maskLogArguments,
   REDACTION_CENSOR,
@@ -69,15 +71,15 @@ export function buildLoggerOptions({ appEnv, logLevel }: LoggerOptionsInput): Pa
       },
 
       serializers: {
-        req: (request: IncomingMessage & { id?: string; url?: string; method?: string }) => ({
+        // No address here: this is bound before the request is routed and stands
+        // on every line written meanwhile. `path` below says where it went.
+        req: (request: IncomingMessage & { id?: string; method?: string }) => ({
           // The id can be the client's `X-Correlation-Id`, whose character
           // set admits a `PT-…` handle. It is bound to the request's child
           // logger, where the `logMethod` hook never reaches, so it is
           // masked here (#55). A generated uuid has no `pt` and is kept.
           id: typeof request.id === 'string' ? maskLoggedText(request.id) : request.id,
           method: request.method,
-          // Query strings are dropped wholesale (`loggableUrl`).
-          url: loggableUrl(request.url),
         }),
         res: (response: ServerResponse) => ({ statusCode: response.statusCode }),
         // Name, code, stack and (except for Prisma) message — never the
@@ -85,6 +87,17 @@ export function buildLoggerOptions({ appEnv, logLevel }: LoggerOptionsInput): Pa
         // it refused. See `error-description.ts`.
         err: serializeLoggedError,
       },
+
+      // The one line per request, written when the response is finished, adds the
+      // route it was answered by. Under the name the exception filter uses too.
+      customSuccessObject: (request: IncomingMessage, response, line: object) => ({
+        ...line,
+        path: loggablePath(request as RoutedRequest, response.statusCode),
+      }),
+      customErrorObject: (request: IncomingMessage, response, _error, line: object) => ({
+        ...line,
+        path: loggablePath(request as RoutedRequest, response.statusCode),
+      }),
 
       // 4xx is the client's problem and is not an application warning;
       // 5xx is ours. Anything else is routine traffic.

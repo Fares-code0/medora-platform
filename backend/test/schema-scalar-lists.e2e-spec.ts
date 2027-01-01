@@ -27,6 +27,7 @@ const NOT_NULL: readonly string[] = [
   'doctors.skills', // DB §B1
   'medications.durations_days', // DB §F1
   'medications.frequencies', // DB §F1
+  'prescription_safety_warnings.found_against', // #477; not in the dictionary
   'scheduled_reports.recipients', // DB §I2
   'staff_members.permissions', // DB §K2
   'staff_shift_assignments.days', // DB §K3
@@ -35,6 +36,7 @@ const NOT_NULL: readonly string[] = [
 const NULLABLE: readonly string[] = [
   'admin_invitations.permissions', // ADR-035; not in the dictionary
   'ai_user_settings.favorite_prompt_ids', // DB §H3 states no nullability
+  'api_keys.scopes', // #411: null on a key issued before keys had a hospital
   'exceptional_access_grants.categories', // multi-hospital §2.11; not in the dictionary
   'incident_bookmarks.event_ids', // DB §13, inferred table
   'information_requests.approved_items', // multi-hospital §2.12; not in the dictionary

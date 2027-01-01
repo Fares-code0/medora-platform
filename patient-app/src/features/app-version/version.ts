@@ -24,13 +24,10 @@ import appConfig from '../../../app.json';
  * no route, costs no request, and works on whatever the app happens to
  * call first.
  *
- * **The backend does not send this header yet.** `docs/DECISIONS.md`
- * records deprecation headers as part of RM **M41.2**, which is
- * untouched. So the client half is built, tested and inert: with no
- * header the state is `unknown` and nothing is gated. When M41.2 lands
- * and agrees the spelling below, the gate starts working with no client
- * change. That is the honest shape — the same one `unavailableService`
- * takes for absent endpoints.
+ * The backend sends it, on every response to the mobile client, when
+ * `PATIENT_APP_MINIMUM_VERSION` is set (#500; `docs/RELEASE.md` §4.1). With
+ * no setting there is no header: the state is `unknown` and nothing is
+ * gated.
  *
  * ── Failing OPEN, deliberately ───────────────────────────────────────
  * Every ambiguous case resolves to "let the patient through": no header,
@@ -41,7 +38,7 @@ import appConfig from '../../../app.json';
  * the safe direction when it cannot be read is to ignore it.
  */
 
-/** The header the operator sets to raise the floor. Pending RM M41.2. */
+/** The header the operator sets to raise the floor (`docs/RELEASE.md` §4.1). */
 export const MINIMUM_VERSION_HEADER = 'X-Minimum-App-Version';
 
 export interface AppVersion {

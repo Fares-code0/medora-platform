@@ -159,6 +159,16 @@ const stamped = (scope: ChartScope) => ({
   hospitalMedicalRecordId: scope.hospitalMedicalRecordId,
 });
 
+/**
+ * One at a time for a patient at a hospital: two requests that each name a
+ * primary contact must not both find none to replace (#574).
+ */
+async function lockPrimary(tx: Prisma.TransactionClient, scope: ChartScope): Promise<void> {
+  await tx.$queryRaw`
+    SELECT 1 AS locked FROM hospital_medical_records
+     WHERE id = ${scope.hospitalMedicalRecordId}::uuid AND hospital_id = ${scope.hospitalId}::uuid FOR NO KEY UPDATE`;
+}
+
 /** Rolls back `updateContact`'s transaction when its target matched nothing. */
 class ContactNotFound extends Error {}
 
@@ -173,7 +183,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientMedicalHistory.findMany({
         where,
         select: HISTORY_SELECT,
-        orderBy: { occurredOn: 'desc' },
+        orderBy: [{ occurredOn: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -230,25 +240,34 @@ export class PatientTabsRepository {
     return result.count;
   }
 
-  contacts(patientId: string): Promise<readonly ContactRow[]> {
+  /** The hospital's own contacts (ADR-065); another hospital's are not among them. */
+  contacts(
+    scope: ChartScope,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<readonly ContactRow[]> {
     return this.prisma.db.patientEmergencyContact.findMany({
-      where: { patientId },
+      where: owned(scope),
       select: CONTACT_SELECT,
-      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }],
+      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countContacts(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientEmergencyContact.count({ where: owned(scope) });
   }
 
   /**
    * Adds a contact, demoting any existing primary in the same
    * transaction when this one claims the slot.
    *
-   * The schema has a partial unique index on "one primary per patient",
-   * so the alternative is an insert that fails — and "you already have a
+   * The schema has a partial unique index on "one primary per hospital
+   * record", so the alternative is an insert that fails — and "you already have a
    * primary contact" is not a problem a user should have to resolve by
    * hand when they have just said which one they mean.
    */
   async createContact(input: {
-    readonly patientId: string;
+    readonly scope: ChartScope;
     readonly actorId: string;
     readonly name: string;
     readonly relationship: string;
@@ -257,15 +276,16 @@ export class PatientTabsRepository {
   }): Promise<ContactRow> {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPrimary) {
+        await lockPrimary(tx, input.scope);
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId: input.patientId, isPrimary: true, deletedAt: null },
+          where: { ...owned(input.scope), isPrimary: true, deletedAt: null },
           data: { isPrimary: false },
         });
       }
 
       return tx.patientEmergencyContact.create({
         data: {
-          patientId: input.patientId,
+          ...stamped(input.scope),
           name: input.name,
           relationship: input.relationship,
           phone: input.phone,
@@ -280,7 +300,7 @@ export class PatientTabsRepository {
   }
 
   async updateContact(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     data: {
@@ -294,9 +314,9 @@ export class PatientTabsRepository {
 
     // The primary is demoted before the target is written, so a target that
     // matches nothing (unknown or removed) must roll that demotion back, not
-    // commit it and leave the patient with no primary contact.
+    // commit it and leave the hospital with no primary contact.
     try {
-      return await this.updateContactIn(patientId, contactId, actorId, data);
+      return await this.updateContactIn(scope, contactId, actorId, data);
     } catch (error) {
       if (error instanceof ContactNotFound) return null;
       throw error;
@@ -304,7 +324,7 @@ export class PatientTabsRepository {
   }
 
   private updateContactIn(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     data: {
@@ -316,14 +336,15 @@ export class PatientTabsRepository {
   ): Promise<ContactRow> {
     return this.prisma.$transaction(async (tx) => {
       if (data.isPrimary === true) {
+        await lockPrimary(tx, scope);
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId, isPrimary: true, id: { not: contactId }, deletedAt: null },
+          where: { ...owned(scope), isPrimary: true, id: { not: contactId }, deletedAt: null },
           data: { isPrimary: false },
         });
       }
 
       const moved = await tx.patientEmergencyContact.updateMany({
-        where: { id: contactId, patientId, deletedAt: null },
+        where: { id: contactId, ...owned(scope), deletedAt: null },
         data: {
           ...(data.name === undefined ? {} : { name: data.name }),
           ...(data.relationship === undefined ? {} : { relationship: data.relationship }),
@@ -343,7 +364,7 @@ export class PatientTabsRepository {
   }
 
   async removeContact(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     reason: string | undefined,
@@ -351,7 +372,7 @@ export class PatientTabsRepository {
     if (!UUID.test(contactId)) return 0;
 
     const result = await this.prisma.db.patientEmergencyContact.updateMany({
-      where: { id: contactId, patientId, deletedAt: null },
+      where: { id: contactId, ...owned(scope), deletedAt: null },
       data: {
         deletedAt: new Date(),
         removalReason: reason ?? null,
@@ -369,7 +390,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientNote.findMany({
         where,
         select: NOTE_SELECT,
-        orderBy: { authoredAt: 'desc' },
+        orderBy: [{ authoredAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -480,7 +501,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientVitalSign.findMany({
         where,
         select: VITALS_SELECT,
-        orderBy: { recordedAt: 'desc' },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -546,7 +567,7 @@ export class PatientTabsRepository {
           // different module's document.
           prescription: { select: { publicId: true } },
         },
-        orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
+        orderBy: [{ status: 'asc' }, { startDate: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -563,7 +584,7 @@ export class PatientTabsRepository {
       this.prisma.db.patientDocument.findMany({
         where,
         select: DOCUMENT_SELECT,
-        orderBy: { uploadedAt: 'desc' },
+        orderBy: [{ uploadedAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -667,12 +688,20 @@ export class PatientTabsRepository {
     });
   }
 
-  studies(scope: ChartScope): Promise<readonly StudyRow[]> {
+  studies(
+    scope: ChartScope,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<readonly StudyRow[]> {
     return this.prisma.db.patientStudy.findMany({
       where: owned(scope),
       select: STUDY_SELECT,
-      orderBy: [{ categoryLabel: 'asc' }, { performedOn: 'desc' }],
+      orderBy: [{ categoryLabel: 'asc' }, { performedOn: 'desc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countStudies(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientStudy.count({ where: owned(scope) });
   }
 
   /**
@@ -701,7 +730,7 @@ export class PatientTabsRepository {
           doctor: { select: { id: true, fullName: true, specialty: true } },
           visitType: { select: { name: true } },
         },
-        orderBy: { startsAt: 'desc' },
+        orderBy: [{ startsAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

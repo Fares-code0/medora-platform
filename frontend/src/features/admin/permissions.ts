@@ -85,6 +85,11 @@ export interface CapabilityMeta {
   /** Shown in the lock tooltip; explains the rule rather than restating it. */
   readonly lockReason?: string;
   readonly lockReasonKey?: MessageKey;
+  /**
+   * No role is approved to hold it yet, so a matrix in which none does is
+   * valid. An administrator can still grant it.
+   */
+  readonly mayBeUnheld?: true;
 }
 
 const EVERY_ROLE_BUT_ADMIN: readonly PlatformRole[] = [
@@ -112,6 +117,19 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
     descriptionKey: 'adminx.capability.patients.revealIdentity.description',
     group: 'Clinical data',
     phi: true,
+  },
+  {
+    id: 'patients.insurance.view_full',
+    label: 'Reveal full insurance number',
+    labelKey: 'adminx.capability.patients.insurance.view_full',
+    description: 'See a patient’s full insurance number. Every reveal is audit-logged.',
+    descriptionKey: 'adminx.capability.patients.insurance.view_full.description',
+    group: 'Clinical data',
+    phi: true,
+    lockedOff: ['admin', 'reception', 'laboratory', 'pharmacy'],
+    lockReason: 'Which roles may see the full insurance number is not decided yet.',
+    lockReasonKey: 'adminx.capability.patients.insurance.view_full.lock',
+    mayBeUnheld: true,
   },
   {
     id: 'records.view',
@@ -460,8 +478,10 @@ export function lockOf(capability: Permission, role: PlatformRole): CellLock | n
  * platform with a feature nobody can reach, so it blocks the save.
  */
 export function orphanedCapabilities(matrix: PermissionMatrix): readonly CapabilityMeta[] {
-  return PERMISSION_CAPABILITIES.filter((capability) =>
-    PLATFORM_ROLES.every((role) => !matrix[role].includes(capability.id)),
+  return PERMISSION_CAPABILITIES.filter(
+    (capability) =>
+      capability.mayBeUnheld !== true &&
+      PLATFORM_ROLES.every((role) => !matrix[role].includes(capability.id)),
   );
 }
 

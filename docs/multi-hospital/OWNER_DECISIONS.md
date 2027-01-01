@@ -616,3 +616,16 @@ The Product Owner directed (2026-12-13) that #278 follow the **existing clinical
 
 **Implementation boundary:** no deployment; the migration has been tested on disposable databases only.
 
+### Department provisioning and slot horizon (#265, #72; 2026-12-30)
+
+Part of the owner's approval of 2026-12-30. The full record is in [DECISIONS.md](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30).
+
+- **#265, P1 to P4** of [DEPARTMENT_PROVISIONING_AT_ONBOARDING.md](DEPARTMENT_PROVISIONING_AT_ONBOARDING.md):
+  - the server copies the active standard departments when a hospital is created. This is system provisioning, not an exception to D-02;
+  - they start INACTIVE, and the Hospital Admin activates each one;
+  - creating a hospital uses `Idempotency-Key`;
+  - staff cannot be assigned to an inactive department (422).
+- **#72:** the 90-day limit on publishing slots is to be enforced.
+
+**Implementation boundary:** no migration, no backfill of existing hospitals, no deployment. P5 (unique index) waits for the Database
+Lead. Publishing by reception waits for ADR-063.

@@ -74,3 +74,14 @@ export function assertEditable(status: RecordStatus): void {
     'record_not_editable',
   );
 }
+
+/**
+ * Whether a note on the record may still be signed (§6.6): on every record but
+ * an archived one, which is at the end of its working life. Wider than
+ * `assertEditable`, because a signature does not change the text.
+ */
+export function assertSignable(status: RecordStatus): void {
+  if (status !== 'ARCHIVED') return;
+
+  throw AppException.conflict('An archived record cannot be signed', 'record_not_editable');
+}

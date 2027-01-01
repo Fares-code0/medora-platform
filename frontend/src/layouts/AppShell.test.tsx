@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -97,4 +97,13 @@ describe('the mobile bottom bar floats over the page', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.getByRole('main')).not.toHaveClass('flex-col');
   });
+});
+
+it('shows the notice it is given, above the page', () => {
+  render(
+    <MemoryRouter initialEntries={['/doctor/labs']}>
+      <AppShell config={config} notice={<p>3 days left</p>} />
+    </MemoryRouter>,
+  );
+  expect(within(screen.getByRole('main')).getByText('3 days left')).toBeInTheDocument();
 });

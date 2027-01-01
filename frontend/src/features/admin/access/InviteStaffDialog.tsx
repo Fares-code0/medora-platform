@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 
 import { Send } from 'lucide-react';
 
+import { failureTitle } from '@/api/write-refusal';
 import { Alert } from '@/components/feedback';
 import { Button, Input, Modal, Select } from '@/components/ui';
 import { useT } from '@/i18n';
 
 import { PLATFORM_ROLE_LABEL_KEY } from '../permissions';
+import { adminRefusal } from '../refusal';
 
 import { INVITABLE_ROLES, type InvitableRole } from './access-service';
 
@@ -30,8 +32,8 @@ export function InviteStaffDialog({
 }: {
   open: boolean;
   submitting: boolean;
-  /** The refusal from the last attempt, already worded. */
-  error: string | null;
+  /** Why the last attempt failed; worded here, with whether anything was sent. */
+  error: Error | null;
   onClose: () => void;
   onConfirm: (email: string, role: InvitableRole) => void;
 }) {
@@ -49,6 +51,8 @@ export function InviteStaffDialog({
   }, [open]);
 
   const submit = () => {
+    // Enter reaches here even while Send is busy.
+    if (submitting) return;
     const address = email.trim();
     if (address.length === 0) {
       setEmailError(t('adminx.invite.enterEmail'));
@@ -88,8 +92,8 @@ export function InviteStaffDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title={t('adminx.invite.nothingSent')}>
-            {error}
+          <Alert variant="error" title={failureTitle(error, t('adminx.invite.nothingSent'))}>
+            {adminRefusal(error)}
           </Alert>
         ) : null}
 

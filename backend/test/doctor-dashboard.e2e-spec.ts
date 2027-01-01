@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -369,6 +371,8 @@ describe('M27.1 — the composite', () => {
     // kind of wrong that makes a dashboard untrusted.
     expect(doc.kpis.nextAt).not.toBeNull();
     expect(new Date(doc.kpis.nextAt ?? 0).getTime()).toBeGreaterThan(Date.now());
+    // The moved appointment at 20:00, which is also the row the schedule marks.
+    expect(doc.kpis.nextAt).toBe(todayAt(20).toISOString());
   });
 
   it('carries a signed delta, so fewer is not indistinguishable from more', async () => {
@@ -440,6 +444,37 @@ describe('M27.1 — the composite', () => {
     // newest of each.
     const times = doc.recentActivity.map((entry) => Date.parse(entry.at));
     expect(times).toEqual([...times].sort((a, b) => b - a));
+  });
+
+  it('shows older signed notes when the last month does not fill the list, and only the newest when it does', async () => {
+    const { id: recordId } = await harness.prisma.medicalRecord.findUniqueOrThrow({
+      where: { publicId: `MR-T${TAG}1` },
+      select: { id: true },
+    });
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const signedOn = async (days: readonly number[]): Promise<string[]> => {
+      const rows = days.map((day) => ({ id: randomUUID(), signedAt: daysAgo(day) }));
+      await harness.prisma.recordNote.createMany({
+        data: rows.map((row) => ({ ...row, recordId, authorId: userId, title: 'Older note', body: 'x', signed: true })),
+      });
+      return rows.map((row) => `note-${row.id}`);
+    };
+    const notes = async (): Promise<string[]> =>
+      dataOf<Composite['recentActivity']>(await get('/recent-activity'))
+        .map((entry) => entry.id)
+        .filter((id) => id.startsWith('note-'));
+
+    try {
+      const today = await notes();
+      expect(today).toHaveLength(1);
+      const old = await signedOn([40, 400]);
+      expect(await notes()).toEqual([...today, ...old]);
+      // Eight entries in all; the notes of the last month now push the old ones out.
+      const month = await signedOn([2, 3, 4, 5, 6, 7, 8]);
+      expect(await notes()).toEqual([...today, ...month].slice(0, 6));
+    } finally {
+      await harness.prisma.recordNote.deleteMany({ where: { authorId: userId, title: 'Older note' } });
+    }
   });
 
   it('answers an empty Overview for a doctor with no practice of their own', async () => {

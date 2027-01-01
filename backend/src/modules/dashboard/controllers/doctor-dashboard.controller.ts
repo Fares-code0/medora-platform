@@ -1,11 +1,13 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import { zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import type { ActionQueueView } from '../dto/action-queue.dto';
+import { criticalAlertsQuerySchema, type CriticalAlertsQuery } from '../dto/critical-alerts.schema';
 import { ActionQueueService } from '../services/action-queue.service';
-import { CriticalAlertsService } from '../services/critical-alerts.service';
+import { CriticalAlertsService, type CriticalAlertsView } from '../services/critical-alerts.service';
 import { DashboardService } from '../services/dashboard.service';
 
 /**
@@ -62,12 +64,16 @@ export class DoctorDashboardController {
    * API §16.3 — the Row-0 banner (M27.3).
    *
    * **Fails loud.** Nothing between the query and the exception filter
-   * catches anything; see `CriticalAlertsService`.
+   * catches anything; see `CriticalAlertsService`. Without parameters it
+   * answers every alert; `pageSize` and `cursor` page through them (#282).
    */
   @PhiRead('critical_alerts')
   @Get('critical-alerts')
-  alerts(@CurrentUser() user: AuthenticatedUser) {
-    return this.criticalAlerts.forDoctor(user);
+  alerts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(criticalAlertsQuerySchema)) query: CriticalAlertsQuery,
+  ): Promise<CriticalAlertsView> {
+    return this.criticalAlerts.forDoctor(user, query);
   }
 
   /** API §16.2 — the Row 2 widget, sorted urgency then age (M15.4). */

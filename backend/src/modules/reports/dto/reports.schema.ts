@@ -8,7 +8,9 @@
 import { z } from 'zod';
 
 import {
+  AGE_BAND_VALUES,
   CUSTOM_RANGE_CAP_ISSUE,
+  GENDER_VALUES,
   REPORT_CATEGORY_VALUES,
   REPORT_RANGE_VALUES,
   customRangeWithinCap,
@@ -91,8 +93,8 @@ export const patchScheduledReportSchema = z.object({
 export type PatchScheduledReportBody = z.infer<typeof patchScheduledReportSchema>;
 
 /**
- * `from` and `to` go into the same snapshot `GET /reports/analytics`
- * builds, so they carry the same rules as `analyticsQuerySchema`. As bare
+ * The filters go into the same snapshot `GET /reports/analytics` builds,
+ * so they carry the same rules as `analyticsQuerySchema`. `from` and `to` as bare
  * strings, `from: "garbage"` reached `new Date(…)` and answered 500, and
  * `"2026-13-45"` produced a CSV over a range that does not exist, with a
  * 200 (2026-10-31).
@@ -104,6 +106,8 @@ export const exportSchema = z
     range: z.enum(REPORT_RANGE_VALUES).default('month'),
     from: isoDate.optional(),
     to: isoDate.optional(),
+    gender: z.enum(GENDER_VALUES).default('all'),
+    ageBand: z.enum(AGE_BAND_VALUES).default('all'),
   })
   .refine(
     (value) => value.range !== 'custom' || (value.from !== undefined && value.to !== undefined),

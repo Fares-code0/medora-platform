@@ -18,11 +18,10 @@ import { SectionShell } from '../components/SectionShell';
  *   a Platform Admin with 403 `hospital_scope_required`.
  * - `GET /admin/appointments` and its summary are the same:
  *   `AppointmentOversightService.hospitalOf` refuses a Platform Admin.
- * - `GET /administration/overview` is not scope-guarded, but it counts
- *   `appointments`, `queue_entries` and `waiting_room_entries`, which the
- *   row-level policy (`app_rls.clinical_visible`) hides from `platform` scope.
- *   It would answer 200 with every figure at zero, a false "nothing is
- *   happening", so the screen does not call it.
+ * - `GET /administration/overview` answers a Platform Admin 200 with every
+ *   figure `null` and listed as unavailable: they are totals across hospitals,
+ *   and no such read is approved (#536). The screen says the same and does not
+ *   call it.
  *
  * Showing the section's header over a plain statement of that, with the
  * dependency named, is the honest state until a hospital-scoped session or a

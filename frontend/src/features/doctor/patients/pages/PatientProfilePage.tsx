@@ -354,6 +354,7 @@ export function PatientProfilePage() {
         <PatientIdentityHeader
           patient={bundle.patient}
           allergies={profile.allergies}
+          conditionsUnavailable={profile.conditionsUnavailable}
           onViewRecord={() =>
             navigate(`${routes.doctor.medicalRecords}?patient=${bundle.patient.id}`)
           }

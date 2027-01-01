@@ -53,6 +53,7 @@ function toWarningView(row: DetailRow['safetyWarnings'][number]): PrescriptionWa
     severity: warningSeverityToWire(row.severity),
     title: row.title,
     detail: row.detail,
+    against: row.against,
     acknowledgedReason: row.acknowledgedReason,
     acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
   };

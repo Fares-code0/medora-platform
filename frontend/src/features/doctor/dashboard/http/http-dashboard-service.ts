@@ -6,6 +6,7 @@ import {
   fetchAllPages,
   malformedResponse,
   readArray,
+  readBoolean,
   readData,
   readEnum,
   readNumber,
@@ -56,7 +57,7 @@ import {
  * | Section          | Source                                              |
  * | ---------------- | --------------------------------------------------- |
  * | KPIs             | `GET /appointments/summary` + the patient directory |
- * | Today's schedule | `GET /appointments?from=…&to=…` (today, local)      |
+ * | Today's schedule | `GET /appointments?view=day` (the hospital's today)  |
  * | Decision list    | `GET /dashboard/doctor/action-queue` (API §16.2)    |
  * | Trend            | `GET /dashboard/doctor/trends` (M27.2, `backend` only) |
  * | Satisfaction     | `GET /dashboard/doctor/satisfaction` (M27.2, `backend` only) |
@@ -145,15 +146,6 @@ const SCHEDULE_STATUS: Readonly<Record<string, { kind: StatusKind; labelKey: Mes
   cancelled: { kind: 'cancelled', labelKey: 'appointmentStatus.cancelled' },
   'no-show': { kind: 'rejected', labelKey: 'appointmentStatus.noShow' },
 };
-
-function todayRange(now = new Date()): { from: string; to: string } {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  end.setMilliseconds(-1);
-  return { from: start.toISOString(), to: end.toISOString() };
-}
 
 function toAlert(value: unknown): OverviewNotification {
   const what = 'actionQueue.item';
@@ -374,7 +366,6 @@ async function loadPulse(now: Date): Promise<readonly OverviewStatistic[]> {
 
 export const httpDashboardService: DashboardService = {
   async getOverview(): Promise<DashboardOverview> {
-    const range = todayRange();
     // Started first and awaited last: they never reject, and they run in
     // parallel with the core rather than after it.
     const sections = Promise.all([
@@ -386,9 +377,11 @@ export const httpDashboardService: DashboardService = {
     ]);
     const [summaryBody, todayItems, queueBody, patients] = await Promise.all([
       apiClient.get('/appointments/summary'),
+      // No `date`: the server takes today in the hospital's zone, the same day
+      // the summary's `today` counts. The device's date can be another one.
       fetchAllPages(
         (page, pageSize) =>
-          apiClient.get('/appointments', { ...range, page, pageSize, sort: 'startsAt:asc' }),
+          apiClient.get('/appointments', { view: 'day', page, pageSize, sort: 'startsAt:asc' }),
         'appointments today',
       ),
       apiClient.get('/dashboard/doctor/action-queue'),
@@ -411,6 +404,11 @@ export const httpDashboardService: DashboardService = {
     // beneath it cannot disagree.
     const pendingRequests = readNumber(summary, 'pending', 'summary');
     const alerts = readArray(queue, 'items', 'actionQueue').map(toAlert);
+    // The list is capped; `totalItems` counts what it left out, up to the 50 the
+    // server reads per kind.
+    const moreAlerts = readBoolean(queue, 'truncated', 'actionQueue')
+      ? Math.max(0, readNumber(queue, 'totalItems', 'actionQueue') - alerts.length)
+      : 0;
     const requestLabel = say(QUEUE_PRESENTATION['appointment-request'].labelKey);
     const firstRequest = alerts.find((alert) => alert.statusLabel === requestLabel);
 
@@ -484,6 +482,7 @@ export const httpDashboardService: DashboardService = {
       schedule,
       pendingRequests,
       alerts,
+      moreAlerts,
       statistics: pulse.value,
       trend: trend.value,
       satisfaction: satisfaction.value,

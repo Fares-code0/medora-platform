@@ -164,6 +164,11 @@ export interface RecordAllergy {
 export interface RecordClinicalNote {
   readonly id: string;
   readonly author: string;
+  /**
+   * Whether the signed-in doctor wrote it, by account. `undefined` when the
+   * source does not say (an older API, the demo's seeded notes): `isOwnNote`.
+   */
+  readonly mine?: boolean | undefined;
   readonly authoredAt: string;
   readonly title: string;
   readonly body: string;

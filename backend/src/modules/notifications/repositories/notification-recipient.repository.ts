@@ -62,12 +62,9 @@ export class NotificationRecipientRepository {
   }
 
   /**
-   * `lab_orders.public_id` → the ordering doctor's account and the row
-   * ids the notification deep-links to.
-   *
-   * One query rather than three: a critical-result alert needs the
-   * orderer, the order and the patient, and fetching them separately
-   * would be an N+1 over a batch of claimed events.
+   * `lab_orders.public_id` → the patient's account and the row ids the
+   * notification deep-links to. A critical result's doctors are found in
+   * `critical-lab-recipient.repository.ts` (ADR-065).
    *
    * `patientUserId` is the account linked to the order's own patient
    * (ADR-048) — read from the order, never from the event payload — and is
@@ -77,7 +74,6 @@ export class NotificationRecipientRepository {
   async labOrderTarget(publicId: string): Promise<{
     readonly labOrderId: string;
     readonly patientId: string;
-    readonly doctorUserId: string;
     readonly patientUserId: string | null;
   } | null> {
     const row = await this.prisma.db.labOrder.findUnique({
@@ -87,7 +83,6 @@ export class NotificationRecipientRepository {
         patientId: true,
         hospitalId: true,
         deletedAt: true,
-        orderer: { select: { userId: true } },
         patient: { select: { userId: true } },
       },
     });
@@ -97,21 +92,21 @@ export class NotificationRecipientRepository {
     return {
       labOrderId: row.id,
       patientId: row.patientId,
-      doctorUserId: row.orderer.userId,
       patientUserId: row.hospitalId === null || row.deletedAt !== null ? null : row.patient.userId,
     };
   }
 
   /**
    * The zone quiet hours are read in (#480): that of the hospital the
-   * notification is stamped with, which is its order's or its appointment's.
+   * notification is stamped with: its order's, its appointment's or its own.
    * A notice of no hospital uses the platform's zone, else UTC, as the
    * appointments do (`hospital-timezone.ts`).
    */
-  async quietHoursZone(
-    target: { readonly labOrderId: string | null; readonly appointmentId: string | null } | undefined,
-  ): Promise<string> {
-    if (target === undefined) return 'UTC';
+  async quietHoursZone(target: {
+    readonly labOrderId: string | null;
+    readonly appointmentId: string | null;
+    readonly hospitalId?: string;
+  }): Promise<string> {
     const row =
       target.labOrderId !== null
         ? await this.prisma.db.labOrder.findUnique({
@@ -123,7 +118,7 @@ export class NotificationRecipientRepository {
               where: { id: target.appointmentId },
               select: { hospitalId: true },
             })
-          : null;
+          : { hospitalId: target.hospitalId };
     const hospitalId = row?.hospitalId ?? null;
 
     return (await this.quietHoursZones([hospitalId])).get(hospitalId) ?? 'UTC';

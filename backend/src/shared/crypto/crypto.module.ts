@@ -33,6 +33,7 @@ import { ReencryptionLock } from './reencryption.lock';
 @Module({
   imports: [DatabaseModule, AuditKernelModule],
   providers: [EnvelopeService, EnvelopeReencryptionService, ReencryptionLock],
-  exports: [EnvelopeService, EnvelopeReencryptionService],
+  // The lock too: the insurance backfill (#410) must not overlap a rotation.
+  exports: [EnvelopeService, EnvelopeReencryptionService, ReencryptionLock],
 })
 export class CryptoKernelModule {}

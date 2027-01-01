@@ -15,6 +15,7 @@ import {
   grantPlatformAdmin,
 } from './support/auth-app';
 import { body as mailBody, header } from './support/smtp-sink';
+import { nextCode, totpCode } from './support/totp';
 
 /**
  * Administrator provisioning (ADR-035 §5).
@@ -150,7 +151,7 @@ async function adminToken(email: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken, code: currentCode(secret) });
+    .send({ otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -414,7 +415,7 @@ describe('accepting and activating', () => {
     const otpToken = dataOf<{ otpToken: string }>(login).otpToken;
     const session = await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) });
+      .send({ otpToken, code: nextCode(secret) });
 
     expect(session.status).toBe(200);
     expect(dataOf<SessionPayload>(session).user.role).toBe('admin');
@@ -453,6 +454,67 @@ describe('accepting and activating', () => {
     });
     expect(user.status).toBe('INACTIVE');
     expect(user.twoFactorEnabled).toBe(false);
+  });
+
+  describe('uses up the authenticator code (#413)', () => {
+    async function accepted() {
+      const token = await invite();
+      const response = await request(harness.server)
+        .post(ACCEPT)
+        .send({ token, password: NEW_PASSWORD });
+      const { secret } = dataOf<AcceptPayload>(response);
+      // The code of the middle of `step`, so a new half minute between the two lines changes nothing.
+      const step = Math.floor(Date.now() / 30_000);
+      const code = totpCode(secret, step + 0.5 - Date.now() / 30_000);
+      return { token, secret, step, code };
+    }
+    const ofInvitee = () => ({ user: { email: testEmail('invitee') } });
+    const usedStep = async () =>
+      (await harness.prisma.userCredential.findFirstOrThrow({ where: ofInvitee() })).totpLastStep;
+
+    it('refuses a code already used elsewhere, and leaves the invitation open for the next one', async () => {
+      const { token, secret, step, code } = await accepted();
+      await harness.prisma.userCredential.updateMany({
+        where: ofInvitee(),
+        data: { totpLastStep: step },
+      });
+
+      const refused = await request(harness.server).post(ACTIVATE).send({ token, code });
+
+      expect([refused.status, errorBody(refused).code]).toEqual([401, 'otp_invalid']);
+      const user = await harness.prisma.user.findUniqueOrThrow({
+        where: { email: testEmail('invitee') },
+      });
+      expect([user.status, user.twoFactorEnabled]).toEqual(['INACTIVE', false]);
+      const invitation = await harness.prisma.adminInvitation.findFirstOrThrow({
+        where: { email: testEmail('invitee') },
+      });
+      expect(invitation.completedAt).toBeNull();
+
+      const next = await request(harness.server)
+        .post(ACTIVATE)
+        .send({ token, code: nextCode(secret) });
+      expect(next.status).toBe(200);
+    });
+
+    it('does not accept the code that activated the account at the first sign-in', async () => {
+      const { token, secret, step, code } = await accepted();
+      expect(await usedStep()).toBeNull();
+
+      expect((await request(harness.server).post(ACTIVATE).send({ token, code })).status).toBe(200);
+      expect(await usedStep()).toBe(step);
+
+      const login = await request(harness.server)
+        .post(LOGIN)
+        .send({ email: testEmail('invitee'), password: NEW_PASSWORD, rememberMe: false });
+      const { otpToken } = dataOf<{ otpToken: string }>(login);
+      const verify = (value: string) =>
+        request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken, code: value });
+
+      const again = await verify(code);
+      expect([again.status, errorBody(again).code]).toEqual([401, 'otp_invalid']);
+      expect((await verify(nextCode(secret))).status).toBe(200);
+    });
   });
 
   it('refuses activation before acceptance', async () => {

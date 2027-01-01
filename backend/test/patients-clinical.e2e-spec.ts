@@ -16,6 +16,7 @@ import {
   testEmail,
   clinicalStampFor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 import { SafetyRepository } from '../src/modules/pharmacy/repositories/safety.repository';
 
 /**
@@ -185,7 +186,7 @@ async function adminToken(local: string): Promise<string> {
 
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return dataOf<SessionPayload>(verified).accessToken;
 }
@@ -317,6 +318,32 @@ describe('POST /patients (§4.2)', () => {
 
     expect(response.status).toBe(422);
     expect(errorBody(response).fieldErrors?.['dateOfBirth']).toBeDefined();
+  });
+
+  it('rejects a date of birth that is not on the calendar', async () => {
+    const token = await seedDoctor('noday');
+
+    const response = await request(harness.server)
+      .post(PATIENTS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(registration({ dateOfBirth: '1990-02-31' }));
+
+    // JavaScript reads it as 3 March, a birthday nobody has.
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['dateOfBirth']).toEqual(['Not a real date']);
+  });
+
+  it('rejects the same allergen listed twice', async () => {
+    const token = await seedDoctor('twiceallergic');
+    const allergy = { allergen: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis' };
+
+    const response = await request(harness.server)
+      .post(PATIENTS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(registration({ allergies: [allergy, { ...allergy, allergen: ' Penicillin ', severity: 'mild' }] }));
+
+    expect(response.status).toBe(422);
+    expect(errorBody(response).fieldErrors?.['allergies']?.[0]).toContain('once');
   });
 
   it('rejects a chronic condition outside the canonical vocabulary', async () => {
@@ -606,6 +633,16 @@ describe('the derived fields (M10.6)', () => {
 
     // The *next* one, not the first written.
     expect(dataOf<PatientView>(response).nextAppointment).toBe(soon.toISOString());
+
+    // An appointment that was moved still takes place.
+    await harness.prisma.appointment.updateMany({
+      where: { patientId: record.id, startsAt: soon },
+      data: { status: 'RESCHEDULED' },
+    });
+    const moved = await request(harness.server)
+      .get(`${PATIENTS}/${patient.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<PatientView>(moved).nextAppointment).toBe(soon.toISOString());
 
     await harness.prisma.appointment.deleteMany({ where: { patientId: record.id } });
   });
@@ -1249,10 +1286,15 @@ describe('PATCH and DELETE /patients/{id} (§4.8)', () => {
     // hard-deleted, and the row is referenced by appointments and orders.
     const row = await harness.prisma.patient.findUnique({
       where: { publicId: patient.id },
-      select: { deletedAt: true, status: true },
+      select: { deletedAt: true, hospitalMedicalRecords: { select: { deletedAt: true, state: { select: { status: true } } } } },
     });
     expect(row).not.toBeNull();
-    expect(row?.deletedAt).not.toBeNull();
+    // The removal is this hospital's, and it is on this hospital's record: the
+    // person stays, for any other hospital that treats them.
+    expect(row?.deletedAt).toBeNull();
+    expect(row?.hospitalMedicalRecords).toHaveLength(1);
+    expect(row?.hospitalMedicalRecords[0]?.deletedAt).not.toBeNull();
+    expect(row?.hospitalMedicalRecords[0]?.state?.status).toBe('DISCHARGED');
 
     // And it is gone from every ordinary read.
     const listed = await request(harness.server)

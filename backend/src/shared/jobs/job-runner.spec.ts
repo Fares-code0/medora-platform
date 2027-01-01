@@ -185,6 +185,66 @@ describe('JobRunner', () => {
     // The adapter checks this store before every statement (tenant-context.spec.ts).
   });
 
+  it('ends the attempt and the retries of a run that lost its lease (#138)', async () => {
+    const { runner, hooks } = harness();
+    const lost = new AbortController();
+    let signal: AbortSignal | undefined;
+    let runs = 0;
+
+    const report = await runner.runToCompletion(
+      job(
+        (context) => {
+          runs += 1;
+          signal = context.signal;
+          setTimeout(() => {
+            lost.abort();
+          }, 10);
+          return new Promise<JobOutcome>(() => undefined);
+        },
+        { timeoutMs: 5_000, retry: { ...DEFAULT_RETRY, attempts: 3 } },
+      ),
+      'schedule',
+      hooks,
+      'corr',
+      lost.signal,
+    );
+
+    expect(runs).toBe(1);
+    expect(signal?.aborted).toBe(true);
+    expect(report.attempts).toBe(1);
+    expect(report.deadLetter?.error).toBe('JobLeaseLostError job_lease_lost');
+  });
+
+  it('does not start another attempt when the lease was lost during the backoff (#138)', async () => {
+    const { runner, hooks } = harness();
+    const lost = new AbortController();
+    let runs = 0;
+
+    const report = await runner.runToCompletion(
+      job(
+        () => {
+          runs += 1;
+          return Promise.reject(new Error('x'));
+        },
+        { retry: { ...DEFAULT_RETRY, attempts: 3 } },
+      ),
+      'schedule',
+      {
+        ...hooks,
+        sleep: () => {
+          lost.abort();
+          return Promise.resolve();
+        },
+      },
+      'corr',
+      lost.signal,
+    );
+
+    expect(runs).toBe(1);
+    expect(report.attempts).toBe(1);
+    expect(report.deadLetter?.error).toBe('JobLeaseLostError job_lease_lost');
+  });
+
   it('normalises a non-Error throw into a bounded message', async () => {
     // A handler that rejects with something other than an `Error` is
     // exactly what the normalisation exists for, so the rule against

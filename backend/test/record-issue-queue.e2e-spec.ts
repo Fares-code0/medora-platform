@@ -21,6 +21,7 @@ import {
   type DeliveryWorkerLock,
 } from './support/delivery-worker-lock';
 import { destroyLabFixtures } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The record-issue queue — API §6.9 "flag data error → admin queue",
@@ -135,7 +136,7 @@ async function seedAdmin(local: string): Promise<{ token: string; userId: string
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   const user = await harness.prisma.user.findUniqueOrThrow({ where: { email } });
 
@@ -316,6 +317,8 @@ describe('RM M12.7 verify — a report notifies the administrators', () => {
     expect(mine[0]?.category).toBe('MEDICAL_RECORDS');
     expect(mine[0]?.body).toBe(`Record ${recordId}`);
     expect(mine[0]?.body).not.toContain('follow-up');
+    // A notice of the record's hospital: it goes with the administrator's office there.
+    expect(mine[0]?.hospitalId).toBe(await fixtureHospital(harness.prisma));
   });
 });
 

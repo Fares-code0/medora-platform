@@ -362,9 +362,11 @@ describe('usePrescriptionAuthoring — acknowledgment', () => {
     act(() => {
       result.current.runCheck();
     });
+    // The step never left Review, so it does not tell that the check is over.
     await waitFor(() => {
-      expect(result.current.step).toBe('review');
+      expect(result.current.safetyPhase).toBe('settled');
     });
+    expect(result.current.step).toBe('review');
     expect(result.current.signability.blockedBy).toBe('unacknowledged');
   });
 

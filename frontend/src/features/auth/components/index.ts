@@ -4,6 +4,7 @@
  * compositions (brand, strength meter, OTP field, timers).
  */
 export { AuthCard, type AuthCardProps } from './AuthCard';
+export { AuthenticatorSetup, type AuthenticatorSetupProps } from './AuthenticatorSetup';
 export { AuthFooter } from './AuthFooter';
 export { AuthFormError, type AuthFormErrorProps } from './AuthFormError';
 export { Countdown, type CountdownProps } from './Countdown';

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppException } from '../../../common/errors/app.exception';
@@ -7,6 +8,7 @@ import type { PatientAiMode } from '../repositories/patient-ai-conversation.repo
 
 import type { PatientDataCategory } from './patient-ai-intent';
 import type { PatientFacingContext } from './patient-ai-prompt.builder';
+import { ESCALATION_MESSAGE } from './patient-ai-red-flags';
 import { PatientAiService } from './patient-ai.service';
 
 /**
@@ -65,11 +67,13 @@ const CONTEXT: PatientFacingContext = {
 
 interface Harness {
   readonly service: PatientAiService;
+  readonly conversations: Readonly<Record<'header' | 'beginTurn' | 'appendEscalation' | 'rename', ReturnType<typeof vi.fn>>>;
   readonly calls: AiGenerationRequest[];
   readonly loads: (readonly PatientDataCategory[] | undefined)[];
   readonly creates: PatientAiMode[];
   readonly requireLinked: ReturnType<typeof vi.fn>;
   readonly transcript: ReturnType<typeof vi.fn>;
+  readonly settings: ReturnType<typeof vi.fn>;
 }
 
 function harness(options: {
@@ -115,9 +119,7 @@ function harness(options: {
       status,
     })),
     rename: vi.fn(() => Promise.resolve()),
-    appendMessage: vi.fn(({ role, content }: { role: 'USER' | 'ASSISTANT'; content: string }) =>
-      Promise.resolve(message(role, content)),
-    ),
+    appendEscalation: vi.fn(() => Promise.resolve('ASSISTANT-1')),
     create: vi.fn(({ mode }: { mode: PatientAiMode }) => {
       creates.push(mode);
       return Promise.resolve({ id: THREAD_ID, title: 'New conversation', patientMode: mode, createdAt: new Date() });
@@ -146,16 +148,17 @@ function harness(options: {
   };
 
   const transcript = vi.fn();
+  const settings = vi.fn(() => Promise.resolve({ language: 'en' }));
   const service = new PatientAiService(
     conversations as never,
     context as never,
-    { effective: vi.fn(() => Promise.resolve({ language: 'en' })) } as never,
+    { effective: settings } as never,
     { record: transcript } as never,
     { record: vi.fn(() => Promise.resolve()) },
     gateway,
   );
 
-  return { service, calls, loads, creates, requireLinked, transcript };
+  return { service, conversations, calls, loads, creates, requireLinked, transcript, settings };
 }
 
 async function ask(h: Harness, content: string): Promise<string> {
@@ -241,6 +244,81 @@ describe('a unified thread reads only what the message asks for', () => {
 
     expect(system).toMatch(/not linked to a clinic patient record/);
     expect(system).not.toContain('patient_facing_data');
+  });
+});
+
+describe('a send past the rate limit (#269)', () => {
+  const LIMITED = AppException.rateLimited(30, 'Too many requests. Try again shortly.');
+
+  async function frames(h: Harness, content: string, locale?: 'en' | 'ar') {
+    const out = [];
+    for await (const frame of h.service.send(PATIENT, THREAD_ID, { content, locale }, new AbortController().signal, LIMITED)) {
+      out.push(frame);
+    }
+    return out;
+  }
+
+  it('is refused before anything is read, stored or generated', async () => {
+    const h = harness({});
+    await expect(frames(h, 'When is my next appointment?')).rejects.toBe(LIMITED);
+    expect(h.conversations.header).not.toHaveBeenCalled();
+    expect(h.conversations.beginTurn).not.toHaveBeenCalled();
+    expect(h.conversations.appendEscalation).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it.each([['I have severe chest pain', 'en'], ['عندي ألم في الصدر', 'ar']] as const)(
+    'still answers an emergency (%s) with the fixed text, storing nothing and calling no model',
+    async (content, locale) => {
+      const h = harness({});
+      const [delta, done] = await frames(h, content, locale);
+      expect(delta).toEqual({ type: 'delta', text: ESCALATION_MESSAGE[locale] });
+      expect(done).toEqual({ type: 'done', messageId: null, status: 'complete', error: null, escalated: true });
+      expect(h.conversations.header).toHaveBeenCalled();
+      expect(h.conversations.beginTurn).not.toHaveBeenCalled();
+      expect(h.conversations.appendEscalation).not.toHaveBeenCalled();
+      expect(h.calls).toEqual([]);
+    },
+  );
+});
+
+describe('an emergency message when the database does not work', () => {
+  const EMERGENCY = 'I have severe chest pain';
+  const answered = (messageId: string | null) => [
+    { type: 'delta', text: ESCALATION_MESSAGE.en },
+    { type: 'done', messageId, status: 'complete', error: null, escalated: true },
+  ];
+  async function frames(h: Harness) {
+    const out = [];
+    for await (const frame of h.service.send(PATIENT, THREAD_ID, { content: EMERGENCY }, new AbortController().signal)) {
+      out.push(frame);
+    }
+    return out;
+  }
+
+  it.each([['the exchange', 'appendEscalation', null], ['the title', 'rename', 'ASSISTANT-1']] as const)(
+    'still answers with the fixed text when %s cannot be stored, and logs no patient text',
+    async (_what, write, messageId) => {
+      const h = harness({});
+      h.conversations[write].mockRejectedValueOnce(new Error(`insert failed for "${EMERGENCY}"`));
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        expect(await frames(h)).toEqual(answered(messageId));
+        expect(h.calls).toEqual([]);
+        expect(logged).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('chest pain');
+      } finally {
+        logged.mockRestore();
+      }
+    },
+  );
+
+  it('answers in English when the language setting cannot be read; any other message fails', async () => {
+    const h = harness({});
+    h.settings.mockRejectedValue(new Error('no database'));
+    expect(await frames(h)).toEqual(answered('ASSISTANT-1'));
+    const signal = new AbortController().signal;
+    await expect(h.service.send(PATIENT, THREAD_ID, { content: 'Hello' }, signal).next()).rejects.toThrow('no database');
   });
 });
 

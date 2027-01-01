@@ -127,10 +127,12 @@ export class SnapshotService {
       wants('labStatus') ? this.snapshots.labStatusSplit(doctor, current, demographics, now) : [],
       wants('age') ? this.snapshots.ageDistribution(doctor, current, demographics, now) : [],
       wants('heatmap') ? this.snapshots.activityHeatmap(doctor, current, demographics, now) : null,
-      wants('pharmacy') ? this.snapshots.prescriptionsByMedication(doctor, current, 8) : [],
-      wants('messages') ? this.snapshots.messagesByWeekday(userId, current) : null,
+      wants('pharmacy')
+        ? this.snapshots.prescriptionsByMedication(doctor, current, demographics, now, 8)
+        : [],
+      wants('messages') ? this.snapshots.messagesByWeekday(userId, doctor, current) : null,
       wants('ai') ? this.snapshots.aiUsageByMode(userId, current) : [],
-      wants('records') ? this.snapshots.recordsByType(doctor, current) : [],
+      wants('records') ? this.snapshots.recordsByType(doctor, current, demographics, now) : [],
     ]);
 
     return {

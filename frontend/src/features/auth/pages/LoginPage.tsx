@@ -11,13 +11,15 @@ import { Button, Checkbox, Input, PasswordInput } from '@/components/ui';
 import { env } from '@/configs/env';
 import { translateIfKey, useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
-import { isAuthError, type AuthErrorCode } from '@/types/auth';
+import { isApiError } from '@/types/api';
+import { isAuthError, type AuthErrorCode, type SignInEnrolment } from '@/types/auth';
 
-import { AuthCard, AuthFormError } from '../components';
+import { AuthCard, AuthenticatorSetup, AuthFormError } from '../components';
 import { DemoAccessPanel } from '../dev/DemoAccessPanel';
 import { authErrorKey, unsupportedRoleKey } from '../error-message';
 import { demoAccounts, MOCK_PASSWORD } from '../mock/users';
 import { loginSchema, type LoginValues } from '../schemas/login';
+import { signInEnrolmentService } from '../sign-in-enrolment-service';
 
 import { resolveDestination } from './resolveDestination';
 
@@ -33,12 +35,22 @@ const LOGIN_ERROR_MESSAGE: Partial<Record<AuthErrorCode, MessageKey>> = {
   rate_limited: 'login.error.rateLimited',
 };
 
+/**
+ * Setting up two-factor after sign-in was refused for want of it (#404).
+ * Everything here is in memory only: the key, the recovery codes and the
+ * enrolment token are never put in storage, in the address or in a log, and
+ * they are gone when the step ends or the page is left.
+ */
+type Step = 'sign-in' | 'offered' | SignInEnrolment | 'enrolled';
+
 export default function LoginPage() {
   const t = useT();
   const { login, sessionEnded, previousUserId, signOutUnconfirmed } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [formError, setFormError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>('sign-in');
+  const [settingUp, setSettingUp] = useState(false);
   // The seeded credentials only exist behind the mock adapter — against a
   // real backend the hint advertises accounts that do not exist.
   const [hintOpen, setHintOpen] = useState(env.enableMocks);
@@ -46,6 +58,7 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    resetField,
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -54,6 +67,7 @@ export default function LoginPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
+    setStep('sign-in');
     try {
       // The destination follows the role of the session that was actually
       // established. It used to be looked up in the mock's seed list,
@@ -86,6 +100,10 @@ export default function LoginPage() {
           navigate(routes.verifyOtp);
           return;
         }
+        if (error.code === 'two_factor_required') {
+          setStep('offered');
+          return;
+        }
       }
       // A suspended clinician, a privileged account without its second
       // factor, and a throttled form each need to be told which one it
@@ -94,6 +112,81 @@ export default function LoginPage() {
       setFormError(t(authErrorKey(error, LOGIN_ERROR_MESSAGE, 'login.error.generic')));
     }
   });
+
+  // The server knows whether this account may enrol here; sign-in's refusal
+  // does not say. The password is the one still in the form.
+  const setUpTwoFactor = handleSubmit(async (values) => {
+    setSettingUp(true);
+    try {
+      const enrolment = await signInEnrolmentService.setup(values.email, values.password);
+      resetField('password');
+      setStep(enrolment);
+    } catch (error) {
+      setStep('sign-in');
+      if (isApiError(error) && error.kind === 'conflict') {
+        // One answer for two cases: it has enrolled since, and can sign in, or
+        // it is a patient's, whom sign-in will refuse again.
+        setFormError(t('login.twoFactor.notHere'));
+      } else if (isApiError(error) && error.kind === 'not_found') {
+        // This server does not enrol anyone at sign-in.
+        setFormError(t('login.error.twoFactorRequired'));
+      } else {
+        setFormError(t(authErrorKey(error, LOGIN_ERROR_MESSAGE, 'settings.twoFactor.error.setup')));
+      }
+    } finally {
+      setSettingUp(false);
+    }
+  });
+
+  /** Back to the form, which still holds the email address. */
+  const startAgain = (message: string | null) => {
+    setStep('sign-in');
+    setFormError(message);
+  };
+
+  if (step === 'enrolled') {
+    return (
+      <AuthCard title={t('settings.security.twoFactorOn')} surface="card" focusTitle>
+        <Alert variant="success" title={t('login.twoFactor.done')} />
+        <div className="mt-6">
+          <Button type="button" size="lg" fullWidth onClick={() => startAgain(null)}>
+            {t('invitation.successCta')}
+          </Button>
+        </div>
+      </AuthCard>
+    );
+  }
+  if (typeof step === 'object') {
+    return (
+      <AuthenticatorSetup
+        enrolment={step}
+        submitLabel={t('settings.twoFactor.turnOn')}
+        onSubmit={async (code) => {
+          await signInEnrolmentService.enable(step.enrolmentToken, code);
+          setStep('enrolled');
+        }}
+        describeError={(error) => {
+          // It expired, or was started again in another window.
+          if (isAuthError(error) && error.code === 'token_invalid') {
+            startAgain(t('login.twoFactor.expired'));
+            return null;
+          }
+          // Already on: an earlier code was accepted and its answer was lost.
+          if (isApiError(error) && error.kind === 'conflict') {
+            startAgain(t('login.twoFactor.notNeeded'));
+            return null;
+          }
+          return t(
+            authErrorKey(
+              error,
+              { otp_invalid: 'settings.twoFactor.error.codeMismatch' },
+              'login.twoFactor.unconfirmed',
+            ),
+          );
+        }}
+      />
+    );
+  }
 
   return (
     <AuthCard
@@ -151,6 +244,24 @@ export default function LoginPage() {
       ) : null}
 
       <AuthFormError message={formError} />
+      {step === 'offered' ? (
+        <div className="mb-4">
+          <Alert
+            variant="error"
+            title={t('login.twoFactor.required')}
+            actions={
+              <Button
+                type="button"
+                size="sm"
+                loading={settingUp}
+                onClick={() => void setUpTwoFactor()}
+              >
+                {t('invitation.mfaTitle')}
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
 
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="flex flex-col gap-4">
         <Input
@@ -180,7 +291,7 @@ export default function LoginPage() {
             {t('login.forgot')}
           </Link>
         </div>
-        <Button type="submit" size="lg" fullWidth loading={isSubmitting}>
+        <Button type="submit" size="lg" fullWidth loading={isSubmitting && !settingUp} disabled={settingUp}>
           {t('login.submit')}
         </Button>
       </form>

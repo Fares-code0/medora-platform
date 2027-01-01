@@ -58,7 +58,7 @@ let doctorA: DoctorSession;
 let receptionA: { token: string; userId: string };
 let records: PatientRecord[];
 let nextRecord = 0;
-let day = 120;
+let day = 10;
 
 const as = (session: { token: string }) => ({ Authorization: `Bearer ${session.token}` });
 

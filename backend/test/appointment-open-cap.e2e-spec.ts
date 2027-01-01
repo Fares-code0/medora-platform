@@ -57,7 +57,7 @@ let records: PatientRecord[];
 const TAG = 'cap';
 const MAX = MAX_OPEN_FUTURE_APPOINTMENTS;
 let nextRecord = 0;
-let day = 40;
+let day = 10;
 
 beforeAll(async () => {
   harness = await createAuthHarness('appointment-open-cap');

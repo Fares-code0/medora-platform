@@ -59,6 +59,30 @@ afterEach(() => {
   resetEnvForTesting();
 });
 
+describe('PATIENT_APP_MINIMUM_VERSION (#500)', () => {
+  it('is optional: unset and empty both mean no minimum', () => {
+    setEnv({});
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBeUndefined();
+
+    setEnv({ PATIENT_APP_MINIMUM_VERSION: '' });
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBeUndefined();
+  });
+
+  it('accepts a version, normalised to major.minor.patch', () => {
+    setEnv({ PATIENT_APP_MINIMUM_VERSION: '1.4.0-beta.2' });
+    expect(new ConfigService(loadEnv()).patientAppMinimumVersion).toBe('1.4.0');
+  });
+
+  it.each(['1.4', 'v1.4.0', '1.4.x', 'latest', ' ', '1.4.0.1', '99999999999999999999.0.0'])(
+    'refuses %j and names the variable',
+    (value) => {
+      setEnv({ PATIENT_APP_MINIMUM_VERSION: value });
+      expect(() => loadEnv()).toThrow(EnvValidationError);
+      expect(() => loadEnv()).toThrow(/PATIENT_APP_MINIMUM_VERSION — must be a version such as 1\.4\.0/);
+    },
+  );
+});
+
 describe('loadEnv (RM M3.1)', () => {
   it('accepts a complete environment and applies the documented defaults', () => {
     setEnv({});
@@ -91,6 +115,22 @@ describe('loadEnv (RM M3.1)', () => {
     resetEnvForTesting();
     setEnv({ AUDIT_PARTITION_DROP_ENABLED: 'true' });
     expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(true);
+  });
+
+  it('has no staff two-factor start date until one is set, and refuses an unclear one (#404)', () => {
+    for (const value of [undefined, '']) {
+      resetEnvForTesting();
+      setEnv({ SECURITY_STAFF_TWO_FACTOR_START: value });
+      expect(loadEnv().SECURITY_STAFF_TWO_FACTOR_START).toBeUndefined();
+    }
+    resetEnvForTesting();
+    setEnv({ SECURITY_STAFF_TWO_FACTOR_START: '2030-01-31T00:00:00+02:00' });
+    expect(loadEnv().SECURITY_STAFF_TWO_FACTOR_START).toEqual(new Date('2030-01-30T22:00:00Z'));
+    for (const value of ['2030-01-31', '2030-01-31T00:00:00', 'soon', 'false', '0']) {
+      resetEnvForTesting();
+      setEnv({ SECURITY_STAFF_TWO_FACTOR_START: value });
+      expect(() => loadEnv(), value).toThrow(/SECURITY_STAFF_TWO_FACTOR_START/);
+    }
   });
 
   it('names the missing variable in the error message', () => {
@@ -420,6 +460,46 @@ describe('production hardening (RM M3.1)', () => {
     expect(loadEnv().APP_ENV).toBe('production');
   });
 
+  describe('an AI provider needs the rate limiter (#269)', () => {
+    const PROVIDER = { AI_PROVIDER: 'some-provider', AI_API_KEY: 'an-ai-key-value-7731' };
+    const READY = { ...PRODUCTION, S3_SECRET_ACCESS_KEY: 'a-real-production-key' };
+
+    it.each([undefined, 'false', '0'])('refuses a configured provider with RATE_LIMIT_ENABLED=%s', (value) => {
+      setEnv({ ...READY, ...PROVIDER, RATE_LIMIT_ENABLED: value });
+      const error = captureError();
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['RATE_LIMIT_ENABLED']);
+      expect(error.message).toContain('must be true in production when an AI provider is configured');
+      expect(error.message).not.toContain('an-ai-key-value-7731');
+    });
+
+    it('starts with the provider and the limiter', () => {
+      setEnv({ ...READY, ...PROVIDER, RATE_LIMIT_ENABLED: 'true' });
+      expect(loadEnv().RATE_LIMIT_ENABLED).toBe(true);
+    });
+
+    // Today's deployments: no provider, and the limiter waits for a verified proxy.
+    // Some providers sign in without an API key, so the name alone decides.
+    it('refuses a provider that is named without a key', () => {
+      setEnv({ ...READY, AI_PROVIDER: 'some-provider' });
+      expect(captureError().issues.map((issue) => issue.variable)).toEqual(['RATE_LIMIT_ENABLED']);
+    });
+
+    it.each([{}, { AI_PROVIDER: '', AI_API_KEY: '' }, { AI_PROVIDER: ' ' }, { AI_API_KEY: 'k' }])(
+      'asks nothing of a deployment without a configured provider (%#)',
+      (ai) => {
+        setEnv({ ...READY, ...ai });
+        expect(new ConfigService(loadEnv()).isAiConfigured).toBe(false);
+      },
+    );
+
+    it('asks nothing of development or test', () => {
+      for (const APP_ENV of ['development', 'test']) {
+        setEnv({ APP_ENV, ...PROVIDER });
+        expect(loadEnv().RATE_LIMIT_ENABLED).toBe(false);
+      }
+    });
+  });
+
   it('applies none of these rules outside production', () => {
     // Development ships working defaults on purpose; the cost of that
     // convenience is that they must be impossible to deploy.
@@ -625,6 +705,17 @@ describe('the patient_directory_search limit', () => {
   });
 });
 
+describe('the patient_message limit (#203)', () => {
+  it('defaults to 20 per 60 s, and refuses a non-positive max', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_MAX).toBe(20);
+    expect(env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS).toBe(60);
+    setEnv({ RATE_LIMIT_PATIENT_MESSAGE_MAX: '0' });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_MESSAGE_MAX');
+  });
+});
+
 describe('the patient_ai_thread limit (#269)', () => {
   it('defaults to 10 per 60 s without any variable set', () => {
     setEnv({});
@@ -641,6 +732,18 @@ describe('the patient_ai_thread limit (#269)', () => {
     setEnv({ RATE_LIMIT_PATIENT_AI_THREAD_MAX: '0' });
     expect(captureError().message).toContain('RATE_LIMIT_PATIENT_AI_THREAD_MAX');
   });
+
+  it.each(['PATIENT_AI', 'AI_DOCTOR', 'AI_DOCTOR_THREAD'] as const)(
+    'RATE_LIMIT_%s_* defaults to 20 per 60 s and refuses a non-positive max',
+    (name) => {
+      setEnv({});
+      const env = loadEnv();
+      expect(env[`RATE_LIMIT_${name}_MAX`]).toBe(20);
+      expect(env[`RATE_LIMIT_${name}_WINDOW_SECONDS`]).toBe(60);
+      setEnv({ [`RATE_LIMIT_${name}_MAX`]: '0' });
+      expect(captureError().message).toContain(`RATE_LIMIT_${name}_MAX`);
+    },
+  );
 
   it('RATE_LIMIT_ENABLED unset is false: the boot contract needs no new variable', () => {
     setEnv({});
@@ -714,8 +817,12 @@ describe('the protected fallback partition (#100)', () => {
     'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_AI_DOCTOR_MAX',
+    'RATE_LIMIT_AI_DOCTOR_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ])(
     'refuses more instances than %s',
     (variable) => {

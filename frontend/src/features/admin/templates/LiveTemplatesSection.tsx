@@ -20,7 +20,8 @@ import { cn } from '@/utils/cn';
 
 import { AsyncSection } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
-import { adminRefusal } from '../refusal';
+import { StaleWriteAlert, type SavedValue } from '../components/StaleWriteAlert';
+import { editRefusal, rebase, StaleWriteError, writeOrReread } from '../stale-write';
 
 import {
   TEMPLATE_DESCRIPTION_MAX,
@@ -38,10 +39,12 @@ import {
  * Document templates, live — `GET/POST/PATCH/DELETE /administration/document-templates`.
  *
  * The demo screen's view, duplicate and archive/restore, plus create, edit and
- * delete, which the API supports. The server carries no template body and no
- * updated-at, so the demo's layout preview placeholder and "Updated" date are
- * not shown. Every write is the server's to accept: a refusal (403, 409, 422)
- * is reported in its own words and the drawer keeps what was typed.
+ * delete, which the API supports. The server carries no template body, so the
+ * demo's layout preview placeholder is not shown. Every write is the server's
+ * to accept: a refusal (403, 409, 422) is reported in its own words and the
+ * drawer keeps what was typed. An edit of a template that has changed since it
+ * was opened is refused (#534): the drawer then shows the latest version with
+ * what was typed on top.
  */
 
 const KIND_KEY: Record<LiveTemplateKind, MessageKey> = {
@@ -69,6 +72,18 @@ interface FormState {
 
 const EMPTY_FORM: FormState = { name: '', kind: 'prescription', description: '' };
 
+const formOf = ({ name, kind, description }: LiveTemplate): FormState => ({
+  name,
+  kind,
+  description: description ?? '',
+});
+
+const FIELD_KEY: Record<keyof FormState, MessageKey> = {
+  name: 'admin.templates.field.name',
+  kind: 'admin.templates.field.kind',
+  description: 'admin.templates.field.description',
+};
+
 const COPY_SUFFIX = ' (copy)';
 
 export function LiveTemplatesSection() {
@@ -84,21 +99,28 @@ export function LiveTemplatesSection() {
   const sorted = (rows: readonly LiveTemplate[]) =>
     rows.slice().sort((a, b) => a.name.localeCompare(b.name));
 
-  const store = (next: LiveTemplate, replace: boolean) =>
-    queryClient.setQueryData<readonly LiveTemplate[]>(templateKeys.list, (current) => {
-      const rows = current ?? [];
+  const store = (next: LiveTemplate, replace: boolean) => {
+    const stored = queryClient.setQueryData<readonly LiveTemplate[]>(templateKeys.list, (rows) => {
+      if (rows === undefined) return undefined;
       return sorted(
         replace ? rows.map((row) => (row.id === next.id ? next : row)) : [...rows, next],
       );
     });
+    // The list never loaded: read it, rather than show this row as all of it.
+    if (stored === undefined) void queryClient.invalidateQueries({ queryKey: templateKeys.list });
+  };
 
   const create = useMutation({
     mutationFn: (draft: NewTemplate) => service.create(draft),
     onSuccess: (row) => store(row, false),
   });
   const update = useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: TemplateChanges }) =>
-      service.update(id, changes),
+    mutationFn: ({ item, changes }: { item: LiveTemplate; changes: TemplateChanges }) =>
+      writeOrReread(
+        item.id,
+        () => service.update(item.id, changes, item.updatedAt),
+        () => query.refetch(),
+      ),
     onSuccess: (row) => store(row, true),
   });
   const remove = useMutation({
@@ -113,6 +135,8 @@ export function LiveTemplatesSection() {
   const [editing, setEditing] = useState<LiveTemplate | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<Partial<Record<'name' | 'description', string>>>({});
+  /** Set when a save was refused because the template had changed since it was opened. */
+  const [stale, setStale] = useState<readonly SavedValue[] | null>(null);
   const [viewing, setViewing] = useState<LiveTemplate | null>(null);
   const [deleting, setDeleting] = useState<LiveTemplate | null>(null);
   const drawer = useDisclosure(false);
@@ -121,21 +145,45 @@ export function LiveTemplatesSection() {
     setEditing(null);
     setForm(EMPTY_FORM);
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
   const openEdit = (item: LiveTemplate) => {
     setEditing(item);
-    setForm({ name: item.name, kind: item.kind, description: item.description ?? '' });
+    setForm(formOf(item));
     setErrors({});
+    setStale(null);
     drawer.open();
   };
 
   const failed = (error: unknown, titleKey: MessageKey = 'admin.templates.toast.saveFailed') => {
-    toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
+    toast({ variant: 'error', title: t(titleKey), description: editRefusal(error) });
     // A failure does not prove nothing was stored: show the server's list,
-    // not a guess, so a second attempt is not a blind duplicate.
-    void query.refetch();
+    // not a guess, so a second attempt is not a blind duplicate. A stale edit
+    // has read it already.
+    if (!(error instanceof StaleWriteError)) void query.refetch();
+  };
+
+  const updated = () => {
+    toast({ variant: 'success', title: t('admin.templates.toast.updated') });
+    drawer.close();
+  };
+
+  /** A stale edit: false when the server already holds what was typed. */
+  const showLatest = (opened: LiveTemplate, latest: LiveTemplate): boolean => {
+    const saved = formOf(latest);
+    const { both, saved: nothingLeft } = rebase(form, formOf(opened), saved);
+    if (nothingLeft) return false;
+    setEditing(latest);
+    setForm((typed) => rebase(typed, formOf(opened), saved).form);
+    setStale(
+      both.map((field) => ({
+        label: t(FIELD_KEY[field]),
+        value: field === 'kind' ? t(KIND_KEY[saved.kind]) : saved[field],
+      })),
+    );
+    return true;
   };
 
   const submit = () => {
@@ -152,7 +200,7 @@ export function LiveTemplatesSection() {
 
     // The drawer closes on success only: a refused write keeps what was typed.
     if (editing !== null) {
-      // Only what this administrator changed (no If-Match: last write wins).
+      // Only what this administrator changed.
       const changes: TemplateChanges = {
         ...(name === editing.name ? {} : { name }),
         ...(form.kind === editing.kind ? {} : { kind: form.kind }),
@@ -164,13 +212,20 @@ export function LiveTemplatesSection() {
         return;
       }
       update.mutate(
-        { id: editing.id, changes },
+        { item: editing, changes },
         {
-          onSuccess: () => {
-            toast({ variant: 'success', title: t('admin.templates.toast.updated') });
-            drawer.close();
+          onSuccess: updated,
+          onError: (error) => {
+            if (
+              error instanceof StaleWriteError &&
+              error.latest &&
+              !showLatest(editing, error.latest as LiveTemplate)
+            ) {
+              updated();
+            } else {
+              failed(error);
+            }
           },
-          onError: (error) => failed(error),
         },
       );
     } else {
@@ -205,7 +260,7 @@ export function LiveTemplatesSection() {
 
   const toggleArchive = (item: LiveTemplate) =>
     update.mutate(
-      { id: item.id, changes: { archived: !item.archived } },
+      { item, changes: { archived: !item.archived } },
       {
         onSuccess: () =>
           toast({
@@ -404,6 +459,7 @@ export function LiveTemplatesSection() {
         }
       >
         <div className="flex flex-col gap-4">
+          {stale === null ? null : <StaleWriteAlert saved={stale} />}
           <Input
             label={t('admin.templates.field.name')}
             value={form.name}

@@ -48,6 +48,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import {
   assertScanClean,
+  checkFileName,
   checkSignature,
   checkUpload,
   DOWNLOAD_TTL_SECONDS,
@@ -96,7 +97,8 @@ export class FilesService {
     // The declared type first, then whether the bytes are that type.
     const violation =
       checkUpload(kind, file.mimetype, file.buffer.byteLength) ??
-      checkSignature(file.mimetype, file.buffer);
+      checkSignature(file.mimetype, file.buffer) ??
+      checkFileName(file.originalname);
 
     if (violation !== null) {
       throw AppException.validation(

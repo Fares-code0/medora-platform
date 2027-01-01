@@ -14,6 +14,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { seedAdminToken } from './support/hospital-admin-fixture';
 
 /**
  * The 60-minute idle limit, enforced by the server (owner decision
@@ -59,10 +60,14 @@ async function signIn(email: string, rememberMe = false): Promise<SignedIn> {
     .send({ email, password: PASSWORD, rememberMe });
   expect(login.status).toBe(200);
   const token = dataOf<{ accessToken: string }>(login).accessToken;
+  return { email, token, cookie: refreshCookie(login), sessionId: sessionIdOf(token) };
+}
+
+function sessionIdOf(token: string): string {
   const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
     sid: string;
   };
-  return { email, token, cookie: refreshCookie(login), sessionId: claims.sid };
+  return claims.sid;
 }
 
 /** Leaves the session unused for this many minutes. */
@@ -119,6 +124,33 @@ describe('the 60-minute idle limit', () => {
     await leaveIdle(session, LIMIT - 1);
 
     expect((await read(session.token)).status).toBe(200);
+  });
+
+  it.each(['doctor', 'reception', 'laboratory', 'pharmacy', 'nurse', 'patient'])(
+    'is the same on both sides for the role %s',
+    async (code) => {
+      const email = await seed(`idle-role-${code}`);
+      const role = await harness.prisma.role.findUniqueOrThrow({ where: { code } });
+      await harness.prisma.user.update({ where: { email }, data: { roleId: role.id } });
+      const session = await signIn(email);
+
+      await leaveIdle(session, LIMIT - 1);
+      expect((await read(session.token)).status).toBe(200);
+
+      await leaveIdle(session, LIMIT);
+      await expectLocked(session.token);
+    },
+  );
+
+  it('is the same on both sides for an administrator', async () => {
+    const { email, token } = await seedAdminToken(harness, 'idle-role-admin', 'none');
+    const session = { email, token, cookie: '', sessionId: sessionIdOf(token) };
+
+    await leaveIdle(session, LIMIT - 1);
+    expect((await read(token)).status).toBe(200);
+
+    await leaveIdle(session, LIMIT);
+    await expectLocked(token);
   });
 
   it('refuses reads and writes once the limit is reached', async () => {

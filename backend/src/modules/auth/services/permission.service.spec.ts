@@ -92,7 +92,7 @@ describe('PermissionService — the claim is the enforced set', () => {
     for (const capability of ADMIN_DENIED_PHI) expect(claim).not.toContain(capability);
   });
 
-  it('drops a stored code the 22-capability union does not contain', async () => {
+  it('drops a stored code the 23-capability union does not contain', async () => {
     const claim = await serviceWith(NO_OVERRIDES, {
       ...SEEDED_MATRIX,
       doctor: [...SEEDED_MATRIX.doctor, 'made.up'],

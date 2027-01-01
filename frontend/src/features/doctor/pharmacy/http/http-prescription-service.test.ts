@@ -194,6 +194,13 @@ describe('reads', () => {
     });
   });
 
+  it('reads what a stored warning was found against, and nothing on an API that does not say', () => {
+    const { against, ...older } = INTERACTION;
+    const read = (warning: object) => toPrescription(prescriptionView({ warnings: [warning] })).warnings[0]?.against;
+    expect(read(INTERACTION)).toEqual(against);
+    expect(read(older)).toEqual([]);
+  });
+
   it('still refuses a blood type in neither spelling', () => {
     let thrown: unknown = null;
     try {
@@ -229,6 +236,23 @@ describe('reads', () => {
  * caller's own list (API §7.3), so it would show nothing another clinician
  * prescribed; the patient's medication tab holds every source.
  */
+describe('the medication history', () => {
+  it('reads each date as a day, the same one west of UTC', () => {
+    const { history } = toPrescription(
+      prescriptionView({
+        history: [
+          { id: 'h1', date: '2026-10-04', event: 'Dispensed', detail: '30 tablets' },
+          { id: 'h2', date: '2026-10-05T00:00:00.000Z', event: 'Dispensed', detail: '30 tablets' },
+        ],
+      }),
+    );
+    expect(history.map((entry) => entry.date)).toEqual([
+      '2026-10-04T00:00:00',
+      '2026-10-05T00:00:00',
+    ]);
+  });
+});
+
 describe('listCurrentMedications', () => {
   const entry = (overrides: Record<string, unknown>) => ({
     id: 'med-1',

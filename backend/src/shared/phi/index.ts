@@ -18,6 +18,7 @@ export {
   maskPhone,
   type PhiFieldKind,
 } from './phi-mask';
+export { maskExcerpt } from './excerpt-mask';
 export {
   maskPatientIdentities,
   maskPatientIdentity,

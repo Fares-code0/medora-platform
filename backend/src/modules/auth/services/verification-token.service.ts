@@ -59,11 +59,17 @@ export class VerificationTokenService {
     private readonly secrets: SecretService,
   ) {}
 
-  async issue(userId: string, kind: TokenKind, ttlSeconds: number): Promise<IssuedToken> {
+  /** `client`: the caller's transaction, when the token must be saved together with something else. */
+  async issue(
+    userId: string,
+    kind: TokenKind,
+    ttlSeconds: number,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<IssuedToken> {
     const raw = this.secrets.randomToken();
     const expiresAt = new Date(Date.now() + ttlSeconds * 1_000);
 
-    await this.prisma.db.verificationToken.create({
+    await client.verificationToken.create({
       data: { userId, kind, tokenHash: this.secrets.hash(raw), expiresAt },
     });
 
@@ -152,8 +158,12 @@ export class VerificationTokenService {
    * Redis limiter generalises this; the auth resends do not need to wait
    * for it.
    */
-  async lastIssuedAt(userId: string, kind: TokenKind): Promise<Date | null> {
-    const latest = await this.prisma.db.verificationToken.findFirst({
+  async lastIssuedAt(
+    userId: string,
+    kind: TokenKind,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<Date | null> {
+    const latest = await client.verificationToken.findFirst({
       where: { userId, kind },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },

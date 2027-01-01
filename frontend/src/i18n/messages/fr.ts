@@ -130,7 +130,8 @@ export const fr: PartialMessages = {
   'otp.resendIn': 'Redemander dans',
   'otp.resent':
     'Votre application d’authentification affiche un nouveau code toutes les 30 secondes. Cette connexion prend fin 10 minutes après son début.',
-  'otp.error.invalid': 'Ce code est incorrect. Veuillez réessayer.',
+  'otp.error.invalid':
+    'Ce code est incorrect ou a déjà été utilisé. Attendez le code suivant dans votre application, puis réessayez.',
   'otp.error.generic': 'Nous n’avons pas pu vérifier le code. Veuillez réessayer.',
   'otp.error.expired': 'Cette connexion a expiré. Revenez en arrière et reconnectez-vous.',
   'otp.useRecoveryCode': 'Utiliser plutôt un code de récupération',
@@ -278,7 +279,7 @@ export const fr: PartialMessages = {
   'admin.operations.unavailable.waitingRoom':
     'La salle d’attente appartient à un seul hôpital, et l’API refuse ici un administrateur de la plateforme (hospital_scope_required) : il n’existe donc pas de salle d’attente à l’échelle de la plateforme. L’accueil et le bureau de chaque hôpital la voient dans leur espace de travail.',
   'admin.operations.unavailable.clinic':
-    'Cet aperçu est calculé à partir des rendez-vous, de la file et de la salle d’attente d’un hôpital. La base de données masque ces lignes au niveau plateforme, donc chaque chiffre s’afficherait à zéro. Il faut une session limitée à un hôpital, ou une synthèse à l’échelle de la plateforme fournie par l’API.',
+    'Cet aperçu est calculé à partir des rendez-vous, de la file et de la salle d’attente d’un hôpital, et l’API ne fournit aucun chiffre regroupant plusieurs hôpitaux. Il faut une session limitée à un hôpital, ou une synthèse approuvée à l’échelle de la plateforme fournie par l’API.',
   'admin.operations.now': 'À l’instant',
   'admin.queue.stat.inQueue': 'En file',
   'admin.queue.stat.averageWait': 'Attente moyenne',
@@ -340,9 +341,9 @@ export const fr: PartialMessages = {
   'admin.overviewLive.row.verifications': 'Vérifications de médecins en attente',
   'admin.overviewLive.row.licence': 'Licences bientôt expirées',
   'admin.overviewLive.row.flags': 'Signalements de sécurité ouverts dans les conversations',
-  'admin.overviewLive.hospital.title': 'Non affiché au niveau de la plateforme',
+  'admin.overviewLive.hospital.title': 'Indisponible au niveau de la plateforme',
   'admin.overviewLive.hospital.body':
-    'Les patients du jour, les rendez-vous, la file et la salle d’attente appartiennent à un seul hôpital, et la base de données les masque au niveau plateforme : ils s’afficheraient à zéro. Ils apparaissent dans l’espace de travail de chaque hôpital.',
+    'Les patients du jour, les rendez-vous, la file et la salle d’attente appartiennent à un seul hôpital, et l’API ne fournit aucun chiffre regroupant plusieurs hôpitaux. Ils apparaissent dans l’espace de travail de chaque hôpital.',
   'admin.overviewLive.patients.body':
     'Les problèmes de comptes patients ne sont pas comptés : la plateforme n’a pas de liste de patients.',
   'admin.profileLive.account.title': 'Votre compte',
@@ -1183,7 +1184,7 @@ export const fr: PartialMessages = {
   'invitation.submitCode': 'Activer le compte',
   'invitation.successTitle': 'Votre compte est actif',
   'invitation.successBody':
-    'Connectez-vous avec votre e-mail, votre nouveau mot de passe et le code de votre application.',
+    'Attendez le code suivant dans votre application, puis connectez-vous avec votre e-mail, votre nouveau mot de passe et ce code. Chaque code ne fonctionne qu’une seule fois.',
   'invitation.successCta': 'Aller à la connexion',
   'invitation.error.token':
     'Ce lien d’invitation n’est plus valide. Demandez-en un nouveau à un administrateur.',

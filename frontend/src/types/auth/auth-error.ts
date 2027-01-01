@@ -28,9 +28,10 @@ export type AuthErrorCode =
   /** ADR-035 §6 — the account exists and the password was right, but its
    *  `status` is not ACTIVE (suspended, locked or deactivated). */
   | 'account_inactive'
-  /** ADR-035 §7 — an administrator account with no enrolled second
-   *  factor. A refusal, not a challenge: there is no secret to challenge
-   *  against, so the account holder must be re-provisioned. */
+  /** ADR-035 §7 — an account that must have a second factor and has none.
+   *  A refusal, not a challenge: there is no secret to challenge against.
+   *  Staff can set one up at sign-in (`SignInEnrolmentService`, #404); an
+   *  administrator must be re-provisioned. */
   | 'two_factor_required'
   /** ADR-035 §4 — the professional registration number offered at doctor
    *  signup is already on another `doctors` row. */

@@ -12,11 +12,13 @@ import type {
 } from '../dto';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { EnvelopeService } from '../../../shared/crypto';
 import { PasswordService } from './password.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SecretService } from './secret.service';
+import { claimTotpStep } from './totp-claim';
 import { TotpService, type TotpEnrolment } from './totp.service';
 
 /**
@@ -89,6 +91,7 @@ export class AdminInvitationService {
     private readonly totp: TotpService,
     private readonly envelope: EnvelopeService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly recoveryCodes: RecoveryCodeService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
@@ -139,18 +142,25 @@ export class AdminInvitationService {
     const raw = this.secrets.randomToken();
     const expiresAt = new Date(Date.now() + ADMIN_INVITATION_TTL_SECONDS * 1_000);
 
-    const invitation = await this.prisma.db.adminInvitation.create({
-      data: {
-        email,
-        tokenHash: this.secrets.hash(raw),
-        roleId: role.id,
-        permissions: [...input.permissions],
-        expiresAt,
-        invitedBy: actor.id,
-      },
+    const queued = this.mailQueue.enabled;
+    const invitation = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.adminInvitation.create({
+        data: {
+          email,
+          // When the mail is queued (#537) `raw` is told to nobody: the worker
+          // replaces this hash with the one of the link it sends.
+          tokenHash: this.secrets.hash(raw),
+          roleId: role.id,
+          permissions: [...input.permissions],
+          expiresAt,
+          invitedBy: actor.id,
+        },
+      });
+      if (queued) await this.mailQueue.requestWithin(tx, 'admin_invitation', created.id);
+      return created;
     });
 
-    await this.mail.sendAdminInvitation(email, raw, role.code, expiresAt);
+    if (!queued) await this.mail.sendAdminInvitation(email, raw, role.code, expiresAt);
 
     await this.audit.record({
       action: 'admin.invitation_created',
@@ -315,9 +325,10 @@ export class AdminInvitationService {
     });
     if (credential?.totpSecretEnc == null) throw tokenInvalid();
 
+    const secretEnc = credential.totpSecretEnc;
     let secret: string;
     try {
-      secret = this.envelope.decrypt(credential.totpSecretEnc);
+      secret = this.envelope.decrypt(secretEnc);
     } catch {
       // A ciphertext that no longer authenticates is a corrupt enrolment.
       // The honest answer is that there is no secret, so the code cannot
@@ -325,7 +336,8 @@ export class AdminInvitationService {
       throw tokenInvalid();
     }
 
-    if (!this.totp.verify(secret, input.code)) {
+    const step = this.totp.matchStep(secret, input.code);
+    if (step === null) {
       throw AppException.unauthorized('otp_invalid', 'That code is not valid');
     }
 
@@ -340,6 +352,10 @@ export class AdminInvitationService {
         data: { completedAt: now },
       });
       if (claimed.count !== 1) throw tokenInvalid();
+      // Used up here, so the same code does not also open the first sign-in.
+      if (!(await claimTotpStep(tx, userId, secretEnc, step))) {
+        throw AppException.unauthorized('otp_invalid', 'That code is not valid');
+      }
 
       // eslint-disable-next-line local/soft-delete-write-where -- activates the invitee claimed in this transaction; users.deleted_at is never written by the application
       await tx.user.update({

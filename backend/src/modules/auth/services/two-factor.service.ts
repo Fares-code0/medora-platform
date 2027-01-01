@@ -16,6 +16,8 @@ import { OTP_CHALLENGE_TTL_SECONDS } from './otp-challenge.service';
 import { ReauthenticationService } from './reauthentication.service';
 import { RecoveryCodeService } from './recovery-code.service';
 import { SessionService } from './session.service';
+import { StaffTwoFactorPolicy, type TwoFactorEnrolmentWindow } from './staff-two-factor.policy';
+import { claimTotpStep } from './totp-claim';
 import { TotpService, type TotpEnrolment } from './totp.service';
 
 /**
@@ -49,6 +51,11 @@ export interface TwoFactorStatus {
   readonly enabled: boolean;
   /** Unused recovery codes. 0 when 2FA is off or no codes are stored. */
   readonly recoveryCodesRemaining: number;
+  /**
+   * When this account must have enrolled by (OD-004). Absent when it has no
+   * deadline: already enrolled, a patient, or no start date configured.
+   */
+  readonly enrolment?: TwoFactorEnrolmentWindow;
 }
 
 /** `POST /me/2fa/reenroll` — the new factor, not yet in effect. */
@@ -86,6 +93,7 @@ export class TwoFactorService {
     private readonly reauthentication: ReauthenticationService,
     private readonly lockout: CredentialLockoutService,
     private readonly jwt: JwtService,
+    private readonly staffTwoFactor: StaffTwoFactorPolicy,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -98,7 +106,14 @@ export class TwoFactorService {
   async status(user: AuthenticatedUser): Promise<TwoFactorStatus> {
     const account = await this.identity.findById(user.id);
     if (account === null) throw AppException.notFound('Account not found');
-    if (!account.twoFactorEnabled) return { enabled: false, recoveryCodesRemaining: 0 };
+    if (!account.twoFactorEnabled) {
+      const enrolment = this.staffTwoFactor.enrolmentWindow(account);
+      return {
+        enabled: false,
+        recoveryCodesRemaining: 0,
+        ...(enrolment === null ? {} : { enrolment }),
+      };
+    }
 
     const stored = this.recoveryCodes.open(account.credentials?.recoveryCodesEnc ?? null);
     return { enabled: true, recoveryCodesRemaining: stored?.digests.length ?? 0 };
@@ -127,11 +142,7 @@ export class TwoFactorService {
     // replaces it only through re-enrollment (password, current factor, new
     // factor proved). Before this check, a session alone could overwrite
     // the live secret and recovery codes here.
-    if (account.twoFactorEnabled) {
-      throw AppException.conflict(
-        'Two-factor authentication is already enabled. Use re-enrollment to replace the factor.',
-      );
-    }
+    if (account.twoFactorEnabled) throw alreadyEnabled();
 
     // After the 409, deliberately: that answer does not depend on the
     // password, so it spends nothing from the guess budget.
@@ -139,13 +150,27 @@ export class TwoFactorService {
 
     const enrolment = this.totp.enrol(account.email);
 
-    await this.prisma.db.userCredential.update({
-      where: { userId: user.id },
-      data: {
-        totpSecretEnc: this.envelope.encrypt(enrolment.secret),
-        recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
-      },
+    // The flag again, under the row lock every writer of the factor takes: it
+    // may have been turned on since it was read above, and the live secret must
+    // not be replaced here.
+    const stored = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${user.id}::uuid FOR UPDATE`;
+      const credential = await tx.userCredential.findUnique({
+        where: { userId: user.id },
+        select: { user: { select: { twoFactorEnabled: true } } },
+      });
+      if (credential === null || credential.user.twoFactorEnabled) return false;
+      await tx.userCredential.update({
+        where: { userId: user.id },
+        data: {
+          totpSecretEnc: this.envelope.encrypt(enrolment.secret),
+          totpLastStep: null,
+          recoveryCodesEnc: this.recoveryCodes.seal(enrolment.recoveryCodes),
+        },
+      });
+      return true;
     });
+    if (!stored) throw alreadyEnabled();
 
     await this.audit.record({
       action: 'auth.two_factor_setup',
@@ -159,8 +184,9 @@ export class TwoFactorService {
 
   /** API §2.9 — proves the round trip, then turns the flag on. */
   async enable(user: AuthenticatedUser, code: string): Promise<void> {
-    const secret = await this.secretFor(user.id);
-    if (secret === null) {
+    const pending = await this.storedSecret(user.id);
+    const secret = this.openSecret(pending);
+    if (pending === null || secret === null) {
       throw AppException.conflict(
         'Run setup before enabling two-factor authentication',
         'conflict',
@@ -168,15 +194,27 @@ export class TwoFactorService {
       );
     }
 
-    if (!this.totp.verify(secret, code)) {
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
-    }
+    const step = this.totp.matchStep(secret, code);
+    if (step === null) throw otpInvalid();
 
-    // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
-    await this.prisma.db.user.update({
-      where: { id: user.id },
-      data: { twoFactorEnabled: true },
+    // The secret again, under the same lock: a setup that ran since would have
+    // replaced it, and the flag must only ever cover the secret just proved.
+    const enabled = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${user.id}::uuid FOR UPDATE`;
+      const credential = await tx.userCredential.findUnique({
+        where: { userId: user.id },
+        select: { totpSecretEnc: true },
+      });
+      const current = credential?.totpSecretEnc ?? null;
+      if (current === null || digestOf(current) !== digestOf(pending)) return false;
+      if (!(await claimTotpStep(tx, user.id, pending, step))) throw otpInvalid();
+      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
+      await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: true } });
+      return true;
     });
+    if (!enabled) {
+      throw AppException.conflict('This enrollment was replaced by a newer setup. Use its code.');
+    }
 
     await this.recordActivity(user, 'Two-factor authentication enabled');
     await this.audit.record({
@@ -218,6 +256,12 @@ export class TwoFactorService {
       );
     }
 
+    // OD-004: once the staff requirement has begun it has no way around it,
+    // and turning the factor off would be one. Same answer, same placement.
+    if (this.staffTwoFactor.isInForceFor(account.role.code)) {
+      throw AppException.forbidden('Two-factor authentication is required for staff accounts');
+    }
+
     // Owner decision D1 (2026-11-14): the password is checked against the
     // account's one guess budget, through the lock screen's check — a wrong
     // one is counted, the guess that reaches the limit locks the account and
@@ -225,15 +269,15 @@ export class TwoFactorService {
     await this.reauthentication.verify(user, password);
 
     await this.prisma.$transaction([
-      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
-      this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
       // The secret goes with the flag. Leaving it behind would mean a
       // later `enable` silently reactivated a secret the user believes
-      // they removed.
+      // they removed. First, because `enable` locks the rows in this order.
       this.prisma.userCredential.update({
         where: { userId: user.id },
-        data: { totpSecretEnc: null, recoveryCodesEnc: null },
+        data: { totpSecretEnc: null, totpLastStep: null, recoveryCodesEnc: null },
       }),
+      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
+      this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
     ]);
 
     await this.sessions.revokeAllFor(user.id);
@@ -255,7 +299,10 @@ export class TwoFactorService {
    *    the account revokes this session.
    * 2. A code from the **current** authenticator. A wrong one spends from
    *    that same budget, so holding a session and the password does not
-   *    buy an unbounded search of six-digit codes.
+   *    buy an unbounded search of six-digit codes. The guess is reserved
+   *    before the code is checked, as at sign-in, and the counter is cleared
+   *    only once the password and the code are both accepted. The route
+   *    also has its own per-account rate limit (`two_factor_reenroll`).
    * 3. A new secret, returned for the user to add to their authenticator.
    *
    * Nothing is stored. The old factor and the existing recovery codes stay
@@ -280,17 +327,15 @@ export class TwoFactorService {
       throw AppException.conflict('Two-factor authentication is not enabled. Use setup instead.');
     }
 
-    await this.reauthentication.verify(user, password);
+    await this.reauthentication.verify(user, password, { secondFactorFollows: true });
 
-    const current = await this.secretFor(user.id);
-    if (current === null || !this.totp.verify(current, code)) {
-      const locked = await this.lockout.recordFailure(user.id);
-      if (locked > 0) {
-        await this.sessions.revoke(user.sessionId);
-        throw AppException.rateLimited(locked, 'Too many failed attempts');
-      }
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
+    const reservedOut = await this.lockout.reserveSecondFactorAttempt(user.id);
+    if (reservedOut > 0) await this.refuseCurrentFactor(user, reservedOut);
+
+    if (!(await this.useCode(user.id, code))) {
+      await this.refuseCurrentFactor(user, await this.lockout.lockedForSeconds(user.id));
     }
+    await this.lockout.clear(user.id);
 
     const enrolment = this.totp.enrol(account.email);
     const claims: ReenrollmentClaims = {
@@ -335,9 +380,8 @@ export class TwoFactorService {
     const secret = this.decryptOrNull(claims.sec);
     if (secret === null) throw AppException.unauthorized('token_invalid', 'Enrollment is not valid');
 
-    if (!this.totp.verify(secret, code)) {
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
-    }
+    const step = this.totp.matchStep(secret, code);
+    if (step === null) throw otpInvalid();
 
     const recoveryCodes = this.totp.newRecoveryCodes();
 
@@ -362,6 +406,8 @@ export class TwoFactorService {
         where: { userId: user.id },
         data: {
           totpSecretEnc: this.envelope.encrypt(secret),
+          // The code that proved the new secret is used up with it.
+          totpLastStep: step,
           recoveryCodesEnc: this.recoveryCodes.seal(recoveryCodes),
         },
       });
@@ -386,6 +432,19 @@ export class TwoFactorService {
   }
 
   /**
+   * Accepts a code of the account's stored secret, once (#413): checked and
+   * used up in one call, against one reading of the secret. `false` for a wrong,
+   * expired or used code alike, and for an account without a secret.
+   */
+  async useCode(userId: string, code: string): Promise<boolean> {
+    const sealed = await this.storedSecret(userId);
+    const secret = this.openSecret(sealed);
+    if (sealed === null || secret === null) return false;
+    const step = this.totp.matchStep(secret, code);
+    return step !== null && (await claimTotpStep(this.prisma, userId, sealed, step));
+  }
+
+  /**
    * The enrolled secret in plaintext, or `null`.
    *
    * Decryption failure is `null` rather than a throw: a row whose
@@ -394,18 +453,45 @@ export class TwoFactorService {
    * isn't one. The verification then fails, which is the safe direction.
    */
   async secretFor(userId: string): Promise<string | null> {
+    return this.openSecret(await this.storedSecret(userId));
+  }
+
+  private async storedSecret(userId: string): Promise<Uint8Array | null> {
     const credential = await this.prisma.db.userCredential.findUnique({
       where: { userId },
       select: { totpSecretEnc: true },
     });
+    return credential?.totpSecretEnc ?? null;
+  }
 
-    if (credential?.totpSecretEnc == null) return null;
-
+  private openSecret(sealed: Uint8Array | null): string | null {
+    if (sealed === null) return null;
     try {
-      return this.envelope.decrypt(credential.totpSecretEnc);
+      return this.envelope.decrypt(sealed);
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A refused code from the current factor. Always throws: 429 and the end of
+   * this session once the account is locked, 401 below the limit — the lock
+   * screen's outcomes, audited under its action.
+   */
+  private async refuseCurrentFactor(user: AuthenticatedUser, lockedFor: number): Promise<never> {
+    await this.audit.record({
+      action: 'auth.reauthenticate_failed',
+      actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
+      entityType: 'user',
+      entityId: user.publicId,
+      metadata: { reason: lockedFor > 0 ? 'locked' : 'otp_invalid' },
+    });
+
+    if (lockedFor > 0) {
+      await this.sessions.revoke(user.sessionId);
+      throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+    }
+    throw AppException.unauthorized('otp_invalid', 'That code is not valid');
   }
 
   /** A base64 envelope from a re-enrollment token, decrypted, or `null`. */
@@ -457,4 +543,14 @@ export class TwoFactorService {
 /** A stable fingerprint of a stored secret's ciphertext. Not secret itself. */
 function digestOf(ciphertext: Uint8Array): string {
   return createHash('sha256').update(ciphertext).digest('hex');
+}
+
+function otpInvalid(): AppException {
+  return AppException.unauthorized('otp_invalid', 'That code is not valid');
+}
+
+function alreadyEnabled(): AppException {
+  return AppException.conflict(
+    'Two-factor authentication is already enabled. Use re-enrollment to replace the factor.',
+  );
 }

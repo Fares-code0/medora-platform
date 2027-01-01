@@ -10,7 +10,13 @@ export {
   type FileUpload,
   type StoredFile,
 } from './file-storage.types';
-export { FILE_POLICY, checkUpload, type KindPolicy, type PolicyViolation } from './file-policy';
+export {
+  FILE_POLICY,
+  checkFileName,
+  checkUpload,
+  type KindPolicy,
+  type PolicyViolation,
+} from './file-policy';
 export { SIGNATURE_RULES, checkSignature } from './file-signature';
 export {
   MALWARE_SCANNER,

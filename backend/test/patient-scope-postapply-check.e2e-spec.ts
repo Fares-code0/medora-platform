@@ -158,6 +158,152 @@ describe('patient-scope post-apply check', { timeout: 120_000 }, () => {
       );
     });
 
+    it.each([
+      [
+        'lab_orders_read admits a patient again',
+        `ALTER POLICY lab_orders_read ON public.lab_orders
+           USING ((SELECT app_rls.scope()) = 'patient' AND patient_id = (SELECT app_rls.current_patient_id()))`,
+        /check 6 failed \(#236\): lab_orders_read is missing or still has a patient arm/,
+      ],
+      [
+        'the lab_orders deny policy is gone',
+        'DROP POLICY lab_orders_deny_patient_scope ON public.lab_orders',
+        /check 6 failed \(#236\): lab_orders_deny_patient_scope is missing/,
+      ],
+      [
+        'the patient view is no security barrier',
+        'ALTER VIEW public.patient_lab_order_status RESET (security_barrier)',
+        /check 6 failed \(#236\): patient_lab_order_status is not a security barrier/,
+      ],
+      [
+        'the patient view has a clinical column',
+        `DO $$ BEGIN EXECUTE replace(
+           'CREATE OR REPLACE VIEW public.patient_lab_order_status WITH (security_barrier = true) AS '
+             || pg_get_viewdef('public.patient_lab_order_status'::regclass),
+           't.specimen_type', 't.specimen_type, o.interpretation'); END $$`,
+        /check 6 failed \(#236\): patient_lab_order_status has other columns/,
+      ],
+      [
+        'the patient view shows every patient',
+        `CREATE OR REPLACE VIEW public.patient_lab_order_status WITH (security_barrier = true) AS
+           SELECT o.id, o.public_id, o.patient_id, o.hospital_id, o.status, o.requested_at, o.collected_at,
+                  o.completed_at, t.name AS test_name, t.category AS test_category, t.specimen_type
+             FROM public.lab_orders o JOIN public.lab_test_catalogue t ON t.id = o.test_id`,
+        /check 6 failed \(#236\): patient_lab_order_status is not limited to the signed patient/,
+      ],
+      [
+        'the lab isolation migration is rolled back',
+        readFileSync(join(BACKEND, 'prisma/rollbacks/20261231090000_lab_order_isolation.down.sql'), 'utf8')
+          .replace(/^(BEGIN|COMMIT);$/gm, ''),
+        /check 6 failed \(#236\): patient_lab_order_status has a second way in/,
+      ],
+      [
+        'the view and the table have different owners',
+        `ALTER VIEW public.patient_lab_order_status OWNER TO ${ROLE}`,
+        /check 6 failed \(#236\): patient_lab_order_status and lab_orders must have one owner/,
+      ],
+      [
+        'lab_orders is forced under Row-Level Security',
+        'ALTER TABLE public.lab_orders FORCE ROW LEVEL SECURITY',
+        /check 6 failed \(#236\): patient_lab_order_status and lab_orders must have one owner/,
+      ],
+      ...(['lab_results', 'lab_specimens', 'lab_attachments', 'lab_timeline_events', 'files'] as const).map(
+        (table) =>
+          [
+            `Row-Level Security is off on ${table}`,
+            `ALTER TABLE public.${table} DISABLE ROW LEVEL SECURITY`,
+            new RegExp(`check 6 failed \\(#236\\): Row-Level Security is off on: ${table}$`),
+          ] as const,
+      ),
+      [
+        'the runtime role is a member of the owner',
+        `DO $$ BEGIN EXECUTE format('GRANT %I TO ${ROLE}', current_user); END $$`,
+        /check 6 failed \(#236\): \w+ is a member of the owner of lab_orders/,
+      ],
+      [
+        'the runtime role holds more than SELECT on the view',
+        `GRANT UPDATE ON public.patient_lab_order_status TO ${ROLE}`,
+        /check 6 failed \(#236\): patient_lab_order_status is granted more than SELECT to named roles: \w+ UPDATE/,
+      ],
+      [
+        'PUBLIC may read the view',
+        'GRANT SELECT ON public.patient_lab_order_status TO PUBLIC',
+        /check 6 failed \(#236\): patient_lab_order_status is granted more than SELECT to named roles: PUBLIC SELECT/,
+      ],
+      [
+        'the runtime role cannot read the view',
+        `REVOKE SELECT ON public.patient_lab_order_status FROM ${ROLE}`,
+        /check 6 failed \(#236\): \w+ cannot read patient_lab_order_status/,
+      ],
+      [
+        'another view reads a lab table',
+        'CREATE VIEW public.lab_probe AS SELECT id FROM public.lab_results',
+        /check 6 failed \(#236\): another view reads lab data: lab_probe/,
+      ],
+      [
+        'an executable SECURITY DEFINER function reads a lab table',
+        `CREATE FUNCTION public.lab_probe() RETURNS bigint LANGUAGE sql SECURITY DEFINER
+           AS 'SELECT count(*) FROM public.lab_orders'`,
+        /check 6 failed \(#236\): \w+ may execute a SECURITY DEFINER function that reads lab data: lab_probe\(\)/,
+      ],
+      [
+        'the staff-category policy of lab_orders is gone',
+        'DROP POLICY lab_orders_staff_category ON public.lab_orders',
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
+      ],
+      [
+        'the staff-category policy of the attachment files is gone',
+        'DROP POLICY files_lab_attachment_category ON public.files',
+        /check 6 failed \(#236\): staff-category policy missing or changed: files\.files_lab_attachment_category$/,
+      ],
+      [
+        'the staff-category policy of lab_orders is always true',
+        `ALTER POLICY lab_orders_staff_category ON public.lab_orders
+           USING (true OR (SELECT app_rls.lab_actor_ctx((SELECT app_rls.scope()), (SELECT app_rls.current_user_id()))))`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
+      ],
+      [
+        'the staff-category policy of the attachment files is always true',
+        `ALTER POLICY files_lab_attachment_category ON public.files
+           USING (true OR (SELECT app_rls.lab_actor_ctx((SELECT app_rls.scope()), (SELECT app_rls.current_user_id()))))`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: files\.files_lab_attachment_category$/,
+      ],
+      [
+        'a staff-category policy applies to one role only',
+        `ALTER POLICY lab_orders_staff_category ON public.lab_orders TO pg_monitor`,
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_orders\.lab_orders_staff_category$/,
+      ],
+      [
+        'a write policy of a lab child table is gone',
+        'DROP POLICY lab_specimens_staff_category_update ON public.lab_specimens',
+        /check 6 failed \(#236\): staff-category policy missing or changed: lab_specimens\.lab_specimens_staff_category_update$/,
+      ],
+      [
+        'lab_actor_ctx always says yes',
+        `CREATE OR REPLACE FUNCTION app_rls.lab_actor_ctx(ctx_scope text, ctx_user uuid) RETURNS boolean
+           LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS 'SELECT true'`,
+        /check 6 failed \(#236\): app_rls\.lab_actor_ctx is missing or not the function of 20261231090000/,
+      ],
+      [
+        'the patient view runs with the caller’s rights',
+        'ALTER VIEW public.patient_lab_order_status SET (security_invoker = true)',
+        /check 6 failed \(#236\): patient_lab_order_status is a security_invoker view/,
+      ],
+      [
+        'the patient view keeps its words but not its rule',
+        `DO $$ BEGIN EXECUTE 'CREATE OR REPLACE VIEW public.patient_lab_order_status WITH (security_barrier = true) AS '
+           || replace(pg_get_viewdef('public.patient_lab_order_status'::regclass), 'o.deleted_at IS NULL', 'o.id IS NOT NULL'); END $$`,
+        /check 6 failed \(#236\): patient_lab_order_status is not the view of 20261231090000/,
+      ],
+      [
+        'PUBLIC may execute the staff-category function',
+        'GRANT EXECUTE ON FUNCTION app_rls.lab_actor_ctx(text, uuid) TO PUBLIC',
+        /check 6 failed \(#236\): EXECUTE on app_rls\.lab_actor_ctx/,
+      ],
+    ] as const)('fails when %s (#236)', async (_name, sql, message) => {
+      await expectFailure(sql, message);
+    });
+
     it('fails when the emergency-contact read is denied to the patient', async () => {
       await expectFailure(
         `CREATE POLICY patient_emergency_contacts_deny_patient_scope ON public.patient_emergency_contacts

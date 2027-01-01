@@ -39,18 +39,34 @@ export type HospitalStatus = z.infer<typeof hospitalStatusSchema>;
 const IANA_AREA_LOCATION = /^[A-Za-z0-9._+-]+(\/[A-Za-z0-9._+-]+)+$/;
 
 export function isIanaTimezone(value: string): boolean {
-  if (value !== 'UTC' && !IANA_AREA_LOCATION.test(value)) {
-    return false;
-  }
+  return ianaTimezone(value) !== null;
+}
+
+/**
+ * The name as PostgreSQL spells it, or null when it is not a zone. PostgreSQL
+ * compares the exact spelling and `Intl` does not, so `africa/cairo` is stored
+ * as `Africa/Cairo`. For an older name that `Intl` replaces (`Asia/Kolkata`)
+ * the spelling cannot be looked up: it is kept, and refused when a part starts
+ * with a small letter, which no such name does.
+ */
+export function ianaTimezone(value: string): string | null {
+  if (value !== 'UTC' && !IANA_AREA_LOCATION.test(value)) return null;
   try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return true;
+    const known = new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
+    if (known.toLowerCase() === value.toLowerCase()) return known;
+    return /(^|\/)[a-z]/.test(value) ? null : value;
   } catch {
-    return false;
+    return null;
   }
 }
 
-const timezone = z.string().trim().min(1).max(64).refine(isIanaTimezone, 'Unknown IANA time zone');
+const timezone = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(isIanaTimezone, 'Unknown IANA time zone')
+  .transform((value) => ianaTimezone(value) ?? value);
 
 export const createHospitalSchema = z.object({
   name: z.string().trim().min(2).max(160),

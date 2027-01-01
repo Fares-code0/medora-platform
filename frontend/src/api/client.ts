@@ -34,6 +34,12 @@ export interface RequestOptions {
    */
   readonly idempotencyKey?: string;
   /**
+   * Sent as `If-Match` (ADR-055): the version this write was prepared
+   * against (`ifVersion` in `api/http.ts`). The server refuses it with 412
+   * `precondition_failed` when the row has changed since.
+   */
+  readonly ifMatch?: string;
+  /**
    * Overrides the default 30 s timeout for this one request, in ms. Meant for
    * a request that is slow by nature — a multipart upload — not to paper over
    * a slow endpoint. A timeout ends the request exactly as before: aborted,
@@ -58,6 +64,7 @@ interface TransportOptions {
   body?: unknown;
   signal?: AbortSignal;
   idempotencyKey?: string;
+  ifMatch?: string;
   timeoutMs?: number;
 }
 
@@ -66,6 +73,7 @@ function transportOptions(options: RequestOptions): TransportOptions {
   return {
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+    ...(options.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   };
 }
@@ -302,6 +310,7 @@ export class ApiClient {
           ...(options.idempotencyKey === undefined
             ? {}
             : { 'Idempotency-Key': options.idempotencyKey }),
+          ...(options.ifMatch === undefined ? {} : { 'If-Match': options.ifMatch }),
         },
         ...(options.body === undefined
           ? {}

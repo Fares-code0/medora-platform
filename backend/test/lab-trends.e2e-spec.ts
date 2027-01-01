@@ -303,6 +303,59 @@ describe('a trend is one patient history', () => {
   });
 });
 
+describe('a history longer than one response', () => {
+  it('keeps the newest 500 points of each analyte, still oldest first', async () => {
+    const chart = await seedPatient(harness, doctorToken, { fullName: 'Nour Adel' });
+    charts.push(chart.id);
+    const first = await releaseValues(chart.id, { Potassium: '4.2', Sodium: '139' });
+
+    const template = await harness.prisma.labOrder.findUniqueOrThrow({
+      where: { publicId: first.id },
+      omit: { id: true, createdAt: true, updatedAt: true },
+    });
+    const LATER = 505;
+    const start = (template.completedAt ?? new Date()).getTime();
+    const at = (index: number) => new Date(start + (index + 1) * 60_000);
+    const reference = (index: number) => `LAB-T${String(start).slice(-8)}-${String(index)}`;
+
+    await harness.prisma.labOrder.createMany({
+      data: Array.from({ length: LATER }, (_, index) => ({
+        ...template,
+        publicId: reference(index),
+        completedAt: at(index),
+      })),
+    });
+    const orders = await harness.prisma.labOrder.findMany({
+      where: { patient: { publicId: chart.id }, publicId: { startsWith: 'LAB-T' } },
+      select: { id: true, completedAt: true },
+    });
+    await harness.prisma.labResult.createMany({
+      data: orders.map((order) => ({
+        labOrderId: order.id,
+        analyte: 'Potassium',
+        valueText: '4.4',
+        valueNumeric: 4.4,
+        unit: 'mmol/L',
+        refText: '3.5–5.1',
+        flag: 'NORMAL' as const,
+        resultedAt: order.completedAt ?? new Date(),
+      })),
+    });
+
+    const view = dataOf<LabTrendsView>(
+      await trends(doctorToken, chart.id, '?analytes=Potassium,Sodium,potassium').expect(200),
+    );
+    const points = view.series[0]?.points ?? [];
+    expect(points).toHaveLength(500);
+    expect(points.at(-1)?.labId).toBe(reference(LATER - 1));
+    const instants = points.map((point) => point.at);
+    expect([...instants].sort()).toEqual(instants);
+    // The older, rarer analyte is not crowded out by the frequent one.
+    expect(view.series[1]?.points.map((point) => point.value)).toEqual([139]);
+    expect(view.empty).toEqual([]);
+  });
+});
+
 describe('only released, numeric results are plotted', () => {
   it('excludes an order still processing', async () => {
     const before = dataOf<LabTrendsView>(

@@ -7,4 +7,4 @@
  */
 export { MAILER, type Mailer, type MailMessage, type MailResult } from './mail.types';
 export { MailKernelModule } from './mail.module';
-export { smtpDiagnostics } from './smtp.mailer';
+export { SEND_LIMITS, smtpDiagnostics } from './smtp.mailer';

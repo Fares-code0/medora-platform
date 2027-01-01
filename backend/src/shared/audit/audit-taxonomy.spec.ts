@@ -186,6 +186,8 @@ describe('the summaries read as prose', () => {
     ['appointment.cancel_administratively', 'Appointment cancelled by an administrator'],
     ['platform_settings.security_updated', 'Platform settings security updated'],
     ['auth.two_factor_setup', 'Auth two-factor set up'],
+    ['auth.refresh_refused_two_factor', 'Auth refresh refused: two-factor not set up'],
+    ['auth.staff_two_factor_configured', 'Auth staff two factor configured'],
     ['lab_order.attach_to_record', 'Lab order attached to a record'],
     ['medical_record.report_issue', 'Medical record issue reported'],
     ['file.download', 'File downloaded'],

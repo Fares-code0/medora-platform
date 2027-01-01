@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   type AiAdapterScenario,
   EXPECTED_FAILURES,
+  EXPECTED_INCOMPLETE,
   checkAbort,
   checkDescription,
   checkFailure,
+  checkIncomplete,
   checkTextStream,
   checkUnconfigured,
   describeAiGatewayAdapterContract,
@@ -64,7 +66,18 @@ class ScriptedAdapter implements AiGatewayPort {
         throw new AiGatewayError('invalid_response');
       case 'timeout':
         throw new AiGatewayError('timeout');
+      case 'cut_off':
+        yield { text: 'Contract ' };
+        throw new AiGatewayError('invalid_response', { detail: 'the output limit was reached' });
+      case 'refused':
+      case 'empty':
+        throw new AiGatewayError('invalid_response');
+      case 'broken_stream':
+        yield { text: 'Contract ' };
+        throw new AiGatewayError('unavailable');
+      case 'hang_midway':
       case 'hang':
+        if (this.scenario.kind === 'hang_midway') yield { text: 'Contract ' };
         await new Promise<void>((_resolve, reject) => {
           signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
         });
@@ -162,6 +175,31 @@ describe('AI_GATEWAY adapter contract — catches non-conforming adapters', () =
     expect(await checkFailure(silent, 'malformed', [])).toEqual([
       "generate() completed instead of failing 'invalid_response'",
     ]);
+  });
+
+  it.each(Object.keys(EXPECTED_INCOMPLETE) as (keyof typeof EXPECTED_INCOMPLETE)[])(
+    'flags a %s answer that ends as if it were complete',
+    async (scenario) => {
+      const silent = adapter(() => play(scenario === 'empty' ? [] : [{ text: 'half an ans' }]));
+      expect(await checkIncomplete(silent, scenario, [])).toEqual([
+        `generate() completed instead of failing '${EXPECTED_INCOMPLETE[scenario].kind}'`,
+      ]);
+    },
+  );
+
+  it('flags a dropped connection that surfaces as a raw error', async () => {
+    const raw = adapter(() => play([{ text: 'half' }], new Error(RAW_BODY)));
+    expect(await checkIncomplete(raw, 'broken_stream', [RAW_BODY])).toEqual([
+      'generate() threw Error, not an AiGatewayError',
+    ]);
+  });
+
+  it('flags an adapter that ignores abort once text has started', async () => {
+    const deaf = adapter(async function* () {
+      yield { text: 'a' };
+      await new Promise(() => undefined);
+    });
+    expect(await checkAbort(deaf, 50, true)).toEqual(['generate() did not settle within 50 ms of abort']);
   });
 
   it('flags an adapter that ignores abort', async () => {

@@ -13,6 +13,7 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { forgetUsedCode, nextCode } from './support/totp';
 
 /**
  * TOTP enrolment and the login step-up (RM M6.4, API §1.3–1.4, §2.9).
@@ -110,6 +111,8 @@ async function enrol(
     .post(ENABLE)
     .set('Authorization', `Bearer ${accessToken}`)
     .send({ code: currentCode(enrolment.secret) });
+  // The code just used would be refused at the sign-ins these tests are about (#413).
+  await forgetUsedCode(harness, email);
 
   const keep = options.keepSession === true ? { id: { not: sidOf(accessToken) } } : {};
   await harness.prisma.session.deleteMany({ where: { user: { email }, ...keep } });
@@ -501,8 +504,9 @@ describe('the login step-up', () => {
     const code = currentCode(secret);
 
     expect((await request(harness.server).post(OTP_VERIFY).send({ otpToken, code })).status).toBe(200);
-    // Same token, same still-valid code: the challenge is single-use.
-    expect((await request(harness.server).post(OTP_VERIFY).send({ otpToken, code })).status).toBe(401);
+    // Same token, a code not used yet: the challenge is single-use.
+    const unused = nextCode(secret);
+    expect((await request(harness.server).post(OTP_VERIFY).send({ otpToken, code: unused })).status).toBe(401);
     expect(await harness.prisma.session.count({ where: { user: { email } } })).toBe(1);
   });
 

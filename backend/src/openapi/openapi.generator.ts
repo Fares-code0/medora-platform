@@ -17,6 +17,10 @@ import { z, type ZodType } from 'zod';
 
 import { IS_PUBLIC_KEY } from '../common/auth/public.decorator';
 import { AUTH_ERROR_CODES, COMMON_ERROR_CODES } from '../common/errors/error-codes';
+import {
+  DOCUMENTED_CONFLICT_METADATA,
+  type DocumentedConflict,
+} from '../common/http/documented-conflict.decorator';
 import { FILE_UPLOAD_FIELD_METADATA } from '../common/http/file-upload.decorator';
 import {
   ENTITY_TAG_METADATA,
@@ -27,6 +31,15 @@ import {
   CAN_METADATA,
   ROLES_METADATA,
 } from '../shared/authz/authz.decorators';
+import { IDEMPOTENT, type IdempotentMetadata } from '../shared/idempotency';
+import {
+  AI_BUCKETS,
+  PRINCIPAL_KEYED_BUCKETS,
+  PROTECTED_BUCKETS,
+  RATE_LIMIT_BUCKET,
+  RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
+  type RateLimitBucket,
+} from '../shared/rate-limit';
 
 /**
  * OpenAPI 3.1 generation from the application's own controller metadata
@@ -57,6 +70,7 @@ import {
 const ROUTE_PARAM_BODY: number = RouteParamtypes.BODY;
 const ROUTE_PARAM_QUERY: number = RouteParamtypes.QUERY;
 const ROUTE_PARAM_FILE: number = RouteParamtypes.FILE;
+const ROUTE_PARAM_HEADERS: number = RouteParamtypes.HEADERS;
 
 export const GLOBAL_PREFIX = '/api/v1';
 
@@ -211,6 +225,8 @@ export function discoverRoutes(controllers: readonly Type[]): DiscoveredRoute[] 
 
 interface ArgumentRecord {
   readonly index: number;
+  /** The name given to the decorator: `@Headers('idempotency-key')`. */
+  readonly data?: unknown;
   readonly pipes?: readonly unknown[];
 }
 
@@ -347,6 +363,8 @@ export function loadResponseCatalog(backendRoot: string): ResponseCatalog | unde
  */
 const ERROR_ENVELOPE: Json = {
   type: 'object',
+  description:
+    'A 429, and a 503 `service_unavailable` sent because the database is busy or a doctor\'s schedule is locked, carry a `Retry-After` header (seconds). Nothing was written; send the same request again after it.',
   additionalProperties: false,
   required: ['code', 'message'],
   properties: {
@@ -384,6 +402,43 @@ function successResponse(entry: ResponseCatalog['operations'][string] | undefine
   };
 }
 
+/** The 409 of a `DocumentsConflicts` route: the error envelope, narrowed per `code`. */
+function conflictResponse(conflicts: readonly DocumentedConflict[]): Json {
+  const only = (value: Json): Json => ({ type: 'array', minItems: 1, maxItems: 1, items: value });
+  const variant = (conflict: DocumentedConflict): Json => ({
+    description: conflict.description,
+    allOf: [
+      { $ref: '#/components/schemas/ErrorEnvelope' },
+      {
+        type: 'object',
+        required: ['code', 'fieldErrors'],
+        properties: {
+          code: { const: conflict.code },
+          fieldErrors: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['reason', ...(conflict.slotIndex ? ['slotIndex'] : [])],
+            properties: {
+              reason: only({ type: 'string', enum: [...conflict.reasons] }),
+              ...(conflict.slotIndex
+                ? { slotIndex: only({ type: 'string', pattern: '^[0-9]+$', description: '0-based index of the slot in the request; "0" for a single-object body.' }) }
+                : {}),
+            },
+          },
+        },
+      },
+    ],
+  });
+  return {
+    description: `Conflict: ${conflicts.map((conflict) => `\`${conflict.code}\``).join(' or ')}. Any other 409 is the plain error envelope.`,
+    content: {
+      'application/json': {
+        schema: { anyOf: [...conflicts.map(variant), { $ref: '#/components/schemas/ErrorEnvelope' }] },
+      },
+    },
+  };
+}
+
 function toOpenApiPath(path: string): string {
   return path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
 }
@@ -406,6 +461,91 @@ function successStatus(route: DiscoveredRoute): number {
   const declared = Reflect.getMetadata(HTTP_CODE_METADATA, route.handler) as number | undefined;
   if (declared !== undefined) return declared;
   return route.method === 'POST' ? 201 : 200;
+}
+
+/**
+ * The `Idempotency-Key` header of an `@Idempotent()` route (ADR-014), or none.
+ * It is required where the decorator says so, and where the handler reads the
+ * header itself: the patient's booking routes do, to refuse its absence.
+ */
+function idempotencyKeyParameter(route: DiscoveredRoute): Json[] {
+  const marked = reflector.getAllAndOverride<IdempotentMetadata | undefined>(IDEMPOTENT, [
+    route.handler,
+    route.controller,
+  ]);
+  if (marked === undefined) return [];
+  const metadata = (Reflect.getMetadata(ROUTE_ARGS_METADATA, route.controller, route.handlerName) ??
+    {}) as Record<string, ArgumentRecord>;
+  const readByHandler = Object.entries(metadata).some(
+    ([key, { data }]) =>
+      Number(key.split(':')[0]) === ROUTE_PARAM_HEADERS &&
+      typeof data === 'string' &&
+      data.toLowerCase() === 'idempotency-key',
+  );
+  return [
+    {
+      name: 'Idempotency-Key',
+      in: 'header',
+      required: (marked !== true && marked.required === true) || readByHandler,
+      description:
+        'ADR-014. A key of the client\'s choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.',
+      schema: { type: 'string', pattern: '^[\\x21-\\x7e]{1,128}$' },
+    },
+  ];
+}
+
+/** What one bucket counts, and when, as `rate-limit.guard.ts` applies it. */
+function describeBucket(bucket: RateLimitBucket): string {
+  const key = PRINCIPAL_KEYED_BUCKETS.includes(bucket) ? 'per signed-in account' : 'per client address';
+  const only =
+    bucket === 'patient_directory_search' ? '; only a request with `q` from a role other than doctor' : '';
+  const forced = (AI_BUCKETS as readonly RateLimitBucket[]).includes(bucket) ? 'production and staging' : 'production';
+  const when = PROTECTED_BUCKETS.includes(bucket)
+    ? `always counted in ${forced}, elsewhere only while \`RATE_LIMIT_ENABLED\` is on`
+    : 'counted only while `RATE_LIMIT_ENABLED` is on';
+  return `\`${bucket}\` (${key}${only}; ${when})`;
+}
+
+/**
+ * The refusals of a `@RateLimited` route (#78), read from the metadata the
+ * guards read: 429 for every bucket, 503 only where a bucket is protected
+ * (the others let the request through when nothing can count it).
+ */
+function rateLimitResponses(route: DiscoveredRoute): Json {
+  const declared = reflector.getAllAndOverride<RateLimitBucket | RateLimitBucket[] | undefined>(
+    RATE_LIMIT_BUCKET,
+    [route.handler, route.controller],
+  );
+  if (declared === undefined) return {};
+  const buckets = Array.isArray(declared) ? declared : [declared];
+  const guarded = buckets.filter((bucket) => PROTECTED_BUCKETS.includes(bucket));
+
+  const refusal = (description: string, always: boolean): Json => ({
+    description,
+    headers: {
+      'Retry-After': {
+        description: 'Seconds to wait before trying again.',
+        required: always,
+        schema: { type: 'integer', minimum: 1 },
+      },
+    },
+    content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+  });
+
+  return {
+    '429': refusal(
+      `Too many requests: code \`rate_limited\`. Limited by ${buckets.map(describeBucket).join(' and ')}. Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.`,
+      true,
+    ),
+    ...(guarded.length === 0
+      ? {}
+      : {
+          '503': refusal(
+            `Code \`rate_limit_unavailable\`, \`Retry-After: ${String(RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS)}\`: the request could not be counted against ${guarded.map((bucket) => `\`${bucket}\``).join(', ')}, so it was refused and nothing was done. Sent when no counter can answer, or, with \`RATE_LIMIT_PROTECTED_FALLBACK=refuse\`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.`,
+            false,
+          ),
+        }),
+  };
 }
 
 export function buildOpenApiDocument(controllers: readonly Type[], options: OpenApiOptions): Json {
@@ -487,6 +627,12 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
       });
     }
 
+    parameters.push(...idempotencyKeyParameter(route));
+
+    const conflicts = Reflect.getMetadata(DOCUMENTED_CONFLICT_METADATA, route.handler) as
+      | readonly DocumentedConflict[]
+      | undefined;
+
     const rule = route.rule;
     const operation: Json = {
       operationId,
@@ -530,6 +676,7 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
                 },
               }),
         },
+        ...(conflicts === undefined ? {} : { '409': conflictResponse(conflicts) }),
         ...(tagged?.ifMatch === true
           ? {
               '412': {
@@ -538,6 +685,7 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
               },
             }
           : {}),
+        ...rateLimitResponses(route),
         default: {
           description: 'Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it.',
           content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },

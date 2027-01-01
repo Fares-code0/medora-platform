@@ -1,4 +1,5 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
+import { readTwoFactorStatus } from '@/api/endpoints/two-factor';
 import {
   asRecord,
   malformedResponse,
@@ -211,11 +212,7 @@ async function loadSettingsCenter(
  */
 async function loadRecoveryCodesRemaining(): Promise<number | null> {
   try {
-    const dto = asRecord(readData(await apiClient.get('/me/2fa'), 'two-factor'), 'two-factor');
-    const remaining = dto.recoveryCodesRemaining;
-    return typeof remaining === 'number' && Number.isInteger(remaining) && remaining >= 0
-      ? remaining
-      : null;
+    return (await readTwoFactorStatus()).recoveryCodesRemaining;
   } catch {
     return null;
   }

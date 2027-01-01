@@ -247,6 +247,34 @@ describe('discarding an unsigned draft — BR-DEC-002', () => {
   });
 });
 
+describe('the details', () => {
+  it('stop where reason and details together reach the server’s 300 characters', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn<(reason: string, details: string) => void>();
+    render(
+      <EndPrescriptionDialog
+        open
+        act="cancel"
+        prescriptionId="RX-1"
+        medicationLabel="Lipitor"
+        loading={false}
+        onConfirm={onConfirm}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    // Typed before the reason is chosen: the longest reason has to fit too.
+    await user.click(within(dialog).getByRole('textbox'));
+    await user.paste('x'.repeat(400));
+    await user.click(within(dialog).getByRole('combobox', { name: /Reason/ }));
+    await user.click(screen.getByRole('option', { name: 'Switched to an alternative medication' }));
+    await user.click(within(dialog).getByRole('button', { name: CANCEL }));
+
+    const [reason = '', details = ''] = onConfirm.mock.calls[0] ?? [];
+    expect(`${reason} — ${details}`).toHaveLength(300);
+  });
+});
+
 describe('confirming', () => {
   it('cancels a pending prescription through /cancel, with the withdrawal wording and a required reason', async () => {
     const prescription = inStatus('pending-approval');

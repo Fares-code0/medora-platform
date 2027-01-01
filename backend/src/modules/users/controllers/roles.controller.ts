@@ -58,7 +58,7 @@ export class RolesController {
     return this.roles.list(user);
   }
 
-  /** API §15.1 — the 22-capability catalogue, grouped by domain. */
+  /** API §15.1 — the 23-capability catalogue, grouped by domain. */
   @HospitalScope()
   @NotPhi('permission catalogue')
   @Get('permissions')

@@ -4,7 +4,8 @@
 
 The authoritative database is `backend/prisma/` and nothing else: the split Prisma schema in
 `prisma/schema/`, the migrations in `prisma/migrations/`, and the seeds in `prisma/seed*`. This
-repository has no standalone `database/` SQL or DBML package (see the root `CLAUDE.md`).
+repository has no standalone `database/` SQL or DBML package (see the root `CLAUDE.md`). A historical
+export that was kept there until 2026-12-30 has been removed (#108).
 
 The multi-hospital foundation (`20261122150000_hospital_core`, `20261122160000_facility_foundation`)
 and the Phase 21 data model (`20261122170000_phase21_data_model` plus its corrective migration
@@ -59,7 +60,8 @@ The primary ownership paths are:
   `20261212110000_queue_ticket_per_hospital_day`): `UNIQUE (hospital_id, ticket, service_day) WHERE deleted_at IS NULL
   AND hospital_id IS NOT NULL`, where `service_day` is set by trigger from `hospitals.timezone`. Legacy rows with no
   hospital keep the old global UTC-day rule under `queue_entries_ticket_per_day_legacy` (no hospital is inferred).
-- `PatientInsurance` remains the patient's actual policy. `HospitalInsuranceCoverage` is separate
+- `PatientInsurance` remains the patient's actual policy. Its number belongs in `policy_number_enc`; the plain
+  `policy_number` holds what `insurance:encrypt` has not cleared yet (#410). `HospitalInsuranceCoverage` is separate
   metadata describing a provider and plan accepted by a hospital.
 - `PatientEmergencyContact` and legacy `PatientChronicCondition` remain unchanged.
   `HospitalMedicalRecordCondition` is the new hospital-record-owned association.
@@ -189,12 +191,12 @@ The schema already distinguishes every state the hospital context needs; no sche
 | Employment | `doctor_employments.started_at` / `ended_at`; one active per doctor | `doctor_employments_one_active_per_doctor_key (doctor_id) WHERE ended_at IS NULL` |
 | Hospital | `hospitals.status` (CHECK: ACTIVE, SUSPENDED, INACTIVE), `hospitals.deleted_at` | `hospitals_status_idx`, `hospitals_deleted_at_idx` |
 
-Ended employments are kept as history; nothing deletes them. The gap found by the audit is in what the
-Backend's context query reads (it ignores `practice_status` and `deleted_at` on `doctors`). The
-effective-employment rule is written once, as `app_rls.effective_doctor_hospital()` in the RLS
-proposal (`prisma/rls-proposal/`), and proven in `test/rls-proposal.e2e-spec.ts` (tests 4–6). Whether
-VACATION or an unverified doctor should yield clinical context is an open owner question
-(`docs/multi-hospital/RLS_DESIGN.md` §6, B7).
+Ended employments are kept as history; nothing deletes them. The gap found by the audit, that the
+Backend's context query ignored `practice_status` and `deleted_at` on `doctors`, is closed (#60, #61):
+the Backend enforces the effective-employment rule. `app_rls.effective_doctor_hospital()` in the
+historical RLS proposal (`prisma/rls-proposal/`, proven in `test/rls-proposal.e2e-spec.ts`, tests 4–6)
+states it without the verification condition. The owner has decided that VACATION yields clinical context
+and an unverified doctor does not (#18, `docs/multi-hospital/RLS_DESIGN.md` §6, B7).
 
 ## Shadow query resource safety (condition C1, database side)
 

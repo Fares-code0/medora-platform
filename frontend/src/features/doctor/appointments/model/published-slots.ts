@@ -2,10 +2,11 @@ import { contextRefusalKey, writeUnconfirmed } from '@/api/write-refusal';
 import { wallClockIn, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 
-import { instantForWallClock, minutesOf, timeOf } from './booking';
-import type { DateKey } from './calendar';
+import { clinicToday, instantForWallClock, minutesOf, timeOf } from './booking';
+import { addDays, type DateKey } from './calendar';
 import {
   MAX_SLOTS_PER_REQUEST,
+  PUBLISHING_HORIZON_DAYS,
   SLOT_DURATION_MAX,
   SLOT_DURATION_MIN,
   type PublishSlotInput,
@@ -26,8 +27,8 @@ import {
  * The server refuses two slots of one request that overlap *with the
  * doctor's buffer* (`assertNoOverlapWithinBatch`), so a series steps by
  * `durationMin + bufferMin`. The checks here restate the server's own
- * (future start, 5–480 minutes, not past the clinic's midnight, at most 100
- * per request) so the preview is honest; the server's answer stays final.
+ * (future start, at most 90 clinic days ahead, 5–480 minutes, not past the
+ * clinic's midnight, at most 100 per request) so the preview is honest; the server's answer stays final.
  */
 
 export type SeriesMode = 'single' | 'until' | 'count';
@@ -72,6 +73,11 @@ const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const WHOLE = /^\d+$/;
 const DAY_MINUTES = 24 * 60;
 
+/** The last clinic date a slot can be published on. */
+export function lastPublishDate(now: Date, timeZone: string | null): DateKey {
+  return addDays(clinicToday(now, timeZone), PUBLISHING_HORIZON_DAYS);
+}
+
 /**
  * The slots `draft` describes in `timeZone`, or the reasons it describes
  * none. `bufferMin` is the doctor's (`GET /me/availability`).
@@ -83,6 +89,9 @@ export function planSlots(
   const issues: Partial<Record<DraftField, MessageKey>> = {};
 
   if (!DATE_KEY.test(draft.date)) issues.date = 'publishedSlots.issue.date';
+  else if (draft.date > lastPublishDate(options.now, options.timeZone)) {
+    issues.date = 'publishedSlots.issue.beyondHorizon';
+  }
   const first = minutesOf(draft.firstStart);
   if (Number.isNaN(first)) issues.firstStart = 'publishedSlots.issue.time';
 
@@ -201,7 +210,10 @@ function slotNumberOf(
 }
 
 /** Where a 422 field path (`startsAt`, `3.startsAt`, `durationMin`, …) lands. */
-function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): Refusal {
+function fieldsFrom(
+  fieldErrors: Readonly<Record<string, readonly string[]>>,
+  code: string | undefined,
+): Refusal {
   const fields: Partial<Record<DraftField, MessageKey>> = {};
   let slotNumber: number | undefined;
   for (const path of Object.keys(fieldErrors)) {
@@ -209,7 +221,8 @@ function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): R
     const index = /^(\d+)\./.exec(path);
     if (leaf === 'durationMin') fields.durationMin = 'publishedSlots.issue.duration';
     else if (leaf === 'startsAt') {
-      fields.firstStart = 'publishedSlots.issue.past';
+      if (code === 'beyond_publishing_horizon') fields.date = 'publishedSlots.issue.beyondHorizon';
+      else fields.firstStart = 'publishedSlots.issue.past';
       if (index !== null && slotNumber === undefined) slotNumber = Number(index[1]) + 1;
     }
   }
@@ -229,7 +242,7 @@ export function publishRefusal(error: unknown): Refusal {
   if (error.code === 'service_unavailable') return { key: 'appointments.error.scheduleBusy' };
   switch (error.kind) {
     case 'validation':
-      return fieldsFrom(error.fieldErrors);
+      return fieldsFrom(error.fieldErrors, error.code);
     case 'conflict': {
       if (error.code === 'idempotency_request_in_progress') {
         return { key: 'publishedSlots.error.inProgress' };

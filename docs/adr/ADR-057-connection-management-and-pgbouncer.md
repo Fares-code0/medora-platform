@@ -40,13 +40,17 @@ booking/availability (`isTransactionUnavailable`, `isPoolExhausted`); elsewhere 
   Commit tracking (`commit-tracking.ts`, an outermost adapter proxy + per-request `AsyncLocalStorage` started by the
   interceptor) records a write that succeeded outside a transaction or committed inside one. After a committed write
   (e.g. a password reset that commits, then an audit write starved of a connection) the error is left unchanged (500),
-  so a client is never told to retry something that already happened. Limits: a `SELECT` that calls a writing function
+  so a client is never told to retry something that already happened. Taking and giving back an `Idempotency-Key` is
+  the request's own bookkeeping and does not count (`withoutCountingWrites`, used by `IdempotencyStore`); what the
+  handler commits, the key's own marker included, does. Giving the key back is tried twice; if it still fails, the
+  error is left unchanged (500) as well, because a retry with a key that is still taken is refused. Limits: a `SELECT` that calls a writing function
   is not detected (none exists; a new one must call `noteCommittedWrite()`); writes by an interceptor outside this one
   are not seen. Before any commit all three conditions mean the work was rolled back or never started, so a retry is safe. Any other database error stays a 500. 
 * `PrismaService` now builds the `pg.Pool` itself (passed to the adapter with `disposeExternalPool`) so
   `totalCount/idleCount/waitingCount` can be read (`poolStats()`).
 * `application_name` per process kind: API `medora-api`; CLIs `medora-audit-retention`, `medora-bootstrap-admin`,
-  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`); seeds
+  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`) and, since #410,
+  `medora-encrypt-insurance`; seeds
   `medora-seed`; ownership backfill `medora-backfill`.
 * Not added (no authority): any change to the existing defaults, any role-level `statement_timeout` /
   `lock_timeout`, booking `lock_timeout` 5 s to 2 s.

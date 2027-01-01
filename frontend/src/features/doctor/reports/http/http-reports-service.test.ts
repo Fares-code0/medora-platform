@@ -152,6 +152,21 @@ describe('fetchAnalytics', () => {
     expect(Object.fromEntries(insights?.query ?? [])).toEqual({ range: 'month' });
   });
 
+  it.each(['messages', 'ai'] as const)(
+    'sends no age band or gender for %s, which they do not filter',
+    async (category) => {
+      const { requests } = stubApi({
+        'GET /reports/analytics': () => snapshotBody(),
+        'GET /reports/insights': () => INSIGHTS,
+      });
+
+      await httpReportsService.fetchAnalytics({ ...FILTERS, category });
+
+      const analytics = requests.find((request) => request.path === '/reports/analytics');
+      expect(Object.fromEntries(analytics?.query ?? [])).toEqual({ category, range: 'month' });
+    },
+  );
+
   it('sends a custom range with its bounds', async () => {
     const { requests } = stubApi({
       'GET /reports/analytics': () => snapshotBody(),
@@ -398,6 +413,7 @@ describe('the saved and scheduled document', () => {
   it('declares what it cannot do', () => {
     expect(httpReportsService.capabilities).toEqual({
       advancedFilters: ['age', 'gender'],
+      categoriesWithoutPatientFilters: ['messages', 'ai'],
       departmentOptions: [],
       renameSaved: false,
       favorites: false,

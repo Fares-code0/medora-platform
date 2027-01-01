@@ -5,7 +5,7 @@
  *
  * A file has no access rules of its own. A lab attachment is reachable
  * by whoever may reach the order's patient; a message attachment by
- * whoever is in the thread. So this service resolves the file's
+ * whoever may open the thread now. So this service resolves the file's
  * **subject** and then asks the platform's existing authority about it —
  * `PatientScopeService` for the care relationship (ADR-022),
  * `PatientSelfScopeService` for a patient reading their own (ADR-030).
@@ -110,6 +110,8 @@ export class FileAccessService {
     if (file === null || file.uploadedBy !== user.id) throw notFound();
     // F-09: outside clinical standing, only its own verification documents.
     if (file.kind !== 'verification_document' && !(await this.inStanding(user))) throw notFound();
+    if (file.kind === 'message_attachment' && !(await this.mayOpenMessageFile(user, file))) throw notFound();
+    if (!(await this.worksWhereItBelongs(user, file))) throw notFound();
 
     return file;
   }
@@ -129,8 +131,12 @@ export class FileAccessService {
       return false;
     }
 
-    // The uploader, always. Checked first because it needs no query.
-    if (file.uploadedBy === user.id) return true;
+    // Before the uploader shortcut on purpose: a sent file belongs to its
+    // conversation, and its sender may no longer work there (OD-12).
+    if (file.kind === 'message_attachment') return this.mayOpenMessageFile(user, file);
+
+    // The uploader, wherever the file does not belong to a hospital they left.
+    if (file.uploadedBy === user.id) return this.worksWhereItBelongs(user, file);
     if (PUBLICLY_READABLE.has(file.kind)) return true;
 
     switch (file.kind) {
@@ -140,8 +146,6 @@ export class FileAccessService {
         return this.reachesPatient(user, file, await this.files.patientForRecordAttachment(file.id));
       case 'lab_attachment':
         return this.reachesPatient(user, file, await this.files.patientForLabAttachment(file.id));
-      case 'message_attachment':
-        return (await this.files.participantsForMessageAttachment(file.id)).includes(user.id);
       case 'verification_document':
         // The doctor it describes, or an administrator who may act on
         // the verification decision (API §3.6). Not every admin — the
@@ -160,6 +164,21 @@ export class FileAccessService {
         // kind to guess about, and the guess would be a PHI disclosure.
         return false;
     }
+  }
+
+  /** Not sent yet: its uploader's alone. Sent: whoever may open the conversation now. */
+  private async mayOpenMessageFile(user: AuthenticatedUser, file: FileRow): Promise<boolean> {
+    const { sent, open } = await this.files.messageAttachmentAccess(file.id, user.id);
+    return sent ? open : file.uploadedBy === user.id;
+  }
+
+  /**
+   * A clinical file that a hospital holds is that hospital's (DR-03): who
+   * uploaded it reads it there, for as long as they work there.
+   */
+  private async worksWhereItBelongs(user: AuthenticatedUser, file: FileRow): Promise<boolean> {
+    if (!CLINICAL_KINDS_DENIED_TO_PATIENTS.has(file.kind) || file.hospitalId === null) return true;
+    return this.files.isCurrentStaff(user.id, file.hospitalId);
   }
 
   /** Whether the account holds clinical standing (always, for roles that are not standing-gated). */

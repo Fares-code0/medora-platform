@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 
+import { roleCodeSchema } from '../../../common/validation/role-code.schema';
 import { isPermission, PERMISSIONS, PLATFORM_ROLES } from '../../../shared/authz';
 
 const capability = z.string().refine(isPermission, 'Unknown capability');
@@ -53,6 +54,13 @@ export const matrixUpdateSchema = z.object({
 export type MatrixUpdateInput = z.infer<typeof matrixUpdateSchema>;
 
 /**
+ * Not a role: the audit log's `actorRole` filter uses this word for events
+ * nobody signed in caused. A custom role may not take it (a role so named
+ * would be mixed up with those events); one created earlier keeps working.
+ */
+const RESERVED_ROLE_CODE = 'system';
+
+/**
  * `POST /roles` — a custom role from a base template (API §15.4).
  *
  * The code is the machine identifier the matrix and every `@Roles(...)`
@@ -60,13 +68,10 @@ export type MatrixUpdateInput = z.infer<typeof matrixUpdateSchema>;
  * no spaces, and normalised rather than rejected for case.
  */
 export const createRoleSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(2, 'Use at least 2 characters')
-    .max(30, 'Keep it under 30 characters')
-    .regex(/^[a-z][a-z0-9_-]*$/i, 'Letters, digits, underscore and hyphen; start with a letter')
-    .transform((value) => value.toLowerCase()),
+  code: roleCodeSchema.refine(
+    (code) => code !== RESERVED_ROLE_CODE,
+    'This code is reserved; choose another',
+  ),
   label: z.string().trim().min(2, 'Name the role').max(60, 'Keep it under 60 characters'),
   /** The `roles.code` of the template whose bundle the new role copies. */
   baseRole: z.string().trim().min(1, 'Choose a base role').max(30),

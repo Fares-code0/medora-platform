@@ -14,13 +14,15 @@ import { AppException } from '../../common/errors/app.exception';
 import { ConfigService } from '../../config';
 import { RateLimitMetrics } from '../metrics';
 
-import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
+import { RATE_LIMIT_BUCKET, RATE_LIMIT_REFUSAL_DEFERRED } from './rate-limit.decorator';
 import {
+  AI_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
   RATE_LIMITER,
   type RateLimitBucket,
   type RateLimiter,
+  TWO_FACTOR_REENROLL_LIMIT,
 } from './rate-limit.types';
 
 /** The limit one bucket enforces: `RATE_LIMIT_<BUCKET>_*`, `auth` numbers for the older buckets. */
@@ -66,6 +68,18 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_AI_THREAD_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS,
       };
+    case 'patient_ai':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_AI_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_AI_WINDOW_SECONDS,
+      };
+    case 'ai_doctor_thread':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_AI_DOCTOR_THREAD_MAX,
+        windowSeconds: env.RATE_LIMIT_AI_DOCTOR_THREAD_WINDOW_SECONDS,
+      };
     case 'ai_doctor':
       return {
         enabled: env.RATE_LIMIT_ENABLED,
@@ -78,6 +92,14 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS,
       };
+    case 'patient_message':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_MESSAGE_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS,
+      };
+    case 'two_factor_reenroll':
+      return { enabled: env.RATE_LIMIT_ENABLED, ...TWO_FACTOR_REENROLL_LIMIT };
     default:
       return config.rateLimit;
   }
@@ -87,12 +109,15 @@ function limitFor(
  * Whether a bucket is counted at all. `RATE_LIMIT_ENABLED` switches every
  * bucket on; **in production the protected buckets are counted regardless**
  * (owner decision D2), so a deployment that never turned the flag on is not
- * left with unthrottled booking and account-link routes. Outside production
- * the flag keeps its meaning, so the e2e suites are not throttled.
+ * left with unthrottled booking and account-link routes. The assistants'
+ * buckets are counted regardless in staging too (#269): a real provider may
+ * be tried there. In development and test the flag keeps its meaning, so the
+ * e2e suites are not throttled.
  */
 function isEnforced(config: ConfigService, bucket: RateLimitBucket, flag: boolean): boolean {
   if (flag) return true;
-  return config.env.APP_ENV === 'production' && PROTECTED_BUCKETS.includes(bucket);
+  if (config.env.APP_ENV === 'production') return PROTECTED_BUCKETS.includes(bucket);
+  return config.env.APP_ENV === 'staging' && (AI_BUCKETS as readonly RateLimitBucket[]).includes(bucket);
 }
 
 /**
@@ -131,11 +156,21 @@ export const rateLimitUnavailable = (): AppException =>
     retryAfterSeconds: RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
   });
 
+/** Where a deferred refusal waits for its handler (`@DeferRateLimitRefusal`). */
+const DEFERRED_REFUSAL = Symbol('deferredRateLimitRefusal');
+
+type RequestWithRefusal = Request & RequestWithUser & { [DEFERRED_REFUSAL]?: AppException };
+
+/** The refusal a `@DeferRateLimitRefusal` handler must raise, or `undefined` when the request is within its limit. */
+export function deferredRateLimitRefusal(request: Request): AppException | undefined {
+  return (request as RequestWithRefusal)[DEFERRED_REFUSAL];
+}
+
 /**
  * Enforces `@RateLimited(bucket)` (M37.2). A global guard that is a no-op
  * on every route without the decorator, and on every bucket that is not
  * enforced: `RATE_LIMIT_ENABLED` off, except the protected buckets in
- * production (see `isEnforced`).
+ * production and the assistants' buckets in staging (see `isEnforced`).
  *
  * ## Keyed on `req.ip`, which is only as true as `TRUST_PROXY`
  *
@@ -159,9 +194,9 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * Only when neither store can count (`source: 'unavailable'`) does the
  * bucket's policy apply:
- * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`) answer 503
- *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
- * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
+ * - `PROTECTED_BUCKETS` answer 503 `rate_limit_unavailable` + `Retry-After`.
+ *   Never unlimited.
+ * - the address-keyed bucket (`auth`) lets the request through
  *   — the single remaining fail-open, kept so a total counter failure cannot
  *   become a sign-in outage. The controls that protect one account (login
  *   lockout, OTP attempt cap, mail cooldowns) live in PostgreSQL and do not
@@ -189,7 +224,24 @@ abstract class BucketRateLimitGuard implements CanActivate {
     );
     if (buckets.length === 0) return true;
 
-    const request = context.switchToHttp().getRequest<Request & RequestWithUser>();
+    const request = context.switchToHttp().getRequest<RequestWithRefusal>();
+    const refusal = await this.refusalFor(request, buckets);
+    if (refusal === undefined) return true;
+
+    const deferred = this.reflector.getAllAndOverride<boolean | undefined>(RATE_LIMIT_REFUSAL_DEFERRED, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (deferred !== true) throw refusal;
+    request[DEFERRED_REFUSAL] = refusal;
+    return true;
+  }
+
+  /** Counts the request against each bucket; the first one that refuses it decides. */
+  private async refusalFor(
+    request: RequestWithRefusal,
+    buckets: readonly RateLimitBucket[],
+  ): Promise<AppException | undefined> {
     const client = request.ip ?? 'unknown';
     // A principal-keyed bucket falls back to the address on a route that
     // somehow has no principal, so callers never share one key.
@@ -203,7 +255,7 @@ abstract class BucketRateLimitGuard implements CanActivate {
 
       const result = await this.limiter.hit(bucket, subject, windowSeconds);
       if (result.source === 'unavailable') {
-        if (PROTECTED_BUCKETS.includes(bucket)) throw rateLimitUnavailable();
+        if (PROTECTED_BUCKETS.includes(bucket)) return rateLimitUnavailable();
         continue;
       }
       let ceiling = max;
@@ -211,15 +263,15 @@ abstract class BucketRateLimitGuard implements CanActivate {
         // Redis is not counting: this instance's memory is. Either fail
         // closed, or admit only this instance's share of the budget (#100).
         const { maxInstances, mode } = this.config.rateLimitFallback;
-        if (mode === 'refuse') throw rateLimitUnavailable();
+        if (mode === 'refuse') return rateLimitUnavailable();
         ceiling = fallbackMax(max, maxInstances);
       }
       if (result.hit.count > ceiling) {
         this.metrics?.observeRefused(bucket, result.source);
-        throw AppException.rateLimited(result.hit.resetSeconds, 'Too many requests. Try again shortly.');
+        return AppException.rateLimited(result.hit.resetSeconds, 'Too many requests. Try again shortly.');
       }
     }
-    return true;
+    return undefined;
   }
 }
 
@@ -246,8 +298,7 @@ export class RateLimitGuard extends BucketRateLimitGuard {
  * The per-user buckets (#78). Registered in `AuthModule` after the access
  * token and authorization guards, so the principal exists and a request
  * refused on authentication or authorization is not charged to the user's
- * allowance. The four patient booking buckets, `account_link` and `patient_ai_thread` are protected (no counter
- * means 503); `ai_doctor` is not (no counter lets the request through).
+ * allowance. Every per-user bucket is protected (no counter means 503).
  */
 @Injectable()
 export class PrincipalRateLimitGuard extends BucketRateLimitGuard {

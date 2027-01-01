@@ -29,6 +29,7 @@ import {
   testEmail,
   asJob,
 } from './support/auth-app';
+import { orderTest } from './support/lab-fixture';
 
 const PASSWORD = 'Medora123!';
 const PATIENTS = '/api/v1/patients';
@@ -43,8 +44,23 @@ let patient = ''; // PT-… with records at A and B
 let patientUuid = '';
 let stranger = ''; // PT-… with a record at B only
 let recordAtA = '';
+let prescriptionAtA = '';
+let labOrderAtA = '';
 
 const as = (who: string) => ({ Authorization: `Bearer ${tokens[who] ?? ''}` });
+
+/** Every export route a doctor has, with the reference it must or must not contain. */
+const exportsOf = (): readonly (readonly [string, string])[] => [
+  ['/api/v1/patients/export', patient],
+  ['/api/v1/medical-records/export', recordAtA],
+  ['/api/v1/prescriptions/export', prescriptionAtA],
+  ['/api/v1/lab-orders/export', labOrderAtA],
+];
+const exported = async (who: string, path: string): Promise<string> => {
+  const response = await request(harness.server).get(path).set(as(who));
+  expect(response.status, path).toBe(200);
+  return response.text;
+};
 
 const VITALS = (systolic: number) => ({
   systolic,
@@ -135,10 +151,32 @@ beforeAll(async () => {
     });
   expect(record.status, JSON.stringify(record.body)).toBe(201);
   recordAtA = dataOf<{ id: string }>(record).id;
+
+  const medication = await harness.prisma.medication.findFirstOrThrow({ where: { name: 'Amoxil' }, select: { id: true } });
+  const prescription = await request(harness.server)
+    .post('/api/v1/prescriptions')
+    .set(as('r5-a'))
+    .send({
+      patientId: patient,
+      medicationId: medication.id,
+      strength: '500 mg',
+      dosage: '500 mg',
+      frequency: 'Three times daily',
+      durationDays: 7,
+      quantity: 21,
+      refillsAllowed: 0,
+      instructions: 'Take with food.',
+      startDate: '2026-09-14T00:00:00.000Z',
+    });
+  expect(prescription.status, JSON.stringify(prescription.body)).toBe(201);
+  prescriptionAtA = dataOf<{ id: string }>(prescription).id;
+  labOrderAtA = (await orderTest(harness, tokens['r5-a'] ?? '', patient)).id;
 }, 180_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
+  await harness.prisma.prescription.deleteMany({ where: { patientId: { in: patientIds } } });
+  await harness.prisma.labOrder.deleteMany({ where: { patientId: { in: patientIds } } });
   await harness.prisma.medicalRecord.deleteMany({ where: { patientId: { in: patientIds } } }).catch(() => undefined);
   await harness.prisma.patientVitalSign.deleteMany({ where: { patientId: { in: patientIds } } });
   await harness.prisma.patientNote.deleteMany({ where: { patientId: { in: patientIds } } });
@@ -231,6 +269,10 @@ describe('standing ends access, and assignments do not outlive it', () => {
   });
 
   it('a transferred doctor reads the new hospital’s rows only, and the old assignment is revoked', async () => {
+    // Before the move, every export of this doctor's holds the row (#56).
+    for (const [path, reference] of exportsOf()) expect(await exported('r5-a', path), path).toContain(reference);
+    expect(await exported('r5-a', `${RECORDS}/${recordAtA}/export`)).toContain(recordAtA);
+
     // An administrative act, run here as the trusted operation it is.
     const staffing = asJob(harness.app.get(HospitalStaffingRepository));
     const doctorRow = await harness.prisma.doctor.findFirstOrThrow({
@@ -262,6 +304,12 @@ describe('standing ends access, and assignments do not outlive it', () => {
     expect((await request(harness.server).get(`${RECORDS}/${recordAtA}`).set(as('r5-a'))).status).toBe(404);
     const list = await request(harness.server).get(`${PATIENTS}?pageSize=100`).set(as('r5-a'));
     expect(dataOf<{ items: { id: string }[] }>(list).items.map((row) => row.id)).not.toContain(patient);
+
+    // The rows are still this doctor's own; only the hospital keeps them out of the files.
+    for (const [path, reference] of exportsOf()) {
+      expect(await exported('r5-a', path), path).not.toContain(reference);
+    }
+    expect((await request(harness.server).get(`${RECORDS}/${recordAtA}/export`).set(as('r5-a'))).status).toBe(404);
   });
 
   it('a terminated doctor reaches nothing', async () => {
