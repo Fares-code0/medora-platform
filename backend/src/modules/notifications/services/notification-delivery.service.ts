@@ -92,6 +92,8 @@ interface ClaimedDelivery {
    * for a doctor, and not a patient's own notice.
    */
   readonly assignmentEnded: boolean;
+  /** A critical notice: an email that is given up needs somebody now. */
+  readonly critical: boolean;
   readonly attempts: number;
 }
 
@@ -282,7 +284,7 @@ export class NotificationDeliveryService {
    * as the claim, so two instances do not both touch it.
    */
   private async failExhaustedClaims(): Promise<void> {
-    await this.prisma.$executeRaw`
+    const lost = await this.prisma.$queryRaw<{ id: string; channel: ChannelColumnValue; critical: boolean }[]>`
       UPDATE notification_deliveries AS d
       SET status = 'failed',
           error = 'lease-expired',
@@ -294,9 +296,32 @@ export class NotificationDeliveryService {
           AND last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
           AND attempts >= ${DELIVERY_MAX_ATTEMPTS}
         FOR UPDATE SKIP LOCKED
-      ) AS stale
-      WHERE d.id = stale.id
+      ) AS stale, notifications AS n
+      WHERE d.id = stale.id AND n.id = d.notification_id
+      RETURNING d.id, d.channel, (n.priority = 'critical') AS critical
     `;
+    for (const { id, channel, critical } of lost) {
+      if (channel === COLUMN_VALUE[NotificationChannel.EMAIL]) this.givenUp(id, critical);
+    }
+  }
+
+  /**
+   * Nothing sends this email again. The notice in the application stays, and
+   * for a critical result so does the reminder of ADR-065, but neither reaches
+   * somebody who is not in Medora: an operator has to know (`alert`).
+   */
+  private givenUp(deliveryId: string, critical: boolean): void {
+    if (critical) {
+      this.logger.error(
+        { deliveryId, critical, alert: 'notification-email-critical-given-up' },
+        'CRITICAL notification email given up after its maximum attempts',
+      );
+      return;
+    }
+    this.logger.warn(
+      { deliveryId, critical, alert: 'notification-email-given-up' },
+      'Notification email given up after its maximum attempts',
+    );
   }
 
   /**
@@ -354,6 +379,7 @@ export class NotificationDeliveryService {
              n.body,
              u.email,
              u.id AS "recipientId",
+             (n.priority = 'critical') AS critical,
              (u.deleted_at IS NOT NULL OR u.status IN ('inactive', 'suspended')) AS "accountClosed",
              (n.hospital_id IS NOT NULL AND CASE WHEN n.patient_id IS NULL
               THEN NOT EXISTS (SELECT 1 FROM hospital_role_assignments w JOIN roles r ON r.id = w.role_id
@@ -461,7 +487,7 @@ export class NotificationDeliveryService {
       }
 
       await this.finish(delivery, 'failed', error, null);
-      this.logger.warn({ deliveryId: delivery.id }, 'Email delivery failed');
+      this.givenUp(delivery.id, delivery.critical);
 
       return 'failed';
     }

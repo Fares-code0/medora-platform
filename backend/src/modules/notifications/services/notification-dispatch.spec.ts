@@ -9,6 +9,7 @@ import {
   statusAfterFailure,
 } from '../repositories/domain-event.repository';
 import type { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
+import { REDACTED_KEYS } from '../../../common/logging/redaction';
 import type { PermissionResolver } from '../../../shared/authz';
 import type { CacheService } from '../../../shared/cache';
 import type { PrismaService } from '../../../shared/database';
@@ -203,9 +204,15 @@ describe('NotificationDispatchService.drain transitions', () => {
 
     expect(result).toMatchObject({ failed: 1, deadLettered: 1, criticalDeadLettered: 1, retried: 0 });
     expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ critical: true, alert: 'notification-outbox-critical-dead-letter' }),
+      expect.objectContaining({
+        critical: true,
+        alert: 'notification-outbox-critical-dead-letter',
+        failureReason: 'last-attempt-failed',
+      }),
       expect.stringContaining('CRITICAL'),
     );
+    // The names of the line, as they reach the log: none of them is masked there.
+    for (const name of Object.keys(vi.mocked(logger.error).mock.calls.flat()[0] ?? {})) expect(REDACTED_KEYS).not.toContain(name);
   });
 
   it('fails a critical result that nobody can be told about, instead of delivering it to nobody (ADR-065)', async () => {

@@ -169,11 +169,18 @@ describe('NOT-01 stale claim recovery', () => {
       attempts: DELIVERY_MAX_ATTEMPTS,
       lastAttemptAt: ago(DELIVERY_LEASE_SECONDS + 60),
     });
+    const { logger } = delivery as unknown as { logger: { warn: (...line: unknown[]) => void } };
+    const warn = vi.spyOn(logger, 'warn');
 
     await delivery.run();
 
     expect(mine()).toHaveLength(0);
     expect(await row(id)).toMatchObject({ status: 'failed', error: 'lease-expired' });
+    expect(warn.mock.calls.map(([line]) => line)).toContainEqual({
+      deliveryId: id,
+      critical: false,
+      alert: 'notification-email-given-up',
+    });
   });
 
   it('does not double-deliver a stale row when two workers run concurrently', async () => {

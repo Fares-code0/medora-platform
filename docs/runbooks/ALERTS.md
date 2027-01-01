@@ -20,7 +20,7 @@ One source per signal, so nothing is collected twice.
 | Database server | `health-check.sql` | Section 2 |
 | Redis | `redis` in `/ready`; `medora_rate_limit_backend` | Rate-limit fallback |
 | Background jobs | `medora_job_runs_total`, `medora_job_last_duration_seconds`; `GET /administration/jobs` | Dead letter. **No metric for queue length** |
-| Notifications | Log events only (`SERVICE_INCIDENTS.md` runbook 2) | None: watch the log for `notification-outbox-critical-dead-letter` |
+| Notifications | Log events only (`SERVICE_INCIDENTS.md` runbook 2) | None: watch the log for `notification-outbox-critical-dead-letter` and `notification-email-critical-given-up` |
 | File storage, mail | `storage` and `mail` in `/ready` | None of their own: they make `/ready` answer 503 |
 | Virus scanner | One log line | None |
 | AI | `medora_ai_gateway_*` | Circuit open. Silent while no provider is connected |

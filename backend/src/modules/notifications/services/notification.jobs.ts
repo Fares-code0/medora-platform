@@ -107,6 +107,7 @@ export class NotificationJobs implements OnModuleInit {
           sent: result.sent,
           failed: result.failed,
           skipped: result.skipped,
+          retried: result.retried,
         };
       },
     });

@@ -111,12 +111,13 @@ There are two separate records. Check both.
 `Job attempt failed`, `Job exhausted its retry policy and was dead-lettered`,
 `Job exhausted its retry policy but its dead letter could not be stored`, `The job broker reported an error`,
 `The job broker did not answer at boot; the API continues without schedules until it does`,
-`Notification event dead-lettered after its maximum attempts`, or
-`CRITICAL notification event dead-lettered: a critical alert was NOT delivered`.
+`Notification event dead-lettered after its maximum attempts`, `Notification email given up after its maximum attempts`,
+`CRITICAL notification event dead-lettered: a critical alert was NOT delivered`, or
+`CRITICAL notification email given up after its maximum attempts`.
 
-**The `CRITICAL` line comes first.** A critical alert did not reach its recipients. Tell `<clinical contact>` straight
-away so that they are informed another way; do not wait for the technical fix. Its `alert` field is
-`notification-outbox-critical-dead-letter`.
+**The `CRITICAL` lines come first.** A critical alert did not reach its recipients, or only as a notice inside Medora.
+Tell `<clinical contact>` straight away so that they are informed another way; do not wait for the technical fix. The
+`alert` field is `notification-outbox-critical-dead-letter` or `notification-email-critical-given-up`.
 
 **Checks.**
 

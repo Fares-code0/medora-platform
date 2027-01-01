@@ -197,6 +197,34 @@ describe('a relay too slow for the whole queue', () => {
     }
   }, 60_000);
 
+  it('says so when it gives an email up, and louder for a critical notice', async () => {
+    await seedEmail('Routine', { order: 0 });
+    await seedEmail('Urgent', { order: 1, priority: 'CRITICAL' });
+    const { logger } = service as unknown as { logger: Record<'error' | 'warn', (...line: unknown[]) => void> };
+    const error = vi.spyOn(logger, 'error');
+    const warn = vi.spyOn(logger, 'warn');
+    const alerts = (spy: typeof error) =>
+      spy.mock.calls.map(([line]) => line as { alert?: string; deliveryId?: string }).filter((line) => line.alert !== undefined);
+    relay(() => Promise.resolve(FAIL));
+
+    for (let attempt = 1; attempt <= DELIVERY_MAX_ATTEMPTS; attempt += 1) {
+      expect([...alerts(error), ...alerts(warn)], `before attempt ${String(attempt)}`).toEqual([]);
+      const result = await asJob(service).run();
+      expect(result).toMatchObject(attempt < DELIVERY_MAX_ATTEMPTS ? { failed: 0, retried: 2 } : { failed: 2, retried: 0 });
+      await later();
+    }
+
+    const idOf = async (title: string) =>
+      (await harness.prisma.db.notificationDelivery.findFirstOrThrow({
+        where: { notification: { recipientId: userId, title } },
+        select: { id: true },
+      })).id;
+    expect(alerts(error)).toEqual([
+      { deliveryId: await idOf('Urgent'), critical: true, alert: 'notification-email-critical-given-up' },
+    ]);
+    expect(alerts(warn)).toEqual([{ deliveryId: await idOf('Routine'), critical: false, alert: 'notification-email-given-up' }]);
+  });
+
   it('sends every email once, on its first attempt, over several runs', async () => {
     await seedAll();
     relay(async () => {

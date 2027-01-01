@@ -76,18 +76,20 @@ describe('notifications.event-drain retry policy (#270)', () => {
 });
 
 describe('notifications.delivery-run and its time limit', () => {
-  it('hands the run the signal that stops it', async () => {
+  it('hands the run the signal that stops it, and reports what waits for another attempt', async () => {
     const { registry, delivery } = registered(() => Promise.reject(new Error('unused')));
+    delivery.run.mockResolvedValue({ claimed: 2, sent: 0, failed: 0, skipped: 0, retried: 2 });
     const job = registry.findRunnable('notifications.delivery-run');
     expect(job?.timeoutMs).toBe(DELIVERY_JOB_TIMEOUT_MS);
 
-    await new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()).runToCompletion(
+    const report = await new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()).runToCompletion(
       job!,
       'schedule',
       hooks,
     );
 
     expect(delivery.run).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
+    expect(report.outcome).toEqual({ claimed: 2, sent: 0, failed: 0, skipped: 0, retried: 2 });
   });
 
   it('claims no email so late that a relay which never takes it could outlast the job', () => {

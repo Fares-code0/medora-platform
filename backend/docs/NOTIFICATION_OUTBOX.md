@@ -187,7 +187,7 @@ relay that takes every message and never answers lets each run handle only one o
 ## Observability
 
 - Dead letter log line (`NotificationDispatch`, level error). It carries `topic`,
-  `eventId` (row uuid), `attempts`, `reason` (`attempts-exhausted` |
+  `eventId` (row uuid), `attempts`, `failureReason` (`attempts-exhausted` |
   `last-attempt-failed`), `critical` and `alert`. It never carries the payload or the
   error text. `alert` is `notification-outbox-critical-dead-letter` for
   `lab_result.critical`, `lab_order.critical_released` (any topic naming `critical`, or a
@@ -195,6 +195,13 @@ relay that takes every message and never answers lets each run handle only one o
   message reads "CRITICAL notification event dead-lettered: a critical alert was NOT
   delivered". Route alerts on the `alert` field.
 - A retried attempt logs a warning with `topic`, `eventId` and `attempt`.
+- An email that used its five attempts is given up, and nothing sends it again. With the waits
+  between them that is about 8 to 11 minutes after the first attempt. For a critical notice the
+  line is an error with `alert` = `notification-email-critical-given-up`, otherwise a warning with
+  `notification-email-given-up`. Both carry the `deliveryId` and no address. The notice in the
+  application is not affected.
+- The outcome of `notifications.delivery-run` counts the emails that wait for another attempt as
+  `retried`. `sent` counts notices in the application as well as emails.
 - The job outcome (admin jobs screen, `lastOutcome`) reports `claimed`,
   `notificationsCreated`, `skippedNoRule`, `failed`, `retried`, `deadLettered` and
   `criticalDeadLettered`. `failed` is `retried` plus the fan-outs dead-lettered on their

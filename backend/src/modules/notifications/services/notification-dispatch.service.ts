@@ -210,7 +210,8 @@ export class NotificationDispatchService {
         topic: event.topic,
         eventId: event.id,
         attempts: event.attempts,
-        reason,
+        // Not `reason`: the redaction list masks that name (free text elsewhere).
+        failureReason: reason,
         critical,
         alert: critical ? 'notification-outbox-critical-dead-letter' : 'notification-outbox-dead-letter',
       },
