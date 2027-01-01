@@ -66,7 +66,8 @@ That behaviour is unchanged.
 unreviewed:
 
 - **for a doctor** who treats the patient today and has no notice since that value was entered. One who is available again after
-  an administrator was asked is told once more;
+  an administrator was asked is told once more, and so is one whose email or push was held back (`left-hospital`,
+  `assignment-ended`, `account-inactive`) with nothing sent;
 - **for a Hospital Admin** when no doctor is available and they have no notice yet, or none since the value or since the last
   notice to a doctor;
 - **as an alarm** once a day while nobody is available.

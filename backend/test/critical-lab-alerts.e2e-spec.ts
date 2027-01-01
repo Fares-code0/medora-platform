@@ -944,6 +944,23 @@ describe('a doctor whom the Hospital Admin assigns (D-065-05)', () => {
     }
     // The notice itself stays with them: they work there.
     expect((await get(second, '/notifications')).text).toContain(order);
+
+    // Treating the patient again, they hear of it by email too, once.
+    await read(post(adminA, team(patient), { doctorId: second.doctorId, reason }));
+    await reraise();
+    await drainAll(order);
+    const notices = () =>
+      harness.prisma.notification.findMany({
+        where: { recipientId: second.userId, labOrder: { is: { publicId: order } } },
+        orderBy: { createdAt: 'asc' },
+        select: { deliveries: { where: { channel: 'EMAIL' }, select: { status: true } } },
+      });
+    expect(await notices()).toHaveLength(2);
+    for (let run = 0; run < 20 && (await notices())[1]?.deliveries[0]?.status === 'pending'; run += 1) await delivery.run();
+    expect((await notices())[1]?.deliveries).toEqual([{ status: 'sent' }]);
+    await reraise();
+    await drainAll(order);
+    expect(await notices(), 'told now').toHaveLength(2);
   });
 
   it('is asked for at one hospital, and nobody at the other hears of it', async () => {
@@ -1194,6 +1211,54 @@ describe('a notice of a hospital the recipient has left', () => {
     expect(await outcome(leaver.userId)).toEqual({ status: 'skipped', error: 'left-hospital' });
     // Those who work there get it, one whose account is locked as well.
     for (const { userId } of [colleague, locked]) expect(await outcome(userId)).toEqual({ status: 'sent', error: null });
+
+    // Back at the hospital and with the patient while the result is open: told again, and now by email.
+    await read(post(platform, `/doctors/${leaver.doctorId}/transfer`, { toHospitalId: A, reason: 'Comes back to hospital A' }));
+    await treats(leaver, patient);
+    await reraise();
+    await drainAll(order);
+    const emails = async () =>
+      (
+        await harness.prisma.notificationDelivery.findMany({
+          where: { channel: 'EMAIL', notification: { is: { recipientId: leaver.userId, labOrder: { is: { publicId: order } } } } },
+          orderBy: { createdAt: 'asc' },
+          select: { status: true },
+        })
+      ).map(({ status }) => status);
+    for (let run = 0; run < 20 && (await emails()).includes('pending'); run += 1) await delivery.run();
+    expect(await emails()).toEqual(['skipped', 'sent']);
+  });
+
+  it('tells a doctor again whose account was closed when the email was due, once it is active', async () => {
+    const doctor = await doctorAt(A);
+    const patient = await patientOf(doctor);
+    const order = await criticalResult(patient, doctor);
+    await drainAll(order);
+    const emails = async () =>
+      (
+        await harness.prisma.notificationDelivery.findMany({
+          where: { channel: 'EMAIL', notification: { is: { recipientId: doctor.userId, labOrder: { is: { publicId: order } } } } },
+          orderBy: { createdAt: 'asc' },
+          select: { status: true, error: true },
+        })
+      ).map(({ status, error }) => error ?? status);
+    const send = async () => {
+      for (let run = 0; run < 20 && (await emails()).includes('pending'); run += 1) await delivery.run();
+    };
+    const account = (status: 'INACTIVE' | 'ACTIVE') =>
+      harness.prisma.user.update({ where: { id: doctor.userId }, data: { status } });
+
+    await account('INACTIVE');
+    await send();
+    expect(await emails()).toEqual(['account-inactive']);
+
+    await account('ACTIVE');
+    for (let run = 0; run < 2; run += 1) {
+      await reraise();
+      await drainAll(order);
+      await send();
+    }
+    expect(await emails()).toEqual(['account-inactive', 'sent']);
   });
 
   it('is sent by email to an administrator and to staff who work there, and not after staff left', async () => {

@@ -46,7 +46,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { MAILER, type Mailer, SEND_LIMITS } from '../../../shared/mail';
-import { ESCALATION_TITLE } from '../repositories/critical-lab-recipient.repository';
+import { ACCOUNT_INACTIVE, ASSIGNMENT_ENDED, ESCALATION_TITLE, LEFT_HOSPITAL } from '../repositories/critical-lab-recipient.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 
 import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
@@ -125,12 +125,6 @@ export const DELIVERY_JOB_TIMEOUT_MS = 120_000;
 export const DELIVERY_CLAIM_WINDOW_MS = DELIVERY_JOB_TIMEOUT_MS - SEND_LIMITS.beforeHandoverMs - 5_000;
 /** Held emails looked at per read by `releaseAfterQuietHours`. */
 const HELD_PAGE = 500;
-/** Why nothing is sent to an account that was closed or suspended before the send. */
-const ACCOUNT_INACTIVE = 'account-inactive';
-/** Why a hospital's notice is not sent to somebody who has left that hospital. */
-const LEFT_HOSPITAL = 'left-hospital';
-/** Why a critical result is not sent to a doctor whose assignment to the patient has ended. */
-const ASSIGNMENT_ENDED = 'assignment-ended';
 
 /**
  * NOT-01 — crash recovery and retry, on the columns the table already has

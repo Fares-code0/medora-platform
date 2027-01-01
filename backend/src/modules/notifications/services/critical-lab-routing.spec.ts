@@ -37,8 +37,8 @@ const ORDER: CriticalLabOrder = {
   reviewable: true,
   notices: [],
 };
-const alerted = (userId: string, hours: number): CriticalLabNotice => ({ userId, at: ago(hours), escalation: false });
-const asked = (userId: string, hours: number): CriticalLabNotice => ({ userId, at: ago(hours), escalation: true });
+const alerted = (userId: string, hours: number): CriticalLabNotice => ({ userId, at: ago(hours), escalation: false, heldBack: false });
+const asked = (userId: string, hours: number): CriticalLabNotice => ({ userId, at: ago(hours), escalation: true, heldBack: false });
 const doctor = (userId: string, available = true): TreatingDoctor => ({ userId, authzVersion: 1, available });
 const TX = { tx: true };
 

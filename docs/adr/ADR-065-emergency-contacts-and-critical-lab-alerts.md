@@ -85,7 +85,7 @@ A value that was entered after a review counts as unreviewed here.
 - The daily summary counts the results of the two points above as well, and says how many they are. They stay in it until somebody decides.
 - Somebody who no longer administers a hospital but still works there can read the summaries they received. They have numbers only. One that is still waiting to be emailed is not sent to them.
 - A Platform Admin whose office ends keeps the notices about hospitals that have nobody. They name the hospital only.
-- An email or push about a critical result that is still waiting when a doctor's assignment ends is not sent (D-065-02, D-065-05). The notice stays in the feed, and the doctor counts as told: assigned again, they are not emailed again about the same value.
+- An email or push about a critical result that is still waiting when a doctor's assignment ends is not sent (D-065-02, D-065-05). The notice stays in the feed. A doctor who is assigned again while the result is open gets a new notice and the email, because the first one told them nothing outside the application. The same holds for somebody who left the hospital and works there again, and for somebody whose account was closed and is active again.
 - How many critical results are open at a hospital is now known to its administrators. How many there are at other hospitals is not.
 - The first alert about a value goes out even when the result was reviewed or corrected while it was waiting. One that is raised again does not.
 - A notice that carries no hospital stays with its recipient: what a Platform Admin is told, what is about an account or a doctor's licence, and notices from before the hospital column was filled.

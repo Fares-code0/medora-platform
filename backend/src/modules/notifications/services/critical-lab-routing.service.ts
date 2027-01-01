@@ -276,8 +276,9 @@ function reachable({ available, administrators }: CriticalLabRecipients): boolea
 /**
  * Today's recipients who were not told.
  *
- * A notice from before the newest critical value is not about it. From then
- * on the last notice decides whose turn it is. One to an administrator says
+ * A notice from before the newest critical value is not about it, and one whose
+ * email was held back does not count for somebody who is concerned again. From
+ * then on the last notice decides whose turn it is. One to an administrator says
  * that no doctor is available, so a doctor who is available now, back from
  * vacation for example, has to hear it after that; and the administrator again
  * after the last one to a doctor, when that doctor is gone too.
@@ -291,7 +292,10 @@ function missedBy(
     Math.max(...order.notices.filter((notice) => notice.escalation === escalation).map(({ at }) => at.getTime()));
   const [lastEscalation, lastToDoctor] = [last(true), last(false)];
   const told = (userId: string, enough: (at: number) => boolean) =>
-    order.notices.some(({ userId: id, at }) => id === userId && at.getTime() >= value && enough(at.getTime()));
+    order.notices.some(
+      ({ userId: id, at, heldBack }) =>
+        id === userId && !heldBack && at.getTime() >= value && enough(at.getTime()),
+    );
 
   return new Set([
     ...doctors.filter((userId) => !told(userId, (at) => at > lastEscalation || !available.includes(userId))),

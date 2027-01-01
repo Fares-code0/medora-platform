@@ -43,10 +43,24 @@ export interface CriticalLabNotice {
   readonly at: Date;
   /** To a Hospital Admin, because no doctor was available. */
   readonly escalation: boolean;
+  /**
+   * Its email or push was held back, and none was sent, because at that moment
+   * the recipient did not treat the patient or work at the hospital, or their
+   * account was closed.
+   */
+  readonly heldBack: boolean;
 }
 
 /** What a Hospital Admin reads when no treating doctor is available. */
 export const ESCALATION_TITLE = 'Critical lab result needs a doctor';
+
+/** Why a hospital's notice is not sent to somebody who has left that hospital. */
+export const LEFT_HOSPITAL = 'left-hospital';
+/** Why a critical result is not sent to a doctor whose assignment to the patient has ended. */
+export const ASSIGNMENT_ENDED = 'assignment-ended';
+/** Why nothing is sent to an account that was closed or suspended before the send. */
+export const ACCOUNT_INACTIVE = 'account-inactive';
+const HELD_BACK: readonly (string | null)[] = [LEFT_HOSPITAL, ASSIGNMENT_ENDED, ACCOUNT_INACTIVE];
 
 export interface TreatingDoctor {
   readonly userId: string;
@@ -74,7 +88,12 @@ const ORDER = {
   },
   notifications: {
     where: { priority: NotificationPriority.CRITICAL },
-    select: { recipientId: true, createdAt: true, title: true },
+    select: {
+      recipientId: true,
+      createdAt: true,
+      title: true,
+      deliveries: { select: { status: true, error: true } },
+    },
   },
 } satisfies Prisma.LabOrderSelect;
 
@@ -260,10 +279,12 @@ function orderOf(row: Prisma.LabOrderGetPayload<{ select: typeof ORDER }>): Crit
     reviewed: criticalSince === undefined || (row.reviewedAt !== null && row.reviewedAt >= criticalSince),
     patientRemoved: (row.hospitalMedicalRecord?.deletedAt ?? null) !== null,
     reviewable: row.reviewedAt === null && row.hospitalMedicalRecord?.deletedAt === null,
-    notices: row.notifications.map(({ recipientId, createdAt, title }) => ({
+    notices: row.notifications.map(({ recipientId, createdAt, title, deliveries }) => ({
       userId: recipientId,
       at: createdAt,
       escalation: title === ESCALATION_TITLE,
+      heldBack:
+        deliveries.some(({ error }) => HELD_BACK.includes(error)) && !deliveries.some(({ status }) => status === 'sent'),
     })),
   };
 }
