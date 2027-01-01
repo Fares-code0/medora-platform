@@ -363,12 +363,6 @@ describe('failures, concurrency and expiry', () => {
   });
 });
 
-/**
- * The create routes that could duplicate clinical data on a retry:
- * registration (each call mints a new `PT-…` handle and MRN), the medical
- * record and its notes, and the chart's notes, vitals, history and alerts.
- * The key is optional on all of them — no header keeps the unkeyed path.
- */
 describe('a busy database, with and without a key (ADR-057)', () => {
   /** What the pool answers when no connection comes free in time. */
   const busy = () => new Error('timeout exceeded when trying to connect');
@@ -464,6 +458,12 @@ describe('a busy database, with and without a key (ADR-057)', () => {
   });
 });
 
+/**
+ * The create routes that could duplicate clinical data on a retry:
+ * registration (each call mints a new `PT-…` handle and MRN), the medical
+ * record and its notes, and the chart's notes, vitals, history and alerts.
+ * The key is optional on all of them — no header keeps the unkeyed path.
+ */
 describe('create routes that could duplicate a chart or a record', () => {
   function registration(label: string): Record<string, unknown> {
     return {
