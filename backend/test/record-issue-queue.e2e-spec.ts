@@ -317,6 +317,8 @@ describe('RM M12.7 verify — a report notifies the administrators', () => {
     expect(mine[0]?.category).toBe('MEDICAL_RECORDS');
     expect(mine[0]?.body).toBe(`Record ${recordId}`);
     expect(mine[0]?.body).not.toContain('follow-up');
+    // A notice of the record's hospital: it goes with the administrator's office there.
+    expect(mine[0]?.hospitalId).toBe(await fixtureHospital(harness.prisma));
   });
 });
 

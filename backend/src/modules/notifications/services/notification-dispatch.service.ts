@@ -236,9 +236,12 @@ export class NotificationDispatchService {
     const targets = routing === null ? await this.resolve(event, rule) : routing.targets;
     const now = new Date();
     const planned: PlannedWrite[] = [];
-    const timeZone = await this.recipients.quietHoursZone(targets[0]);
+    // One order or appointment for all of them, but not always one hospital.
+    const zones = new Map<string | undefined, string>();
 
     for (const target of targets) {
+      const timeZone = zones.get(target.hospitalId) ?? (await this.recipients.quietHoursZone(target));
+      zones.set(target.hospitalId, timeZone);
       const prefs = await this.preferences(target.userId);
       planned.push({
         target,
@@ -490,12 +493,20 @@ export class NotificationDispatchService {
     // Platform Admins hear of it (OD-07, #56). An event with no hospital
     // anchor keeps the platform-wide administrator audience.
     const recordPublicId = str(payload['recordId']);
-    const admins =
-      recordPublicId === null
-        ? await this.recipients.administrators()
-        : await this.recipients.administratorsFor(await this.recipients.recordHospital(recordPublicId));
+    if (recordPublicId === null) {
+      return (await this.recipients.administrators()).map((userId) => ({ userId, ...base }));
+    }
 
-    return admins.map((userId) => ({ userId, ...base }));
+    // A notice of a hospital is its recipient's while they work there
+    // (ADR-065). A Platform Admin works at none, so theirs names none: with
+    // the hospital on it they could not read it.
+    const hospitalId = await this.recipients.recordHospital(recordPublicId);
+    const platform = new Set(await this.recipients.administratorsFor(null));
+    return (await this.recipients.administratorsFor(hospitalId)).map((userId) => ({
+      userId,
+      ...base,
+      ...(hospitalId === null || platform.has(userId) ? {} : { hospitalId }),
+    }));
   }
 }
 

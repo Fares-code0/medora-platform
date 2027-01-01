@@ -13,6 +13,7 @@ import type { PermissionResolver } from '../../../shared/authz';
 import type { CacheService } from '../../../shared/cache';
 import type { PrismaService } from '../../../shared/database';
 
+import { type ChannelPreferences, DEFAULT_PREFERENCES } from './channel-selection';
 import type { CriticalLabRoutingService } from './critical-lab-routing.service';
 import type { HospitalEscalationService } from './hospital-escalation.service';
 import { isCriticalEvent, NotificationDispatchService } from './notification-dispatch.service';
@@ -100,7 +101,9 @@ function harness(script: Script) {
   };
   const prisma = {
     $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
-    db: { notificationPreference: { findUnique: vi.fn(() => Promise.resolve(null)) } },
+    db: {
+      notificationPreference: { findUnique: vi.fn((): Promise<ChannelPreferences | null> => Promise.resolve(null)) },
+    },
   };
   const recipients = {
     doctorUser: vi.fn(() => Promise.resolve('user-doctor')),
@@ -136,7 +139,7 @@ function harness(script: Script) {
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-  return { service, events, tx, cache, logger, excluded, recipients, criticalLabs, escalations, routing };
+  return { service, events, tx, prisma, cache, logger, excluded, recipients, criticalLabs, escalations, routing };
 }
 
 /** `doctor.license_expiring` addresses one doctor: one write per event. */
@@ -292,6 +295,51 @@ describe('an event about a hospital (ADR-065)', () => {
     );
     expect(JSON.stringify(tx.notification.createMany.mock.calls)).not.toMatch(/patientId|labOrderId/);
     expect(routing.record).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the Platform Admin first', ['user-platform', 'user-admin']],
+    ['the Hospital Admin first', ['user-admin', 'user-platform']],
+  ])('names it to those who administer it, on its own clock, and not to a Platform Admin: %s', async (_order, admins) => {
+    vi.useFakeTimers({ now: new Date('2031-01-01T00:00:00.000Z'), toFake: ['Date'] });
+    try {
+      const { service, tx, prisma, recipients } = harness({
+        queue: [event({ topic: 'medical_record.issue_reported', payload: { issueId: 'i1', recordId: 'MR-1' } })],
+      });
+      Object.assign(recipients, {
+        recordHospital: () => Promise.resolve('h1'),
+        administratorsFor: (hospitalId: string | null) =>
+          Promise.resolve(hospitalId === 'h1' ? admins : ['user-platform']),
+        // 09:00 at the hospital, 00:00 for the platform.
+        quietHoursZone: (target: { hospitalId?: string }) =>
+          Promise.resolve(target.hospitalId === 'h1' ? 'Asia/Tokyo' : 'UTC'),
+      });
+      // 22:00 to 07:00.
+      prisma.db.notificationPreference.findUnique.mockResolvedValue({ ...DEFAULT_PREFERENCES, quietHoursEnabled: true });
+
+      expect(await service.drain()).toMatchObject({ claimed: 1, failed: 0 });
+
+      const notices = tx.notification.createMany.mock.calls as unknown as [
+        { data: { id: string; recipientId: string; hospitalId?: string } },
+      ][];
+      const deliveries = (
+        tx.notificationDelivery.createMany.mock.calls as unknown as [
+          { data: { notificationId: string; channel: string; status: string; error?: string }[] },
+        ][]
+      ).flatMap(([{ data }]) => data);
+      const told = Object.fromEntries(
+        notices.map(([{ data }]) => {
+          const email = deliveries.find((row) => row.notificationId === data.id && row.channel === 'EMAIL');
+          return [data.recipientId, { hospital: data.hospitalId, email: email?.status, held: email?.error }];
+        }),
+      );
+      expect(told).toEqual({
+        'user-admin': { hospital: 'h1', email: 'pending', held: undefined },
+        'user-platform': { hospital: undefined, email: 'pending', held: 'quiet-hours' },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never goes before a critical result: each claim asks for that one first, and for the summary last', async () => {

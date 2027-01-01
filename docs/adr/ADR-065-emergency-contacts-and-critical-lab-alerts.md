@@ -88,5 +88,5 @@ A value that was entered after a review counts as unreviewed here.
 - An email about a critical result that was already waiting when a doctor's assignment ended is still sent. It names the order and nothing clinical.
 - How many critical results are open at a hospital is now known to its administrators. How many there are at other hospitals is not.
 - The first alert about a value goes out even when the result was reviewed or corrected while it was waiting. One that is raised again does not.
-- Two kinds of notice carry no hospital and stay with their recipient: a reported record issue, which names the record only, and notices from before the hospital column was filled.
+- A notice that carries no hospital stays with its recipient: what a Platform Admin is told, what is about an account or a doctor's licence, and notices from before the hospital column was filled.
 - Ending an employment now ends the doctor's care assignments at that hospital when a Platform Admin does it too.

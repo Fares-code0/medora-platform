@@ -2,7 +2,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { NotificationRecipientRepository } from '../src/modules/notifications/repositories/notification-recipient.repository';
+import { NotificationDeliveryService } from '../src/modules/notifications/services/notification-delivery.service';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+import { BADGE_COUNTS, CacheService } from '../src/shared/cache';
 import {
   asJob,
   type AuthHarness,
@@ -35,11 +37,14 @@ import { createPatientRecords, destroyPatientRecords } from './support/patient-f
 let harness: AuthHarness;
 let recipients: NotificationRecipientRepository;
 let dispatch: NotificationDispatchService;
+let delivery: NotificationDeliveryService;
 let hospitalA = '';
 let hospitalB = '';
 let adminA = '';
 let adminB = '';
 let platform = '';
+let adminAToken = '';
+let platformToken = '';
 const TAG = 'NAA';
 const RECORD = 'MR-TNAA1';
 let lock: DeliveryWorkerLock | undefined;
@@ -49,7 +54,7 @@ type Resolver = {
   forAudience(
     audience: 'administrators',
     payload: Record<string, unknown>,
-  ): Promise<readonly { userId: string }[]>;
+  ): Promise<readonly { userId: string; hospitalId?: string }[]>;
 };
 
 // This file drains the outbox.
@@ -65,11 +70,12 @@ beforeAll(async () => {
   harness = await createAuthHarness('notification-admin-audience');
   recipients = asJob(harness.app.get(NotificationRecipientRepository));
   dispatch = asJob(harness.app.get(NotificationDispatchService));
+  delivery = asJob(harness.app.get(NotificationDeliveryService));
   hospitalA = await makeHospital(harness, 'NAA A');
   hospitalB = await makeHospital(harness, 'NAA B');
-  adminA = (await seedAdminToken(harness, 'naa-admin-a', { hospitalId: hospitalA })).userId;
+  ({ userId: adminA, token: adminAToken } = await seedAdminToken(harness, 'naa-admin-a', { hospitalId: hospitalA }));
   adminB = (await seedAdminToken(harness, 'naa-admin-b', { hospitalId: hospitalB })).userId;
-  platform = (await seedAdminToken(harness, 'naa-platform', { platform: true })).userId;
+  ({ userId: platform, token: platformToken } = await seedAdminToken(harness, 'naa-platform', { platform: true }));
 
   // A real record at hospital A (L3): the audience is resolved from the row
   // itself, not from a mocked lookup.
@@ -98,6 +104,7 @@ beforeAll(async () => {
   });
 }, 120_000);
 
+const issueEvents = { topic: 'medical_record.issue_reported', payload: { path: ['recordId'], equals: RECORD } };
 const reopenedEvents = () => ({
   topic: 'doctor.verification_reopened',
   payload: { path: ['doctorId'], equals: reopenedDoctorId },
@@ -106,6 +113,7 @@ const reopenedEvents = () => ({
 afterAll(async () => {
   if (harness === undefined) return;
   if (reopenedDoctorId !== '') await harness.prisma.domainEvent.deleteMany({ where: reopenedEvents() });
+  await harness.prisma.domainEvent.deleteMany({ where: issueEvents });
   await harness.prisma.medicalRecord.deleteMany({ where: { publicId: RECORD } });
   await destroyPatientRecords(harness.prisma, TAG);
   await cleanupAdmins(harness);
@@ -140,7 +148,75 @@ describe('the record-issue notification audience', () => {
     expect(users).toContain(adminA);
     expect(users).toContain(platform);
     expect(users).not.toContain(adminB);
+    // It is a notice of that hospital for who administers it. A Platform Admin
+    // works at no hospital and could not read one that names it.
+    expect(targets.find(({ userId }) => userId === adminA)?.hospitalId).toBe(hospitalA);
+    expect(targets.find(({ userId }) => userId === platform)).not.toHaveProperty('hospitalId');
   });
+
+  it('is read while its administrator is in office, and by a Platform Admin throughout', async () => {
+    const { id: eventId } = await harness.prisma.domainEvent.create({
+      data: {
+        topic: issueEvents.topic,
+        payload: { issueId: 'issue-2', recordId: RECORD },
+        // The oldest event is claimed first, after any critical result.
+        createdAt: new Date(0),
+      },
+      select: { id: true },
+    });
+    const pending = { id: eventId, status: 'pending' };
+    for (let run = 0; run < 50 && (await harness.prisma.domainEvent.count({ where: pending })) > 0; run += 1) {
+      await dispatch.drain(1);
+    }
+
+    const notice = (recipientId: string) =>
+      harness.prisma.notification.findFirstOrThrow({
+        where: { recipientId, sourceEventId: eventId },
+        select: { id: true, hospitalId: true, body: true },
+      });
+    const [hospitals, platforms] = [await notice(adminA), await notice(platform)];
+    expect(hospitals).toMatchObject({ hospitalId: hospitalA, body: `Record ${RECORD}` });
+    expect(platforms).toMatchObject({ hospitalId: null, body: `Record ${RECORD}` });
+
+    const ask = async <T>(token: string, path: string) => {
+      const response = await request(harness.server)
+        .get(`/api/v1/notifications${path}`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return dataOf<T>(response);
+    };
+    const shown = async (token: string) => ({
+      feed: (await ask<{ items: { id: string }[] }>(token, '?pageSize=100')).items.map(({ id }) => id),
+      unread: (await ask<{ notifications: number }>(token, '/badge-counts')).notifications,
+    });
+    const [before, platformBefore] = [await shown(adminAToken), await shown(platformToken)];
+    expect(before.feed).toContain(hospitals.id);
+    expect(platformBefore.feed).toContain(platforms.id);
+
+    const office = { userId: adminA, hospitalId: hospitalA };
+    await harness.prisma.hospitalRoleAssignment.updateMany({ where: office, data: { revokedAt: new Date() } });
+    try {
+      await harness.app.get(CacheService).invalidate(BADGE_COUNTS, [adminA]);
+      const after = await shown(adminAToken);
+      expect(after.feed).toEqual(before.feed.filter((id) => id !== hospitals.id));
+      expect(after.unread).toBe(before.unread - 1);
+      expect(await shown(platformToken)).toEqual(platformBefore);
+
+      // Nor is an email sent that was still waiting. The Platform Admin's is.
+      const email = (notificationId: string) =>
+        harness.prisma.notificationDelivery.findFirstOrThrow({
+          where: { notificationId, channel: 'EMAIL' },
+          select: { status: true, error: true },
+        });
+      for (const { id } of [hospitals, platforms]) {
+        for (let run = 0; run < 20 && (await email(id)).status === 'pending'; run += 1) await delivery.run();
+      }
+      expect(await email(hospitals.id)).toEqual({ status: 'skipped', error: 'left-hospital' });
+      expect(await email(platforms.id)).toEqual({ status: 'sent', error: null });
+    } finally {
+      await harness.prisma.hospitalRoleAssignment.updateMany({ where: office, data: { revokedAt: null } });
+    }
+  }, 60_000);
 
   it('keeps the platform-wide audience for an event with no hospital anchor', async () => {
     // e.g. `doctor.verification_reopened`: no record, no hospital — unchanged.

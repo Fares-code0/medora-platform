@@ -81,8 +81,8 @@ interface ClaimedDelivery {
   readonly accountClosed: boolean;
   /**
    * A hospital's notice to a colleague who no longer works there; one about no
-   * patient (the daily summary), to somebody who no longer administers it
-   * (ADR-065).
+   * patient (the daily summary, a reported record issue), to somebody who no
+   * longer administers it (ADR-065).
    */
   readonly leftHospital: boolean;
   readonly attempts: number;

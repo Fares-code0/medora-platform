@@ -87,8 +87,9 @@ the banner and the action queue do not show that value again: whether it reopens
 An event that failed is published again the next hour.
 
 A notice of a hospital is shown, counted and sent only while its recipient works there. A delivery stopped by that rule is
-`skipped` with `left-hospital`. Two kinds of notice carry no hospital and are not covered: a reported record issue
-(`medical_record.issue_reported`, which names the record only) and notices from before the hospital column was filled.
+`skipped` with `left-hospital`. A reported record issue (`medical_record.issue_reported`) carries the hospital of the record for
+its Hospital Admins. A notice that carries no hospital stays with its recipient: what a Platform Admin is told, what is about an
+account or a doctor's licence, and notices from before the hospital column was filled.
 
 This path is interim. Who is on it, how fast, and who covers out of hours need clinical approval (ADR-061 item 26).
 

@@ -102,12 +102,11 @@ export class NotificationRecipientRepository {
    * A notice of no hospital uses the platform's zone, else UTC, as the
    * appointments do (`hospital-timezone.ts`).
    */
-  async quietHoursZone(
-    target:
-      | { readonly labOrderId: string | null; readonly appointmentId: string | null; readonly hospitalId?: string }
-      | undefined,
-  ): Promise<string> {
-    if (target === undefined) return 'UTC';
+  async quietHoursZone(target: {
+    readonly labOrderId: string | null;
+    readonly appointmentId: string | null;
+    readonly hospitalId?: string;
+  }): Promise<string> {
     const row =
       target.labOrderId !== null
         ? await this.prisma.db.labOrder.findUnique({
