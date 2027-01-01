@@ -254,6 +254,34 @@ describe('the rest of §12 arrived with M21.1', () => {
   });
 });
 
+describe('the chosen age and gender reach the revenue alternate', () => {
+  it('counts only the visits of the patients that fit', async () => {
+    const token = await seedDoctor(harness, 'revenue-groups');
+    const born = (years: number) => `${String(new Date().getUTCFullYear() - years)}-01-01`;
+    const elder = await seedPatient(harness, token, { dateOfBirth: born(75), gender: 'male' });
+    const adult = await seedPatient(harness, token, { dateOfBirth: born(30), gender: 'female' });
+    charts.push(elder.id, adult.id);
+    await bookVisits('revenue-groups', elder.id, 'Follow-up', 1);
+    await bookVisits('revenue-groups', adult.id, 'Consultation', 2);
+
+    const counted = async (filter: string) =>
+      dataOf<RevenueAlternate>(
+        await analytics(token, `?category=revenue${filter}`).expect(200),
+      ).topVisitTypes;
+    const elderOnly = [{ label: 'Follow-up', value: 1 }];
+    const adultOnly = [{ label: 'Consultation', value: 2 }];
+
+    expect(await counted('')).toEqual([...adultOnly, ...elderOnly]);
+    expect(await counted(`&ageBand=${encodeURIComponent('65+')}`)).toEqual(elderOnly);
+    expect(await counted('&ageBand=18-39')).toEqual(adultOnly);
+    expect(await counted('&gender=male')).toEqual(elderOnly);
+    expect(await counted('&gender=female')).toEqual(adultOnly);
+    // Groups nobody is in.
+    expect(await counted('&ageBand=0-17')).toEqual([]);
+    expect(await counted(`&gender=female&ageBand=${encodeURIComponent('65+')}`)).toEqual([]);
+  });
+});
+
 describe('a custom range reaches the revenue alternate', () => {
   it('reports the picked dates and counts only what lies in them', async () => {
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);

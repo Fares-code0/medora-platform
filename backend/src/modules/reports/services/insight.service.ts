@@ -78,7 +78,7 @@ export class InsightService {
       this.snapshots.appointmentCount(doctor, previous, ALL, now),
       this.snapshots.appointmentsByWeekday(doctor, current, ALL, now),
       this.snapshots.criticalPending(doctor),
-      this.snapshots.prescriptionsByMedication(doctor, current, 1),
+      this.snapshots.prescriptionsByMedication(doctor, current, ALL, now, 1),
       this.snapshots.labOrderCount(doctor, current, ALL, now),
       this.snapshots.labOrderCount(doctor, previous, ALL, now),
       this.snapshots.aiUsageByMode(userId, current),

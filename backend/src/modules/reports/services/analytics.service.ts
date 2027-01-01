@@ -116,11 +116,12 @@ export class AnalyticsService {
       throw notImplemented('Revenue reporting is not implemented yet.');
     }
 
+    const now = new Date();
     const custom = customWindow(query);
     const { from, to } =
       query.range === 'custom' && custom !== undefined
-        ? resolveRange('custom', new Date(), custom).current
-        : rangeFor(query.range, new Date());
+        ? resolveRange('custom', now, custom).current
+        : rangeFor(query.range, now);
     const doctor = await this.scope.clinicalEmployment(principalOf(user));
 
     return {
@@ -134,7 +135,14 @@ export class AnalyticsService {
       topVisitTypes:
         doctor === null
           ? []
-          : await this.analytics.topVisitTypes(doctor, from, to, TOP_VISIT_TYPES),
+          : await this.analytics.topVisitTypes(
+              doctor,
+              from,
+              to,
+              { gender: query.gender, ageBand: query.ageBand },
+              now,
+              TOP_VISIT_TYPES,
+            ),
       range: { from: from.toISOString(), to: to.toISOString() },
     };
   }

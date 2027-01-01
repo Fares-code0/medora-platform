@@ -73,6 +73,7 @@ interface Snapshot extends Record<string, unknown> {
   readonly trend: readonly Series[];
   readonly weekday: Series;
   readonly pharmacy: Series;
+  readonly records: Series;
   readonly departments: readonly unknown[];
   readonly labStatus: readonly unknown[];
   readonly heatmap: { readonly rows: readonly string[] };
@@ -143,6 +144,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (harness === undefined) return;
   await harness.prisma.db.appointment.deleteMany({ where: { publicId: { startsWith: 'APT-R' } } });
+  await harness.prisma.prescription.deleteMany({ where: { patient: { publicId: { in: charts } } } });
   await destroyLabFixtures(harness, charts);
   await harness.reset();
   await harness.close();
@@ -353,6 +355,72 @@ describe('range, comparison and filters', () => {
     // accepted and ignored.
     expect(all.kpis.find((k) => k.id === 'appointments')?.value).toBe(3);
     expect(male.kpis.find((k) => k.id === 'appointments')?.value).toBe(0);
+  });
+
+  it('applies both filters to the medication and the records chart', async () => {
+    const token = await seedDoctor(harness, 'reports-groups');
+    const patient = await seedPatient(harness, token, { dateOfBirth: '1988-04-12', gender: 'female' });
+    charts.push(patient.id);
+    const ids = {
+      patientId: (await harness.prisma.patient.findUniqueOrThrow({ where: { publicId: patient.id }, select: { id: true } })).id,
+      doctorId: (
+        await harness.prisma.doctor.findFirstOrThrow({
+          where: { user: { email: testEmail('reports-groups') } },
+          select: { id: true },
+        })
+      ).id,
+    };
+    const stamp = await clinicalStampFor(harness.prisma, ids.doctorId, ids.patientId);
+    const medication = await harness.prisma.medication.findFirstOrThrow({ select: { id: true, name: true } });
+    const suffix = String(Math.floor(Math.random() * 1_000_000));
+    await harness.prisma.medicalRecord.create({
+      data: {
+        ...stamp,
+        ...ids,
+        publicId: `MR-R${suffix}`,
+        visitDate: new Date(),
+        visitType: 'Consultation',
+        chiefComplaint: 'Filter test',
+        historyOfPresentIllness: 'n/a',
+        physicalExamination: 'n/a',
+      },
+    });
+    await harness.prisma.prescription.create({
+      data: {
+        ...stamp,
+        publicId: `RX-R${suffix}`,
+        patientId: ids.patientId,
+        prescribingDoctorId: ids.doctorId,
+        medicationId: medication.id,
+        strength: '500 mg',
+        dosage: '1 tablet',
+        frequency: 'twice daily',
+        route: 'ORAL',
+        durationDays: 7,
+        quantity: 14,
+        instructions: 'After food.',
+        startDate: new Date(),
+        endDate: new Date(),
+      },
+    });
+
+    const snapshot = async (category: string, filter: string) =>
+      dataOf<Snapshot>(await get(token, `${ANALYTICS}?category=${category}&range=week${filter}`).expect(200));
+    const medicine = [{ label: medication.name, value: 1 }];
+    const visit = [{ label: 'Consultation', value: 1 }];
+
+    // The adult woman fits: both charts show her.
+    for (const filter of ['', '&gender=female', '&ageBand=18-39']) {
+      expect((await snapshot('pharmacy', filter)).pharmacy.points, filter).toEqual(medicine);
+      expect((await snapshot('overview', filter)).pharmacy.points, filter).toEqual(medicine);
+      expect((await snapshot('records', filter)).records.points, filter).toEqual(visit);
+    }
+    // A child's and a man's report show neither.
+    for (const filter of ['&ageBand=0-17', '&gender=male', '&ageBand=0-17&gender=male']) {
+      expect((await snapshot('pharmacy', filter)).pharmacy.points, filter).toEqual([]);
+      expect((await snapshot('overview', filter)).pharmacy.points, filter).toEqual([]);
+      expect((await snapshot('records', filter)).records.points, filter).toEqual([]);
+    }
   });
 
   it('refuses an age band outside the contract’s five', async () => {

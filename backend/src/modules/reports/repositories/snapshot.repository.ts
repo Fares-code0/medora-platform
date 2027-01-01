@@ -75,7 +75,7 @@ function birthWindow(band: Demographics['ageBand'], now: Date): { gt?: Date; lte
   }
 }
 
-function patientWhere(demographics: Demographics, now: Date): Prisma.PatientWhereInput | undefined {
+export function patientWhere(demographics: Demographics, now: Date): Prisma.PatientWhereInput | undefined {
   const birth = birthWindow(demographics.ageBand, now);
   const gender =
     demographics.gender === 'all' ? undefined : (demographics.gender.toUpperCase() as Gender);
@@ -404,7 +404,11 @@ export class SnapshotRepository {
   async recordsByType(
     doctor: ClinicalEmployment,
     window: Window,
+    demographics: Demographics,
+    now: Date,
   ): Promise<readonly LabelledCount[]> {
+    const patient = patientWhere(demographics, now);
+
     const grouped = await this.prisma.db.medicalRecord.groupBy({
       by: ['visitType'],
       where: {
@@ -412,6 +416,7 @@ export class SnapshotRepository {
         hospitalId: doctor.hospitalId,
         deletedAt: null,
         createdAt: { gte: window.from, lt: window.to },
+        ...(patient === undefined ? {} : { patient }),
       },
       _count: { _all: true },
     });
@@ -431,8 +436,12 @@ export class SnapshotRepository {
   async prescriptionsByMedication(
     doctor: ClinicalEmployment,
     window: Window,
+    demographics: Demographics,
+    now: Date,
     limit: number,
   ): Promise<readonly LabelledCount[]> {
+    const patient = patientWhere(demographics, now);
+
     const grouped = await this.prisma.db.prescription.groupBy({
       by: ['medicationId'],
       where: {
@@ -440,6 +449,7 @@ export class SnapshotRepository {
         hospitalId: doctor.hospitalId,
         deletedAt: null,
         createdAt: { gte: window.from, lt: window.to },
+        ...(patient === undefined ? {} : { patient }),
       },
       _count: { _all: true },
       orderBy: { _count: { medicationId: 'desc' } },

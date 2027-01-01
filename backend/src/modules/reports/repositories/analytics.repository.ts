@@ -14,6 +14,8 @@ import type { ClinicalEmployment } from '../../../shared/authz';
 
 import { PrismaService } from '../../../shared/database';
 
+import { patientWhere, type Demographics } from './snapshot.repository';
+
 export interface VisitTypeCount {
   readonly label: string;
   readonly value: number;
@@ -35,13 +37,19 @@ export class AnalyticsRepository {
    * visit types" listing consultations that never happened would
    * misdescribe the practice. `pending` is excluded for the same reason
    * — it is a request, not a visit.
+   *
+   * `demographics` filters the patients, as it does in the snapshot.
    */
   async topVisitTypes(
     doctor: ClinicalEmployment,
     from: Date,
     to: Date,
+    demographics: Demographics,
+    now: Date,
     limit: number,
   ): Promise<readonly VisitTypeCount[]> {
+    const patient = patientWhere(demographics, now);
+
     const grouped = await this.prisma.db.appointment.groupBy({
       by: ['visitTypeId'],
       where: {
@@ -52,6 +60,7 @@ export class AnalyticsRepository {
         // `to` is exclusive: a custom range ends at the midnight after its last day.
         startsAt: { gte: from, lt: to },
         status: { in: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED', 'COMPLETED'] },
+        ...(patient === undefined ? {} : { patient }),
       },
       _count: { _all: true },
       orderBy: { _count: { visitTypeId: 'desc' } },
