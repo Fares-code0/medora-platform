@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client';
+import type { EntryKeyFor } from '@/api/entry-keys';
 import {
   asRecord,
   fetchAllPages,
@@ -169,7 +170,7 @@ function toHistoryEvent(value: unknown): MedicalHistoryEvent {
     id: readString(dto, 'id', what),
     kind: readEnum(dto, 'kind', HISTORY_KINDS, what),
     title: readString(dto, 'title', what),
-    date: readString(dto, 'occurredOn', what),
+    date: readDay(dto, 'occurredOn', what),
     detail: readOptionalString(dto, 'detail', what) ?? '',
     facility: readOptionalString(dto, 'facility', what),
   };
@@ -262,7 +263,7 @@ function toStudyCategories(groups: readonly unknown[]): {
         record: {
           id: readString(dto, 'id', what),
           name: readString(dto, 'name', what),
-          date: readString(dto, 'performedOn', what),
+          date: readDay(dto, 'performedOn', what),
           status: readEnum(dto, 'status', STUDY_STATUSES, what),
         },
       };
@@ -322,6 +323,23 @@ function activeMedicationCount(bundle: Record<string, unknown>): number {
   return bundle.activeMedicationCount === undefined
     ? readArray(bundle, 'medications', 'profile').length
     : readNumber(bundle, 'activeMedicationCount', 'profile');
+}
+
+/**
+ * Stores a chart entry on a route the server marks `@Idempotent()`. The key is
+ * the form's (`createEntryKeys`), so it ends when the form does.
+ */
+async function createEntry(
+  patientId: string,
+  route: 'vitals' | 'alerts' | 'notes' | 'history',
+  body: unknown,
+  keyFor: EntryKeyFor | undefined,
+): Promise<unknown> {
+  return apiClient.post(
+    `/patients/${encodeURIComponent(patientId)}/${route}`,
+    body,
+    keyFor === undefined ? {} : { idempotencyKey: keyFor(body) },
+  );
 }
 
 async function readProfile(patientId: string): Promise<PatientProfileBundle> {
@@ -455,30 +473,20 @@ export const httpProfileService: PatientProfileService = {
     return scoped(() => reader(encodeURIComponent(patientId)));
   },
 
-  recordVitals(patientId, input) {
+  recordVitals(patientId, input, keyFor) {
     return scoped(async () => {
       const vitals = toVitals(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/vitals`, input),
-          'vitals',
-        ),
+        readData(await createEntry(patientId, 'vitals', input, keyFor), 'vitals'),
       );
       if (vitals === null) throw malformedResponse('vitals');
       return vitals;
     });
   },
 
-  addAlert(patientId, input) {
+  addAlert(patientId, input, keyFor) {
+    const body = { severity: input.severity, message: input.message.trim() };
     return scoped(async () =>
-      toAlert(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/alerts`, {
-            severity: input.severity,
-            message: input.message.trim(),
-          }),
-          'alert',
-        ),
-      ),
+      toAlert(readData(await createEntry(patientId, 'alerts', body, keyFor), 'alert')),
     );
   },
 
@@ -496,17 +504,10 @@ export const httpProfileService: PatientProfileService = {
     );
   },
 
-  addNote(patientId, input) {
+  addNote(patientId, input, _author, keyFor) {
+    const body = { title: input.title.trim(), body: input.body.trim() };
     return scoped(async () =>
-      toNote(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/notes`, {
-            title: input.title.trim(),
-            body: input.body.trim(),
-          }),
-          'note',
-        ),
-      ),
+      toNote(readData(await createEntry(patientId, 'notes', body, keyFor), 'note')),
     );
   },
 
@@ -587,21 +588,19 @@ export const httpProfileService: PatientProfileService = {
     );
   },
 
-  addHistoryEvent(patientId, input) {
+  addHistoryEvent(patientId, input, keyFor) {
     const detail = input.detail.trim();
     const facility = input.facility.trim();
+    const body = {
+      kind: input.kind,
+      title: input.title.trim(),
+      occurredOn: input.occurredOn,
+      ...(detail === '' ? {} : { detail }),
+      ...(facility === '' ? {} : { facility }),
+    };
     return scoped(async () =>
       toHistoryEvent(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/history`, {
-            kind: input.kind,
-            title: input.title.trim(),
-            occurredOn: input.occurredOn,
-            ...(detail === '' ? {} : { detail }),
-            ...(facility === '' ? {} : { facility }),
-          }),
-          'history event',
-        ),
+        readData(await createEntry(patientId, 'history', body, keyFor), 'history event'),
       ),
     );
   },

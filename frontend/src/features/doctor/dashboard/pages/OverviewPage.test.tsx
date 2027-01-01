@@ -610,6 +610,7 @@ describe('OverviewPage · against a source with gaps', () => {
     schedule: MOCK_SCHEDULE,
     pendingRequests: 1,
     alerts: MOCK_NOTIFICATIONS,
+    moreAlerts: 0,
     statistics: null,
     trend: null,
     satisfaction: null,
@@ -759,6 +760,7 @@ describe('OverviewPage · against a source with gaps', () => {
       schedule: MOCK_SCHEDULE.slice(0, 2),
       pendingRequests: 0,
       alerts: [],
+      moreAlerts: 0,
     });
     const user = userEvent.setup();
     renderPage();

@@ -136,6 +136,11 @@ export function useAppointmentBooking({
       presetPatient: (patient: AppointmentPatientSnapshot) =>
         setDraft((previous) => (previous.patient === null ? { ...previous, patient } : previous)),
       setDepartment: (department: string) => update({ department }, ['department']),
+      /** The doctor's own department, once known — a default, not an edit. */
+      presetDepartment: (department: string) =>
+        setDraft((previous) =>
+          previous.department === '' ? { ...previous, department } : previous,
+        ),
       /** A new day invalidates the chosen time: slots are per day. */
       setDate: (date: string) => update({ date, time: null }, ['date', 'time']),
       setTime: (time: string) => update({ time }, ['time']),

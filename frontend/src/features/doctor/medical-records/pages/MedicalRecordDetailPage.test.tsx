@@ -192,6 +192,53 @@ describe('a signature whose outcome is unknown', () => {
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/still unsigned/i)).not.toBeInTheDocument();
   }, CASE_TIMEOUT);
+
+  /** The API's own 500, which can follow a note that was stored or signed. */
+  const SERVER_ERROR = Object.assign(new Error('API error: server'), {
+    kind: 'server',
+    code: 'internal_error',
+    ref: 'req-7f3a',
+  });
+
+  it('says to check the note after the API’s own 500, not that nothing changed', async () => {
+    const user = userEvent.setup();
+    const created = await recordService.createRecord(completeDraft(), ME);
+    vi.spyOn(recordService, 'signNote').mockRejectedValue(SERVER_ERROR);
+
+    renderDetail(created.id);
+    await user.click(await screen.findByRole('button', { name: /Sign the note/ }, LOAD));
+    const dialog = await screen.findByRole('alertdialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('button', { name: 'Sign note' }));
+
+    expect(
+      await within(dialog).findByText(/Check the note before signing again\./, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/still unsigned|nothing was changed/i)).not.toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
+  it('says to check the record after an addendum meets the API’s own 500', async () => {
+    const user = userEvent.setup();
+    const created = await recordService.createRecord(completeDraft(), ME);
+    const read = vi
+      .spyOn(recordService, 'getRecord')
+      .mockResolvedValue({ ...created, notes: [] });
+    vi.spyOn(recordService, 'amendRecord').mockRejectedValue(SERVER_ERROR);
+
+    renderDetail(created.id);
+    await user.click(await screen.findByRole('button', { name: 'Add addendum' }, LOAD));
+    const dialog = await screen.findByRole('dialog', { name: /Add an addendum/ }, LOAD);
+    await user.type(within(dialog).getByRole('textbox', { name: /Addendum title/ }), 'Correction');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Addendum' }), 'Left.');
+    const reads = read.mock.calls.length;
+    await user.click(within(dialog).getByRole('button', { name: 'Add addendum' }));
+
+    // The record behind the dialog is read again, so there is something to check.
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads), LOAD);
+    expect(
+      await within(dialog).findByText(/Check the record before adding it again\./, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/is unchanged|nothing was changed/i)).not.toBeInTheDocument();
+  }, CASE_TIMEOUT);
 });
 
 describe('what the server says', () => {

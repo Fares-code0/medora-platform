@@ -415,10 +415,10 @@ describe('the OTP step-up (D-07)', () => {
 
 // ── D-09 · Confirm your email ────────────────────────────────────────
 
-function renderVerify(email = 'amina@example.com') {
+function renderVerify(email = 'amina@example.com', params: { linkJustSent?: boolean } = {}) {
   const navigation = navigationStub();
   const view = renderWithProviders(
-    <VerifyEmailScreen {...screenProps('VerifyEmail', navigation, { email })} />,
+    <VerifyEmailScreen {...screenProps('VerifyEmail', navigation, { email, ...params })} />,
   );
   return { ...view, navigation };
 }
@@ -440,6 +440,19 @@ describe('confirming an email address (D-09)', () => {
 
     expect(resend).toHaveBeenCalledWith('amina@example.com');
     expect(view.getByText(/sent the link again/i)).toBeTruthy();
+  });
+
+  it('starts in the cooldown when registering has only just sent the first link', () => {
+    // The server skips a resend within 30 s of the last and still answers
+    // success, so an open button here would claim an email nobody sent.
+    const resend = stub('resendVerification').mockResolvedValue(undefined);
+    const view = renderVerify('amina@example.com', { linkJustSent: true });
+
+    const button = view.getByTestId('verify-resend');
+    expect(button.props.accessibilityState.disabled).toBe(true);
+    expect(button.props.accessibilityLabel).toMatch(/Send the link again \(\d+s\)/);
+    fireEvent.press(button);
+    expect(resend).not.toHaveBeenCalled();
   });
 
   it('starts a cooldown after a resend', async () => {

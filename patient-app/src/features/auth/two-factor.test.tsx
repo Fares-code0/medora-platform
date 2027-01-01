@@ -1,18 +1,20 @@
 import { fireEvent, waitFor } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Linking, Text } from 'react-native';
 
 import { createTokenStorage } from '@/features/auth/storage';
+import { ar, en } from '@/i18n/messages';
 import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
 
 import { TwoFactorSetup } from './components/TwoFactorSetup';
+import { httpAuthService } from './http-auth-service';
 import {
   disableTwoFactorFormSchema,
   enableTwoFactorFormSchema,
   setupTwoFactorFormSchema,
 } from './schemas';
 import { authService } from './service';
-import { SessionProvider } from './SessionProvider';
+import { SessionProvider, useSession } from './SessionProvider';
 
 /**
  * Two-factor enrolment — checklist D-16, U-02.
@@ -59,6 +61,18 @@ afterEach(() => {
 
 type Screen = ReturnType<typeof renderWithProviders>;
 
+/** Under a session, as in the app: turning 2FA off ends it. */
+function renderSetup() {
+  return renderWithProviders(
+    <SessionProvider
+      authService={authService}
+      tokenStorage={createTokenStorage(createInMemorySecureStore())}
+    >
+      <TwoFactorSetup />
+    </SessionProvider>,
+  );
+}
+
 /** Owner decision D2: "Set up" asks for the current password first. */
 function startWithPassword(screen: Screen, password = 'Password1!') {
   fireEvent.press(screen.getByTestId('two-factor-start'));
@@ -88,7 +102,7 @@ describe('the form schemas mirror the backend DTO', () => {
 
 describe('enrolling', () => {
   it('shows nothing secret until the patient asks to set up', () => {
-    const { queryByTestId, getByTestId } = renderWithProviders(<TwoFactorSetup />);
+    const { queryByTestId, getByTestId } = renderSetup();
 
     expect(getByTestId('two-factor-start')).toBeTruthy();
     expect(queryByTestId('two-factor-secret')).toBeNull();
@@ -97,7 +111,7 @@ describe('enrolling', () => {
 
   it('shows the key and the recovery codes once setup returns them', async () => {
     stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
 
@@ -113,7 +127,7 @@ describe('enrolling', () => {
     // it costs no dependency.
     stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
     fireEvent.press(await screen.findByTestId('two-factor-open-app'));
@@ -125,7 +139,7 @@ describe('enrolling', () => {
   it('sends the six digits and confirms, without saying anything about before', async () => {
     stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
     const enable = stub('enableTwoFactor').mockResolvedValue(undefined);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
     fireEvent.changeText(await screen.findByTestId('two-factor-code'), '123456');
@@ -142,7 +156,7 @@ describe('enrolling', () => {
     // screen afterwards is a second chance the server does not offer.
     stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
     stub('enableTwoFactor').mockResolvedValue(undefined);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
     fireEvent.changeText(await screen.findByTestId('two-factor-code'), '123456');
@@ -160,7 +174,7 @@ describe('enrolling', () => {
       code: 'otp_invalid',
       message: 'That code is not right.',
     });
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
     fireEvent.changeText(await screen.findByTestId('two-factor-code'), '000000');
@@ -180,7 +194,7 @@ describe('the current password comes first (owner decision D2)', () => {
 
   it('asks for the password and calls nothing until it is submitted', () => {
     const setup = stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     fireEvent.press(screen.getByTestId('two-factor-start'));
 
@@ -193,7 +207,7 @@ describe('the current password comes first (owner decision D2)', () => {
 
   it('does not call the server with an empty password', async () => {
     const setup = stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     fireEvent.press(screen.getByTestId('two-factor-start'));
     fireEvent.press(screen.getByTestId('two-factor-setup-continue'));
@@ -204,7 +218,7 @@ describe('the current password comes first (owner decision D2)', () => {
 
   it('sends the password with setup', async () => {
     const setup = stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen, 'Password1!');
 
@@ -214,7 +228,7 @@ describe('the current password comes first (owner decision D2)', () => {
 
   it('reports a wrong password and shows no key or recovery code', async () => {
     stub('setupTwoFactor').mockRejectedValue({ kind: 'auth', code: 'invalid_credentials' });
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen, 'wrong');
 
@@ -234,7 +248,7 @@ describe('the current password comes first (owner decision D2)', () => {
       code: 'rate_limited',
       retryAfterSeconds: 900,
     });
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen, 'wrong');
 
@@ -245,7 +259,7 @@ describe('the current password comes first (owner decision D2)', () => {
 
   it('cancelling the password step returns to the start', () => {
     const setup = stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     fireEvent.press(screen.getByTestId('two-factor-start'));
     fireEvent.press(screen.getByTestId('two-factor-setup-cancel'));
@@ -258,7 +272,7 @@ describe('the current password comes first (owner decision D2)', () => {
 describe('turning it off', () => {
   it('sends the password, never a code', async () => {
     const disable = stub('disableTwoFactor').mockResolvedValue(undefined);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     fireEvent.changeText(screen.getByTestId('two-factor-password'), 'Password1!');
     fireEvent.press(screen.getByTestId('two-factor-disable'));
@@ -266,20 +280,86 @@ describe('turning it off', () => {
     await waitFor(() => expect(disable).toHaveBeenCalledWith('Password1!'));
   });
 
-  it('says that the other devices were signed out, because the server does that', async () => {
-    stub('disableTwoFactor').mockResolvedValue(undefined);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+  /**
+   * The server revokes EVERY session, this phone's too
+   * (`two-factor.service.ts` `disable`), so from then on it answers 401 to
+   * the access token and to the refresh token alike. Run over the real HTTP
+   * adapter: what a patient is told is decided by which of those 401s the
+   * app walks into.
+   */
+  it('signs this phone out on purpose, and says why, because the server ended every session', async () => {
+    const requests: string[] = [];
+    let revoked = false;
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname.replace(/^.*?(\/(?:me|auth)\/)/, '$1');
+      requests.push(path);
+      if (revoked) {
+        return new Response(JSON.stringify({ message: 'Unauthorized', code: 'unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (path === '/me/2fa/disable') revoked = true;
+      return path === '/me/2fa'
+        ? new Response(JSON.stringify({ data: { enabled: true, recoveryCodesRemaining: 8 } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : new Response(null, { status: 204 });
+    });
+    installed.push(fetchSpy);
+    stub('disableTwoFactor').mockImplementation(httpAuthService.disableTwoFactor);
+    stub('twoFactorStatus').mockImplementation(httpAuthService.twoFactorStatus);
+    const tokenStorage = createTokenStorage(createInMemorySecureStore());
+    await tokenStorage.writeRefreshToken('refresh-1');
+    const refresh = jest.fn(httpAuthService.refresh).mockResolvedValueOnce({
+      tokens: { accessToken: 'access-1', refreshToken: 'refresh-2' },
+      identity: {
+        subjectId: 'subject-1',
+        role: 'patient',
+        displayName: 'Sara Ahmed',
+        email: 'sara@example.com',
+        emailVerified: true,
+      },
+    });
+    const reasons: (string | undefined)[] = [];
+    function App() {
+      const { state } = useSession();
+      if (state.status === 'unauthenticated') reasons.push(state.reason);
+      return state.status === 'authenticated' ? (
+        <TwoFactorSetup />
+      ) : (
+        <Text testID="session">{state.status}</Text>
+      );
+    }
+    const screen = renderWithProviders(
+      <SessionProvider authService={{ ...httpAuthService, refresh }} tokenStorage={tokenStorage}>
+        <App />
+      </SessionProvider>,
+    );
 
+    expect(await screen.findByTestId('two-factor-status')).toBeTruthy();
     fireEvent.changeText(screen.getByTestId('two-factor-password'), 'Password1!');
     fireEvent.press(screen.getByTestId('two-factor-disable'));
 
-    const notice = await screen.findByTestId('two-factor-notice');
-    expect(notice.props.accessibilityLabel).toMatch(/signed out/i);
+    expect((await screen.findByTestId('session')).props.children).toBe('unauthenticated');
+    // `session-expired` is what puts "Your session ended for your security"
+    // on the sign-in screen. Never, not even on the way.
+    expect([...new Set(reasons)]).toEqual(['signed-out']);
+    expect(await screen.findByText(/signed you out on every device/)).toBeTruthy();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(requests.filter((path) => path === '/me/2fa')).toHaveLength(1);
+    expect(await tokenStorage.readRefreshToken()).toBeNull();
+  });
+
+  it('says beforehand that this phone is signed out too', () => {
+    expect(en['security.twoFactor.disableIntro']).toContain('every device, this phone included');
+    expect(ar['security.twoFactor.disableIntro']).toContain('هذا الهاتف');
   });
 
   it('reports a wrong password on the form rather than ending the session', async () => {
     stub('disableTwoFactor').mockRejectedValue({ kind: 'auth', code: 'invalid_credentials' });
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     fireEvent.changeText(screen.getByTestId('two-factor-password'), 'wrong');
     fireEvent.press(screen.getByTestId('two-factor-disable'));
@@ -291,20 +371,9 @@ describe('turning it off', () => {
 });
 
 describe('the status the server reports (owner decision R2)', () => {
-  function renderInSession() {
-    return renderWithProviders(
-      <SessionProvider
-        authService={authService}
-        tokenStorage={createTokenStorage(createInMemorySecureStore())}
-      >
-        <TwoFactorSetup />
-      </SessionProvider>,
-    );
-  }
-
   it('says it is on, how many codes are left, and offers replace and turn off — not set up', async () => {
     stub('twoFactorStatus').mockResolvedValue({ enabled: true, recoveryCodesRemaining: 6 });
-    const screen = renderInSession();
+    const screen = renderSetup();
 
     expect(await screen.findByText('Two-factor authentication is on.')).toBeTruthy();
     expect(screen.getByText('6 recovery codes left.')).toBeTruthy();
@@ -315,7 +384,7 @@ describe('the status the server reports (owner decision R2)', () => {
 
   it('warns when the codes run out, and says what gets a new set', async () => {
     stub('twoFactorStatus').mockResolvedValue({ enabled: true, recoveryCodesRemaining: 0 });
-    const screen = renderInSession();
+    const screen = renderSetup();
 
     expect(await screen.findByTestId('two-factor-codes-left')).toBeTruthy();
     expect(screen.getByText(/No recovery codes left\./)).toBeTruthy();
@@ -324,7 +393,7 @@ describe('the status the server reports (owner decision R2)', () => {
 
   it('says it is off and offers only set up', async () => {
     stub('twoFactorStatus').mockResolvedValue({ enabled: false, recoveryCodesRemaining: 0 });
-    const screen = renderInSession();
+    const screen = renderSetup();
 
     expect(await screen.findByText('Two-factor authentication is off.')).toBeTruthy();
     expect(screen.getByTestId('two-factor-start')).toBeTruthy();
@@ -334,7 +403,7 @@ describe('the status the server reports (owner decision R2)', () => {
 
   it('asserts nothing when the server does not serve the status', async () => {
     const status = stub('twoFactorStatus').mockResolvedValue(null);
-    const screen = renderInSession();
+    const screen = renderSetup();
 
     await waitFor(() => expect(status).toHaveBeenCalled());
     expect(screen.queryByTestId('two-factor-status')).toBeNull();
@@ -469,7 +538,7 @@ describe('the enrolment link is opened only as otpauth:// (Linking opens any sch
     });
     const openURL = jest.spyOn(Linking, 'openURL');
     installed.push(openURL);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
 
@@ -480,7 +549,7 @@ describe('the enrolment link is opened only as otpauth:// (Linking opens any sch
 
   it('offers it for an otpauth link', async () => {
     stub('setupTwoFactor').mockResolvedValue(ENROLMENT);
-    const screen = renderWithProviders(<TwoFactorSetup />);
+    const screen = renderSetup();
 
     startWithPassword(screen);
 

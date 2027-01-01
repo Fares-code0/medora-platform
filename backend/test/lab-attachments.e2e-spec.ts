@@ -586,6 +586,37 @@ describe('uploading an attachment (§8.11)', () => {
     });
   });
 
+  it('refuses a type outside the policy, and content that is not its declared type', async () => {
+    await withWorkingStorage(async (server) => {
+      const order = await releasedOrder(patient.id);
+      const send = (overrides: Record<string, unknown>) =>
+        request(server)
+          .post(`${LAB_ORDERS}/${order.id}/attachments`)
+          .set('Authorization', `Bearer ${doctorToken}`)
+          .send(uploadBody(overrides));
+
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+      const wrongType = await send({ mimeType: 'image/svg+xml', content: svg });
+      expect(wrongType.status).toBe(422);
+      expect(errorBody(wrongType).fieldErrors?.['content']?.[0]).toContain('application/pdf');
+
+      const wrongBytes = await send({ mimeType: 'application/pdf', content: svg });
+      expect(wrongBytes.status).toBe(422);
+      expect(errorBody(wrongBytes).fieldErrors?.['content']).toEqual([
+        "The file's content is not application/pdf",
+      ]);
+
+      // Raw analyser output has no signature and is still accepted.
+      const csv = await send({
+        mimeType: 'text/csv',
+        content: Buffer.from('analyte,value').toString('base64'),
+      });
+      expect(csv.status).toBe(201);
+
+      expect(await harness.prisma.labAttachment.count({ where: { order: { publicId: order.id } } })).toBe(1);
+    });
+  });
+
   it('is care-scoped', async () => {
     await withWorkingStorage(async (server) => {
       const order = await releasedOrder(patient.id);

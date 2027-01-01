@@ -440,10 +440,11 @@ export const demoHospitalsService: HospitalsService = {
   adminAccounts: notConnectedHospitals,
 };
 
-/** A hospital as a filter offers it: id and name only. */
+/** A hospital as a filter offers it. `active`: a new role can belong to it. */
 export interface HospitalOption {
   readonly id: string;
   readonly name: string;
+  readonly active: boolean;
 }
 
 /**
@@ -458,7 +459,7 @@ export async function listHospitalOptions(): Promise<readonly HospitalOption[]> 
   );
   return items.map((item) => {
     const hospital = toHospital(item);
-    return { id: hospital.id, name: hospital.name };
+    return { id: hospital.id, name: hospital.name, active: hospital.status === 'ACTIVE' };
   });
 }
 

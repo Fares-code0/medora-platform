@@ -16,6 +16,7 @@ import {
   PATIENT_BOOKING_BUCKETS,
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
+  TWO_FACTOR_REENROLL_LIMIT,
   type CounterStore,
   type RateLimitHit,
   type RateLimiter,
@@ -562,6 +563,7 @@ describe('the patient_ai_thread bucket (#269)', () => {
       'ai_doctor_thread',
       'patient_directory_search',
       'patient_message',
+      'two_factor_reenroll',
     ]);
     expect([...PRINCIPAL_KEYED_BUCKETS].sort()).toEqual([...PROTECTED_BUCKETS].sort());
   });
@@ -614,6 +616,30 @@ describe('the patient_directory_search bucket', () => {
     await expect(guard.canActivate(search('doctor', { q: 'x' }))).resolves.toBe(true);
     await expect(guard.canActivate(search('reception', { page: '2' }))).resolves.toBe(true);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('the two_factor_reenroll bucket', () => {
+  const bucket = 'two_factor_reenroll';
+  const { max, windowSeconds } = TWO_FACTOR_REENROLL_LIMIT;
+
+  it('is counted per account, in production with the flag off too, and refuses past the limit', async () => {
+    const within = guardWith({ enabled: false, appEnv: 'production', bucket, answer: redisHit(max), principal: true });
+    await expect(within.guard.canActivate(contextFor('user-1'))).resolves.toBe(true);
+    expect(within.calls).toEqual(['two_factor_reenroll:u:user-1']);
+    expect(within.windows).toEqual([windowSeconds]);
+
+    const past = guardWith({ enabled: true, bucket, answer: redisHit(max + 1, 60), principal: true });
+    expect((await refusalOf(past.guard.canActivate(contextFor('user-1')))).getStatus()).toBe(429);
+
+    const address = guardWith({ enabled: true, bucket, answer: redisHit(max + 1) });
+    await expect(address.guard.canActivate(context)).resolves.toBe(true);
+    expect(address.calls).toEqual([]);
+  });
+
+  it('is protected: 503 when no counter can answer', async () => {
+    const { guard } = guardWith({ enabled: true, bucket, answer: { source: 'unavailable' }, principal: true });
+    expect((await refusalOf(guard.canActivate(contextFor('user-1')))).getStatus()).toBe(503);
   });
 });
 

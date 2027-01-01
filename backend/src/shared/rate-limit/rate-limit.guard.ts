@@ -22,6 +22,7 @@ import {
   RATE_LIMITER,
   type RateLimitBucket,
   type RateLimiter,
+  TWO_FACTOR_REENROLL_LIMIT,
 } from './rate-limit.types';
 
 /** The limit one bucket enforces: `RATE_LIMIT_<BUCKET>_*`, `auth` numbers for the older buckets. */
@@ -97,6 +98,8 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_MESSAGE_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS,
       };
+    case 'two_factor_reenroll':
+      return { enabled: env.RATE_LIMIT_ENABLED, ...TWO_FACTOR_REENROLL_LIMIT };
     default:
       return config.rateLimit;
   }

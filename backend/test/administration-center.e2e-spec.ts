@@ -405,11 +405,26 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
     await patch(`/departments/${id}`, { name: taken }).expect(409);
   });
 
-  it('refuses a department head who is not on the staff', async () => {
+  it('refuses a department name longer than the column, and a head who is not on the staff', async () => {
+    const long = await post('/departments', { name: `Empty ${'x'.repeat(75)}` }).expect(422);
+    expect(errorBody(long).fieldErrors).toHaveProperty(['name']);
+    await post('/departments', { name: `Empty ${randomUUID()}`.padEnd(80, 'x') }).expect(201);
+
     const headStaffId = '00000000-0000-4000-8000-000000000000';
     const created = await post('/departments', { name: `Empty ${randomUUID()}`, headStaffId }).expect(422);
     expect(errorBody(created).fieldErrors).toHaveProperty(['headStaffId']);
     await patch(`/departments/${departmentId}`, { headStaffId }).expect(422);
+  });
+
+  it('answers a staff email already in use with 409, on create and on change', async () => {
+    const taken = staffBody();
+    await post('/staff', taken).expect(201);
+    expect(
+      errorBody(await post('/staff', staffBody({ email: taken.email })).expect(409)).detail,
+    ).toContain('already used');
+
+    const { id } = dataOf<{ id: string }>(await post('/staff', staffBody()).expect(201));
+    await patch(`/staff/${id}`, { email: taken.email }).expect(409);
   });
 
   it('changes only the fields a PATCH sends — a rename keeps status and permissions', async () => {

@@ -310,10 +310,10 @@ export const en = {
   'security.twoFactor.enabled':
     'Two-factor authentication is on. You will be asked for a new code the next time you sign in. Each code works only once.',
   'security.twoFactor.disableIntro':
-    'Already using two-factor authentication? Enter your password to turn it off. Every other device will be signed out.',
+    'Already using two-factor authentication? Enter your password to turn it off. You will be signed out on every device, this phone included, and will need to sign in again.',
   'security.twoFactor.disable': 'Turn off two-factor authentication',
   'security.twoFactor.disabled':
-    'Two-factor authentication is off, and every other device has been signed out.',
+    'Turning off two-factor authentication signed you out on every device, including this phone. Sign in again to continue.',
   'security.twoFactor.statusOn': 'Two-factor authentication is on.',
   'security.twoFactor.statusOff': 'Two-factor authentication is off.',
   'security.twoFactor.codesLeftOne': '1 recovery code left.',

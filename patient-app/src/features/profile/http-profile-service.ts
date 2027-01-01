@@ -191,12 +191,12 @@ export const httpProfileService: ProfileService = {
    * quietly: a save that reports success having sent no request is how a
    * patient comes to believe a correction was recorded.
    *
-   * The profile is **re-read** rather than patched from the response.
-   * `AccountView` carries neither `displayName` nor the clinical half,
-   * so it cannot rebuild this document — and re-reading is this tree's
-   * standing rule for a write anyway.
+   * It resolves with nothing once the write is made. `AccountView` carries
+   * neither `displayName` nor the clinical half, so it cannot rebuild this
+   * document, and the screen **re-reads** the profile after a save. A read
+   * in here would turn its own failure into "not saved".
    */
-  async update(values: Partial<Record<ProfileFieldId, string>>): Promise<PatientProfile> {
+  async update(values: Partial<Record<ProfileFieldId, string>>): Promise<void> {
     const requested = Object.keys(values) as ProfileFieldId[];
     const clinical = requested.filter((id) => id !== 'phone');
 
@@ -210,7 +210,6 @@ export const httpProfileService: ProfileService = {
     }
 
     await accountEndpoints.updateAccount({ phone });
-    return this.get();
   },
 
   /** `GET /me/sessions` — API §2.4, live since M8. */

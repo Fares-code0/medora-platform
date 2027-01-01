@@ -142,6 +142,31 @@ describe('LiveTemplatesSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Template created' });
   });
 
+  it('reads the list again when a template is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      [LIST]: () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', name: 'Sick note' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/document-templates': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', name: 'Sick note' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'New template' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New template' });
+    await userEvent.type(within(drawer).getByLabelText(/Name/), 'Sick note');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Create' }));
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Sick note', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Standard prescription', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally: a name is required and nothing is sent', async () => {
     const api = stubApi({ [LIST]: () => envelope([]) });
     renderSection();

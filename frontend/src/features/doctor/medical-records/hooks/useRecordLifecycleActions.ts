@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 
-import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
+import { createEntryKeys } from '@/api/entry-keys';
+import { createUnconfirmed, writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
@@ -56,15 +57,26 @@ function failureMessage(t: TranslateFn, error: Error): string {
 
 /**
  * Whether the client knows the write did not happen. After a lost connection,
- * or an answer the API did not give itself, it does not, and saying
- * "unchanged" would invite the doctor to sign or amend twice.
+ * an answer the API did not give itself, or the API's own 500 (it commits
+ * before its last steps), it does not, and saying "unchanged" would invite the
+ * doctor to sign or amend twice.
  */
-const outcomeKnown = (error: Error): boolean => !writeUnconfirmed(error);
+const outcomeKnown = (error: Error): boolean => !createUnconfirmed(error);
 
-/** The refusal, followed by `unchanged` only when that is known to be true. */
-function refusalWithOutcome(t: TranslateFn, error: Error, unchanged: string): string {
-  const message = failureMessage(t, error);
-  return outcomeKnown(error) ? `${message} ${unchanged}` : message;
+/**
+ * The refusal, followed by `unchanged` only when that is known to be true.
+ * Otherwise that the outcome is not known, and what to check (`checkFirst`):
+ * never `failureMessage`, whose text for a 500 is "Nothing was changed".
+ */
+function refusalWithOutcome(
+  t: TranslateFn,
+  error: Error,
+  unchanged: string,
+  checkFirst?: string,
+): string {
+  if (outcomeKnown(error)) return `${failureMessage(t, error)} ${unchanged}`;
+  const unknown = writeRefusal(error) ?? t('ui.refusal.unknownWrite');
+  return checkFirst === undefined ? unknown : `${unknown} ${checkFirst}`;
 }
 
 export function useRecordLifecycleActions() {
@@ -81,6 +93,7 @@ export function useRecordLifecycleActions() {
   const [amending, setAmending] = useState<MedicalRecord | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [amendError, setAmendError] = useState<string | null>(null);
+  const [amendKeys] = useState(createEntryKeys);
 
   const openSign = useCallback((note: RecordClinicalNote) => {
     setSignError(null);
@@ -88,9 +101,11 @@ export function useRecordLifecycleActions() {
   }, []);
 
   const openAmend = useCallback((record: MedicalRecord) => {
+    // A new opening is a new addendum, even with the same text.
+    amendKeys.forget();
     setAmendError(null);
     setAmending(record);
-  }, []);
+  }, [amendKeys]);
 
   const confirmSign = useCallback(
     (signable: SignableNote) => {
@@ -108,7 +123,9 @@ export function useRecordLifecycleActions() {
           setSignError(null);
         },
         onError: (error) => {
-          setSignError(refusalWithOutcome(t, error, t('records.sign.unchanged')));
+          setSignError(
+            refusalWithOutcome(t, error, t('records.sign.unchanged'), t('records.sign.checkFirst')),
+          );
           toast({
             variant: 'error',
             title: t('records.sign.refused'),
@@ -127,7 +144,13 @@ export function useRecordLifecycleActions() {
       const record = amending;
       if (record === null) return;
       amendRecord.mutate(
-        { recordId: record.id, title, body, author: clinician },
+        {
+          recordId: record.id,
+          title,
+          body,
+          author: clinician,
+          idempotencyKey: amendKeys.keyFor([record.id, title.trim(), body.trim()]),
+        },
         {
           onSuccess: () => {
             toast({
@@ -139,7 +162,9 @@ export function useRecordLifecycleActions() {
             setAmendError(null);
           },
           onError: (error) => {
-            setAmendError(refusalWithOutcome(t, error, t('records.unchanged')));
+            setAmendError(
+              refusalWithOutcome(t, error, t('records.unchanged'), t('records.amend.checkFirst')),
+            );
             toast({
               variant: 'error',
               title: t('records.amend.refused'),
@@ -151,7 +176,7 @@ export function useRecordLifecycleActions() {
         },
       );
     },
-    [amendRecord, amending, clinician, toast, t],
+    [amendRecord, amendKeys, amending, clinician, toast, t],
   );
 
   const changeStatus = useCallback(

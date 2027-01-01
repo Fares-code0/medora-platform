@@ -7,7 +7,7 @@ import { MetricsKernelModule, RateLimitMetrics } from '../metrics';
 import { MemoryRateLimiter } from './memory-rate-limiter';
 import { rateLimitBootNotices } from './rate-limit-boot';
 import { RateLimitGuard, fallbackMax } from './rate-limit.guard';
-import { RATE_LIMITER, type RateLimiter } from './rate-limit.types';
+import { RATE_LIMITER, TWO_FACTOR_REENROLL_LIMIT, type RateLimiter } from './rate-limit.types';
 import { RedisRateLimiter } from './redis-rate-limiter';
 import { ResilientRateLimiter } from './resilient-rate-limiter';
 
@@ -58,6 +58,7 @@ import { ResilientRateLimiter } from './resilient-rate-limiter';
                 maxInstances,
               ),
               patient_message: fallbackMax(config.env.RATE_LIMIT_PATIENT_MESSAGE_MAX, maxInstances),
+              two_factor_reenroll: fallbackMax(TWO_FACTOR_REENROLL_LIMIT.max, maxInstances),
             },
           },
         );
@@ -87,7 +88,7 @@ export class RateLimitKernelModule implements OnModuleInit {
     const { env } = this.config;
     if (mode === 'refuse') {
       this.logger.log(
-        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai, patient_ai_thread, ai_doctor, ai_doctor_thread, patient_directory_search, patient_message) answer 503 rate_limit_unavailable.',
+        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai, patient_ai_thread, ai_doctor, ai_doctor_thread, patient_directory_search, patient_message, two_factor_reenroll) answer 503 rate_limit_unavailable.',
       );
     } else {
       this.logger.log(

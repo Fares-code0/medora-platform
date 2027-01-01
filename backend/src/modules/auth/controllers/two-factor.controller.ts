@@ -4,6 +4,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { Authenticated, NotPhi, OutsideClinicalStanding } from '../../../shared/authz';
 import { zodBody } from '../../../common/validation/zod-validation.pipe';
+import { RateLimited } from '../../../shared/rate-limit';
 import {
   confirmReenrollmentSchema,
   disableTwoFactorSchema,
@@ -89,9 +90,11 @@ export class TwoFactorController {
    * Re-enrollment, step 1 of 2 (owner decision Q7 / R4): the current
    * password and a code from the current authenticator. Returns the new
    * secret and an enrollment token; nothing changes yet, and the old factor
-   * and recovery codes keep working.
+   * and recovery codes keep working. Rate limited per account: **429**
+   * once the allowance or the shared guess budget is spent.
    */
   @Post('reenroll')
+  @RateLimited('two_factor_reenroll')
   @HttpCode(HttpStatus.OK)
   startReenrollment(
     @CurrentUser() user: AuthenticatedUser,

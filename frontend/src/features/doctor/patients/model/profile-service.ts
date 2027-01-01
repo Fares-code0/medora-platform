@@ -1,3 +1,5 @@
+import type { EntryKeyFor } from '@/api/entry-keys';
+
 import type {
   AllergyRecord,
   AllergySeverity,
@@ -160,18 +162,35 @@ export interface PatientProfileService {
    * chart's latest reading. BMI is the server's (a generated column), never
    * computed by the client.
    */
-  recordVitals(patientId: string, input: NewVitalsInput): Promise<VitalSigns>;
+  recordVitals(
+    patientId: string,
+    input: NewVitalsInput,
+    keyFor?: EntryKeyFor,
+  ): Promise<VitalSigns>;
   /**
    * Raises a clinical alert (API §4.5) — the banner the chart's Overview
    * shows above everything else. `resolveAlert` takes one down.
    */
-  addAlert(patientId: string, input: NewAlertInput): Promise<ClinicalAlert>;
+  addAlert(
+    patientId: string,
+    input: NewAlertInput,
+    keyFor?: EntryKeyFor,
+  ): Promise<ClinicalAlert>;
   /** Adds an event to the medical-history timeline (API §4.6). */
-  addHistoryEvent(patientId: string, input: NewHistoryEventInput): Promise<MedicalHistoryEvent>;
+  addHistoryEvent(
+    patientId: string,
+    input: NewHistoryEventInput,
+    keyFor?: EntryKeyFor,
+  ): Promise<MedicalHistoryEvent>;
   /** Adds an emergency contact (API §4.6). */
   addEmergencyContact(patientId: string, input: EmergencyContactInput): Promise<EmergencyContact>;
   /** Writes an unsigned chart note (API §4.6). The server stamps the author from the session. */
-  addNote(patientId: string, input: ChartNoteInput, author: NoteAuthor): Promise<ClinicalNote>;
+  addNote(
+    patientId: string,
+    input: ChartNoteInput,
+    author: NoteAuthor,
+    keyFor?: EntryKeyFor,
+  ): Promise<ClinicalNote>;
   /**
    * Replaces an unsigned note's title and body. The server answers 403
    * `not_note_author` to anyone but its author (BR-DEC-001) and 409 once it is

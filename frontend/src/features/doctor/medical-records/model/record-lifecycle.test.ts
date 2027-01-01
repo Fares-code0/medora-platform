@@ -131,6 +131,15 @@ describe('notes', () => {
     expect(canAmend(record({ notes: [] }))).toBe(true);
     expect(canAmend(record({ status: 'archived', notes: [] }))).toBe(false);
   });
+
+  it('accepts one only while the server does: on a draft or active record', () => {
+    const amendable = (status: MedicalRecordStatus) =>
+      canAmend(record({ status, notes: [note({ signed: true })] }));
+    expect(amendable('draft')).toBe(true);
+    expect(amendable('active')).toBe(true);
+    expect(amendable('completed')).toBe(false);
+    expect(canAmend(record({ status: 'completed', notes: [] }))).toBe(false);
+  });
 });
 
 describe('assessNoteSignability — the fail-closed gate', () => {

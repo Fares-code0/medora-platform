@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createEntryKeys, type EntryKeyFor } from '@/api/entry-keys';
 import { envelope, json, pageOf, stubApi, type StubbedRequest } from '@/test/api-stub';
 
 import { NOT_NOTE_AUTHOR, PATIENT_NOT_FOUND } from '../model/profile-service';
@@ -269,7 +270,7 @@ describe('httpProfileService.getTab — one tab, one read', () => {
     const history = await httpProfileService.getTab('PT-1001', 'history');
 
     expect(requests.map((request) => request.path)).toEqual(['/patients/PT-1001/history']);
-    expect(history[0]).toMatchObject({ date: '2019-05-14', detail: '' });
+    expect(history[0]).toMatchObject({ date: '2019-05-14T00:00:00', detail: '' });
   });
 
   it('maps notes with the author handle the API sends', async () => {
@@ -300,7 +301,10 @@ describe('httpProfileService.getTab — one tab, one read', () => {
       {
         id: 'chemistry-imaging',
         label: 'Chest',
-        studies: [{ id: 's2', name: 'Chest X-ray', date: '2026-09-02', status: 'pending' }],
+        // A day, read as local midnight so it is the 2nd west of UTC too.
+        studies: [
+          { id: 's2', name: 'Chest X-ray', date: '2026-09-02T00:00:00', status: 'pending' },
+        ],
       },
     ]);
   });
@@ -501,7 +505,8 @@ describe('httpProfileService.addHistoryEvent — API §4.6', () => {
       id: 'hst-1',
       kind: 'surgery',
       title: 'Laparoscopic cholecystectomy',
-      date: '2019-05-14',
+      // A day, read as local midnight so it is the 14th west of UTC too.
+      date: '2019-05-14T00:00:00',
       detail: '',
       facility: 'City Hospital',
     });
@@ -846,5 +851,106 @@ describe('httpProfileService on a chart with a very long list', () => {
       code: 'validation',
     });
     expect(api.requests).toHaveLength(1);
+  });
+});
+
+describe('httpProfileService — a chart entry’s idempotency key', () => {
+  const ENTRIES = [
+    {
+      tab: 'vitals',
+      answer: VITALS,
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.recordVitals(
+          'PT-1001',
+          {
+          systolic: 128,
+          diastolic: 82,
+          heartRate: 74 + variant,
+          temperatureC: 36.8,
+          respiratoryRate: 16,
+          oxygenSaturation: 97,
+          weightKg: 81.5,
+          heightCm: 176,
+          },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'alerts',
+      answer: { id: 'alr-1', severity: 'warning', message: 'Falls risk.' },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addAlert(
+          'PT-1001',
+          {
+          severity: 'warning',
+          message: `Falls risk ${String(variant)}`,
+          },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'notes',
+      answer: {
+        id: 'note-1',
+        title: 'Call',
+        body: 'Reviewed.',
+        authoredAt: '2026-10-21T10:00:00.000Z',
+        author: 'usr_doctor_amelia',
+        signed: false,
+        signedAt: null,
+        aiAssisted: false,
+      },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addNote(
+          'PT-1001',
+          { title: 'Call', body: `Reviewed ${String(variant)}` },
+          { id: 'usr_doctor_amelia', name: 'Dr. Amelia' },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'history',
+      answer: {
+        id: 'hst-1',
+        kind: 'surgery',
+        title: 'Appendectomy',
+        occurredOn: '2019-05-14',
+        detail: null,
+        facility: null,
+      },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addHistoryEvent(
+          'PT-1001',
+          {
+          kind: 'surgery',
+          title: `Appendectomy ${String(variant)}`,
+          occurredOn: '2019-05-14',
+          detail: '',
+          facility: '',
+          },
+          keyFor,
+        ),
+    },
+  ];
+
+  it.each(ENTRIES)('sends a $tab entry under the key its form gives it', async (entry) => {
+    const { requests } = stubApi({
+      [`POST /patients/PT-1001/${entry.tab}`]: () => json(envelope(entry.answer), 201),
+    });
+    const { keyFor } = createEntryKeys();
+
+    await entry.send(0, keyFor);
+    await entry.send(0, keyFor);
+    await entry.send(1, keyFor);
+    await entry.send(0);
+
+    const [first, again, edited, none] = requests.map(
+      (request) => request.headers['Idempotency-Key'],
+    );
+    expect(first).toBeTruthy();
+    expect(again).toBe(first);
+    expect(edited).toBeTruthy();
+    expect(edited).not.toBe(first);
+    expect(none).toBeUndefined();
   });
 });

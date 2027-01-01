@@ -99,13 +99,16 @@ export function LiveTemplatesSection() {
   const sorted = (rows: readonly LiveTemplate[]) =>
     rows.slice().sort((a, b) => a.name.localeCompare(b.name));
 
-  const store = (next: LiveTemplate, replace: boolean) =>
-    queryClient.setQueryData<readonly LiveTemplate[]>(templateKeys.list, (current) => {
-      const rows = current ?? [];
+  const store = (next: LiveTemplate, replace: boolean) => {
+    const stored = queryClient.setQueryData<readonly LiveTemplate[]>(templateKeys.list, (rows) => {
+      if (rows === undefined) return undefined;
       return sorted(
         replace ? rows.map((row) => (row.id === next.id ? next : row)) : [...rows, next],
       );
     });
+    // The list never loaded: read it, rather than show this row as all of it.
+    if (stored === undefined) void queryClient.invalidateQueries({ queryKey: templateKeys.list });
+  };
 
   const create = useMutation({
     mutationFn: (draft: NewTemplate) => service.create(draft),

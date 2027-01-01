@@ -328,4 +328,49 @@ describe('uploading a document', () => {
       httpDocumentsService.upload({ patientId: PATIENT, file: pdf(), category: 'consent' }),
     ).rejects.toMatchObject({ code: 'malformed_response' });
   });
+
+  /** Uploads, with the filing step answering as given, and says what was asked of `/files/:id`. */
+  async function fileWith(link: () => unknown, discard: () => unknown = () => json(null, 200)) {
+    const { requests } = stubApi({
+      'POST /files': () => json(envelope(FILE_VIEW), 201),
+      [LINK]: link,
+      [`DELETE /files/${FILE_ID}`]: discard,
+    });
+    const outcome = await httpDocumentsService
+      .upload({ patientId: PATIENT, file: pdf(), category: 'consent' })
+      .catch((error: unknown) => error);
+    return { outcome, discarded: requests.some((request) => request.method === 'DELETE') };
+  }
+
+  it('discards the upload the chart refused', async () => {
+    const { outcome, discarded } = await fileWith(() =>
+      json({ message: 'refused', code: 'validation_failed' }, 422),
+    );
+    expect(discarded).toBe(true);
+    expect(outcome).toMatchObject({ kind: 'rejected' });
+  });
+
+  it('still says why the filing failed when the discard fails too', async () => {
+    const { outcome } = await fileWith(
+      () => json({ message: 'refused', code: 'validation_failed' }, 422),
+      () => json({ message: 'boom', ref: 'ERR-1' }, 500),
+    );
+    expect(outcome).toMatchObject({ kind: 'rejected' });
+  });
+
+  it.each([
+    ['access ended', () => json({ message: 'x', code: 'not_found' }, 404)],
+    ['it is already filed', () => json({ message: 'x', code: 'document_already_linked' }, 409)],
+    ['the API failed', () => json({ message: 'boom', ref: 'ERR-1' }, 500)],
+    ['a gateway answered', () => new Response('Bad gateway', { status: 502 })],
+    ['the answer cannot be read', () => json(envelope({ id: DOCUMENT_ID }), 201)],
+    [
+      'the connection was lost',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('keeps the upload when %s: it may be on the chart', async (_case, link) => {
+    expect((await fileWith(link)).discarded).toBe(false);
+  });
 });

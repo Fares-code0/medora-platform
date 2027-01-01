@@ -53,6 +53,7 @@ rate_limit_unavailable` with `Retry-After: 5`; **pass** = the request is let thr
 | `POST /me/ai/conversations/:conversationId/messages` (patient AI send) | `patient_ai` | patient account | after auth | counted in all three, **and in staging** | memory, `floor(max/N)`; `refuse`: 503 | 503. An emergency message still gets the fixed answer, stored nowhere | 20 / 60 s (`RATE_LIMIT_PATIENT_AI_*`; values **pending Security confirmation**) | `test/rate-limit-ai-enforced.e2e-spec.ts`, guard spec |
 | `POST /ai/conversations/:conversationId/messages` (clinician AI send) | `ai_doctor` | clinician account | after auth | counted in all three, **and in staging** | as above | 503 | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_*`; values **pending Security confirmation**) | `test/ai-doctor-limits.e2e-spec.ts`, `test/rate-limit-ai-enforced.e2e-spec.ts`, guard spec |
 | `POST /ai/conversations` and `DELETE /ai/conversations/:conversationId` (clinician AI thread create / delete) | `ai_doctor_thread` (one shared allowance for both) | clinician account | after auth | counted in all three, **and in staging** | as above | 503 | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_THREAD_*`; values **pending Security confirmation**) | same |
+| `POST /me/2fa/reenroll` (two-factor re-enrollment, step 1) | `two_factor_reenroll` | account, every role | after auth | counted in all three | as above | 503 | 5 / 900 s (fixed in `rate-limit.types.ts`, no variables; values **pending Security confirmation**) | guard spec; `test/rate-limit-two-factor-reenroll.e2e-spec.ts` |
 
 Notes that apply to every row:
 
@@ -75,7 +76,7 @@ control" lists only what was found and cited; absence of an entry means none was
 | `POST /auth/refresh` | Session continuation | Bound to a token the client already holds; deliberately not limited, asserted not-429 in `test/rate-limit.e2e-spec.ts` |
 | `POST /auth/logout` | Session end | Authenticated |
 | `POST /auth/admin-invitations` | Issues an administrator invitation | Needs `roles.manage` |
-| `POST /me/password`, `POST /me/password/verify`, `POST /me/2fa/disable`, `POST /me/2fa/setup`, `/me/2fa/enable`, `/me/2fa/reenroll`, `/me/2fa/reenroll/confirm` | Profile password change, MFA management | A wrong current password spends the account's single guess budget in PostgreSQL (`services/password-guess-budget.spec.ts`, `reauthentication.service.ts`); not an address or request-rate limit |
+| `POST /me/password`, `POST /me/password/verify`, `POST /me/2fa/disable`, `POST /me/2fa/setup`, `/me/2fa/enable`, `/me/2fa/reenroll/confirm` | Profile password change, MFA management | A wrong current password spends the account's single guess budget in PostgreSQL (`services/password-guess-budget.spec.ts`, `reauthentication.service.ts`); not an address or request-rate limit |
 | `POST /me/data-export` | Personal data export | None found |
 | `POST /files`, `PUT /me/profile/photo`, `POST /me/verification-documents`, `POST /patients/:patientId/documents` | Uploads | Size and type policy (`file-policy.ts`); no rate limit |
 | `GET /search`, `GET /messages/search`, `GET /patient/discovery/search` | Search | None found |
@@ -257,7 +258,7 @@ only after the first observation.
 
 Bucket label values (exact, after #314): `auth`, `patient_ai`, `ai_doctor`, `ai_doctor_thread`,
 `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`,
-`patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search`, `patient_message`. The retired label
+`patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search`, `patient_message`, `two_factor_reenroll`. The retired label
 `bucket="patient_booking"` no longer exists: **any dashboard or alert that filters on it must be
 updated** (repo audit result: none exists in this repository; the check of external monitoring
 configuration is unverified). The monitoring backend itself is not configured in the repository

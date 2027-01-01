@@ -83,7 +83,8 @@ export function unsignedNotes(record: MedicalRecord): readonly RecordClinicalNot
 /**
  * A record accepts an addendum once it carries a signed note — before that,
  * the unsigned note is still the working draft and there is nothing to
- * append *to*. An archived record accepts nothing.
+ * append *to*. A completed or archived record accepts nothing: the server
+ * refuses it with 409 `record_not_editable`.
  *
  * A record with **no notes at all** accepts one: that is a record whose
  * first note failed to save after the record itself was created (the two
@@ -91,7 +92,10 @@ export function unsignedNotes(record: MedicalRecord): readonly RecordClinicalNot
  * never be given one.
  */
 export function canAmend(record: MedicalRecord): boolean {
-  return record.status !== 'archived' && (hasSignedNote(record) || record.notes.length === 0);
+  return (
+    (record.status === 'draft' || record.status === 'active') &&
+    (hasSignedNote(record) || record.notes.length === 0)
+  );
 }
 
 /**

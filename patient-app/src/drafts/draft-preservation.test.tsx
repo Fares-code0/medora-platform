@@ -1114,7 +1114,7 @@ describe('the profile form', () => {
 
   it('keeps the saved values when the refetch after a save fails, until one succeeds', async () => {
     const view = await renderForm(profile('111', 'Amman'));
-    const update = jest.spyOn(profileService, 'update').mockResolvedValue(profile('999', 'Amman'));
+    const update = jest.spyOn(profileService, 'update').mockResolvedValue(undefined);
     await act(async () => {
       fireEvent.changeText(view.getByTestId('edit-profile-phone'), '999');
     });
@@ -1155,7 +1155,7 @@ describe('the profile form', () => {
     jest.spyOn(profileService, 'update').mockImplementation(
       () =>
         new Promise((resolve) => {
-          saved = () => resolve(profile('999', 'Amman'));
+          saved = resolve;
         }),
     );
     await act(async () => {
@@ -1182,7 +1182,7 @@ describe('the profile form', () => {
 
   it('clears the draft once the refetch after a save has brought the saved values', async () => {
     const view = await renderForm(profile('111', 'Amman'));
-    jest.spyOn(profileService, 'update').mockResolvedValue(profile('999', 'Amman'));
+    jest.spyOn(profileService, 'update').mockResolvedValue(undefined);
     await act(async () => {
       fireEvent.changeText(view.getByTestId('edit-profile-phone'), '999');
     });

@@ -415,9 +415,13 @@ export const httpRecordService: RecordService = {
     );
   },
 
-  amendRecord({ recordId, title, body }) {
+  amendRecord({ recordId, title, body, idempotencyKey }) {
     return readRecord(
-      apiClient.post(`${recordPath(recordId)}/notes`, { title: title.trim(), body: body.trim() }),
+      apiClient.post(
+        `${recordPath(recordId)}/notes`,
+        { title: title.trim(), body: body.trim() },
+        idempotencyKey === undefined ? {} : { idempotencyKey },
+      ),
     );
   },
 

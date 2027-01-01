@@ -14,7 +14,7 @@ export interface EntryKeys {
  * The form holds them and forgets them when it closes: the server replays a
  * key for a day, so one that outlived its form would answer a later, identical
  * entry with the old one and store nothing. In memory only: the bodies carry
- * names and contact details.
+ * names, contact details and clinical text.
  */
 export function createEntryKeys(): EntryKeys {
   const keys = new Map<string, string>();

@@ -771,6 +771,8 @@ the four assistant buckets, `patient_directory_search`, `patient_message`) are e
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.
 
+`two_factor_reenroll` (`POST /me/2fa/reenroll`) is a protected bucket too, with a fixed limit and no variables.
+
 | Variable | Production value | Notes |
 |---|---|---|
 | `TRUST_PROXY` | From the real proxy topology (hop count or CIDR list; `true` is refused) | Verify before enabling the limit: `RATE_LIMITING.md`, "`TRUST_PROXY` - what the deployment must establish" |

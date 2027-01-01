@@ -24,6 +24,7 @@ counters").
 | **Per-client limit** (this document) | `req.ip` | Redis | **No — `RATE_LIMIT_ENABLED`** |
 | **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_directory_search`, `patient_message` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
 | **The assistants' buckets** (`AI_BUCKETS`, also per-user and protected): `patient_ai`, `patient_ai_thread`, `ai_doctor`, `ai_doctor_thread` | the signed-in account | Redis, per-instance memory behind it | **In production and staging, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
+| **Per-user protected bucket** `two_factor_reenroll`, with a fixed limit | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
 
 The per-account controls stop one account being guessed. The per-client limit is what stops
 one client trying **many** accounts (credential stuffing), spamming registration, or cycling
@@ -37,7 +38,8 @@ and (authenticated, but still counted per address, before authentication) `POST 
 Not covered by the address limit, deliberately: `/auth/refresh` (bound to a token the client already
 holds, and called routinely by the web client). Authenticated routes are limited only where a
 per-user bucket is declared (the next sections); every other authenticated route, including the
-password, two-factor, export, upload, search and messaging routes, has **no rate limiter**. The
+password, export, upload, search and messaging routes and every two-factor route but
+`POST /me/2fa/reenroll`, has **no rate limiter**. The
 full list, with the test that pins it, is in the runbook's endpoint matrix
 (`src/shared/rate-limit/rate-limit-route-inventory.spec.ts`).
 
@@ -67,6 +69,7 @@ set it runs with:
 | Patient assistant thread create / delete | `patient_ai_thread` (per account) | **Yes**, in staging too | 503 `rate_limit_unavailable` |
 | Patient directory search (every role but doctor) | `patient_directory_search` (per account) | **Yes** | 503 `rate_limit_unavailable` |
 | Patient message to the care team | `patient_message` (per account) | **Yes** | 503 `rate_limit_unavailable` |
+| Two-factor re-enrollment, step 1 | `two_factor_reenroll` (per account) | **Yes** | 503 `rate_limit_unavailable` |
 
 Missing configuration therefore leaves the credential routes unprotected, with only a boot warning. Nothing in this repository (compose is a development stack, `frontend/vercel.json`
 proxies nothing) puts a gateway limit in front of them. **The deployment must set
@@ -95,11 +98,19 @@ egress address does not throttle unrelated users and one account cannot spread a
 | `ai_doctor_thread` | `POST /ai/conversations`, `DELETE /ai/conversations/:id` (one shared allowance) | 20 / 60 s | `RATE_LIMIT_AI_DOCTOR_THREAD_MAX`, `..._WINDOW_SECONDS` |
 | `patient_directory_search` | `GET /patients` and `GET /patients/export` with `q`, for every role but doctor (one shared allowance; a request without `q` is not charged) | 100 / 3600 s | `RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX`, `..._WINDOW_SECONDS` |
 | `patient_message` | `POST /me/conversations`, `POST /me/conversations/:id/messages` (one shared allowance, #203) | 20 / 60 s | `RATE_LIMIT_PATIENT_MESSAGE_MAX`, `..._WINDOW_SECONDS` |
+| `two_factor_reenroll` | `POST /me/2fa/reenroll` (every request, accepted or not; `/reenroll/confirm` is not charged) | 5 / 900 s | none: `TWO_FACTOR_REENROLL_LIMIT` in `rate-limit.types.ts` |
 
 The four booking defaults are the owner's 2026-12-10 per-route values on #78. Each route has its
 own counter per account, so five bookings in a minute do not block a cancellation. They are
 separate from the cap on open bookings per patient, which is unchanged. The `patient_ai_thread`,
 `patient_directory_search` and `patient_message` values are **pending Security/owner confirmation**.
+
+`two_factor_reenroll` sits beside the account's guess budget, not in place of it. A wrong password
+or code on that route spends from the budget sign-in uses, which the route clears only when both
+are accepted; the bucket bounds the route itself, independently of that budget. Its numbers are the sign-in
+lockout's defaults, **pending Security confirmation**, and are fixed in code: they have no
+environment variables, so the boot check on `RATE_LIMIT_MAX_INSTANCES` does not cover them. With
+more than 5 instances each still admits one request per window while Redis is down.
 
 **Retired shared variables.** `RATE_LIMIT_PATIENT_BOOKING_MAX` and `RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS`
 once set one counter shared by all four routes. They are still accepted, so an existing deployment
@@ -247,6 +258,8 @@ failure the disabled default prevents.
 | `ai_doctor` over HTTP: 429 + `Retry-After` before generating, another doctor from the same address unaffected, 401 not charged; a second concurrent stream 429 with nothing written, slot freed on disconnect | `test/ai-doctor-limits.e2e-spec.ts` — needs PostgreSQL and Redis; fake AI gateway | Passing |
 | Which routes carry which bucket, and that the listed sensitive routes carry none | `src/shared/rate-limit/rate-limit-route-inventory.spec.ts` (decorator metadata, no database) | Passing |
 | Boot notices: production with the flag off warns, other environments only log, TRUST_PROXY warning kept, no secret in the text | `src/shared/rate-limit/rate-limit-boot.spec.ts`, `src/config/env.spec.ts` | Passing |
+| `two_factor_reenroll`: per user, own window, protected (production, 503) | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
+| `two_factor_reenroll` over HTTP: 429 + `Retry-After`, per-user isolation | `test/rate-limit-two-factor-reenroll.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
 | `patient_ai_thread`: per user, own window, protected (production, 503), not charged to `patient_ai` | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
 | `patient_ai_thread` over HTTP: create and delete 429 + `Retry-After`, per-user isolation, 401 not charged, send bucket not spent | `test/rate-limit-patient-ai.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
 | `account_link` over HTTP: 429 + `Retry-After` past the limit, still 429 from another address, another staff account at the same address unaffected | `test/rate-limit-account-link.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |

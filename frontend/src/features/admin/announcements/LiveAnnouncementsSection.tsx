@@ -107,11 +107,14 @@ export function LiveAnnouncementsSection(props: OwnedSectionProps) {
     queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
 
-  const store = (next: LiveAnnouncement, replace: boolean) =>
-    queryClient.setQueryData<readonly LiveAnnouncement[]>(listKey, (current) => {
-      const rows = current ?? [];
+  const store = (next: LiveAnnouncement, replace: boolean) => {
+    const stored = queryClient.setQueryData<readonly LiveAnnouncement[]>(listKey, (rows) => {
+      if (rows === undefined) return undefined;
       return replace ? rows.map((row) => (row.id === next.id ? next : row)) : [next, ...rows];
     });
+    // The list never loaded: read it, rather than show this row as all of it.
+    if (stored === undefined) void queryClient.invalidateQueries({ queryKey: listKey });
+  };
 
   const create = useMutation({
     mutationFn: (draft: NewAnnouncement) => service.create(draft),

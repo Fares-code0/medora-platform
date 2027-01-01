@@ -372,6 +372,20 @@ describe('lifecycle writes', () => {
     expect(requests[0]?.body).toEqual({ title: 'Addendum', body: 'Correction.' });
   });
 
+  it('sends an addendum under the key it is given', async () => {
+    const { requests } = stubApi({
+      'POST /medical-records/MR-10001/notes': () => json(envelope(detail()), 201),
+    });
+    await httpRecordService.amendRecord({
+      recordId: 'MR-10001',
+      title: 'Addendum',
+      body: 'Correction.',
+      author: 'x',
+      idempotencyKey: 'key-1',
+    });
+    expect(requests[0]?.headers['Idempotency-Key']).toBe('key-1');
+  });
+
   it('moves the status through the guarded endpoint, and reports a refusal as given', async () => {
     const { requests } = stubApi({
       'POST /medical-records/MR-10001/status': () =>

@@ -95,7 +95,7 @@ export function RegisterScreen({ navigation }: Props) {
       // (ADR-035 §4) — the account exists but `LoginService` refuses it
       // with `email_unverified` until the address is confirmed, so there
       // is nothing to adopt and no branch to take.
-      navigation.navigate('VerifyEmail', { email: result.email });
+      navigation.navigate('VerifyEmail', { email: result.email, linkJustSent: true });
     } catch (error) {
       setSubmitError(authError(error));
     } finally {

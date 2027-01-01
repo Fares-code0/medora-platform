@@ -180,6 +180,7 @@ beforeEach(() => {
     prisma as never,
     audit,
     activity,
+    { consumeAllFor: vi.fn() } as never,
   );
 });
 

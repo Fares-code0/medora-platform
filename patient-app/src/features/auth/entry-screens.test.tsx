@@ -225,12 +225,42 @@ describe('signing in (D-06)', () => {
   });
 
   it('tells an unverified account what to do rather than what went wrong', async () => {
-    stub('login').mockRejectedValue(apiError({ kind: 'auth', code: 'email_unverified' }));
+    stub('login').mockRejectedValue(apiError({ kind: 'forbidden', code: 'email_unverified' }));
     const view = renderLogin();
 
     await submitLogin(view, 'amina@example.com', VALID_PASSWORD);
 
-    await waitFor(() => expect(view.getByText(/Confirm your email/i)).toBeTruthy());
+    await waitFor(() => expect(view.getByText(/Confirm your email address/i)).toBeTruthy());
+  });
+
+  it('takes an unverified account to the screen that sends a new link, with the address it signed in with', async () => {
+    stub('login').mockRejectedValueOnce(apiError({ kind: 'forbidden', code: 'email_unverified' }));
+    const view = renderLogin();
+    expect(view.queryByTestId('login-confirm-email')).toBeNull();
+
+    await submitLogin(view, 'amina@example.com', VALID_PASSWORD);
+    const offer = await view.findByTestId('login-confirm-email');
+    // What was refused is the address that was sent, not one typed since.
+    fireEvent.changeText(view.getByTestId('login-email'), 'someone@example.com');
+    fireEvent.press(offer);
+
+    expect(view.navigation.navigate).toHaveBeenCalledWith('VerifyEmail', {
+      email: 'amina@example.com',
+    });
+  });
+
+  it('withdraws that offer when the next attempt fails for another reason', async () => {
+    stub('login')
+      .mockRejectedValueOnce(apiError({ kind: 'forbidden', code: 'email_unverified' }))
+      .mockRejectedValueOnce(apiError({ kind: 'auth', code: 'invalid_credentials' }));
+    const view = renderLogin();
+    await submitLogin(view, 'amina@example.com', VALID_PASSWORD);
+    await view.findByTestId('login-confirm-email');
+
+    await submitLogin(view, 'amina@example.com', 'wrong');
+
+    expect(await view.findByText(/do not match/i)).toBeTruthy();
+    expect(view.queryByTestId('login-confirm-email')).toBeNull();
   });
 
   it('never renders the typed password back', async () => {
@@ -413,6 +443,7 @@ describe('what registration sends (D-08, ADR-035 §4)', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(view.navigation.navigate).toHaveBeenCalledWith('VerifyEmail', {
       email: 'normalised@example.com',
+      linkJustSent: true,
     });
   });
 

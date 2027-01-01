@@ -191,6 +191,32 @@ describe('LiveAnnouncementsSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Announcement posted' });
   });
 
+  it('reads the list again when an announcement is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      'GET /administration/announcements': () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', title: 'Flu clinic' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/announcements': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', title: 'Flu clinic' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'New announcement' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New announcement' });
+    await userEvent.type(within(drawer).getByLabelText(/Title/), 'Flu clinic');
+    await userEvent.type(within(drawer).getByLabelText(/Message/), 'Vaccines on Monday.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Post' }));
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Flu clinic', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Fire drill', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally: a message is required and an expiry cannot be in the past', async () => {
     const api = stubApi({ 'GET /administration/announcements': () => envelope([]) });
     renderSection();

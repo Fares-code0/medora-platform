@@ -27,6 +27,8 @@ export interface BookingPatientStepProps {
   readonly selectedPatientId: string | null;
   readonly onSelectPatient: (patient: AppointmentPatientSnapshot) => void;
   readonly department: string;
+  /** The doctor's own department, on offer whether or not the list has it. */
+  readonly ownDepartment: string;
   readonly onDepartmentChange: (department: string) => void;
   readonly doctorName: string;
   readonly doctorSpecialty: string;
@@ -39,6 +41,7 @@ export function BookingPatientStep({
   selectedPatientId,
   onSelectPatient,
   department,
+  ownDepartment,
   onDepartmentChange,
   doctorName,
   doctorSpecialty,
@@ -61,7 +64,10 @@ export function BookingPatientStep({
     );
   }, [patients, query]);
 
-  const departments = DEPARTMENTS.includes(department) ? DEPARTMENTS : [department, ...DEPARTMENTS];
+  const departments =
+    ownDepartment === '' || DEPARTMENTS.includes(ownDepartment)
+      ? DEPARTMENTS
+      : [ownDepartment, ...DEPARTMENTS];
 
   return (
     <Stack gap={6}>
@@ -162,7 +168,8 @@ export function BookingPatientStep({
       <Select
         label={t('appointments.column.department')}
         required
-        value={department}
+        placeholder={t('records.new.visit.departmentPlaceholder')}
+        value={department === '' ? null : department}
         onChange={onDepartmentChange}
         options={departments.map((value) => ({ value, label: value }))}
         error={issues.department}

@@ -32,6 +32,10 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  *
  * `patient_message` (#203): a patient's messages to their care team, starting a
  * conversation included, per account (RATE_LIMIT_PATIENT_MESSAGE_*). Protected.
+ *
+ * `two_factor_reenroll`: `POST /me/2fa/reenroll`, per account
+ * (`TWO_FACTOR_REENROLL_LIMIT`). Protected. A bound on the route itself,
+ * independent of the account's guess budget.
  */
 export type RateLimitBucket =
   | 'auth'
@@ -45,7 +49,15 @@ export type RateLimitBucket =
   | 'ai_doctor_thread'
   | 'patient_ai_thread'
   | 'patient_directory_search'
-  | 'patient_message';
+  | 'patient_message'
+  | 'two_factor_reenroll';
+
+/**
+ * Five requests in fifteen minutes: the sign-in lockout's own defaults
+ * (`SECURITY_LOGIN_ATTEMPT_LIMIT`, `SECURITY_LOCKOUT_MINUTES`). Fixed rather
+ * than configured; the values are pending Security confirmation.
+ */
+export const TWO_FACTOR_REENROLL_LIMIT = { max: 5, windowSeconds: 15 * 60 } as const;
 
 /** The four per-account patient booking buckets, one per route (#78). */
 export const PATIENT_BOOKING_BUCKETS = [
@@ -92,12 +104,14 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
   ...AI_BUCKETS,
   'patient_directory_search',
   'patient_message',
+  'two_factor_reenroll',
 ];
 
 /**
  * Buckets that are never allowed to run unlimited (owner decision D2). A
  * protected bucket guards a per-user write path (booking tables, the desk's
- * account-link route) or a route that can reach a paid model: when no counter at all can be consulted — Redis down
+ * account-link route), a route that can reach a paid model, or a route where
+ * codes can be guessed (`two_factor_reenroll`): when no counter at all can be consulted — Redis down
  * *and* the in-memory fallback unable to enforce — the request is refused
  * 503 `rate_limit_unavailable`, not let through. Every other bucket (the
  * address-keyed `auth` routes) fails open on a *total* outage
@@ -109,6 +123,7 @@ export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = [
   ...AI_BUCKETS,
   'patient_directory_search',
   'patient_message',
+  'two_factor_reenroll',
 ];
 
 export interface RateLimitHit {

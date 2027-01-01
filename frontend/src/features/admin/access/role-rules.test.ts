@@ -62,6 +62,22 @@ describe('validateRoleDraft', () => {
     ).toBe('This code is reserved; choose another');
   });
 
+  it('refuses `admin` as a base, as the server does', () => {
+    expect(
+      validateRoleDraft({ code: 'clerk', label: 'Clerk', baseRole: 'admin' }, []).baseRole,
+    ).toBe('Choose a base role');
+  });
+
+  it('requires a hospital where one is asked for', () => {
+    const draft = { code: 'clerk', label: 'Clerk', baseRole: 'reception' };
+    expect(validateRoleDraft({ ...draft, hospitalId: '' }, [])).toEqual({
+      hospitalId: 'Name the hospital this role belongs to',
+    });
+    expect(validateRoleDraft({ ...draft, hospitalId: 'h1' }, [])).toEqual({});
+    // The demo has no hospitals to choose from, and does not ask.
+    expect(validateRoleDraft(draft, [])).toEqual({});
+  });
+
   it('refuses a code already in use, ignoring case as the server does', () => {
     expect(
       validateRoleDraft(

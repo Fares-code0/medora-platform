@@ -85,16 +85,20 @@ describe('RecordVitalsDialog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Record vitals' }));
 
     await waitFor(() =>
-      expect(record).toHaveBeenCalledWith(patient.id, {
-        systolic: 142,
-        diastolic: 91,
-        heartRate: 88,
-        temperatureC: 37.9,
-        respiratoryRate: 18,
-        oxygenSaturation: 95,
-        weightKg: 70,
-        heightCm: 170,
-      }),
+      expect(record).toHaveBeenCalledWith(
+        patient.id,
+        {
+          systolic: 142,
+          diastolic: 91,
+          heartRate: 88,
+          temperatureC: 37.9,
+          respiratoryRate: 18,
+          oxygenSaturation: 95,
+          weightKg: 70,
+          heightCm: 170,
+        },
+        expect.any(Function),
+      ),
     );
     expect(await screen.findByText('Vital signs recorded', undefined, LOAD)).toBeInTheDocument();
     expect(await screen.findByText('142/91 mmHg', undefined, LOAD)).toBeInTheDocument();
