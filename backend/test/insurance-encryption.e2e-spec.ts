@@ -363,18 +363,41 @@ describe('the planner statistics and the table file', () => {
       );
       return rows[0]!.found;
     };
+    const lastStep = async () => {
+      const details: string[] = [];
+      const listen = (notice: { detail?: string | undefined }) => void details.push(notice.detail ?? '');
+      owner.on('notice', listen);
+      await owner.query('VACUUM (FULL, ANALYZE, VERBOSE) public.patient_insurance');
+      owner.off('notice', listen);
+      return details.join('\n');
+    };
     await owner.query('ANALYZE patient_insurance');
     expect((await encryptCli(built, '--confirm')).code).toBe(EXIT.done);
+
+    // A transaction that has written, in another database of this server.
+    const elsewhere = new Client({ connectionString: process.env['DATABASE_URL'] });
+    await elsewhere.connect();
+    await elsewhere.query('BEGIN');
+    await elsewhere.query('SELECT pg_current_xact_id()');
     const { code, output } = await encryptCli(built, ...CLEAR_AFTER_CHECK);
     expect(code, output).toBe(EXIT.done);
     expect(output).toContain('VACUUM (FULL, ANALYZE) public.patient_insurance');
     expect(await inStatistics()).toBeGreaterThan(0);
     expect(await inFile()).toBe(true);
 
-    await owner.query('VACUUM (FULL, ANALYZE) public.patient_insurance');
+    // While it is open the removed rows stay in the new file, and only the
+    // report says so. The runbook repeats the step until it reports none: a
+    // suite running beside this one can hold such a transaction too.
+    expect(await lastStep()).toMatch(/^[1-9]\d* dead row versions cannot be removed yet/m);
+    expect(await inFile()).toBe(true);
+    await elsewhere.query('COMMIT');
+    await elsewhere.end();
+    await expect
+      .poll(lastStep, { timeout: 60_000, interval: 500 })
+      .toMatch(/^0 dead row versions cannot be removed yet/m);
     expect(await inStatistics()).toBe(0);
     expect(await inFile()).toBe(false);
-  });
+  }, 90_000);
 });
 
 describe.each(['owner', 'runtime'] as const)('insurance:encrypt as the %s role', (connection) => {

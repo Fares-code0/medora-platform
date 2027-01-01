@@ -159,7 +159,7 @@ export function describeEncryption(report: EncryptionReport): string[] {
   if (report.clearRefused && report.plainRemaining > 0) lines.push('For the reason above, no plain number was removed.');
   if (counts.cleared > 0) {
     lines.push(
-      'Last step, as the owner of the table: VACUUM (FULL, ANALYZE) public.patient_insurance. Until then its file and planner statistics can still hold plain numbers.',
+      'Last step, as the owner of the table: VACUUM (FULL, ANALYZE) public.patient_insurance. Until then its file and planner statistics can still hold plain numbers. An open transaction elsewhere on the server keeps them in the file: add VERBOSE, and repeat it until it reports "0 dead row versions cannot be removed yet".',
     );
   }
   return lines;

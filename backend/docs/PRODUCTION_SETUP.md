@@ -496,7 +496,7 @@ role. No environment had been encrypted when this was written (2026-12-31).
 | 4. Encrypt | `npm run insurance:encrypt -- --confirm` until **exit 0**. The plain numbers stay | The previous build still works, and the rollback file loses nothing |
 | 5. Check | Open an insurance number that step 4 encrypted through the API, and compare it with the plain one. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
 | 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0**. Add `--number-read-through-api` only if the run says that it could not check the key and step 5 was right | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
-| 7. Clean up | As the owner of the table: `VACUUM (FULL, ANALYZE) public.patient_insurance;`. Writes the table's file again without the plain numbers and renews the planner statistics. It locks the table while it runs. The runtime role may not run it | — |
+| 7. Clean up | As the owner of the table: `VACUUM (FULL, ANALYZE, VERBOSE) public.patient_insurance;`, again until it reports **`0 dead row versions cannot be removed yet`**. Writes the table's file again without the plain numbers and renews the planner statistics. Any other number means that an older transaction was still open on the server, also in another database, and that **plain numbers are still in the file**. It locks the table while it runs. The runtime role may not run it | — |
 
 Take step 6 only when no earlier build will serve again. After it, `DATA_ENCRYPTION_KEY` is the only
 way to read the numbers: if it is lost, they are lost.
