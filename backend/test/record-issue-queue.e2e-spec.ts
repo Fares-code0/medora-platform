@@ -53,6 +53,8 @@ const RECORDS = '/api/v1/medical-records';
 const QUEUE = '/api/v1/admin/record-issues';
 const PASSWORD = 'Medora123!';
 const TOPIC = 'medical_record.issue_reported';
+/** How long the administrator's notification is waited for. */
+const NOTIFIED_WITHIN_MS = 20_000;
 
 interface IssueView {
   id: string;
@@ -206,17 +208,22 @@ async function moveToFront(issueId: string): Promise<void> {
  * first and still be writing the fan-out when this one looks, and the
  * claim commits before the notifications do. The notification is the
  * thing asserted, so it is the thing waited for.
+ *
+ * A critical result is claimed before any other event, this one included,
+ * and other files leave some behind. So it goes on while there is something
+ * to claim, and pauses only when there is not.
  */
 async function drainUntilNotified(): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  const giveUpAt = Date.now() + NOTIFIED_WITHIN_MS;
+  while (Date.now() < giveUpAt) {
     const found = await harness.prisma.db.notification.count({
       where: { recipientId: adminUserId, body: { contains: recordId } },
     });
     if (found > 0) return;
 
     // One event per pass: a full batch goes on into the other files' events.
-    await dispatch.drain(1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const { claimed } = await dispatch.drain(1);
+    if (claimed === 0) await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
   throw new Error('no notification reached the administrator');
@@ -319,7 +326,7 @@ describe('RM M12.7 verify — a report notifies the administrators', () => {
     expect(mine[0]?.body).not.toContain('follow-up');
     // A notice of the record's hospital: it goes with the administrator's office there.
     expect(mine[0]?.hospitalId).toBe(await fixtureHospital(harness.prisma));
-  });
+  }, NOTIFIED_WITHIN_MS + 10_000);
 });
 
 describe('GET /admin/record-issues', () => {
