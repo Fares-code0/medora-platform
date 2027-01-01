@@ -3,10 +3,11 @@
  *
  * ## Metadata and content are different tables' worth of care
  *
- * `listConversations` never selects a message body. That is not a
- * convention to remember — the select is the whole guarantee, and
+ * `listConversations` never selects a message body, nor the topic: people
+ * type it, and it can name the patient. That is not a convention to
+ * remember — the select is the whole guarantee, and
  * `communications.viewMetadata` is a capability that must never expose
- * one. Content is reached only through `contentFor`, which the service
+ * either. Content is reached only through `contentFor`, which the service
  * calls after a grant has been checked and inside the transaction that
  * writes the audit row.
  */
@@ -21,7 +22,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OVERSIGHT_SELECT = {
   id: true,
   kind: true,
-  topic: true,
   withPatient: true,
   readOnly: true,
   lastActivityAt: true,
@@ -62,7 +62,7 @@ const GRANT_SELECT = {
 export class OversightRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Metadata only — no `messages.body` is reachable from this select. */
+  /** Metadata only — no `messages.body` or `topic` is reachable from this select. */
   async listConversations(
     page: number,
     pageSize: number,

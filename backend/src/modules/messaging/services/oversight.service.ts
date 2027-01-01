@@ -110,8 +110,10 @@ export class OversightService {
       items: rows.map((row) => ({
         id: row.id,
         kind: row.kind,
-        // A patient or their doctor wrote this one: it is content, not metadata (#203).
-        topic: row.withPatient ? null : row.topic,
+        // Always null: a topic is free text and can name the patient, so it is
+        // content for every kind of conversation. Participants read it in
+        // `GET /conversations`. The key stays for the clients that parse it.
+        topic: null as string | null,
         // The MRN is masked by default (M7.3): this list exists so an
         // administrator can find a thread, not so they can learn which
         // patient it is about before justifying why they need to.
