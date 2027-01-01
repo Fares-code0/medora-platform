@@ -381,9 +381,8 @@ export class SnapshotRepository {
     now: Date,
   ): Promise<readonly LabelledCount[]> {
     // Distinct patients in the window, by the age they are at `now`: whole
-    // years of 365.25 days from their date of birth (midnight UTC). A removed
-    // (soft-deleted) patient is not counted, as the extension-filtered read
-    // this replaces did not count one.
+    // years of 365.25 days from their date of birth (midnight UTC). A patient
+    // whom the doctor's hospital removed is not counted.
     const rows = await this.prisma.db.$queryRaw<{ band: string; n: number }[]>`
       SELECT CASE WHEN age < 18 THEN '0-17' WHEN age < 40 THEN '18-39' WHEN age < 65 THEN '40-64' ELSE '65+' END AS band,
              count(*)::int AS n
@@ -391,6 +390,9 @@ export class SnapshotRepository {
                            / (365.25 * 86400)) AS age
                 FROM patients p
                WHERE p.deleted_at IS NULL
+                 AND EXISTS (SELECT 1 FROM hospital_medical_records h
+                              WHERE h.patient_id = p.id AND h.hospital_id = ${doctor.hospitalId}::uuid
+                                AND h.deleted_at IS NULL)
                  AND p.id IN (SELECT a.patient_id FROM appointments a
                                WHERE ${appointmentFilterSql(doctor, window, demographics, now)})) ages
        GROUP BY 1`;
@@ -458,13 +460,19 @@ export class SnapshotRepository {
     }));
   }
 
-  /** Messages this user sent, per weekday. */
-  async messagesByWeekday(userId: string, window: Window): Promise<readonly number[]> {
+  /** Messages this user sent at the hospital where they practise now, per weekday. */
+  async messagesByWeekday(
+    userId: string,
+    { hospitalId }: ClinicalEmployment,
+    window: Window,
+  ): Promise<readonly number[]> {
     // `messages_author_id_sent_at_idx` (#273, 20261212120000); removed
     // messages excluded, as the extension-filtered read this replaces did.
     const rows = await this.prisma.db.$queryRaw<{ day: number; n: number }[]>`
       SELECT extract(isodow FROM m.sent_at AT TIME ZONE 'UTC')::int - 1 AS day, count(*)::int AS n
         FROM messages m
+        JOIN conversations c ON c.id = m.conversation_id
+         AND CASE WHEN c.with_patient THEN c.hospital_id ELSE c.staff_hospital_id END = ${hospitalId}::uuid
        WHERE m.author_id = ${userId}::uuid AND m.deleted_at IS NULL
          AND m.sent_at >= ${window.from} AND m.sent_at < ${window.to}
        GROUP BY 1`;

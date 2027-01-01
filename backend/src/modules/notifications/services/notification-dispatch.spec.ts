@@ -13,6 +13,7 @@ import type { PermissionResolver } from '../../../shared/authz';
 import type { CacheService } from '../../../shared/cache';
 import type { PrismaService } from '../../../shared/database';
 
+import type { CriticalLabRoutingService } from './critical-lab-routing.service';
 import { isCriticalEvent, NotificationDispatchService } from './notification-dispatch.service';
 import { NOTIFICATION_RULES } from './notification-rules';
 
@@ -108,18 +109,24 @@ function harness(script: Script) {
     quietHoursZone: vi.fn(() => Promise.resolve('UTC')),
   };
   const cache = { invalidate: vi.fn(() => Promise.resolve()) };
+  const routing = {
+    targets: [{ userId: 'user-treating', patientId: 'p1', labOrderId: 'o1', appointmentId: null }],
+    record: vi.fn(() => Promise.resolve()),
+  };
+  const criticalLabs = { route: vi.fn(() => Promise.resolve(routing)) };
   const service = new NotificationDispatchService(
     prisma as unknown as PrismaService,
     events as unknown as DomainEventRepository,
     recipients as unknown as NotificationRecipientRepository,
     cache as unknown as CacheService,
     {} as PermissionResolver,
+    criticalLabs as unknown as CriticalLabRoutingService,
   );
   const logger = (service as unknown as { logger: { error: () => void; warn: () => void } }).logger;
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-  return { service, events, tx, cache, logger, excluded, recipients };
+  return { service, events, tx, cache, logger, excluded, recipients, criticalLabs, routing };
 }
 
 /** `doctor.license_expiring` addresses one doctor: one write per event. */
@@ -177,13 +184,7 @@ describe('NotificationDispatchService.drain transitions', () => {
       queue: [event({ topic: 'lab_result.critical', payload: {}, attempts: OUTBOX_MAX_ATTEMPTS })],
       failure: 'dead-lettered',
     });
-    // No lab order in the payload resolves to nobody; force the failure
-    // inside the transaction instead.
     tx.notification.createMany.mockRejectedValue(new Error('boom'));
-    const service2 = service as unknown as { resolve: () => Promise<unknown[]> };
-    vi.spyOn(service2, 'resolve').mockResolvedValue([
-      { userId: 'u1', patientId: null, labOrderId: null, appointmentId: null },
-    ]);
 
     const result = await service.drain();
 
@@ -192,6 +193,33 @@ describe('NotificationDispatchService.drain transitions', () => {
       expect.objectContaining({ critical: true, alert: 'notification-outbox-critical-dead-letter' }),
       expect.stringContaining('CRITICAL'),
     );
+  });
+
+  it('fails a critical result that nobody can be told about, instead of delivering it to nobody (ADR-065)', async () => {
+    const { service, events, criticalLabs } = harness({
+      queue: [event({ topic: 'lab_result.critical', payload: { labOrderId: 'LAB-1' } })],
+    });
+    criticalLabs.route.mockRejectedValue(new Error('nobody'));
+
+    const result = await service.drain();
+
+    expect(criticalLabs.route).toHaveBeenCalledWith('LAB-1', false);
+    expect(events.markDelivered).not.toHaveBeenCalled();
+    expect(events.recordAttemptFailure).toHaveBeenCalledWith('e1', 1, 'nobody');
+    expect(result).toMatchObject({ failed: 1, retried: 1, notificationsCreated: 0 });
+  });
+
+  it('files who was told of a critical result in the transaction that tells them (ADR-065)', async () => {
+    const { service, events, tx, routing } = harness({
+      queue: [event({ topic: 'lab_result.critical', payload: { labOrderId: 'LAB-1', reraised: true } })],
+    });
+    routing.record.mockRejectedValueOnce(new Error('audit_unavailable'));
+
+    const result = await service.drain();
+
+    expect(routing.record).toHaveBeenCalledWith(tx);
+    expect(events.markDelivered).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ failed: 1, retried: 1 });
   });
 
   it('counts a row the claim dead-lettered without attempting it', async () => {

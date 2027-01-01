@@ -7,6 +7,7 @@ import { ConfigService, databaseConnectionTls } from '../../config';
 
 import { commitTrackingFactory } from './commit-tracking';
 import { ContextReadPool } from './context-read-pool';
+import { keepRequestsApart } from './request-batching';
 import { tenantAwareFactory } from './tenant-context.adapter';
 import {
   type ContextSigner,
@@ -164,6 +165,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     super({
       adapter: commitTrackingFactory(config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter),
     });
+    keepRequestsApart(this);
     this.signer = signer;
     this.pool = pool;
     this.db = withSoftDelete(this);

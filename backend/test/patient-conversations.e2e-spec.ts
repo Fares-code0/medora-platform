@@ -1025,9 +1025,9 @@ describe('when the relationship ends', () => {
 
   it('patient record removed by the doctor: the unread count leaves the doctor’s badge', async () => {
     const id = await opened('closing four');
-    const { publicId, status } = await harness.prisma.patient.findUniqueOrThrow({
+    const { publicId } = await harness.prisma.patient.findUniqueOrThrow({
       where: { id: records[0]!.id },
-      select: { publicId: true, status: true },
+      select: { publicId: true },
     });
     const unread = () =>
       harness.prisma.conversationParticipant.findUniqueOrThrow({
@@ -1045,7 +1045,9 @@ describe('when the relationship ends', () => {
       expect(await unread()).toEqual({ unreadCount: 0 });
       expect(await badge()).toBe(before - 1);
     } finally {
-      await harness.prisma.patient.update({ where: { id: records[0]!.id }, data: { deletedAt: null, status } });
+      const mine = { patientId: records[0]!.id, hospitalId: hospitalA };
+      await harness.prisma.hospitalMedicalRecord.updateMany({ where: mine, data: { deletedAt: null } });
+      await harness.prisma.hospitalPatientState.updateMany({ where: mine, data: { status: 'ACTIVE' } });
     }
   });
 

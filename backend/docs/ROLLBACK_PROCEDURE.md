@@ -88,6 +88,16 @@ to after that release has run, and the release must be rolled forward instead.
 |---|---|---|
 | `20261231030200_patient_lab_order_status_view` (#236) | A patient's lab list is empty, and the patient assistant is told that no lab test is on file. No other patient's rows appear | Stop patient traffic, deploy, start the new build, then open traffic. To go back, run its rollback file together with the earlier build. No shared environment ran an earlier build when this was written (2026-12-31); check that again before the first deployment |
 | `20261231090000_lab_order_isolation` (#236) | The same as the row above, in the same release. An environment that runs without the tenant context (development only) shows a patient an empty lab list | As above. Its rollback file runs before the one of `20261231030200` |
+| `20261231100000_hospital_patient_isolation` | It cannot remove a patient or change a status or a risk level in scope `hospital` (the database refuses), shows the values from before, and shows no chronic conditions | Do not run it. Roll forward, or run the rollback files, newest first, together with the earlier build |
+| `20261231100100_staff_conversation_hospital` | It opens conversations between colleagues only as far as the policies allow; without the restricted role it opens them to former staff | As above |
+| `20261231100200_emergency_contact_hospital` | It cannot add an emergency contact in scope `hospital` (the database refuses one without a hospital) | As above, `20261231100200` before the other two |
+| `20261231100300_notification_hospital` | Nothing breaks: notices of a hospital that the recipient has left are not shown | Nothing. It can stay installed when the older rollback files are run |
+
+The rollback files of `20261231100000` to `20261231100300` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
+patient whose hospitals disagree on status, risk level or removal, a chronic condition that not every hospital of the patient
+has recorded, a conversation with a participant who no longer works there, an emergency contact that another hospital of the
+patient would then read, or a notice of a hospital to somebody who no longer works there. Expect that wherever patients have records at
+two hospitals, and plan to roll forward. No version of the rollback keeps both sides, so the decision is the privacy owner's.
 
 Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while
 `20261231090500_care_thread_scope` is installed.

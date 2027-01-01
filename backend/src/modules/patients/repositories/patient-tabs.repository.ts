@@ -230,33 +230,34 @@ export class PatientTabsRepository {
     return result.count;
   }
 
+  /** The hospital's own contacts (ADR-065); another hospital's are not among them. */
   contacts(
-    patientId: string,
+    scope: ChartScope,
     window: { readonly skip: number; readonly take: number },
   ): Promise<readonly ContactRow[]> {
     return this.prisma.db.patientEmergencyContact.findMany({
-      where: { patientId },
+      where: owned(scope),
       select: CONTACT_SELECT,
       orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
       ...window,
     });
   }
 
-  countContacts(patientId: string): Promise<number> {
-    return this.prisma.db.patientEmergencyContact.count({ where: { patientId } });
+  countContacts(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientEmergencyContact.count({ where: owned(scope) });
   }
 
   /**
    * Adds a contact, demoting any existing primary in the same
    * transaction when this one claims the slot.
    *
-   * The schema has a partial unique index on "one primary per patient",
-   * so the alternative is an insert that fails — and "you already have a
+   * The schema has a partial unique index on "one primary per hospital
+   * record", so the alternative is an insert that fails — and "you already have a
    * primary contact" is not a problem a user should have to resolve by
    * hand when they have just said which one they mean.
    */
   async createContact(input: {
-    readonly patientId: string;
+    readonly scope: ChartScope;
     readonly actorId: string;
     readonly name: string;
     readonly relationship: string;
@@ -266,14 +267,14 @@ export class PatientTabsRepository {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPrimary) {
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId: input.patientId, isPrimary: true, deletedAt: null },
+          where: { ...owned(input.scope), isPrimary: true, deletedAt: null },
           data: { isPrimary: false },
         });
       }
 
       return tx.patientEmergencyContact.create({
         data: {
-          patientId: input.patientId,
+          ...stamped(input.scope),
           name: input.name,
           relationship: input.relationship,
           phone: input.phone,
@@ -288,7 +289,7 @@ export class PatientTabsRepository {
   }
 
   async updateContact(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     data: {
@@ -302,9 +303,9 @@ export class PatientTabsRepository {
 
     // The primary is demoted before the target is written, so a target that
     // matches nothing (unknown or removed) must roll that demotion back, not
-    // commit it and leave the patient with no primary contact.
+    // commit it and leave the hospital with no primary contact.
     try {
-      return await this.updateContactIn(patientId, contactId, actorId, data);
+      return await this.updateContactIn(scope, contactId, actorId, data);
     } catch (error) {
       if (error instanceof ContactNotFound) return null;
       throw error;
@@ -312,7 +313,7 @@ export class PatientTabsRepository {
   }
 
   private updateContactIn(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     data: {
@@ -325,13 +326,13 @@ export class PatientTabsRepository {
     return this.prisma.$transaction(async (tx) => {
       if (data.isPrimary === true) {
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId, isPrimary: true, id: { not: contactId }, deletedAt: null },
+          where: { ...owned(scope), isPrimary: true, id: { not: contactId }, deletedAt: null },
           data: { isPrimary: false },
         });
       }
 
       const moved = await tx.patientEmergencyContact.updateMany({
-        where: { id: contactId, patientId, deletedAt: null },
+        where: { id: contactId, ...owned(scope), deletedAt: null },
         data: {
           ...(data.name === undefined ? {} : { name: data.name }),
           ...(data.relationship === undefined ? {} : { relationship: data.relationship }),
@@ -351,7 +352,7 @@ export class PatientTabsRepository {
   }
 
   async removeContact(
-    patientId: string,
+    scope: ChartScope,
     contactId: string,
     actorId: string,
     reason: string | undefined,
@@ -359,7 +360,7 @@ export class PatientTabsRepository {
     if (!UUID.test(contactId)) return 0;
 
     const result = await this.prisma.db.patientEmergencyContact.updateMany({
-      where: { id: contactId, patientId, deletedAt: null },
+      where: { id: contactId, ...owned(scope), deletedAt: null },
       data: {
         deletedAt: new Date(),
         removalReason: reason ?? null,

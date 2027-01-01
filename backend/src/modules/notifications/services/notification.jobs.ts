@@ -1,5 +1,5 @@
 /**
- * The two notification schedules (RM M30.1).
+ * The notification schedules (RM M30.1).
  *
  * M19 built both halves of the pipeline and deliberately started no
  * timer for either — `NotificationDispatchService`'s header says a
@@ -7,7 +7,7 @@
  * periodic behaviour M30's exit gate forbids". This is the file that
  * replaces the timer neither of them wrote.
  *
- * ## Why they are two jobs and not one
+ * ## Why the drain and the delivery run are two jobs and not one
  *
  * They fail independently and for different reasons. The drain talks
  * only to Postgres; the delivery run talks to an SMTP relay. A relay
@@ -43,6 +43,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import { everyMinutes, FREQUENT_RETRY, JobRegistry, type RetryPolicy } from '../../../shared/jobs';
 
+import { CriticalLabRoutingService } from './critical-lab-routing.service';
 import { DELIVERY_JOB_TIMEOUT_MS, NotificationDeliveryService } from './notification-delivery.service';
 import { NotificationDispatchService } from './notification-dispatch.service';
 
@@ -59,6 +60,7 @@ export class NotificationJobs implements OnModuleInit {
     private readonly registry: JobRegistry,
     private readonly dispatch: NotificationDispatchService,
     private readonly delivery: NotificationDeliveryService,
+    private readonly criticalLabs: CriticalLabRoutingService,
   ) {}
 
   onModuleInit(): void {
@@ -98,6 +100,21 @@ export class NotificationJobs implements OnModuleInit {
           failed: result.failed,
           skipped: result.skipped,
         };
+      },
+    });
+
+    // ADR-065. Every five minutes is how often the staffing is compared, a
+    // technical choice: it is not a clinical deadline for anybody to respond.
+    this.registry.register({
+      name: 'notifications.critical-lab-reraise',
+      summary: 'Raises an unreviewed critical lab result again for whoever should have it today and was not told since.',
+      schedule: everyMinutes(5),
+      retry: DRAIN_RETRY,
+      timeoutMs: 60_000,
+      handler: async ({ now, signal }) => {
+        const result = await this.criticalLabs.reraise(now, signal);
+
+        return { unreviewed: result.unreviewed, reraised: result.reraised };
       },
     });
   }

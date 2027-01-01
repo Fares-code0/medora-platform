@@ -49,7 +49,14 @@ import {
  * than a failure — a patient with no account is an ordinary case
  * (ADR-030 links the two, it does not require the link).
  */
-export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception' | 'handover-desk';
+export type Audience =
+  | 'patient'
+  | 'doctor'
+  | 'administrators'
+  | 'reception'
+  | 'handover-desk'
+  /** ADR-065: see `critical-lab-routing.service.ts`. The only audience of its rule. */
+  | 'treating-doctors';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
@@ -102,16 +109,17 @@ const PATIENT_TEST_COMPLETED: NotificationRule = {
 export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
   /**
    * The one critical rule, and the one M19.2's verify step names.
-   * API §8.7 raises the alert; UX 2.9 pins it until acted on.
+   * API §8.7 raises the alert; UX 2.9 pins it until acted on. It goes to the
+   * doctors treating the patient now, at the order's hospital (ADR-065).
    */
   'lab_result.critical': {
     category: LABORATORY,
     priority: CRITICAL,
     kind: ALERT,
-    audiences: ['doctor'],
+    audiences: ['treating-doctors'],
     safetyCritical: true,
     title: 'Critical lab result released',
-    source: 'API §8.7 (alert) + UX 2.9 (pinned until acted on)',
+    source: 'API §8.7 (alert) + UX 2.9 (pinned until acted on) + ADR-065 (who receives it)',
   },
 
   'appointment.created': {

@@ -5,7 +5,8 @@
  *
  * A doctor with a live `patient_doctor_assignments` row, made under an
  * employment that has not ended, at an active hospital, verified and in
- * practice, with an active account. A patient record that was removed has none.
+ * practice, with an active account: `liveCareAssignment`. A patient whom the
+ * hospital removed has none.
  * ADR-054 O5: working at the patient's hospital is not a care relationship. A booking is not one either until the
  * sources proposed in TREATMENT_RELATIONSHIP_ACCESS.md are approved. No other
  * staff role can hold one today.
@@ -31,11 +32,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import {
-  DoctorPracticeStatus,
-  DoctorVerificationStatus,
-} from '../../../generated/prisma/enums';
-import { PermissionResolver } from '../../../shared/authz';
+import { CARE_ROLE, liveCareAssignment, PermissionResolver } from '../../../shared/authz';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface CareTeamMember {
@@ -50,9 +47,6 @@ export interface CareTeamMember {
   readonly hospitalMedicalRecordId: string;
 }
 
-/** The one role a care team member's account has. */
-const CARE_ROLE = 'doctor';
-
 @Injectable()
 export class CareTeamRepository {
   constructor(
@@ -65,21 +59,7 @@ export class CareTeamRepository {
     const rows = await runAsSystem(
       async () =>
         await this.prisma.db.patientDoctorAssignment.findMany({
-          where: {
-            patientId,
-            patient: { is: { deletedAt: null } },
-            revokedAt: null,
-            doctorEmployment: { is: { endedAt: null } },
-            hospitalMedicalRecord: { is: { hospital: { is: { status: 'ACTIVE', deletedAt: null } } } },
-            doctor: {
-              is: {
-                deletedAt: null,
-                verificationStatus: DoctorVerificationStatus.VERIFIED,
-                practiceStatus: { in: [DoctorPracticeStatus.ACTIVE, DoctorPracticeStatus.VACATION] },
-                user: { is: { status: 'ACTIVE', deletedAt: null, role: { is: { code: CARE_ROLE } } } },
-              },
-            },
-          },
+          where: { patientId, ...liveCareAssignment() },
           select: {
             role: true,
             hospitalMedicalRecord: {

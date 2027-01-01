@@ -324,6 +324,8 @@ describe('emergency contacts', () => {
     harness.prisma.patientEmergencyContact.createMany({
       data: Array.from({ length: count }, () => ({
         patientId,
+        hospitalId: stamp.hospitalId,
+        hospitalMedicalRecordId: stamp.hospitalMedicalRecordId,
         // One name for all of them, so the id has to break every tie.
         name: 'Same Name',
         relationship: 'Sibling',

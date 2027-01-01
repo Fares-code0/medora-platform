@@ -29,6 +29,11 @@ model Conversation {
   /// creation, never changed; a CHECK requires the patient and the hospital.
   withPatient Boolean @default(false) @map("with_patient")
 
+  /// The hospital whose staff a conversation between colleagues is between
+  /// (OD-12): only its current staff open it. Set at creation, never changed;
+  /// a trigger fills it with the caller's hospital. Empty with a patient.
+  staffHospitalId String? @map("staff_hospital_id") @db.Uuid
+
   readOnly       Boolean  @default(false) @map("read_only")
   lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(3)
 
@@ -41,8 +46,10 @@ model Conversation {
   messages       Message[]
   sharedLinks    ConversationSharedLink[]
   accessRequests CommunicationAccessRequest[]
+  staffHospital  Hospital?                    @relation("ConversationStaffHospital", fields: [staffHospitalId], references: [id], onDelete: Restrict)
 
   @@index([lastActivityAt(sort: Desc)])
+  @@index([staffHospitalId], where: raw("staff_hospital_id IS NOT NULL"), map: "conversations_staff_hospital_idx")
   @@index([patientId])
   @@index([deletedAt])
   hospitalId String? @map("hospital_id") @db.Uuid
@@ -286,6 +293,8 @@ model Notification {
   @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "notifications_hospital_scope_idx")
 
   @@index([recipientId, createdAt(sort: Desc)], where: raw("read_at IS NULL AND NOT archived"), map: "notifications_unread_idx")
+  /// ADR-065: who was told about an order.
+  @@index([labOrderId], where: raw("lab_order_id IS NOT NULL"), map: "notifications_lab_order_idx")
   /// #335: one notification per (event, recipient), whoever writes it.
   @@unique([sourceEventId, recipientId], where: raw("source_event_id IS NOT NULL"), map: "notifications_source_event_recipient_key")
   @@map("notifications")

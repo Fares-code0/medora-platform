@@ -245,8 +245,13 @@ async function seedStaleThread(
   // only this file's own teardown can remove it.
   const other = { id: counterpartUserId };
 
+  const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+    where: { endedAt: null, doctor: { is: { userId: doctorUserId } } },
+    select: { hospitalId: true },
+  });
   const conversation = await harness.prisma.conversation.create({
     data: {
+      staffHospitalId: employment.hospitalId,
       topic: options.topic ?? 'Follow-up question',
       lastActivityAt: at,
       participants: {

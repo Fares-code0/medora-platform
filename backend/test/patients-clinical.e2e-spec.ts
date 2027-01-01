@@ -1286,10 +1286,15 @@ describe('PATCH and DELETE /patients/{id} (§4.8)', () => {
     // hard-deleted, and the row is referenced by appointments and orders.
     const row = await harness.prisma.patient.findUnique({
       where: { publicId: patient.id },
-      select: { deletedAt: true, status: true },
+      select: { deletedAt: true, hospitalMedicalRecords: { select: { deletedAt: true, state: { select: { status: true } } } } },
     });
     expect(row).not.toBeNull();
-    expect(row?.deletedAt).not.toBeNull();
+    // The removal is this hospital's, and it is on this hospital's record: the
+    // person stays, for any other hospital that treats them.
+    expect(row?.deletedAt).toBeNull();
+    expect(row?.hospitalMedicalRecords).toHaveLength(1);
+    expect(row?.hospitalMedicalRecords[0]?.deletedAt).not.toBeNull();
+    expect(row?.hospitalMedicalRecords[0]?.state?.status).toBe('DISCHARGED');
 
     // And it is gone from every ordinary read.
     const listed = await request(harness.server)

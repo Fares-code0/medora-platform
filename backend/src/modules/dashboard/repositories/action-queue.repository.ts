@@ -146,7 +146,7 @@ export class ActionQueueRepository {
           {
             OR: [
               { orderedBy: doctorId },
-              { patient: { careAssignments: { some: { doctorId, revokedAt: null } } } },
+              { hospitalMedicalRecord: { is: { assignments: { some: { doctorId, revokedAt: null } } } } },
             ],
           },
         ],
@@ -231,7 +231,8 @@ export class ActionQueueRepository {
    * still answer it: on the patient's care team, at the hospital where they
    * practise now (the messaging module's `visibleTo`), and while the
    * database would take the answer (`app_rls.care_thread_open`): the
-   * patient's account is linked and active, for one.
+   * patient's account is linked and active, for one. One between colleagues
+   * counts only at the hospital where the doctor practises now (OD-12).
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
@@ -259,8 +260,9 @@ export class ActionQueueRepository {
          AND c.deleted_at IS NULL
          AND c.last_activity_at < ${threshold}
          AND newest.author_id <> ${userId}::uuid
-         AND (NOT c.with_patient
-              OR (c.hospital_id = ${employment?.hospitalId ?? null}::uuid
+         AND ((NOT c.with_patient AND c.staff_hospital_id = ${employment?.hospitalId ?? null}::uuid)
+              OR (c.with_patient
+                  AND c.hospital_id = ${employment?.hospitalId ?? null}::uuid
                   AND app_rls.care_thread_open(c.id)
                   AND EXISTS (
                     SELECT 1 FROM patient_doctor_assignments a

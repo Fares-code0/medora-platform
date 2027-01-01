@@ -229,6 +229,16 @@ export class DomainEventRepository {
     });
   }
 
+  /** Which of these keys an event was already published under. */
+  async published(dedupeKeys: readonly string[]): Promise<ReadonlySet<string>> {
+    const rows = await this.prisma.db.domainEvent.findMany({
+      where: { dedupeKey: { in: [...dedupeKeys] } },
+      select: { dedupeKey: true },
+    });
+
+    return new Set(rows.flatMap(({ dedupeKey }) => (dedupeKey === null ? [] : [dedupeKey])));
+  }
+
   /** Test and operator visibility; the drain itself never reads this. */
   pendingCount(): Promise<number> {
     return this.prisma.db.domainEvent.count({ where: { status: 'pending' } });

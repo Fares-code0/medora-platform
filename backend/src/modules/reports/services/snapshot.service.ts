@@ -128,7 +128,7 @@ export class SnapshotService {
       wants('age') ? this.snapshots.ageDistribution(doctor, current, demographics, now) : [],
       wants('heatmap') ? this.snapshots.activityHeatmap(doctor, current, demographics, now) : null,
       wants('pharmacy') ? this.snapshots.prescriptionsByMedication(doctor, current, 8) : [],
-      wants('messages') ? this.snapshots.messagesByWeekday(userId, current) : null,
+      wants('messages') ? this.snapshots.messagesByWeekday(userId, doctor, current) : null,
       wants('ai') ? this.snapshots.aiUsageByMode(userId, current) : [],
       wants('records') ? this.snapshots.recordsByType(doctor, current) : [],
     ]);

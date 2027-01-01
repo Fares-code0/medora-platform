@@ -12,6 +12,7 @@ import type { PrismaService } from '../../../shared/database';
 
 import { ConversationRepository } from './conversation.repository';
 
+const HOSPITAL = '00000000-0000-4000-8000-0000000000aa';
 const USER = '00000000-0000-4000-8000-0000000000aa';
 const C1 = '00000000-0000-4000-8000-0000000000c1';
 const C2 = '00000000-0000-4000-8000-0000000000c2';
@@ -58,7 +59,7 @@ function fixture() {
 describe('ConversationRepository.list — last message', () => {
   it('does not ask Prisma for the messages relation', async () => {
     const { repo, findMany } = fixture();
-    await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
+    await repo.list({ userId: USER, hospitalId: HOSPITAL, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
     const args = findMany.mock.calls[0]?.[0] as { select: { conversation: { select: Record<string, unknown> } } };
     const select = args.select;
     expect(select.conversation.select).not.toHaveProperty('messages');
@@ -66,7 +67,7 @@ describe('ConversationRepository.list — last message', () => {
 
   it('reads one LIMIT 1 probe per listed thread and attaches it as messages[0]', async () => {
     const { repo, queryRaw, sentAt } = fixture();
-    const { rows, totalItems } = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
+    const { rows, totalItems } = await repo.list({ userId: USER, hospitalId: HOSPITAL, careHospitalId: null }, { folder: 'inbox', page: 1, pageSize: 20 });
 
     expect(queryRaw).toHaveBeenCalledTimes(2);
     const [strings, ids] = queryRaw.mock.calls[1] as [TemplateStringsArray, string[]];
@@ -85,7 +86,7 @@ describe('ConversationRepository.list — last message', () => {
   it('skips the probe for an empty page', async () => {
     const { repo, findMany, queryRaw } = fixture();
     queryRaw.mockReset().mockResolvedValueOnce([{ ids: [], totalItems: 7 }]);
-    const result = await repo.list({ userId: USER, careHospitalId: null }, { folder: 'inbox', page: 9, pageSize: 20 });
+    const result = await repo.list({ userId: USER, hospitalId: HOSPITAL, careHospitalId: null }, { folder: 'inbox', page: 9, pageSize: 20 });
     expect(result).toEqual({ rows: [], totalItems: 7 });
     expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(findMany).not.toHaveBeenCalled();

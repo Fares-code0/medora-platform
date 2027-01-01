@@ -66,9 +66,11 @@ export class OversightRepository {
   async listConversations(
     page: number,
     pageSize: number,
-    withCareThreads: boolean,
+    /** Platform oversight, or the hospital whose conversations between colleagues are listed. */
+    reach: 'platform' | { readonly hospitalId: string | null },
   ): Promise<{ rows: readonly OversightRow[]; totalItems: number }> {
-    const where = withCareThreads ? {} : { withPatient: false };
+    if (reach !== 'platform' && reach.hospitalId === null) return { rows: [], totalItems: 0 };
+    const where = reach === 'platform' ? {} : { withPatient: false, staffHospitalId: reach.hospitalId };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.conversation.findMany({
         where,
@@ -131,8 +133,8 @@ export class OversightRepository {
 
   /** The hospital a conversation belongs to, if it is tagged to one. */
   async hospitalOf(tx: Prisma.TransactionClient, conversationId: string): Promise<string | null> {
-    const row = await tx.conversation.findUnique({ where: { id: conversationId }, select: { hospitalId: true } });
-    return row?.hospitalId ?? null;
+    const row = await tx.conversation.findUnique({ where: { id: conversationId }, select: { hospitalId: true, staffHospitalId: true } });
+    return row?.staffHospitalId ?? row?.hospitalId ?? null;
   }
 
   activeGrant(

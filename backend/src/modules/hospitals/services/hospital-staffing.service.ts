@@ -24,6 +24,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { AdminScopeService, HospitalOperationalAccess, PermissionResolver } from '../../../shared/authz';
+import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { isLastPlatformAdminViolation, isUniqueViolation } from '../../../shared/database';
 import type {
   ListAdminsQuery,
@@ -145,6 +146,8 @@ export class HospitalStaffingService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     /** Grant-lifecycle rows, written on the staffing transaction (XH-03, XH-09). */
     private readonly lifecycleAudit: MandatoryAuditWriter,
+    /** Whoever leaves a hospital leaves its conversations: the cached badge goes with them. */
+    private readonly cache: CacheService,
   ) {}
 
   async startEmployment(
@@ -320,7 +323,7 @@ export class HospitalStaffingService {
       actor.id,
       this.revocationAudit(actor, employment.userId, 'employment_ended'),
     );
-    await this.permissions.forget(employment.userId);
+    await this.forgetAccess(employment.userId);
     await this.record(actor, 'hospital.doctor_employment_ended', hospitalId, 'doctor_employment', employment.id, {
       affectedUserId: employment.userId,
       doctorId: employment.doctorId,
@@ -357,7 +360,7 @@ export class HospitalStaffingService {
         audit: this.revocationAudit(actor, from.userId, 'employment_transferred'),
       }),
     );
-    await this.permissions.forget(from.userId);
+    await this.forgetAccess(from.userId);
     await this.record(actor, 'hospital.doctor_transferred', input.toHospitalId, 'doctor', doctorId, {
       affectedUserId: from.userId,
       previous: from.hospitalId,
@@ -419,7 +422,7 @@ export class HospitalStaffingService {
     if (affiliation.endedAt !== null) throw AppException.conflict('The affiliation has already ended');
 
     const sessionsRevoked = await this.staffing.endAffiliation(affiliation);
-    if (affiliation.userId !== null) await this.permissions.forget(affiliation.userId);
+    if (affiliation.userId !== null) await this.forgetAccess(affiliation.userId);
     await this.record(actor, 'hospital.staff_affiliation_ended', hospitalId, 'staff_affiliation', affiliation.id, {
       affectedUserId: affiliation.userId ?? 'none',
       staffId: affiliation.staffId,
@@ -477,8 +480,8 @@ export class HospitalStaffingService {
       throw AppException.notFound('Hospital Admin assignment not found');
     }
 
-    const sessionsRevoked = await this.staffing.revokeHospitalAdmin(assignment.id, user.id);
-    await this.permissions.forget(user.id);
+    const sessionsRevoked = await this.staffing.revokeHospitalAdmin(assignment, user.id);
+    await this.forgetAccess(user.id);
     await this.record(actor, 'hospital.admin_revoked', hospitalId, 'user', user.publicId, {
       affectedUserId: user.id,
       previous: hospitalId,
@@ -487,6 +490,12 @@ export class HospitalStaffingService {
       sessionsRevoked,
     });
     return { id: assignment.id, hospitalId, sessionsRevoked };
+  }
+
+  /** What is cached for someone who has just left a hospital: permissions and the badge. */
+  private async forgetAccess(userId: string): Promise<void> {
+    await this.permissions.forget(userId);
+    await this.cache.invalidate(BADGE_COUNTS, [userId]);
   }
 
   async grantPlatformAdmin(actor: AuthenticatedUser, input: GrantAdminInput): Promise<StaffingResult> {

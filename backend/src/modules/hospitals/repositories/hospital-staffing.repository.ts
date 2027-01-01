@@ -554,6 +554,7 @@ export class HospitalStaffingRepository {
         data: { revokedAt: now },
       });
       if (affiliation.userId === null) return 0;
+      await clearUnreadAt(tx, affiliation.userId, affiliation.hospitalId);
       await bump(tx, affiliation.userId);
       return revokeSessions(tx, affiliation.userId, now);
     });
@@ -625,7 +626,10 @@ export class HospitalStaffingRepository {
     });
   }
 
-  async revokeHospitalAdmin(assignmentId: string, userId: string): Promise<number> {
+  async revokeHospitalAdmin(
+    { id: assignmentId, hospitalId }: { readonly id: string; readonly hospitalId: string },
+    userId: string,
+  ): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const { count } = await tx.hospitalRoleAssignment.updateMany({
@@ -634,6 +638,7 @@ export class HospitalStaffingRepository {
       });
       // Another request revoked it first: the answer a later request would get.
       if (count === 0) throw AppException.notFound('Hospital Admin assignment not found');
+      await clearUnreadAt(tx, userId, hospitalId);
       await bump(tx, userId);
       return revokeSessions(tx, userId, now);
     });
@@ -695,6 +700,11 @@ async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise
  * must not outlive the doctor's employment there and keep the former
  * hospital's patients on their list. Access itself never depended on it
  * (DR-05 keys on the employment), so this closes the list, not a gate.
+ *
+ * `system`: a Platform Admin moves a doctor too, and Row-Level Security shows
+ * them no assignment, so in their own scope this ended none. The doctor could
+ * then not be given the care of the same patient at the next hospital, whose
+ * critical results would have missed them (ADR-065).
  */
 async function endCareAt(
   tx: Tx,
@@ -706,23 +716,34 @@ async function endCareAt(
   },
   now: Date,
 ): Promise<void> {
-  await tx.patientDoctorAssignment.updateMany({
-    where: {
-      doctorId: employment.doctorId,
-      revokedAt: null,
-      OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
-    },
-    data: { revokedAt: now },
-  });
-  // The doctor can no longer open their conversations with those patients
-  // (#203), so the unread count must not stay on their badge. `system`: the
-  // staffing caller is a party to none of them.
+  await runAsSystemWithin(tx, () =>
+    tx.patientDoctorAssignment.updateMany({
+      where: {
+        doctorId: employment.doctorId,
+        revokedAt: null,
+        OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
+      },
+      data: { revokedAt: now },
+    }),
+  );
+  await clearUnreadAt(tx, employment.userId, employment.hospitalId);
+}
+
+/**
+ * Someone who stops working at a hospital can no longer open its
+ * conversations, neither those with patients (#203) nor those with colleagues
+ * (OD-12), so what was unread there must not stay on their badge. `system`:
+ * the staffing caller is a party to none of them.
+ */
+async function clearUnreadAt(tx: Tx, userId: string, hospitalId: string): Promise<void> {
   await runAsSystemWithin(tx, () =>
     tx.conversationParticipant.updateMany({
       where: {
-        userId: employment.userId,
+        userId,
         unreadCount: { gt: 0 },
-        conversation: { is: { withPatient: true, hospitalId: employment.hospitalId } },
+        conversation: {
+          is: { OR: [{ withPatient: true, hospitalId }, { withPatient: false, staffHospitalId: hospitalId }] },
+        },
       },
       data: { unreadCount: 0 },
     }),

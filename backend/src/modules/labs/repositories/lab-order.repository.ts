@@ -673,6 +673,7 @@ function onWorklist(worklist: LabWorklist): Prisma.LabOrderWhereInput {
           {
             hospitalMedicalRecord: {
               is: {
+                deletedAt: null,
                 assignments: {
                   some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
                 },

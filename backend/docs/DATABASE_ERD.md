@@ -359,6 +359,7 @@ erDiagram
     String topic
     String patientId FK
     Boolean withPatient
+    String staffHospitalId FK
     Boolean readOnly
     DateTime lastActivityAt
     DateTime createdAt
@@ -368,6 +369,7 @@ erDiagram
     String hospitalMedicalRecordId FK
   }
   %% Prisma index: Conversation @@index([lastActivityAt(sort: Desc)])
+  %% Prisma index: Conversation @@index([staffHospitalId], where: raw("staff_hospital_id IS NOT NULL"), map: "conversations_staff_hospital_idx")
   %% Prisma index: Conversation @@index([patientId])
   %% Prisma index: Conversation @@index([deletedAt])
   %% Prisma index: Conversation @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "conversations_hospital_scope_idx")
@@ -717,6 +719,7 @@ erDiagram
     String hospitalId FK
     DateTime createdAt
     DateTime updatedAt
+    DateTime deletedAt
   }
   %% Prisma constraint: HospitalMedicalRecord @@unique([patientId, hospitalId], map: "hospital_medical_records_patient_hospital_key")
   %% Prisma constraint: HospitalMedicalRecord @@unique([id, hospitalId, patientId], map: "hospital_medical_records_id_hospital_patient_key")
@@ -735,6 +738,15 @@ erDiagram
   %% Prisma constraint: HospitalMedicalRecordCondition @@unique([hospitalMedicalRecordId, conditionId], where: raw("deleted_at IS NULL"), map: "hospital_medical_record_conditions_active_key")
   %% Prisma index: HospitalMedicalRecordCondition @@index([conditionId], map: "hospital_medical_record_conditions_condition_idx")
   %% Prisma index: HospitalMedicalRecordCondition @@index([hospitalId, deletedAt], map: "hospital_medical_record_conditions_hospital_deleted_idx")
+  HospitalPatientState {
+    String hospitalMedicalRecordId PK,FK
+    String hospitalId PK,FK
+    String patientId PK,FK
+    PatientStatus status
+    RiskLevel riskLevel
+    DateTime createdAt
+    DateTime updatedAt
+  }
   HospitalRoleAssignment {
     String id PK
     String userId FK
@@ -931,6 +943,7 @@ erDiagram
   %% Prisma index: LabOrder @@index([deletedAt])
   %% Prisma index: LabOrder @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "lab_orders_hospital_scope_idx")
   %% Prisma index: LabOrder @@index([requestedAt], where: raw("has_critical_result AND reviewed_at IS NULL"), map: "lab_orders_critical_unreviewed_idx")
+  %% Prisma index: LabOrder @@index([id], where: raw("has_critical_result"), map: "lab_orders_critical_idx")
   %% Prisma index: LabOrder @@index([hospitalId, hospitalDepartmentId], map: "lab_orders_hospital_department_idx")
   LabResult {
     String id PK
@@ -1193,6 +1206,7 @@ erDiagram
   %% Prisma index: Notification @@index([recipientId, createdAt(sort: Desc)])
   %% Prisma index: Notification @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "notifications_hospital_scope_idx")
   %% Prisma index: Notification @@index([recipientId, createdAt(sort: Desc)], where: raw("read_at IS NULL AND NOT archived"), map: "notifications_unread_idx")
+  %% Prisma index: Notification @@index([labOrderId], where: raw("lab_order_id IS NOT NULL"), map: "notifications_lab_order_idx")
   NotificationDelivery {
     String id PK
     String notificationId FK
@@ -1412,9 +1426,13 @@ erDiagram
     DateTime deletedAt
     String createdBy
     String updatedBy
+    String hospitalId FK
+    String hospitalMedicalRecordId FK
   }
-  %% Prisma constraint: PatientEmergencyContact @@unique([patientId], where: raw("is_primary"), map: "patient_emergency_contacts_one_primary")
+  %% Prisma constraint: PatientEmergencyContact @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL"), map: "patient_emergency_contacts_one_primary")
+  %% Prisma constraint: PatientEmergencyContact @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
   %% Prisma index: PatientEmergencyContact @@index([patientId])
+  %% Prisma index: PatientEmergencyContact @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_emergency_contacts_hospital_scope_idx")
   %% Prisma index: PatientEmergencyContact @@index([deletedAt])
   PatientInsurance {
     String id PK
@@ -2295,6 +2313,7 @@ erDiagram
   User ||--o{ CommunicationAccessRequest : "requester"
   HospitalMedicalRecord o|--o{ Conversation : "hospital_medical_record"
   Patient o|--o{ Conversation : "patient"
+  Hospital o|--o{ Conversation : "staff_hospital"
   Conversation ||--o{ ConversationParticipant : "conversation"
   User ||--o{ ConversationParticipant : "user"
   Conversation ||--o{ ConversationSharedLink : "conversation"
@@ -2338,6 +2357,7 @@ erDiagram
   ChronicCondition ||--o{ HospitalMedicalRecordCondition : "condition"
   HospitalMedicalRecord ||--o{ HospitalMedicalRecordCondition : "medical_record"
   User o|--o{ HospitalMedicalRecordCondition : "recorder"
+  HospitalMedicalRecord ||--o| HospitalPatientState : "medical_record"
   DoctorEmployment o|--o{ HospitalRoleAssignment : "doctor_employment"
   User o|--o{ HospitalRoleAssignment : "granter"
   Hospital ||--o{ HospitalRoleAssignment : "hospital"
@@ -2431,6 +2451,7 @@ erDiagram
   HospitalMedicalRecord o|--o{ PatientDocument : "hospital_medical_record"
   Patient ||--o{ PatientDocument : "patient"
   User o|--o{ PatientDocument : "uploader"
+  HospitalMedicalRecord o|--o{ PatientEmergencyContact : "hospital_medical_record"
   Patient ||--o{ PatientEmergencyContact : "patient"
   Patient ||--o{ PatientInsurance : "patient"
   InsuranceProvider ||--o{ PatientInsurance : "provider"

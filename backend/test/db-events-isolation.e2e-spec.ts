@@ -45,6 +45,8 @@ const ids = {
   patientUser: id(),
   doctorA: id(),
   employmentA: id(),
+  doctorA2: id(),
+  employmentA2: id(),
   patient: id(),
   hmrA: id(),
   visitType: id(),
@@ -149,6 +151,17 @@ beforeAll(async () => {
     ids.doctorA,
     ids.hospitalA,
   ]);
+  // The colleague works at hospital A too: only its current staff join its conversations.
+  await owner.query(
+    `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone, updated_at)
+     VALUES ($1, $2, 'Events Colleague', 'GP', $3, $4, '+1 555 000 0003', now())`,
+    [ids.doctorA2, ids.doctorUserA2, `LIC-DEP2-${tag}`, `doctor2.${tag}@db-events.e2e.test`],
+  );
+  await owner.query(`INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`, [
+    ids.employmentA2,
+    ids.doctorA2,
+    ids.hospitalA,
+  ]);
   await owner.query(
     `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, user_id, updated_at)
      VALUES ($1, $2, $3, 'Events Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', $4, now())`,
@@ -185,7 +198,10 @@ beforeAll(async () => {
      VALUES ($1, $2, 'Probe', 'Probe', 'system', 'update', 'test')`,
     [ids.notification, ids.doctorUserA],
   );
-  await owner.query(`INSERT INTO conversations (id, updated_at) VALUES ($1, now())`, [ids.conversation]);
+  await owner.query(`INSERT INTO conversations (id, staff_hospital_id, updated_at) VALUES ($1, $2, now())`, [
+    ids.conversation,
+    ids.hospitalA,
+  ]);
   pool = new Pool({ connectionString: runtimeUrl(), max: 1 });
 }, 60_000);
 
@@ -204,8 +220,8 @@ afterAll(async () => {
   await owner.query('DELETE FROM visit_types WHERE id = $1', [ids.visitType]);
   await owner.query('DELETE FROM hospital_medical_records WHERE id = $1', [ids.hmrA]);
   await owner.query('DELETE FROM patients WHERE id = $1', [ids.patient]);
-  await owner.query('DELETE FROM doctor_employments WHERE id = $1', [ids.employmentA]);
-  await owner.query('DELETE FROM doctors WHERE id = $1', [ids.doctorA]);
+  await owner.query('DELETE FROM doctor_employments WHERE id = ANY($1::uuid[])', [[ids.employmentA, ids.employmentA2]]);
+  await owner.query('DELETE FROM doctors WHERE id = ANY($1::uuid[])', [[ids.doctorA, ids.doctorA2]]);
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
     [ids.doctorUserA, ids.doctorUserA2, ids.doctorUserB, ids.patientUser],
   ]);

@@ -9,8 +9,8 @@
  * without it is legacy and stays isolated.
  *
  * The hospital is the doctor's one active employment at an ACTIVE hospital,
- * and the patient must hold a record there. Otherwise there is no stamp, and
- * the caller must refuse rather than write an unattributed row.
+ * and the patient must hold a record there, not removed. Otherwise there is no
+ * stamp, and the caller must refuse rather than write an unattributed row.
  */
 
 export interface HospitalStamp {
@@ -49,7 +49,8 @@ export async function hospitalStampFor(
   const employment = employments.length === 1 ? employments[0] : undefined;
   if (employment === undefined) return null;
   const record = await client.hospitalMedicalRecord.findFirst({
-    where: { patientId, hospitalId: employment.hospitalId },
+    // Stated: `client` may be a transaction, which has no soft-delete filter.
+    where: { patientId, hospitalId: employment.hospitalId, deletedAt: null },
     select: { id: true },
   });
   if (record === null) return null;

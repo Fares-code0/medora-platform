@@ -79,6 +79,8 @@ const addContacts = (count: number) =>
   harness.prisma.patientEmergencyContact.createMany({
     data: Array.from({ length: count }, () => ({
       patientId,
+      hospitalId: stamp.hospitalId,
+      hospitalMedicalRecordId: stamp.hospitalMedicalRecordId,
       name: 'Same Name',
       relationship: 'Sibling',
       phone: '+20 100 000 0000',

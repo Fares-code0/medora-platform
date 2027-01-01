@@ -284,6 +284,36 @@ describe('POST /me/appointments', () => {
     expect(row.hospitalMedicalRecordId).toBe(record!.id);
   });
 
+  it('opens the record again at a hospital that had removed the patient, and at no other (DR-03)', async () => {
+    const patientId = records[2]!.id;
+    const me = await patient(2);
+    const record = { patientId_hospitalId: { patientId, hospitalId: doctorA.hospitalId } };
+    const elsewhere = { patientId_hospitalId: { patientId, hospitalId: doctorB.hospitalId } };
+    await harness.prisma.hospitalMedicalRecord.deleteMany({ where: { patientId, appointments: { none: {} } } });
+    for (const { hospitalId } of [doctorA, doctorB]) {
+      const { id } = await harness.prisma.hospitalMedicalRecord.upsert({
+        where: { patientId_hospitalId: { patientId, hospitalId } },
+        create: { patientId, hospitalId, deletedAt: new Date() },
+        update: { deletedAt: new Date() },
+      });
+      await harness.prisma.hospitalPatientState.updateMany({
+        where: { hospitalMedicalRecordId: id },
+        data: { status: 'DISCHARGED', riskLevel: 'HIGH' },
+      });
+    }
+
+    const detail = await booked(me, await publishSlot(doctorA));
+
+    const select = { id: true, deletedAt: true, state: { select: { status: true, riskLevel: true } } } as const;
+    const opened = await harness.prisma.hospitalMedicalRecord.findUniqueOrThrow({ where: record, select });
+    expect(opened).toMatchObject({ deletedAt: null, state: { status: 'ACTIVE', riskLevel: 'HIGH' } });
+    const row = await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: detail.id } });
+    expect(row).toMatchObject({ hospitalMedicalRecordId: opened.id, isNewPatient: false });
+    const other = await harness.prisma.hospitalMedicalRecord.findUniqueOrThrow({ where: elsewhere, select });
+    expect(other.deletedAt).not.toBeNull();
+    expect(other.state).toEqual({ status: 'DISCHARGED', riskLevel: 'HIGH' });
+  });
+
   it('refuses a reschedule request for a pending booking (409), exactly as availableActions says, until it is confirmed', async () => {
     // Audit X-1 (2026-12-16): the patient app's contract probe booked and then
     // requested a reschedule at once, and got 409. Owner decision 5 allows a

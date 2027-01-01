@@ -164,7 +164,7 @@ describe('paging through tied rows (#538)', () => {
   it('returns every message once when a thread is read by cursor through one send time', async () => {
     const ids = newIds();
     const thread = await harness.prisma.conversation.create({
-      data: { participants: { create: { userId } } },
+      data: { staffHospitalId: stamp.hospitalId, participants: { create: { userId } } },
       select: { id: true },
     });
     conversationId = thread.id;

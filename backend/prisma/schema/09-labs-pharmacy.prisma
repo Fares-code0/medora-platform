@@ -81,6 +81,8 @@ model LabOrder {
   doctorEmployment DoctorEmployment? @relation(fields: [doctorEmploymentId, hospitalId, orderedBy], references: [id, hospitalId, doctorId], onDelete: Restrict, map: "lab_orders_doctor_employment_fkey")
 
   @@index([requestedAt], where: raw("has_critical_result AND reviewed_at IS NULL"), map: "lab_orders_critical_unreviewed_idx")
+  /// ADR-065: the critical results whose alert may have to be raised again.
+  @@index([id], where: raw("has_critical_result"), map: "lab_orders_critical_idx")
   @@index([hospitalId, hospitalDepartmentId], map: "lab_orders_hospital_department_idx")
   @@map("lab_orders")
 }

@@ -21,10 +21,19 @@
  * tell that apart from a genuinely missing one — an enumeration oracle on
  * a write route. `updateMany` returns a count instead, so "not yours" and
  * "no such row" are the same answer: zero.
+ *
+ * ## A hospital's notice stays with that hospital (ADR-065)
+ *
+ * A notice about an order or an appointment belongs to a hospital. It is shown
+ * to the patient it is about, and to a colleague while they work there; after
+ * they leave it is not theirs to read. `readable` is that condition, on every
+ * read and write here, and `notifications_own_hospital` holds it again in the
+ * database.
  */
 
 import { Injectable } from '@nestjs/common';
 
+import type { Prisma } from '../../../generated/prisma/client';
 import type { NotificationCategory, NotificationPriority } from '../../../generated/prisma/enums';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { patientLabOrderPublicIds, PrismaService } from '../../../shared/database';
@@ -93,6 +102,25 @@ export class NotificationRepository {
     private readonly cache: CacheService,
   ) {}
 
+  /** What this account may see of its own notifications: see the header. */
+  private async readable(recipientId: string): Promise<Prisma.NotificationWhereInput> {
+    // `OFFSET 0`: or the planner asks per notice instead of per hospital.
+    const hospitals = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT h.id
+      FROM (SELECT DISTINCT hospital_id AS id FROM notifications
+             WHERE recipient_id = ${recipientId}::uuid AND hospital_id IS NOT NULL OFFSET 0) h
+      WHERE app_rls.current_staff_of_hospital_ctx(${recipientId}::uuid, h.id)`;
+
+    return {
+      recipientId,
+      OR: [
+        { hospitalId: null },
+        { patient: { is: { userId: recipientId } } },
+        { hospitalId: { in: hospitals.map(({ id }) => id) } },
+      ],
+    };
+  }
+
   async feed(
     recipientId: string,
     criteria: FeedCriteria,
@@ -100,11 +128,11 @@ export class NotificationRepository {
     if (!UUID.test(recipientId)) return { rows: [], totalItems: 0 };
 
     const where = {
-      recipientId,
+      AND: [await this.readable(recipientId)],
       ...statusWhere(criteria.status),
       ...(criteria.category === undefined ? {} : { category: criteria.category }),
       ...(criteria.priority === undefined ? {} : { priority: criteria.priority }),
-      // Title *or* body, case-insensitively. Scoped by `recipientId`
+      // Title *or* body, case-insensitively. Scoped by the recipient
       // above, so the scan a `contains` implies is over one caller's own
       // feed rather than the table.
       ...(criteria.q === undefined
@@ -160,7 +188,7 @@ export class NotificationRepository {
     if (!UUID.test(recipientId) || !UUID.test(notificationId)) return 0;
 
     const result = await this.prisma.db.notification.updateMany({
-      where: { id: notificationId, recipientId },
+      where: { AND: [await this.readable(recipientId)], id: notificationId },
       data: { readAt },
     });
 
@@ -174,7 +202,7 @@ export class NotificationRepository {
     if (!UUID.test(recipientId)) return 0;
 
     const result = await this.prisma.db.notification.updateMany({
-      where: { recipientId, readAt: null, archived: false },
+      where: { AND: [await this.readable(recipientId)], readAt: null, archived: false },
       data: { readAt },
     });
 
@@ -200,7 +228,7 @@ export class NotificationRepository {
     if (!UUID.test(recipientId) || !UUID.test(notificationId)) return 0;
 
     const result = await this.prisma.db.notification.updateMany({
-      where: { id: notificationId, recipientId },
+      where: { AND: [await this.readable(recipientId)], id: notificationId },
       data: { [flag]: value },
     });
 
@@ -220,7 +248,7 @@ export class NotificationRepository {
     if (!UUID.test(recipientId)) return 0;
 
     const result = await this.prisma.db.notification.updateMany({
-      where: { recipientId, readAt: { not: null }, archived: false },
+      where: { AND: [await this.readable(recipientId)], readAt: { not: null }, archived: false },
       data: { archived: true },
     });
 
@@ -244,7 +272,7 @@ export class NotificationRepository {
   }> {
     if (!UUID.test(recipientId)) return { unread: 0, critical: 0, byCategory: {} };
 
-    const where = { recipientId, readAt: null, archived: false };
+    const where = { AND: [await this.readable(recipientId)], readAt: null, archived: false };
 
     const [unread, critical, grouped] = await Promise.all([
       this.prisma.db.notification.count({ where }),
@@ -274,13 +302,27 @@ export class NotificationRepository {
 
     // One statement, not two: outside a transaction each read carries its own
     // tenant context, and that costs more than the counting (#175). Unread
-    // messages live on the participant row, per viewer.
+    // messages live on the participant row, per viewer; a conversation between
+    // colleagues of a hospital the recipient has left is not theirs to open,
+    // so it is not counted (OD-12). Nor is a notice of such a hospital: one
+    // question per hospital, not per notice (which `OFFSET 0` keeps so).
     const [counts] = await this.prisma.db.$queryRaw<{ notifications: number; messages: number }[]>`
+      WITH unread AS MATERIALIZED (
+        SELECT hospital_id, patient_id FROM notifications
+         WHERE recipient_id = ${recipientId}::uuid AND read_at IS NULL AND NOT archived)
       SELECT
-        (SELECT count(*) FROM notifications
-          WHERE recipient_id = ${recipientId}::uuid AND read_at IS NULL AND NOT archived)::int AS notifications,
-        (SELECT coalesce(sum(unread_count), 0) FROM conversation_participants
-          WHERE user_id = ${recipientId}::uuid AND NOT archived)::int AS messages`;
+        (SELECT count(*) FROM unread u
+          WHERE u.hospital_id IS NULL
+             OR u.hospital_id IN (
+                  SELECT h.id FROM (SELECT DISTINCT hospital_id AS id FROM unread OFFSET 0) h
+                   WHERE app_rls.current_staff_of_hospital_ctx(${recipientId}::uuid, h.id))
+             OR u.patient_id IN (
+                  SELECT p.id FROM patients p WHERE p.user_id = ${recipientId}::uuid))::int AS notifications,
+        (SELECT coalesce(sum(p.unread_count), 0) FROM conversation_participants p
+           JOIN conversations c ON c.id = p.conversation_id
+          WHERE p.user_id = ${recipientId}::uuid AND NOT p.archived AND p.unread_count > 0
+            AND (c.with_patient
+                 OR app_rls.current_staff_of_hospital_ctx(p.user_id, c.staff_hospital_id)))::int AS messages`;
 
     return counts ?? { notifications: 0, messages: 0 };
   }

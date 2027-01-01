@@ -522,7 +522,7 @@ const TABLES: readonly Table[] = [
     kind: 'identity',
     key: ['id'],
     row: (_v, p) => ({
-      patient_id: p,
+      ...scoped(p), // the hospital that recorded it (ADR-065)
       name: word(),
       relationship: 'x',
       phone: '+1 555 000 0000',
@@ -879,8 +879,10 @@ const ROLLBACK_SQL = readFileSync(
   'utf8',
 );
 
-/** The later migrations on `lab_orders` (#236), newest first. */
+/** The later migrations on the same tables, newest first: hospital isolation, then `lab_orders` (#236). */
 const LATER_ROLLBACK_SQL = [
+  '20261231100100_staff_conversation_hospital',
+  '20261231100000_hospital_patient_isolation',
   '20261231090000_lab_order_isolation',
   '20261231030200_patient_lab_order_status_view',
 ].map((name) => readFileSync(join(__dirname, '../prisma/rollbacks', `${name}.down.sql`), 'utf8'));
@@ -957,12 +959,15 @@ describe('patient scope: the denied tables and their children', () => {
     }
   });
 
-  it('hospital scope still reads the rows (hospital_medical_records, chronic conditions, lab children)', async () => {
-    for (const name of ['hospital_medical_records', 'patient_chronic_conditions', 'lab_results', 'medical_records', 'patient_allergies']) {
+  it('hospital scope still reads the rows (hospital_medical_records, its chronic conditions, lab children)', async () => {
+    for (const name of ['hospital_medical_records', 'hospital_medical_record_conditions', 'lab_results', 'medical_records', 'patient_allergies']) {
       const table = byName(name);
       const sel = select(table);
       expect(await attempt(staffA, sel.sql, sel.params), name).toEqual(ONE_ROW);
     }
+    // The shared list the hospital's own one replaced: no hospital reads it (20261231100000).
+    const shared = select(byName('patient_chronic_conditions'));
+    expect(await attempt(staffA, shared.sql, shared.params)).toEqual(NO_ROWS);
   });
 
   it('the permissive _read path denies on its own: with every RESTRICTIVE deny policy dropped, a patient still reads nothing', async () => {
@@ -1193,6 +1198,20 @@ describe('rollback and re-apply', () => {
   it('the rollback restores the previous catalog exactly; re-applying restores this one (rolled-back owner transaction)', async () => {
     await owner.query('BEGIN');
     try {
+      // For this transaction only, the hospitals agree about every patient:
+      // those rollbacks refuse where they do not
+      // (hospital-isolation-migrations.e2e-spec.ts); here the catalog counts.
+      await owner.query('DELETE FROM conversations WHERE NOT with_patient');
+      for (const list of ['hospital_medical_record_conditions', 'patient_chronic_conditions']) {
+        await owner.query(`DELETE FROM ${list} WHERE patient_id <> $1`, [id.patientA]);
+      }
+      await owner.query(
+        `INSERT INTO hospital_medical_record_conditions (hospital_medical_record_id, hospital_id, patient_id, condition_id)
+         SELECT h.id, h.hospital_id, h.patient_id, o.condition_id
+           FROM hospital_medical_records h JOIN patient_chronic_conditions o USING (patient_id) ON CONFLICT DO NOTHING`,
+      );
+      await owner.query('UPDATE hospital_medical_records SET deleted_at = NULL WHERE deleted_at IS NOT NULL');
+      await owner.query("UPDATE hospital_patient_states SET status = 'active', risk_level = 'low'");
       // Migrations roll back newest first: #236 replaced the lab_orders policy this one wrote.
       for (const later of LATER_ROLLBACK_SQL) await owner.query(withoutTransaction(later));
       const applied = await snapshot();
@@ -1209,6 +1228,8 @@ describe('rollback and re-apply', () => {
         rolledBack.split('\n').filter((l) => l.startsWith('FUNC|')),
       );
       // The previous state really lets a patient read the HMR, chronic conditions and NULL-hospital lab orders.
+      // The rollback files switch it off for their own checks, for the rest of their transaction.
+      await owner.query('SET LOCAL row_security = on');
       await owner.query(`SET LOCAL ROLE ${ROLE}`);
       const signed = contextStatement({ scope: 'patient', patientId: id.patientA, userId: id.patientUser });
       await owner.query(signed.text, signed.values);

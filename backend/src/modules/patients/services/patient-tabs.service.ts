@@ -189,13 +189,13 @@ export class PatientTabsService {
     const chart = await this.requireReachable(user, publicId, 'contacts');
     const page = pageRequestOf(query);
     if (page === null) {
-      const rows = await this.tabs.contacts(chart.patientId, { skip: 0, take: UNPAGED_TAKE });
+      const rows = await this.tabs.contacts(chart, { skip: 0, take: UNPAGED_TAKE });
       return requireComplete(rows).map(toContactView);
     }
 
     const [rows, totalItems] = await Promise.all([
-      this.tabs.contacts(chart.patientId, windowOf(page)),
-      this.tabs.countContacts(chart.patientId),
+      this.tabs.contacts(chart, windowOf(page)),
+      this.tabs.countContacts(chart),
     ]);
     return paginate(rows.map(toContactView), page, totalItems);
   }
@@ -208,7 +208,7 @@ export class PatientTabsService {
     const chart = await this.requireReachable(user, publicId);
 
     const created = await this.tabs.createContact({
-      patientId: chart.patientId,
+      scope: chart,
       actorId: user.id,
       name: input.name,
       relationship: input.relationship,
@@ -229,7 +229,7 @@ export class PatientTabsService {
   ): Promise<EmergencyContactView> {
     const chart = await this.requireReachable(user, publicId);
 
-    const updated = await this.tabs.updateContact(chart.patientId, contactId, user.id, input);
+    const updated = await this.tabs.updateContact(chart, contactId, user.id, input);
     if (updated === null) throw AppException.notFound('Contact not found');
 
     await this.record(user, publicId, 'patient.contact_update', {
@@ -248,7 +248,7 @@ export class PatientTabsService {
   ): Promise<void> {
     const chart = await this.requireReachable(user, publicId);
 
-    const removed = await this.tabs.removeContact(chart.patientId, contactId, user.id, input.reason);
+    const removed = await this.tabs.removeContact(chart, contactId, user.id, input.reason);
     if (removed === 0) throw AppException.notFound('Contact not found');
 
     await this.record(user, publicId, 'patient.contact_remove', {

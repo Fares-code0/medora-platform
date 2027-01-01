@@ -48,15 +48,20 @@ function recorder() {
     }),
     count: vi.fn(() => Promise.resolve(0)),
   };
-  const prisma = {
-    db: new Proxy(
-      {},
-      {
-        get: (_target, name) =>
-          name === '$transaction' ? (reads: Promise<unknown>[]) => Promise.all(reads) : model,
-      },
-    ),
-  } as unknown as PrismaService;
+  // Both forms of a transaction: a list of reads, or work on a client.
+  const db: object = new Proxy(
+    {},
+    {
+      get: (_target, name) =>
+        name === '$transaction'
+          ? (work: Promise<unknown>[] | ((tx: object) => Promise<unknown>)) =>
+              typeof work === 'function' ? work(db) : Promise.all(work)
+          : name === '$queryRaw'
+            ? () => Promise.resolve([])
+            : model,
+    },
+  );
+  const prisma = { db } as unknown as PrismaService;
   return { prisma, sorts };
 }
 
@@ -184,8 +189,8 @@ const CASES: readonly Case[] = [
     [{ pinned: 'desc' }, { createdAt: 'desc' }],
   ],
   ['a thread', (p) => new MessageRepository(p, cache).thread(ID, { before: ID, pageSize: 20 }), [{ sentAt: 'desc' }]],
-  ['message search', (p) => new MessageRepository(p, cache).search({ userId: ID, careHospitalId: null }, 'q', 2, 20), [{ sentAt: 'desc' }]],
-  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20, false), [{ lastActivityAt: 'desc' }]],
+  ['message search', (p) => new MessageRepository(p, cache).search({ userId: ID, hospitalId: ID, careHospitalId: null }, 'q', 2, 20), [{ sentAt: 'desc' }]],
+  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20, { hospitalId: ID }), [{ lastActivityAt: 'desc' }]],
   ['message flags', (p) => new OversightRepository(p).listFlags(undefined, 2, 20), [{ createdAt: 'desc' }]],
   ['lab tests', (p) => new LabTestRepository(p).list(PAGE), [{ category: 'asc' }, { name: 'asc' }]],
   ...(
@@ -218,7 +223,7 @@ describe('paged reads end their sort on a unique key (#538)', () => {
       return Promise.resolve([{ ids: [], totalItems: 0 }]);
     });
     const prisma = { $queryRaw } as unknown as PrismaService;
-    await new ConversationRepository(prisma, cache).list({ userId: ID, careHospitalId: null }, { ...PAGE, folder: 'inbox' });
+    await new ConversationRepository(prisma, cache).list({ userId: ID, hospitalId: ID, careHospitalId: null }, { ...PAGE, folder: 'inbox' });
     expect(statements).toHaveLength(1);
     expect(statements[0]).toContain('SELECT c.id, p.pinned, c.last_activity_at');
     expect(statements[0]).toContain('ORDER BY pinned DESC, last_activity_at DESC, id LIMIT ? OFFSET ?');

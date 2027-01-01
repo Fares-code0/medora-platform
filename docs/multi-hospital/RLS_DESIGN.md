@@ -56,8 +56,8 @@ guarded by a test. The groupings below explain the patterns.
 
 Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P** `patient_id`, **D** doctor/employment.
 
-### 3.1 Clinical, directly hospital-owned (policy: `hospital_id = context`) — 18 tables
-`hospital_medical_records` (HP), `appointments`, `lab_orders`, `medical_records`,
+### 3.1 Clinical, directly hospital-owned (policy: `hospital_id = context`) — 19 tables
+`hospital_medical_records` (HP), `hospital_patient_states` (HRP, since `20261231100000`), `appointments`, `lab_orders`, `medical_records`,
 `patient_doctor_assignments`, `prescriptions` (HRPD), `ai_conversations`, `conversations`,
 `hospital_medical_record_conditions`, `notifications`, `patient_allergies`, `patient_clinical_alerts`,
 `patient_documents`, `patient_medical_history`, `patient_medications`, `patient_notes`, `patient_studies`,
@@ -69,7 +69,8 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
   an explicit legacy policy — **blocker B3**.
 - Cross-hospital access is legitimate only through a grant or Break-Glass (DR-06, OD-04), neither built;
   those need their own policies later.
-- `notifications` / `conversations` also have user-facing access (the patient app reads its own);
+- `notifications` / `conversations` also have user-facing access (the patient app reads its own). A second, restrictive policy keeps a
+  notice of a hospital to recipients who work there now, and to the patient it is about (`20261231100300`, ADR-065);
   patient-role sessions need a patient policy, not a hospital one.
 
 ### 3.2 Clinical children, ownership derived through a parent (policy: `EXISTS` parent in context) — 29 tables
@@ -116,12 +117,13 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
   Admin question (**OD-07**). Inserts must never be blocked by RLS — a failed audit insert loses the event.
 - `domain_events` is the outbox, read by workers without a request context (see §5).
 
-### 3.4 Patient-level data without a hospital column — 8 tables
-`patients`, `patient_emergency_contacts`, `patient_insurance`, `patient_chronic_conditions` (legacy),
+### 3.4 Patient-level data without a hospital column — 7 tables
+`patients`, `patient_insurance`, `patient_chronic_conditions` (retired: only `system` since `20261231100000`),
 `patient_access_grants`, `satisfaction_surveys`, `queue_entries`, `waiting_room_entries`.
 
-- `patients` and the first three are part of the global identity (DR-03) — visible to any hospital that
+- `patients` and the first two are part of the global identity (DR-03) — visible to any hospital that
   holds a record for the patient; a policy needs `EXISTS hospital_medical_records(patient, context)`.
+- `patient_emergency_contacts` was one of them until `20261231100200` gave each contact its hospital (ADR-065).
 - `queue_entries` and `waiting_room_entries` lacked a hospital column; PR #28 (#21) adds a direct,
   nullable `hospital_id`, so Appendix A classifies them as **Direct**. Existing rows stay unowned until
   an approved mapping (#17).
@@ -233,7 +235,7 @@ Under `app.scope = 'patient'` the database admits only what the approved patient
 - **NULL-hospital rows (#17), decision:** `lab_orders` denies a patient's own `hospital_id IS NULL` rows (the application never served them); `appointments` keeps admitting them because `GET /me/appointments`, the detail, cancel and the personal AI context return them today.
 - **Pending owner confirmation (restrictive defaults):** `hospital_medical_records` denied (no patient-scope reader exists); `patient_allergies` / `patient_medications` denied (ADR-031 RA-031.1); the NULL-hospital choice above. `patient_emergency_contacts` is not named by #84 and is unchanged.
 - **Side effect on `domain_events_publish` (`20261205124000`, unchanged):** its patient arm admits `hospital_id IS NULL OR EXISTS (hospital_medical_records ...)`; with the HMR unreadable under patient scope it is now NULL-hospital-only. Nothing breaks today (`PrismaOutbox` never sets `hospitalId`); a future patient-scope publisher that sets `hospital_id` is refused (fail-closed).
-- `patient_emergency_contacts` stays readable by the patient (own rows) pending the owner's decision.
+- `patient_emergency_contacts` stays readable by the patient: their own rows, whichever hospital recorded them (owner decision 2026-12-09).
 - The migration sets `lock_timeout = 5s` and locks its 21 tables up front in a fixed order (`lab_orders`, its children, then the parents), so it fails cleanly instead of queueing behind a long query.
 - **Lab orders, column restriction (#236, migration `20261231030200_patient_lab_order_status_view`).** Scope `patient` no longer reads `lab_orders`: its arm left `lab_orders_read` and `lab_orders_deny_patient_scope` was added. The patient reads the security-barrier view `patient_lab_order_status`: own rows of a signed patient context, not deleted, with a hospital, and only the columns the owner allowed (test name, category and specimen, status and its times, hospital). A patient treated at two hospitals sees their own orders from both: that is intended. The view runs as its owner, so its `WHERE` is the whole rule. Since `20261231090000_lab_order_isolation` that rule holds for **every** role, the table owner and the backup role included: no verified `patient` context, no row. Three readers use it through `src/shared/database/patient-lab-order-status.ts`: `GET /me/lab-orders`, the patient assistant's context and the lab id of a patient's notification. A new column needs an owner decision and a new migration. With `DATABASE_TENANT_CONTEXT` off (development and the owner-run tests) nothing sends a context, so `PrismaService.withContextOr` sets the patient's for those reads only; with it on, the request's own context decides and the code cannot choose one.
   - **Why owner's rights and not `security_invoker`.** An invoker view needs the caller to read the rows of `lab_orders`, which is what scope `patient` lost: RLS hides rows, not columns, so the clinical columns would be readable again. The view therefore keeps `security_barrier` and its own complete rule.
@@ -243,6 +245,36 @@ Under `app.scope = 'patient'` the database admits only what the approved patient
 - **Appointments, column restriction: not done, needs a design choice (#236).** The hidden values are free text in shared columns (`reason`, `notes`, `cancelled_reason`, `appointment_events.reason`, `decision_reason`), shown only when the patient wrote them. The application applies that rule today. Taking the base row away from scope `patient`, as for lab orders, also takes away the patient's own cancellation and reschedule request, whose `UPDATE` / `INSERT` policies and child-table policies need to read the parent row.
 
 Pre-apply check `prisma/roles/patient-read-deny-preapply-check.sql`; rollback `prisma/rollbacks/20261208100000_patient_scope_clinical_read_deny.down.sql`; tests `test/rls-patient-scope-read-deny.e2e-spec.ts`.
+
+
+## What belongs to one hospital (migrations `20261231100000`, `20261231100100`, `20261231100200`)
+
+DR-03 gives every hospital its own Medical Record of a patient, and OD-12 lets staff take part in a conversation only
+where they work now. Since these migrations the database holds both rules:
+
+- **Removing a patient** is `hospital_medical_records.deleted_at`. The row stays readable in its own hospital, so that
+  the removal can be explained and undone; the care team of a removed record is empty, and a hospital that removed the
+  patient changes nothing of the shared identity (`<table>_live_record_*` on `patients`, `patient_insurance`,
+  `patient_emergency_contacts`, `patient_access_grants`).
+- **Status and risk level** are `hospital_patient_states`, one row per record, read and written only in its own hospital.
+  It is its own table because an approved `identity` grant lets a doctor of another hospital read the record row, and
+  the grant does not cover a clinical judgement. `patients.status`, `patients.risk_level` and `patients.deleted_at` are
+  refused to every scope but `system` (trigger `patients_a_shared_state_guard`).
+- **Chronic conditions** are `hospital_medical_record_conditions`. `patient_chronic_conditions` is kept and closed.
+- **Emergency contacts** belong to the record of the hospital that recorded them (ADR-065). The restrictive policy
+  `patient_emergency_contacts_one_hospital` limits scope `hospital` to its own rows for every command. No approved grant
+  opens them, `identity` included. A contact without a hospital is read by the patient only.
+- **A conversation between colleagues** has `conversations.staff_hospital_id`. Everything of it (participants, messages,
+  attachments, flags, links, names) needs scope `hospital` of that hospital and a live employment, affiliation or role
+  there, looked up when the statement runs. The context alone is not enough, because it is signed before the statement.
+  A file that was sent in a conversation follows the conversation, for its uploader too, and nobody attaches a file that
+  they cannot read. A participant's seat is never handed to another account by an update.
+- `platform` reads messages between colleagues only with an approved access request, as before. An account that once took
+  part gets nothing from that.
+
+The application holds the same rules in its queries, because the table owner (and any environment without the restricted
+role) is not bound by policies. Tests: `test/hospital-isolation.e2e-spec.ts` (HTTP, both roles),
+`test/rls-hospital-isolation.e2e-spec.ts` (SQL as the restricted role), `test/hospital-isolation-migrations.e2e-spec.ts`.
 
 
 ## Appendix A — Per-table RLS coverage (generated from the PostgreSQL catalog)
@@ -275,7 +307,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `communication_access_requests` | Indirect | id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `conversation_participants` | Indirect | conversation_id,user_id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); care conversations: its two parties only, in its own hospital and record (#203) | Yes |
 | `conversation_shared_links` | Indirect | id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
-| `conversations` | Direct | id | hospital_id | hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; plus a patient/participant policy for the patient app; a patient's conversation with the care team (`20261231060000`, `20261231090500`, #203) opens only to its two parties, in its own hospital and record | Yes |
+| `conversations` | Direct | id | hospital_id | hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; plus a patient/participant policy for the patient app; a patient's conversation with the care team (`20261231060000`, `20261231090500`, #203) opens only to its two parties, in its own hospital and record; a conversation between colleagues only to current staff of `staff_hospital_id` (`20261231100100`) | Yes |
 | `departments` | Global/reference | id | — | staff_members | Reference | No policy; read-only reference for the runtime role | No |
 | `doctor_availability` | Direct | id | hospital_id | doctor_employments, doctors | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
 | `doctor_employments` | Direct | id | hospital_id | doctors, hospital_departments, hospitals | Operational | ALL: hospital_id = context | Yes |
@@ -286,7 +318,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `document_templates` | Global/reference | id | — | users | Reference | No policy; read-only reference for the runtime role | No |
 | `domain_events` | Internal/system | id | hospital_id (nullable attribution) | hospitals | Audit | INSERT by request scopes with the hospital stamped from context; read/claim/update/delete by the relay under system only (D-09, `20261205124000`) | Yes |
 | `drug_interactions` | Global/reference | id | — | medications | Reference | Read-only for the runtime role: `drug_interactions_read` (SELECT, all rows) + `signed_tenant_context`; no write policy (G-7, 20261216110000) | Yes |
-| `files` | Direct | id | hospital_id | hospitals, users | Operational | ALL: hospital_id = context; legacy NULL files need a policy decision (#17); RESTRICTIVE: a `lab_attachment` row only for a doctor or laboratory account of the hospital, its uploader, or `system` (`20261231090000`) | Yes |
+| `files` | Direct | id | hospital_id | hospitals, users | Operational | ALL: hospital_id = context; legacy NULL files need a policy decision (#17); RESTRICTIVE: a `lab_attachment` row only for a doctor or laboratory account of the hospital, its uploader, or `system` (`20261231090000`); a `message_attachment` row that was sent only to those who may open the conversation, and a clinical file that a hospital holds only in the context of that hospital, its uploader included (`20261231100100`) | Yes |
 | `holidays` | Direct | id | hospital_id | hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); system/platform all rows; legacy NULL rows per #17 (#261, 20261218100000) | Yes |
 | `hospital_departments` | Direct | id | hospital_id | departments, hospitals | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
 | `hospital_insurance_coverage` | Direct | id | hospital_id | hospitals, insurance_providers | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
@@ -295,6 +327,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `exceptional_access_grants` | Direct | id | hospital_id | hospital_medical_records, hospitals, patients, users | PHI | ALL: own hospital or own request (requester_user_id = context user); decided by the owning Hospital Admin | Yes |
 | `information_requests` | Direct | id | target_hospital_id | hospital_medical_records, hospitals, patients, users | PHI | ALL: target hospital or own request; decided by the owning Hospital Admin | Yes |
 | `hospital_medical_records` | Direct | id | hospital_id | hospitals, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
+| `hospital_patient_states` | Direct | hospital_medical_record_id,hospital_id,patient_id | hospital_id | hospital_medical_records | PHI | SELECT/INSERT/UPDATE: hospital_id = context, or `system`; nothing for `patient` and `platform`; no DELETE policy (`20261231100000`) | Yes |
 | `hospital_role_assignments` | Direct | id | hospital_id | doctor_employments, hospital_staff_affiliations, hospitals, roles, users | Operational | ALL: hospital_id = context | Yes |
 | `hospital_staff_affiliations` | Direct | id | hospital_id | hospital_departments, hospitals, staff_members | Operational | ALL: hospital_id = context | Yes |
 | `hospitals` | Direct | id | id (tenant table) | — | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
@@ -319,18 +352,18 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `message_attachments` | Indirect | id | messages → conversations | files, messages | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); refused on a care conversation (#203) | Yes |
 | `message_flags` | Indirect | id | messages → conversations | messages, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `messages` | Indirect | id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); care conversations: its two parties only, no write after it closed, nothing for `platform` (#203) | Yes |
-| `notification_deliveries` | Indirect | id | notifications | notifications | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
+| `notification_deliveries` | Indirect | id | notifications | notifications | PHI | Scope `system`, or a notice the caller can read (`20261231100300`) | Yes |
 | `notification_preferences` | Global/reference | user_id | — | users | PII | Identity/self rows: own rows by context user, `system`/`platform` as the migration states (`20261205120000_identity_table_protection`) | Yes |
-| `notifications` | Direct | id | hospital_id | appointments, hospital_medical_records, lab_orders, medical_records, patients, prescriptions, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; plus a patient/participant policy for the patient app | Yes |
+| `notifications` | Direct | id | hospital_id | appointments, hospital_medical_records, lab_orders, medical_records, patients, prescriptions, users | PHI | The recipient's own rows, and of a hospital's notices only those of the hospital where they work; a patient: those about themselves (`20261231100300`). Written and deleted by the jobs (`system`) | Yes |
 | `otp_codes` | Internal/system | id | — | users | Secret | Identity/self rows: own rows by context user, `system`/`platform` as the migration states (`20261205120000_identity_table_protection`) | Yes |
 | `patient_access_grants` | Indirect | id | patients → hospital_medical_records | patients, roles, users | PHI | Reach through the patient's hospital records; granter is the caller, no self-grant, revoke once, never delete (D-08, `20261205123000`) | Yes |
 | `patient_account_link_codes` | Internal/system | id | — | users | Secret | Identity/self rows: own rows by context user, `system`/`platform` as the migration states (`20261205120000_identity_table_protection`) | Yes |
 | `patient_allergies` | Direct | id | hospital_id | hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
-| `patient_chronic_conditions` | Indirect | patient_id,condition_id | patients → hospital_medical_records (legacy, global) | chronic_conditions, patients, users | PII/PHI | SELECT where an HMR exists for the context hospital; global identity (DR-03); writes via identity flows **#84: `_read` also requires scope other than `patient` (clinical history; pending owner confirmation).** | Yes |
+| `patient_chronic_conditions` | Indirect | patient_id,condition_id | patients (retired) | chronic_conditions, patients, users | PII/PHI | RESTRICTIVE: `system` only (`20261231100000`); the conditions of a chart are `hospital_medical_record_conditions` | Yes |
 | `patient_clinical_alerts` | Direct | id | hospital_id | hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
 | `patient_doctor_assignments` | Direct | id | hospital_id | doctor_employments, doctors, hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
 | `patient_documents` | Direct | id | hospital_id | files, hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
-| `patient_emergency_contacts` | Indirect | id | patients → hospital_medical_records | patients | PII/PHI | SELECT where an HMR exists for the context hospital; global identity (DR-03); writes via identity flows | Yes |
+| `patient_emergency_contacts` | Direct | id | hospital_id | hospital_medical_records, patients | PII/PHI | ALL: hospital_id = context (`patient_emergency_contacts_one_hospital`, ADR-065); the patient reads their own; a row without a hospital: `system` and the patient | Yes |
 | `patient_insurance` | Indirect | id | patients → hospital_medical_records | insurance_providers, patients | PII/PHI | SELECT where an HMR exists for the context hospital; global identity (DR-03); writes via identity flows; the encrypted number and its digest change only under scope `system` or as the owner (trigger, #410) | Yes |
 | `patient_medical_history` | Direct | id | hospital_id | hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |
 | `patient_medications` | Direct | id | hospital_id | doctors, hospital_medical_records, patients, prescriptions | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) **#84 (`20261208100000`): patient scope reads nothing here (the `_read` policy has no patient arm; pending owner confirmation).** | Yes |

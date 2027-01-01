@@ -5,9 +5,11 @@ import { MailKernelModule } from '../../shared/mail';
 
 import { NotificationPreferenceController } from './controllers/notification-preference.controller';
 import { NotificationController } from './controllers/notification.controller';
+import { CriticalLabRecipientRepository } from './repositories/critical-lab-recipient.repository';
 import { DomainEventRepository } from './repositories/domain-event.repository';
 import { NotificationRecipientRepository } from './repositories/notification-recipient.repository';
 import { NotificationRepository } from './repositories/notification.repository';
+import { CriticalLabRoutingService } from './services/critical-lab-routing.service';
 import { NotificationDeliveryService } from './services/notification-delivery.service';
 import { NotificationDispatchService } from './services/notification-dispatch.service';
 import { NotificationJobs } from './services/notification.jobs';
@@ -65,6 +67,8 @@ import { NotificationService } from './services/notification.service';
     NotificationDispatchService,
     DomainEventRepository,
     NotificationRecipientRepository,
+    CriticalLabRecipientRepository,
+    CriticalLabRoutingService,
     NotificationPreferenceService,
     NotificationDeliveryService,
     NotificationJobs,

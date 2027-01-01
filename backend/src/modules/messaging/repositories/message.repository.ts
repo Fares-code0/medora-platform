@@ -124,12 +124,7 @@ const ATTACHMENT_SELECT = {
    * `message_attachments.scanned_at` records only that a scan *ran*.
    */
   file: { select: { storageKey: true, originalName: true, scanResult: true } },
-  message: {
-    select: {
-      conversationId: true,
-      conversation: { select: { participants: { select: { userId: true } } } },
-    },
-  },
+  message: { select: { conversationId: true } },
 } as const;
 
 const MESSAGE_SELECT = {

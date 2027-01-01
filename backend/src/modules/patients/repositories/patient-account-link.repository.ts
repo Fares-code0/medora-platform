@@ -199,7 +199,7 @@ export class PatientAccountLinkRepository {
 
   /**
    * A record by its handle, provided `hospitalId` holds it (a Hospital
-   * Medical Record, visible under the caller's own scope) **and** has a
+   * Medical Record it has not removed, visible under the caller's own scope) **and** has a
    * genuine clinical relationship with the patient (D4,
    * `clinicalRelationshipAt`). A booking alone is not one.
    *
@@ -211,7 +211,7 @@ export class PatientAccountLinkRepository {
    */
   async findAtHospital(publicId: string, hospitalId: string): Promise<LinkTarget | null> {
     const patient = await this.prisma.db.patient.findFirst({
-      where: { publicId, hospitalMedicalRecords: { some: { hospitalId } } },
+      where: { publicId, hospitalMedicalRecords: { some: { hospitalId, deletedAt: null } } },
       select: { id: true, publicId: true, userId: true },
     });
     if (patient === null) return null;
@@ -316,7 +316,8 @@ export class PatientAccountLinkRepository {
           await this.prisma.$queryRaw<{ related: boolean }[]>`
             SELECT EXISTS (SELECT 1 FROM public.hospital_medical_records m
                             WHERE m.patient_id = ${input.patientId}::uuid
-                              AND m.hospital_id = ${input.hospitalId}::uuid)
+                              AND m.hospital_id = ${input.hospitalId}::uuid
+                              AND m.deleted_at IS NULL)
                    AND ${clinicalRelationshipAt(Prisma.sql`${input.patientId}::uuid`, input.hospitalId)} AS related`,
       );
       if (related[0]?.related !== true) {
@@ -395,7 +396,8 @@ export class PatientAccountLinkRepository {
         SELECT p.user_id FROM public.patients p
          WHERE p.id = ${input.patientId}::uuid AND p.deleted_at IS NULL
            AND EXISTS (SELECT 1 FROM public.hospital_medical_records m
-                        WHERE m.patient_id = p.id AND m.hospital_id = ${input.hospitalId}::uuid)
+                        WHERE m.patient_id = p.id AND m.hospital_id = ${input.hospitalId}::uuid
+                          AND m.deleted_at IS NULL)
            AND ${clinicalRelationshipAt(Prisma.sql`p.id`, input.hospitalId)}
          FOR UPDATE OF p`;
       const patient = patients[0];

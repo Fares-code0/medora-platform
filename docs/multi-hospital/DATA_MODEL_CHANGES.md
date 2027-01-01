@@ -44,7 +44,7 @@ id)`, so a child can never attach to another hospital's parent (DR-04, structura
 | Group | Tables | Notes |
 |---|---|---|
 | Patient clinical | `PatientAllergy`, `PatientChronicCondition`, `PatientMedication`, `PatientMedicalHistory`, `PatientVitalSign`, `PatientClinicalAlert`, `PatientNote`, `PatientDocument`, `PatientStudy` | Re-home under `HospitalMedicalRecord` (DR-04) |
-| Patient person-level | `PatientEmergencyContact`, `PatientInsurance` | Stay on the global identity (OD-09, OD-14). Recommendation; emergency contacts may be overridden per hospital if needed |
+| Patient person-level | `PatientEmergencyContact`, `PatientInsurance` | Insurance stays on the global identity (OD-09, OD-14). Emergency contacts belong to one hospital since `20261231100200` (ADR-065), see §6 |
 | Encounters & records | `MedicalRecord` (encounters), `RecordDiagnosis`, `RecordTreatmentPlanItem`, `RecordMedication`, `RecordAllergy`, `RecordNote`, `RecordAttachment`, `RecordTimelineEvent`, `RecordIssueReport`, `RecordVersion` | Encounter → `hospitalMedicalRecordId`; children by composite FK |
 | Labs & pharmacy | `LabOrder`, `LabSpecimen`, `LabResult`, `LabAttachment`, `LabTimelineEvent`, `Prescription`, `PrescriptionSafetyWarning`, `PrescriptionNote`, `PrescriptionHistoryEntry`, `PrescriptionTimelineEvent` | Inherit from the Medical Record |
 | Scheduling | `Appointment` (+ `publishedSlotId`), `AppointmentEvent`, `AppointmentRescheduleProposal`, `SatisfactionSurvey`, `QueueEntry`, `WaitingRoomEntry`, `DoctorTimeOff`, `DoctorAvailability` | Appointment hospital from the slot (DR-11). Availability = internal working hours, per employment |
@@ -92,7 +92,73 @@ department is recorded on the **employment**, not on `Doctor`.
   engineering choice).
 - `cross_hospital_grants (requesting_doctor_id, status, ends_at)`.
 
-## 6. Deliberately not modeled
+## 6. What a hospital decides about a patient (implemented)
+
+Migrations `20261231100000_hospital_patient_isolation`, `20261231100100_staff_conversation_hospital`,
+`20261231100200_emergency_contact_hospital` and `20261231100300_notification_hospital` (rules and indexes, no column). The rules are in
+[RLS_DESIGN.md](RLS_DESIGN.md), "What belongs to one hospital".
+
+| Was one value for all hospitals | Is now | Existing rows |
+|---|---|---|
+| `patients.deleted_at` | `hospital_medical_records.deleted_at` | A patient who was already removed stays removed everywhere |
+| `patients.status`, `patients.risk_level` | `hospital_patient_states` | Every record starts with the value it showed |
+| `patient_chronic_conditions` | `hospital_medical_record_conditions` | Moved on evidence only, see below |
+| `patient_emergency_contacts` of the patient | the same rows with `hospital_id` and `hospital_medical_record_id`; one primary per hospital | Set on evidence only, see below |
+| `conversation_participants` alone | also `conversations.staff_hospital_id` | Set on evidence only, see below |
+
+`patients.medical_notes`, `patients.last_visit_at`, the contact details and the insurance stay shared
+(OD-09, OD-14).
+
+**Emergency contacts.** A hospital that relied on a contact that another hospital recorded has none after the migration,
+until its own staff ask the patient. The patient still reads all of them.
+
+**Rows without evidence.** The migrations never guess a hospital. A condition, a conversation or an emergency contact that
+could belong to more than one hospital is kept and shown to none: **a diagnosis or a contact is then missing from every
+chart** until somebody decides.
+`prisma migrate deploy` does not print the warning that counts them. `backend/prisma/ops/rows-without-hospital.sql` lists
+them and fails while one is left; it is a mandatory step of the release, on a restored copy before the day and in
+production before traffic is opened. A condition or a contact of a patient who has a record at no hospital is listed too, and does
+not fail it: no chart is missing it, and it can be assigned once a hospital opens a record. The same lists, as the owner:
+
+```sql
+SELECT c.patient_id, c.condition_id, c.recorded_by, c.created_at
+  FROM patient_chronic_conditions c
+ WHERE NOT EXISTS (SELECT 1 FROM hospital_medical_record_conditions h
+                    WHERE h.patient_id = c.patient_id AND h.condition_id = c.condition_id);
+
+SELECT id, created_at FROM conversations WHERE NOT with_patient AND staff_hospital_id IS NULL;
+
+SELECT id, patient_id, created_by, created_at
+  FROM patient_emergency_contacts WHERE hospital_id IS NULL AND deleted_at IS NULL;
+```
+
+Who decides: for a condition, a clinician of the hospital that takes it; for a contact, staff of that hospital who asked
+the patient; for a conversation, the privacy owner. Then, one
+row at a time, as the owner, and recorded as a change:
+
+```sql
+INSERT INTO hospital_medical_record_conditions
+  (hospital_medical_record_id, hospital_id, patient_id, condition_id, diagnosed_on, recorded_by, created_at)
+SELECT h.id, h.hospital_id, h.patient_id, c.condition_id, c.diagnosed_on, c.recorded_by, c.created_at
+  FROM patient_chronic_conditions c JOIN hospital_medical_records h USING (patient_id)
+ WHERE c.patient_id = :patient AND c.condition_id = :condition AND h.hospital_id = :hospital;
+
+UPDATE conversations SET staff_hospital_id = :hospital
+ WHERE id = :conversation AND NOT with_patient AND staff_hospital_id IS NULL;
+
+INSERT INTO ownership_assignments (table_name, row_id, hospital_id, evidence_rule, evidence)
+VALUES ('patient_emergency_contacts', :contact, :hospital, 'asked-the-patient', '{"decidedBy": "name and date"}');
+
+UPDATE patient_emergency_contacts c SET hospital_id = h.hospital_id, hospital_medical_record_id = h.id
+  FROM hospital_medical_records h
+ WHERE c.id = :contact AND h.patient_id = c.patient_id AND h.hospital_id = :hospital;
+```
+
+The hospital of a conversation or of a contact cannot be changed after it is set. A contact needs its row in
+`ownership_assignments` first (the database refuses it otherwise), and one that is primary needs `is_primary = false` when
+the hospital already has a primary contact.
+
+## 7. Deliberately not modeled
 
 - Simultaneous multi-hospital employment (forbidden, DR-02).
 - A shared cross-hospital record (forbidden, DR-03).

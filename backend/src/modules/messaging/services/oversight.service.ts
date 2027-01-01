@@ -57,6 +57,7 @@ import type {
   ResolveFlagBody,
   FlagQuery,
 } from '../dto/oversight.schema';
+import { ConversationService } from './conversation.service';
 import { OversightRepository, type GrantRow } from '../repositories/oversight.repository';
 
 /**
@@ -90,6 +91,7 @@ export class OversightService {
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly reauth: ReauthenticationPort,
     private readonly contexts: HospitalContextService,
+    private readonly conversations: ConversationService,
   ) {}
 
   /**
@@ -98,11 +100,10 @@ export class OversightService {
    * administrators get no access to them by default (ADR-061 item 39).
    */
   async listConversations(user: AuthenticatedUser, query: OversightQuery) {
-    const context = await this.contexts.forRequest(user);
     const { rows, totalItems } = await this.oversight.listConversations(
       query.page,
       query.pageSize,
-      context.kind === 'platform',
+      await this.reachOf(user),
     );
 
     return {
@@ -128,6 +129,16 @@ export class OversightService {
       totalItems,
       totalPages: Math.ceil(totalItems / query.pageSize),
     };
+  }
+
+  /**
+   * Platform oversight, or the hospital where the caller works now. Someone who
+   * works nowhere lists nothing, and a conversation nobody attributed to a
+   * hospital is left to platform oversight.
+   */
+  private async reachOf(user: AuthenticatedUser): Promise<'platform' | { hospitalId: string | null }> {
+    if ((await this.contexts.forRequest(user)).kind === 'platform') return 'platform';
+    return { hospitalId: (await this.conversations.viewerOf(user)).hospitalId };
   }
 
   /** API §9.11 — request access. Self-serve or pending, by policy. */

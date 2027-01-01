@@ -151,6 +151,11 @@ export class MessageService {
           'One or more attachments cannot be sent',
         );
       }
+      // Stopped working there while sending: 404, as before the message. When
+      // this check fails too, the first error is the one to report.
+      await this.conversations.requireMembership(user, conversationId).catch((refusal: unknown) => {
+        if (refusal instanceof AppException) throw refusal;
+      });
       throw error;
     }
 

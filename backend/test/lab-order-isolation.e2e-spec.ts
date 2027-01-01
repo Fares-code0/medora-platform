@@ -876,7 +876,10 @@ describe('an access grant for labs reads and never writes', () => {
       // The control: the grant does show the order and what hangs on it.
       const seen = await staffSees(context);
       for (const table of LAB_TABLES) expect(seen[table], table).toContain(order.p1A.id);
-      for (const [name, result] of Object.entries(await run(context))) expect(result, name).toMatch(/^(rows:0|42501)$/);
+      const { 'attachment insert': attachment, ...others } = await run(context);
+      for (const [name, result] of Object.entries(others)) expect(result, name).toMatch(/^(rows:0|42501)$/);
+      // At B the file itself, held by A, is closed to them first (20261231100100): the attach trigger refuses.
+      expect(attachment).toBe(person === 'doctorB' ? '23514' : '42501');
     } finally {
       await owner.query('UPDATE files SET uploaded_by = NULL WHERE id = $1', [order.p1A.file]);
       await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = $1', [id.patient1]);

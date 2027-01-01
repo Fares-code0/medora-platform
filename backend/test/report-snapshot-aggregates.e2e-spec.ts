@@ -114,8 +114,8 @@ beforeAll(async () => {
   patients.push({ id: otherRow.id, publicId: otherPatient.id });
   await book(otherDoctorId, otherRow.id, '2026-06-02T10:00:00Z'); // another doctor's book
 
-  // The fifth patient is removed: the age chart no longer counts her.
-  await harness.prisma.patient.update({ where: { id: patients[4]!.id }, data: { deletedAt: new Date('2026-06-15T00:00:00Z') } });
+  // The fifth patient is removed from the hospital: the age chart no longer counts her.
+  await harness.prisma.hospitalMedicalRecord.updateMany({ where: { patientId: patients[4]!.id }, data: { deletedAt: new Date('2026-06-15T00:00:00Z') } });
 
   const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
     where: { doctorId: doctor.id },
@@ -127,6 +127,7 @@ beforeAll(async () => {
   const conversation = await harness.prisma.conversation.create({
     data: {
       topic: 'Aggregates test',
+      staffHospitalId: employment.hospitalId,
       lastActivityAt: NOW,
       participants: { create: [{ userId: myUserId }] },
       messages: {
@@ -151,7 +152,7 @@ afterAll(async () => {
   await harness.prisma.conversationParticipant.deleteMany({ where: { conversationId } });
   await harness.prisma.conversation.deleteMany({ where: { id: conversationId } });
   await harness.prisma.appointment.deleteMany({ where: { publicId: { startsWith: 'APT-AGG' } } });
-  await harness.prisma.patient.updateMany({ where: { id: patients[4]?.id ?? '' }, data: { deletedAt: null } });
+  await harness.prisma.hospitalMedicalRecord.updateMany({ where: { patientId: patients[4]?.id ?? '' }, data: { deletedAt: null } });
   await destroyLabFixtures(harness, patients.map((patient) => patient.publicId));
   await harness.reset();
   await harness.close();
@@ -235,7 +236,11 @@ async function oracle(window: Window, demographics: Demographics) {
     }
   }
   const live = await harness.prisma.patient.findMany({
-    where: { id: { in: [...seen] }, deletedAt: null },
+    where: {
+      id: { in: [...seen] },
+      deletedAt: null,
+      hospitalMedicalRecords: { some: { hospitalId: me.hospitalId, deletedAt: null } },
+    },
     select: { dateOfBirth: true },
   });
   const ages = { '0-17': 0, '18-39': 0, '40-64': 0, '65+': 0 };
@@ -318,6 +323,6 @@ describe('report snapshot aggregates equal the row-based logic they replaced (#2
   it('messages per weekday: UTC days, the removed message not counted', async () => {
     const window: Window = { from: new Date('2026-06-01T00:00:00Z'), to: new Date('2026-06-08T00:00:00Z') };
     // Mon 00:00 -> Mon; Sun 23:59:59 -> Sun; Wed 12:00 -> Wed; the deleted one is ignored.
-    expect(await repo.messagesByWeekday(myUserId, window)).toEqual([1, 0, 1, 0, 0, 0, 1]);
+    expect(await repo.messagesByWeekday(myUserId, me, window)).toEqual([1, 0, 1, 0, 0, 0, 1]);
   });
 });

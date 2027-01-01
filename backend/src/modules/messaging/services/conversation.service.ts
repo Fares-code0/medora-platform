@@ -87,8 +87,8 @@ export class ConversationService {
     // hospital standing has no colleague to name, so every participant is
     // refused — the same answer, never an unscoped lookup.
     const hospitalId = await this.callerHospitalOf(user);
-    const admitted =
-      hospitalId === null ? [] : await this.conversations.usersWithStandingAt(requested, hospitalId);
+    if (hospitalId === null) throw participantsNotFound();
+    const admitted = await this.conversations.usersWithStandingAt(requested, hospitalId);
 
     if (admitted.length !== requested.length) throw participantsNotFound();
 
@@ -107,6 +107,7 @@ export class ConversationService {
     const id = await this.conversations.create({
       authorId: userId,
       participantIds: requested,
+      staffHospitalId: hospitalId,
       topic: body.topic,
       ...(chart === undefined ? {} : { chart }),
     });
@@ -130,9 +131,15 @@ export class ConversationService {
     return null;
   }
 
-  /** Only a doctor can be in a care thread, so only a doctor needs the hospital read. */
+  /** Only a doctor can be in a care thread; every reader needs the hospital where they work now. */
   async viewerOf(user: AuthenticatedUser): Promise<Viewer> {
-    return { userId: user.id, careHospitalId: await this.scope.clinicalHospitalOf(principalOf(user)) };
+    const hospitalId = await this.callerHospitalOf(user);
+    return { userId: user.id, hospitalId, careHospitalId: user.role === 'doctor' ? hospitalId : null };
+  }
+
+  /** Whether the caller may open the thread now, for what belongs to it (its files). */
+  async mayOpen(user: AuthenticatedUser, conversationId: string): Promise<boolean> {
+    return (await this.conversations.membership(await this.viewerOf(user), conversationId)) !== null;
   }
 
   /** The membership row, or 404 — every thread route starts here. */

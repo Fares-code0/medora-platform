@@ -358,7 +358,12 @@ describe('the chart itself (PATCH and DELETE /patients/:id)', () => {
     gate.open();
 
     expect((await Promise.all(inFlight)).sort()).toEqual([204, 404]);
-    expect((await chartRow(patientId)).deletedAt).not.toBeNull();
+    const records = await harness.prisma.hospitalMedicalRecord.findMany({
+      where: { patient: { is: { publicId: patientId } } },
+      select: { deletedAt: true },
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]?.deletedAt).not.toBeNull();
     expect(await auditRows(patientId, 'patient.deactivate')).toBe(1);
   });
 });

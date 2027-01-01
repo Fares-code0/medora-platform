@@ -46,6 +46,44 @@ Columns used: `status` (CHECK `pending | delivered | failed`), `attempts`, `deli
 An event with no rule (`UNSOURCED_TOPICS`) is marked `delivered` and gets no fan-out.
 That behaviour is unchanged.
 
+## Critical laboratory results (ADR-065)
+
+`lab_result.critical` has its own audience, decided when the event is fanned out:
+
+- **Every doctor treating the patient now** at the hospital of the order, not the doctor who ordered the test. The rule is
+  the one of the care team (`shared/authz/live-care-assignment.ts`), with `labs.review`.
+- **No available doctor:** also the Hospital Admins of that hospital, with a notice that names the order and nothing
+  clinical. A doctor on vacation is told but does not count as available.
+- **Nobody available, and nobody left to tell:** the fan-out fails. It is retried and ends in the critical dead letter. It is
+  never `delivered` to nobody. When only a doctor on vacation could be told, that event is delivered, and the alarm follows with
+  the next one.
+- The audit event `lab_result.critical_alert_sent` names the ordering doctor and every recipient, in the same transaction.
+
+`notifications.critical-lab-reraise` (every 5 minutes, at most 100 events) publishes the event again while a critical value is
+unreviewed:
+
+- **for a doctor** who treats the patient today and has no notice since that value was entered. One who is available again after
+  an administrator was asked is told once more;
+- **for a Hospital Admin** when no doctor is available and they have no notice yet, or none since the value or since the last
+  notice to a doctor;
+- **as a reminder** to those Hospital Admins every 24 hours. Not for a value entered after a review, and not for a patient whom the
+  hospital removed: nobody can review those today;
+- **as an alarm** once a day while nobody is available.
+
+Within one run, those who were not told come first, then the reminders, then the alarms.
+
+It writes to those people only. A value entered after a review counts as unreviewed here. The review itself stays as it is, and
+the banner and the action queue do not show that value again: whether it reopens the review is the Clinical Lead's decision.
+An event that failed is published again the next hour.
+
+A notice of a hospital is shown, counted and sent only while its recipient works there. A delivery stopped by that rule is
+`skipped` with `left-hospital`. Two kinds of notice carry no hospital and are not covered: a reported record issue
+(`medical_record.issue_reported`, which names the record only) and notices from before the hospital column was filled.
+
+This path is interim. Who is on it, how fast, and who covers out of hours need clinical approval (ADR-061 item 26).
+
+Code: `critical-lab-routing.service.ts`, `critical-lab-recipient.repository.ts`. Tests: `test/critical-lab-alerts.e2e-spec.ts`.
+
 ## The guarantee
 
 | Property | Guarantee |

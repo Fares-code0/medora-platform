@@ -213,7 +213,7 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
     expect(new Set(mine.map((n) => n.body))).toEqual(new Set([`Order ${normal}`, `Order ${critical}`]));
   });
 
-  it('still pages the ordering doctor once for a critical value', async () => {
+  it('still pages the treating doctor once for a critical value', async () => {
     await complete(linkedPatient, '7.2');
     await drainAll();
 

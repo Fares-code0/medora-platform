@@ -90,6 +90,9 @@ model Patient {
   /// or one shared family address would disclose a stranger's chart.
   userId String? @unique @map("user_id") @db.Uuid
 
+  /// Not used any more: each hospital has its own in `HospitalPatientState`.
+  /// These keep the last shared value, and the database refuses a hospital
+  /// that writes them.
   status    PatientStatus @default(ACTIVE)
   riskLevel RiskLevel     @default(LOW) @map("risk_level")
 
@@ -105,6 +108,8 @@ model Patient {
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// The person is removed at every hospital. No hospital sets this: it
+  /// removes a patient from its own list on the Hospital Medical Record.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
   createdBy String?   @map("created_by") @db.Uuid
   updatedBy String?   @map("updated_by") @db.Uuid
@@ -194,7 +199,9 @@ model PatientAllergy {
   @@map("patient_allergies")
 }
 
-/// Chronic conditions, from the canonical vocabulary (DB §B5).
+/// Chronic conditions from before each hospital had its own (DB §B5). Not used
+/// any more: `HospitalMedicalRecordCondition` holds them. The rows stay, and
+/// only `system` reads them.
 model PatientChronicCondition {
   patientId   String @map("patient_id") @db.Uuid
   conditionId String @map("condition_id") @db.Uuid
@@ -214,7 +221,10 @@ model PatientChronicCondition {
   @@map("patient_chronic_conditions")
 }
 
-/// Emergency contacts (DB §B6) — at most one primary, by partial unique.
+/// Emergency contacts (DB §B6). Each belongs to the hospital that recorded it
+/// (ADR-065); `hospitalId` is NULL on one from before that whose hospital is
+/// not known, and no hospital reads it. At most one primary per hospital, by
+/// partial unique.
 model PatientEmergencyContact {
   id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   patientId String @map("patient_id") @db.Uuid
@@ -235,8 +245,14 @@ model PatientEmergencyContact {
   patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
 
   @@index([patientId])
+  hospitalId String? @map("hospital_id") @db.Uuid
+  hospitalMedicalRecordId String? @map("hospital_medical_record_id") @db.Uuid
+  hospitalMedicalRecord HospitalMedicalRecord? @relation(fields: [hospitalMedicalRecordId, hospitalId, patientId], references: [id, hospitalId, patientId], onDelete: Restrict, map: "patient_emergency_contacts_hospital_medical_record_fkey")
+  @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_emergency_contacts_hospital_scope_idx")
+
   @@index([deletedAt])
-  @@unique([patientId], where: raw("is_primary"), map: "patient_emergency_contacts_one_primary")
+  @@unique([hospitalMedicalRecordId], where: raw("is_primary AND hospital_medical_record_id IS NOT NULL"), map: "patient_emergency_contacts_one_primary")
+  @@unique([patientId], where: raw("is_primary AND hospital_medical_record_id IS NULL"), map: "patient_emergency_contacts_legacy_one_primary")
   @@map("patient_emergency_contacts")
 }
 

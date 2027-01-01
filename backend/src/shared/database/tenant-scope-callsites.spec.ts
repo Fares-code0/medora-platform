@@ -104,7 +104,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/messaging/repositories/care-team.repository.ts':
     'the live care team of a patient the caller was already resolved to or reached, and whether a care thread still has both parties; ids and public profile names only (#203)',
   'modules/hospitals/repositories/hospital-staffing.repository.ts':
-    "revoking a departing user's own grants and requests inside the authorized staffing transaction; and clearing their unread counts; narrows access only (XH-03, #203)",
+    "revoking a departing user's own grants and requests inside the authorized staffing transaction, ending their care assignments at the hospital they leave, and clearing their unread counts; narrows access only (XH-03, #203, ADR-065)",
   'modules/patients/repositories/patient.repository.ts':
     'clearing the unread counts of the care threads of a patient removed in the same authorized transaction; returns only the ids of the participants (#203)',
 };

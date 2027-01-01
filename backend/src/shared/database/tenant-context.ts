@@ -123,6 +123,11 @@ export function setTenantContext(context: TenantContext | undefined): void {
   if (store !== undefined) store.context = context;
 }
 
+/** One object per opened context, the same for all its statements (`request-batching.ts`). */
+export function statementOrigin(): object | undefined {
+  return storage.getStore();
+}
+
 export function currentTenantContext(): TenantContext | undefined {
   return storage.getStore()?.context;
 }

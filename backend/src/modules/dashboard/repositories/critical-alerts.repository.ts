@@ -175,8 +175,21 @@ function taking(slice: AlertSlice | undefined): { take?: number } {
 // One predicate per source, shared by its rows and its count, so the total
 // cannot describe a different set than the pages do.
 
+/**
+ * Of the orders the doctor placed and of the patients in their live care at the
+ * order's own hospital, as the action queue has it: whoever ordered the test may have left (ADR-065).
+ */
 function criticalLabs(doctorId: string): Prisma.LabOrderWhereInput {
-  return { orderedBy: doctorId, hasCriticalResult: true, reviewedAt: null, ...atPractice(doctorId) };
+  return {
+    deletedAt: null,
+    hasCriticalResult: true,
+    reviewedAt: null,
+    ...atPractice(doctorId),
+    OR: [
+      { orderedBy: doctorId },
+      { hospitalMedicalRecord: { is: { assignments: { some: { doctorId, revokedAt: null } } } } },
+    ],
+  };
 }
 
 /** The alerts of the doctor's current hospital (F-01) on these patients. */

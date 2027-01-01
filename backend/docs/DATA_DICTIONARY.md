@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 141 (latest `20261231090500_care_thread_scope`).
+Migrations: 145 (latest `20261231100300_notification_hospital`).
 
 | | Count |
 |---|---|
-| Tables | 138 |
-| Columns | 1641 |
-| Tables without a documented meaning | 8 |
-| Columns without a documented meaning | 1448 |
+| Tables | 139 |
+| Columns | 1652 |
+| Tables without a documented meaning | 7 |
+| Columns without a documented meaning | 1455 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -950,6 +950,7 @@ Triggers:
 
 - `conversation_participants_a_care_thread_guard`: `CREATE TRIGGER conversation_participants_a_care_thread_guard BEFORE UPDATE ON conversation_participants FOR EACH ROW EXECUTE FUNCTION conversation_participants_care_thread_guard()`
 - `conversation_participants_a_care_thread_joined`: `CREATE TRIGGER conversation_participants_a_care_thread_joined BEFORE INSERT ON conversation_participants FOR EACH ROW EXECUTE FUNCTION conversation_participants_care_thread_joined()`
+- `partyscope_conversation_participants_trg`: `CREATE TRIGGER partyscope_conversation_participants_trg BEFORE UPDATE OF conversation_id, user_id ON conversation_participants FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('conversation_id', 'user_id')`
 
 ### `conversation_shared_links`
 
@@ -997,14 +998,17 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 8 policies
 | `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `with_patient` | boolean | NOT NULL | `false` |  | The patient takes part in this thread (#203). `patientId` alone does not say so: it is also the subject of a thread between colleagues. Set at creation, never changed; a CHECK requires the patient and the hospital. |
+| `staff_hospital_id` | uuid | null |  | FK → hospitals | The hospital whose staff a conversation between colleagues is between (OD-12): only its current staff open it. Set at creation, never changed; a trigger fills it with the caller's hospital. Empty with a patient. |
 
 Constraints:
 
 - CHECK `conversations_group_needs_topic`: `CHECK (kind <> 'group'::conversation_kind OR topic IS NOT NULL)`
 - CHECK `conversations_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL) AND (hospital_id IS NULL OR patient_id IS NOT NULL))`
+- CHECK `conversations_staff_hospital_check`: `CHECK (staff_hospital_id IS NULL OR NOT with_patient AND (hospital_id IS NULL OR hospital_id = staff_hospital_id))`
 - CHECK `conversations_with_patient_scope_check`: `CHECK (NOT with_patient OR patient_id IS NOT NULL AND hospital_id IS NOT NULL AND kind = 'direct'::conversation_kind)`
 - FK `conversations_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `conversations_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `conversations_staff_hospital_id_fkey`: `FOREIGN KEY (staff_hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `conversations_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
@@ -1014,14 +1018,17 @@ Indexes:
 - `CREATE INDEX conversations_last_activity_at_idx ON public.conversations USING btree (last_activity_at DESC)`
 - `CREATE INDEX conversations_patient_id_idx ON public.conversations USING btree (patient_id)`
 - `CREATE UNIQUE INDEX conversations_pkey ON public.conversations USING btree (id)`
+- `CREATE INDEX conversations_staff_hospital_idx ON public.conversations USING btree (staff_hospital_id) WHERE (staff_hospital_id IS NOT NULL)`
 
 Triggers:
 
 - `conversations_a_care_thread_guard`: `CREATE TRIGGER conversations_a_care_thread_guard BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_care_thread_guard()`
 - `conversations_a_care_thread_opened`: `CREATE TRIGGER conversations_a_care_thread_opened BEFORE INSERT ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_care_thread_opened()`
+- `conversations_a_staff_hospital`: `CREATE TRIGGER conversations_a_staff_hospital BEFORE INSERT ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_staff_hospital()`
 - `conversations_set_updated_at`: `CREATE TRIGGER conversations_set_updated_at BEFORE UPDATE ON conversations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 - `conversations_with_patient_immutable_trg`: `CREATE TRIGGER conversations_with_patient_immutable_trg BEFORE UPDATE OF with_patient ON conversations FOR EACH ROW EXECUTE FUNCTION conversations_with_patient_immutable()`
 - `hospitalscope_conversations_trg`: `CREATE TRIGGER hospitalscope_conversations_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
+- `staffscope_conversations_trg`: `CREATE TRIGGER staffscope_conversations_trg BEFORE UPDATE OF staff_hospital_id ON conversations FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('staff_hospital_id')`
 
 ### `departments`
 
@@ -1528,7 +1535,7 @@ Triggers:
 
 The central file register (DB §11).  Required by patient documents, record and lab attachments, message attachments and verification documents — every one of which currently carries a "Null until the files service exists" comment in the frontend. The row exists before the object does: M25 fills in the storage service behind `storage_key`.  `storage_key` is an object-store key, never a public URL. A URL in this column would be a signed link with an expiry stored as if it were an identity.
 
-Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 6 policies
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 12 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1725,7 +1732,7 @@ Triggers:
 
 ### `hospital_medical_record_conditions`
 
-_⚑ definition needed (owner)_
+A chronic condition as one hospital records it.
 
 Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 10 policies
 
@@ -1772,6 +1779,7 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 9 policies
 | `hospital_id` | uuid | NOT NULL |  | FK → hospitals, part of a UNIQUE key | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `deleted_at` | timestamp(3) with time zone | null |  |  | This hospital removed the patient from its own list. The record and its clinical rows stay, and no other hospital's record changes. |
 
 Constraints:
 
@@ -1790,7 +1798,38 @@ Indexes:
 
 Triggers:
 
+- `hospital_medical_records_opened`: `CREATE TRIGGER hospital_medical_records_opened AFTER INSERT ON hospital_medical_records FOR EACH ROW EXECUTE FUNCTION hospital_medical_record_opened()`
 - `hospitalscope_medical_record_trg`: `CREATE TRIGGER hospitalscope_medical_record_trg BEFORE UPDATE OF patient_id, hospital_id ON hospital_medical_records FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('patient_id', 'hospital_id')`
+
+### `hospital_patient_states`
+
+What one hospital decides about a patient: status and risk level. One row per Hospital Medical Record, made by a trigger when the record is opened. Not columns of the record: an approved `identity` grant opens another hospital's record row, and does not cover a clinical judgement.
+
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 4 policies
+
+| Column | Type | Null | Default | Keys | Meaning |
+|---|---|---|---|---|---|
+| `hospital_medical_record_id` | uuid | NOT NULL |  | FK → hospital_medical_records, PK | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | NOT NULL |  | FK → hospital_medical_records, PK | ⚑ definition needed (owner) |
+| `patient_id` | uuid | NOT NULL |  | FK → hospital_medical_records, PK | ⚑ definition needed (owner) |
+| `status` | patient_status | NOT NULL | `'active'::patient_status` |  | ⚑ definition needed (owner) |
+| `risk_level` | risk_level | NOT NULL | `'low'::risk_level` |  | ⚑ definition needed (owner) |
+| `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+| `updated_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+
+Constraints:
+
+- FK `hospital_patient_states_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE CASCADE`
+- PK `hospital_patient_states_pkey`: `PRIMARY KEY (hospital_medical_record_id, hospital_id, patient_id)`
+
+Indexes:
+
+- `CREATE UNIQUE INDEX hospital_patient_states_pkey ON public.hospital_patient_states USING btree (hospital_medical_record_id, hospital_id, patient_id)`
+
+Triggers:
+
+- `hospital_patient_states_set_updated_at`: `CREATE TRIGGER hospital_patient_states_set_updated_at BEFORE UPDATE ON hospital_patient_states FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_patient_state_trg`: `CREATE TRIGGER hospitalscope_patient_state_trg BEFORE UPDATE OF hospital_medical_record_id, hospital_id, patient_id ON hospital_patient_states FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_medical_record_id', 'hospital_id', 'patient_id')`
 
 ### `hospital_role_assignments`
 
@@ -2299,6 +2338,7 @@ Constraints:
 
 Indexes:
 
+- `CREATE INDEX lab_orders_critical_idx ON public.lab_orders USING btree (id) WHERE has_critical_result`
 - `CREATE INDEX lab_orders_critical_unreviewed_idx ON public.lab_orders USING btree (requested_at) WHERE (has_critical_result AND (reviewed_at IS NULL))`
 - `CREATE INDEX lab_orders_deleted_at_idx ON public.lab_orders USING btree (deleted_at)`
 - `CREATE INDEX lab_orders_hospital_department_idx ON public.lab_orders USING btree (hospital_id, hospital_department_id)`
@@ -2753,7 +2793,7 @@ Triggers:
 
 A file on a message (DB §G4).  `scanned_at` is the gate UX 2.8 describes: "attachments are scanned before download links activate". Null means not yet scanned, which the download path must not read as clean.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 4 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2869,7 +2909,7 @@ Triggers:
 
 Per-channel delivery attempts (ADR-010 group 7 — IN).  IN because RM M19.5 requires per-channel delivery tracking and ADM-05 already ships a `NotificationDelivery` type rendering per-party receipts — the UI exists and has nothing behind it.  One row per (notification, channel): "emailed but the SMS bounced" is the state the oversight drawer has to show, and a single status column on `notifications` cannot express it.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 6 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2945,7 +2985,7 @@ Triggers:
 
 The bell feed and notifications centre (DB §G6).
 
-Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 6 policies
+Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 7 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2987,6 +3027,7 @@ Constraints:
 Indexes:
 
 - `CREATE INDEX notifications_hospital_scope_idx ON public.notifications USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
+- `CREATE INDEX notifications_lab_order_idx ON public.notifications USING btree (lab_order_id) WHERE (lab_order_id IS NOT NULL)`
 - `CREATE UNIQUE INDEX notifications_pkey ON public.notifications USING btree (id)`
 - `CREATE INDEX notifications_recipient_id_created_at_idx ON public.notifications USING btree (recipient_id, created_at DESC)`
 - `CREATE UNIQUE INDEX notifications_source_event_recipient_key ON public.notifications USING btree (source_event_id, recipient_id) WHERE (source_event_id IS NOT NULL)`
@@ -3065,7 +3106,7 @@ Triggers:
 
 Explicit patient access grants (ADR-010 group 2 — IN).  IN because API §4.11 exposes access-grant list/revoke/approve on admin patient governance, and UX §3.4's Permissions tab renders the grid.  Distinct from `patient_doctor_assignments`, which is the *care* relationship: that answers "is this doctor on the team", this answers "who was additionally granted what, by whom, and until when". A grant is revoked rather than deleted, because the record of a past grant is what explains a past access in the audit log.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 5 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 7 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3191,9 +3232,9 @@ Triggers:
 
 ### `patient_chronic_conditions`
 
-Chronic conditions, from the canonical vocabulary (DB §B5).
+Chronic conditions from before each hospital had its own (DB §B5). Not used any more: `HospitalMedicalRecordCondition` holds them. The rows stay, and only `system` reads them.
 
-Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 11 policies
+Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 12 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3352,14 +3393,14 @@ Triggers:
 
 ### `patient_emergency_contacts`
 
-Emergency contacts (DB §B6) — at most one primary, by partial unique.
+Emergency contacts (DB §B6). Each belongs to the hospital that recorded it (ADR-065); `hospitalId` is NULL on one from before that whose hospital is not known, and no hospital reads it. At most one primary per hospital, by partial unique.
 
-Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 8 policies
+Tenant class: **Direct** · Sensitivity: **PII/PHI** · RLS: on, 12 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `patient_id` | uuid | NOT NULL |  | FK → patients, UNIQUE (partial) | ⚑ definition needed (owner) |
+| `patient_id` | uuid | NOT NULL |  | FK → hospital_medical_records, FK → patients, UNIQUE (partial) | ⚑ definition needed (owner) |
 | `name` | character varying(120) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `relationship` | character varying(60) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `phone` | character varying(30) | NOT NULL |  |  | ⚑ definition needed (owner) |
@@ -3370,28 +3411,35 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 8 policies
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `removal_reason` | character varying(300) | null |  |  | Why the contact was removed, when the remover gave one (BR-DEC-003). |
+| `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records, UNIQUE (partial) | ⚑ definition needed (owner) |
 
 Constraints:
 
+- CHECK `patient_emergency_contacts_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL))`
+- FK `patient_emergency_contacts_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `patient_emergency_contacts_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - PK `patient_emergency_contacts_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX patient_emergency_contacts_deleted_at_idx ON public.patient_emergency_contacts USING btree (deleted_at)`
-- `CREATE UNIQUE INDEX patient_emergency_contacts_one_primary ON public.patient_emergency_contacts USING btree (patient_id) WHERE is_primary`
+- `CREATE INDEX patient_emergency_contacts_hospital_scope_idx ON public.patient_emergency_contacts USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
+- `CREATE UNIQUE INDEX patient_emergency_contacts_legacy_one_primary ON public.patient_emergency_contacts USING btree (patient_id) WHERE (is_primary AND (hospital_medical_record_id IS NULL))`
+- `CREATE UNIQUE INDEX patient_emergency_contacts_one_primary ON public.patient_emergency_contacts USING btree (hospital_medical_record_id) WHERE (is_primary AND (hospital_medical_record_id IS NOT NULL))`
 - `CREATE INDEX patient_emergency_contacts_patient_id_idx ON public.patient_emergency_contacts USING btree (patient_id)`
 - `CREATE UNIQUE INDEX patient_emergency_contacts_pkey ON public.patient_emergency_contacts USING btree (id)`
 
 Triggers:
 
+- `hospitalscope_patient_emergency_contacts_trg`: `CREATE TRIGGER hospitalscope_patient_emergency_contacts_trg BEFORE UPDATE OF hospital_id, hospital_medical_record_id ON patient_emergency_contacts FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id', 'hospital_medical_record_id')`
 - `patient_emergency_contacts_set_updated_at`: `CREATE TRIGGER patient_emergency_contacts_set_updated_at BEFORE UPDATE ON patient_emergency_contacts FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `patient_insurance`
 
 Insurance policies (DB §B7) — at most one active, by partial unique.
 
-Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 11 policies
+Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3684,7 +3732,7 @@ Triggers:
 
 The patient master record (DB §B3).  **A clinical record, optionally linked to an account (ADR-030).** The record is still owned and created by clinicians, and still carries no credential row of its own — `user_credentials` hangs off `users`, not off this table. What ADR-030 adds is `user_id`: a link to the platform account of the person this record describes, when one exists.  ADR-018 §3 previously read "patients are records, not users" and is amended in that clause only, by owner decision of 2026-09-02. The rest of ADR-018 — single clinic, billing off, mobile readiness — stands.  `age`, `next_appointment` and `has_severe_allergy` are **not** columns. DB §14.5-6 lists them among the values the DTOs store alongside the source data; storing an age next to a date of birth guarantees the two disagree within a year.
 
-Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 9 policies
+Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 10 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3699,7 +3747,7 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 9 policies
 | `email` | citext | null |  |  | ⚑ definition needed (owner) |
 | `address` | text | null |  |  | ⚑ definition needed (owner) |
 | `photo_url` | text | null |  |  | ⚑ definition needed (owner) |
-| `status` | patient_status | NOT NULL | `'active'::patient_status` |  | ⚑ definition needed (owner) |
+| `status` | patient_status | NOT NULL | `'active'::patient_status` |  | Not used any more: each hospital has its own in `HospitalPatientState`. These keep the last shared value, and the database refuses a hospital that writes them. |
 | `risk_level` | risk_level | NOT NULL | `'low'::risk_level` |  | ⚑ definition needed (owner) |
 | `medical_notes` | text | null |  |  | ⚑ definition needed (owner) |
 | `last_visit_at` | timestamp(3) with time zone | null |  |  | A denormalized cache; the source of truth is appointments/records. Kept because the patient list sorts on it and the join would be a lateral over four fact tables. |
@@ -3707,7 +3755,7 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 9 policies
 | `assigned_doctor_id` | uuid | null |  | FK → doctors | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
-| `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `deleted_at` | timestamp(3) with time zone | null |  |  | The person is removed at every hospital. No hospital sets this: it removes a patient from its own list on the Hospital Medical Record. |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `user_id` | uuid | null |  | FK → users, UNIQUE | The platform account of the person this record describes (ADR-030 §1).  **Nullable, and that is the load-bearing choice.** A patient is registered at the front desk by a clinician and must be a complete, usable record before that person has ever downloaded an app — and for the many who never will. `NOT NULL` would make an account a precondition for receiving care, and would force a backfill that has to guess which account owns which record. That guess is the identity-proofing hazard ADR-030 §4 exists to avoid, so the column is nullable and there is no backfill at all.  **Unique**, because the mapping is one-to-at-most-one in both directions. Postgres permits unlimited NULLs under a unique constraint, so this one column says "every linked record is linked to a different account, and unlinked records are unconstrained" exactly.  `SET NULL`, never `CASCADE` (DB §7: PHI is never hard-deleted). If a `users` row were ever removed, the clinical record must survive it and revert to unlinked. `CASCADE` here would delete a person's entire medical history because their app account went away.  Note this is **not** `email`. `patients.email` above is a nullable, non-unique, clinician-typed *contact* field; `users.email` is the citext-unique login. The two are never joined implicitly — one typo or one shared family address would disclose a stranger's chart. |
@@ -3735,6 +3783,7 @@ Indexes:
 
 Triggers:
 
+- `patients_a_shared_state_guard`: `CREATE TRIGGER patients_a_shared_state_guard BEFORE INSERT OR UPDATE OF status, risk_level, deleted_at ON patients FOR EACH ROW EXECUTE FUNCTION patients_shared_state_guard()`
 - `patients_set_updated_at`: `CREATE TRIGGER patients_set_updated_at BEFORE UPDATE ON patients FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `permission_matrix_state`

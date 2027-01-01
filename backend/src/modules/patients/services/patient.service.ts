@@ -108,10 +108,12 @@ import type {
   UpdatePatientInput,
 } from '../dto/patient.schema';
 import {
+  chartVersion,
   detectScope,
   PatientRepository,
   type AlertRow,
   type AllergyRow,
+  type HospitalStateRow,
   type PatientHeaderRow,
   type PatientListCriteria,
   type PatientRow,
@@ -159,7 +161,6 @@ export class PatientService {
     query: PatientListQuery,
   ): Promise<PaginatedPatients<PatientView | MaskedIdentity>> {
     const care = await this.careOf(user);
-    const clear = care !== null;
     const directory = care === null ? await this.directoryOf(user) : undefined;
     if (typeof directory === 'string') assertDirectoryQuery(query);
 
@@ -168,21 +169,23 @@ export class PatientService {
       criteriaFor(query, query.page, query.pageSize),
       directory,
     );
-    const rows = care === null ? found : found.map((row) => atHospital(row, care.hospitalId));
+    const charts = care === null ? null : chartsAt(found, care.hospitalId);
 
     // The masked branch needs no appointment lookup — a masked row does
     // not carry `nextAppointment`, and a query for a field nobody will
     // see is a query worth not making.
-    const nextByPatient = clear
-      ? await this.patients.nextAppointments(rows.map((row) => row.id))
-      : {};
+    const nextByPatient =
+      care === null || charts === null
+        ? {}
+        : await this.patients.nextAppointments(charts.map((row) => row.id), care.hospitalId);
 
     const now = new Date();
 
     return {
-      items: rows.map((row) =>
-        clear ? toView(row, nextByPatient[row.id] ?? null, now) : toMasked(row),
-      ),
+      items:
+        charts === null
+          ? found.map(toMasked)
+          : charts.map((row) => toView(row, nextByPatient[row.id] ?? null, now)),
       page: query.page,
       pageSize: query.pageSize,
       totalItems,
@@ -217,21 +220,22 @@ export class PatientService {
       criteriaFor(query, 1, EXPORT_ROW_LIMIT),
       directory,
     );
-    const rows = care === null ? found : found.map((row) => atHospital(row, care.hospitalId));
+    const charts = care === null ? null : chartsAt(found, care.hospitalId);
 
     if (totalItems > EXPORT_ROW_LIMIT) throw exportTooLarge(totalItems);
 
     const now = new Date();
+    const rowCount = (charts ?? found).length;
     let body: string;
 
-    if (clear) {
-      const nextByPatient = await this.patients.nextAppointments(rows.map((row) => row.id));
+    if (care !== null && charts !== null) {
+      const nextByPatient = await this.patients.nextAppointments(charts.map((row) => row.id), care.hospitalId);
       body = toCsv(
         CLEAR_EXPORT_COLUMNS,
-        rows.map((row) => toView(row, nextByPatient[row.id] ?? null, now)),
+        charts.map((row) => toView(row, nextByPatient[row.id] ?? null, now)),
       );
     } else {
-      body = toCsv(MASKED_EXPORT_COLUMNS, rows.map(toMasked));
+      body = toCsv(MASKED_EXPORT_COLUMNS, found.map(toMasked));
     }
 
     await this.disclosures.record({
@@ -240,14 +244,14 @@ export class PatientService {
       entityType: 'patient',
       entityId: 'export',
       metadata: {
-        rowCount: rows.length,
+        rowCount,
         masked: !clear,
         filters: appliedFilterNames(query),
         ...(clear ? { sort: query.sort } : {}),
       },
     });
 
-    return { fileName: csvFileName('patients', now), body, rowCount: rows.length };
+    return { fileName: csvFileName('patients', now), body, rowCount };
   }
 
   /** API §4.3 — one patient, care-scoped for a doctor, masked for anyone else. */
@@ -271,13 +275,14 @@ export class PatientService {
     }
 
     const reach = await this.scope.reachAt(principalOf(user), publicId);
+    const chart = atHospital(row, reach.hospitalId);
     await this.recordPhiRead(user, row, 'patient.view');
 
-    const next = await this.patients.nextAppointments([row.id]);
+    const next = await this.patients.nextAppointments([row.id], reach.hospitalId);
 
     return withVersion(
-      toView(atHospital(row, reach.hospitalId), next[row.id] ?? null, new Date()),
-      row.updatedAt,
+      toView(chart, next[row.id] ?? null, new Date()),
+      chart.version,
     );
   }
 
@@ -362,7 +367,7 @@ export class PatientService {
 
     const [bundle, next] = await Promise.all([
       this.patients.bundleFor(row.chart),
-      this.patients.nextAppointments([row.id]),
+      this.patients.nextAppointments([row.id], row.chart.hospitalId),
     ]);
 
     // Before the length check: a refusal says how long this chart's lists
@@ -494,7 +499,7 @@ export class PatientService {
       detail: row.publicId,
     });
 
-    return toView(row, null, new Date());
+    return toView(atHospital(row, employment.hospitalId), null, new Date());
   }
 
   /** API §4.8 — status, risk level and contact details. */
@@ -505,9 +510,9 @@ export class PatientService {
     precondition?: IfMatch,
   ): Promise<PatientView> {
     const row = await this.requireReachable(user, publicId);
-    const expected = resolveIfMatch(precondition, row.updatedAt, 'patient.update');
+    const expected = resolveIfMatch(precondition, row.version, 'patient.update');
 
-    const updated = await this.patients.update(row.id, user.id, {
+    const updated = await this.patients.update(row.chart, user.id, {
       status: input.status === undefined ? undefined : PATIENT_STATUS_FROM_WIRE[input.status],
       riskLevel:
         input.riskLevel === undefined ? undefined : RISK_LEVEL_FROM_WIRE[input.riskLevel],
@@ -520,9 +525,9 @@ export class PatientService {
     // longer the row's (412). Without one, the chart was removed since the
     // reach check, and answers as any removed chart does (#280).
     if (updated === null) {
-      throw await lostRace(precondition, notFound, () =>
-        this.requireReachable(user, publicId),
-      );
+      throw await lostRace(precondition, notFound, async () => ({
+        updatedAt: (await this.requireReachable(user, publicId)).version,
+      }));
     }
 
     await this.audit.record({
@@ -530,6 +535,8 @@ export class PatientService {
       actor: { userId: user.id, role: user.role },
       entityType: 'patient',
       entityId: publicId,
+      // Whose status and risk level it is.
+      hospitalId: row.chart.hospitalId,
       metadata: {
         fields: Object.keys(input).sort().join(','),
         // Status and risk level are clinical *classifications* rather
@@ -537,24 +544,28 @@ export class PatientService {
         // was marked critical needs both sides of the change.
         ...(input.status === undefined
           ? {}
-          : { statusBefore: patientStatusToWire(row.status), statusAfter: input.status }),
+          : { statusBefore: patientStatusToWire(updated.before.status), statusAfter: input.status }),
         ...(input.riskLevel === undefined
           ? {}
-          : { riskBefore: riskLevelToWire(row.riskLevel), riskAfter: input.riskLevel }),
+          : { riskBefore: riskLevelToWire(updated.before.riskLevel), riskAfter: input.riskLevel }),
       },
     });
 
-    const next = await this.patients.nextAppointments([row.id]);
+    const next = await this.patients.nextAppointments([row.id], row.chart.hospitalId);
 
-    return withVersion(toView(updated, next[row.id] ?? null, new Date()), updated.updatedAt);
+    const chart = atHospital(updated.row, row.chart.hospitalId);
+    return withVersion(toView(chart, next[row.id] ?? null, new Date()), chart.version);
   }
 
-  /** API §4: "patient deletion does not exist" — deactivate only. */
+  /**
+   * API §4: "patient deletion does not exist" — deactivate only, and only at
+   * the hospital where the doctor practises (DR-03).
+   */
   async deactivate(user: AuthenticatedUser, publicId: string): Promise<void> {
     const row = await this.requireReachable(user, publicId);
 
     // Removed by another request since the reach check: nothing to audit.
-    const badges = await this.patients.deactivate(row.id, user.id);
+    const badges = await this.patients.deactivate(row.chart);
     if (badges === null) throw notFound();
     await this.cache.invalidate(BADGE_COUNTS, badges);
 
@@ -563,6 +574,7 @@ export class PatientService {
       actor: { userId: user.id, role: user.role },
       entityType: 'patient',
       entityId: publicId,
+      hospitalId: row.chart.hospitalId,
       metadata: { softDeleted: true },
     });
   }
@@ -839,7 +851,7 @@ export class PatientService {
   private async requireReachable(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<PatientRow & { readonly chart: ChartScope }> {
+  ): Promise<ChartRow & { readonly chart: ChartScope }> {
     const row = await this.patients.findByPublicId(publicId);
     if (row === null) throw notFound();
     const chart = await this.chartOf(user, row);
@@ -851,7 +863,7 @@ export class PatientService {
   private async requireReachableHeader(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<PatientHeaderRow & { readonly chart: ChartScope }> {
+  ): Promise<ChartHeaderRow & { readonly chart: ChartScope }> {
     const row = await this.patients.findHeaderByPublicId(publicId);
     if (row === null) throw notFound();
     const chart = await this.chartOf(user, row);
@@ -1112,7 +1124,7 @@ const MASKED_EXPORT_COLUMNS: readonly CsvColumn<MaskedIdentity>[] = [
   { header: 'dateOfBirth', value: (row) => row.dateOfBirth },
 ];
 
-function toView(row: PatientRow, nextAppointment: Date | null, now: Date): PatientView {
+function toView(row: ChartRow, nextAppointment: Date | null, now: Date): PatientView {
   const allergies = row.allergies.map(toAllergyView);
 
   return {
@@ -1209,22 +1221,47 @@ const BLOOD_TYPE_FROM_WIRE: Readonly<Record<string, PatientRow['bloodType']>> = 
   'O-': 'O_NEGATIVE',
 };
 
+/** What one hospital decided about the patient, and the version of what it sees. */
+interface HospitalView {
+  readonly status: HospitalStateRow['status'];
+  readonly riskLevel: HospitalStateRow['riskLevel'];
+  /** The `ETag` of ADR-055. */
+  readonly version: Date;
+}
+type ChartRow = PatientRow & HospitalView;
+type ChartHeaderRow = PatientHeaderRow & HospitalView;
+
 /**
- * The chart as one hospital sees it: its own allergy rows only (F-01), and
- * its own primary doctor only (D-11).
+ * The chart as one hospital sees it: its own status and risk level (DR-03),
+ * its own allergy rows only (F-01), and its own primary doctor only (D-11).
  */
-function atHospital<T extends PatientRow>(row: T, hospitalId: string): T {
+function atHospital(row: PatientRow, hospitalId: string): ChartRow {
   return {
     ...headerAtHospital(row, hospitalId),
     allergies: row.allergies.filter((allergy) => allergy.hospitalId === hospitalId),
   };
 }
 
-function headerAtHospital<T extends PatientHeaderRow>(row: T, hospitalId: string): T {
+function headerAtHospital<T extends PatientHeaderRow>(row: T, hospitalId: string): T & HospitalView {
+  const state = stateAt(row, hospitalId);
+  // Removed there since the reach check. Never another hospital's instead.
+  if (state === null) throw notFound();
   return {
     ...row,
+    status: state.status,
+    riskLevel: state.riskLevel,
+    version: chartVersion(row.updatedAt, state.updatedAt),
     careAssignments: row.careAssignments.filter((assignment) => assignment.hospitalId === hospitalId),
   };
+}
+
+/** A page of charts, without a patient whom the hospital removed since the page was read. */
+function chartsAt(rows: readonly PatientRow[], hospitalId: string): readonly ChartRow[] {
+  return rows.filter((row) => stateAt(row, hospitalId) !== null).map((row) => atHospital(row, hospitalId));
+}
+
+function stateAt(row: PatientHeaderRow, hospitalId: string): HospitalStateRow | null {
+  return row.hospitalMedicalRecords.find((record) => record.hospitalId === hospitalId)?.state ?? null;
 }
 
 /**

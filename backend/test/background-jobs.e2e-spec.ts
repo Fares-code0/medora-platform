@@ -133,6 +133,8 @@ const RUNNABLE = [
   'jobs.dead-letter-retention-sweep',
   // #138, ADR-052 — bounds the inline schedule-lease table.
   'jobs.schedule-lease-retention-sweep',
+  // ADR-065 — an unreviewed critical result, for whoever should have it today.
+  'notifications.critical-lab-reraise',
   'notifications.delivery-run',
   'notifications.event-drain',
   // #87 — retention of account-link codes.

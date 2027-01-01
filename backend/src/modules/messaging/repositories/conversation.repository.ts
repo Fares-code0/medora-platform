@@ -51,11 +51,15 @@ export interface ConversationCriteria {
 }
 
 /**
- * Who is reading, and where they practise. `careHospitalId` is the doctor's
- * clinical hospital, `null` for every other role.
+ * Who is reading, and where they work now. `hospitalId` is the one hospital
+ * where the account has standing at this moment, read from its employment,
+ * affiliation or role and never from the session; `null` when there is none.
+ * `careHospitalId` is the same hospital for a doctor, `null` for every other
+ * role: only a doctor can be in a care thread.
  */
 export interface Viewer {
   readonly userId: string;
+  readonly hospitalId: string | null;
   readonly careHospitalId: string | null;
 }
 
@@ -64,18 +68,26 @@ export interface Viewer {
  * more than membership: the reader must still be on the patient's care team
  * at the thread's hospital, and the patient's record still exist. A doctor
  * whose relationship or employment there ended, or who moved to another
- * hospital, no longer finds it. Threads between colleagues are decided by
- * membership alone, as before.
+ * hospital, no longer finds it.
+ *
+ * A thread between colleagues belongs to one hospital (OD-12), and the list of
+ * its participants outlives their employment. So membership is not enough
+ * there either: the reader must work at that hospital now. One that belongs to
+ * no hospital is nobody's.
  */
 export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
-  const { userId, careHospitalId: hospitalId } = viewer;
-  if (hospitalId === null) return { withPatient: false };
+  const { userId, hospitalId: staffHospitalId, careHospitalId: hospitalId } = viewer;
+  // No hospital, no thread. Never `staffHospitalId: null`, which would match one without a hospital.
+  if (staffHospitalId === null) return { id: { in: [] } };
+  const colleagues = { withPatient: false, staffHospitalId };
+  if (hospitalId === null) return colleagues;
   return {
     OR: [
-      { withPatient: false },
+      colleagues,
       {
         withPatient: true,
         hospitalId,
+        hospitalMedicalRecord: { is: { deletedAt: null } },
         patient: {
           is: {
             deletedAt: null,
@@ -104,6 +116,7 @@ const MEMBERSHIP_SELECT = {
       id: true,
       patientId: true,
       withPatient: true,
+      staffHospitalId: true,
       readOnly: true,
       kind: true,
       topic: true,
@@ -199,7 +212,7 @@ export class ConversationRepository {
     criteria: ConversationCriteria,
   ): Promise<{ rows: readonly ParticipantRow[]; totalItems: number }> {
     const { userId } = viewer;
-    if (!UUID.test(userId)) return { rows: [], totalItems: 0 };
+    if (!UUID.test(userId) || viewer.hospitalId === null) return { rows: [], totalItems: 0 };
 
     const { ids, totalItems } = await this.threadPage(viewer, criteria);
     if (ids.length === 0) return { rows: [], totalItems };
@@ -269,7 +282,8 @@ export class ConversationRepository {
           JOIN public.conversations c ON c.id = p.conversation_id
          WHERE p.user_id = ${userId}::uuid
            AND ${inFolder(criteria.folder, userId)}
-           AND (NOT c.with_patient OR c.id = ANY(${care}::uuid[]))
+           AND ((NOT c.with_patient AND c.staff_hospital_id = ${viewer.hospitalId}::uuid)
+                OR c.id = ANY(${care}::uuid[]))
            ${matches})
       SELECT (SELECT count(*)::int FROM mine) AS "totalItems",
              ARRAY(SELECT id::text FROM mine
@@ -306,8 +320,8 @@ export class ConversationRepository {
 
   /**
    * The caller's membership row, or null — the authorization check. A care
-   * thread is asked about in full; `with_patient` never changes, so a thread
-   * between colleagues is answered by the first read.
+   * thread is asked about in full; `with_patient` and `staff_hospital_id` never
+   * change, so a thread between colleagues is answered by the first read.
    */
   async membership(viewer: Viewer, conversationId: string): Promise<MembershipRow | null> {
     if (!UUID.test(viewer.userId) || !UUID.test(conversationId)) return null;
@@ -317,7 +331,11 @@ export class ConversationRepository {
       where: { conversationId, userId: viewer.userId, conversation: { id: conversationId } },
       select: MEMBERSHIP_SELECT,
     });
-    if (row === null || !row.conversation.withPatient) return row;
+    // Read after the row: gone when the caller stopped working there in between.
+    if (row === null || (row.conversation as typeof row.conversation | null) === null) return null;
+    if (!row.conversation.withPatient) {
+      return viewer.hospitalId !== null && row.conversation.staffHospitalId === viewer.hospitalId ? row : null;
+    }
     const visible = await this.prisma.db.conversationParticipant.findFirst({
       where: { conversationId, userId: viewer.userId, conversation: visibleTo(viewer) },
       select: { conversationId: true },
@@ -335,6 +353,8 @@ export class ConversationRepository {
   async create(input: {
     readonly authorId: string;
     readonly participantIds: readonly string[];
+    /** The hospital whose staff the thread is between; it never changes (OD-12). */
+    readonly staffHospitalId: string;
     readonly topic?: string | undefined;
     /** The patient the thread is about, where the author reached them (F-06). */
     readonly chart?: ClinicalReach | undefined;
@@ -352,6 +372,7 @@ export class ConversationRepository {
           // is derived rather than taken from the client: a `direct`
           // thread with five participants is a state no reader expects.
           kind: input.participantIds.length > 1 ? 'GROUP' : 'DIRECT',
+          staffHospitalId: input.staffHospitalId,
           ...(input.topic === undefined ? {} : { topic: input.topic }),
           ...(input.chart === undefined
             ? {}

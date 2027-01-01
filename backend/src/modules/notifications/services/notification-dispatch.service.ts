@@ -55,6 +55,7 @@ import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
+import { CriticalLabRoutingService } from './critical-lab-routing.service';
 import { type Audience, isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 
 /** What one drain run did, for the job outcome, the operator log and tests. */
@@ -79,6 +80,8 @@ interface Target {
   readonly patientId: string | null;
   readonly labOrderId: string | null;
   readonly appointmentId: string | null;
+  /** This recipient's own text, instead of the rule's title and the event's body. */
+  readonly notice?: { readonly title: string; readonly body: string };
 }
 
 /** A target with the channel decisions taken for it, before the transaction. */
@@ -115,6 +118,7 @@ export class NotificationDispatchService {
     private readonly recipients: NotificationRecipientRepository,
     private readonly cache: CacheService,
     private readonly permissions: PermissionResolver,
+    private readonly criticalLabs: CriticalLabRoutingService,
   ) {}
 
   /**
@@ -232,7 +236,11 @@ export class NotificationDispatchService {
    * this event's notification is not counted.
    */
   private async fanOut(event: ClaimedEvent, rule: NotificationRule): Promise<number> {
-    const targets = await this.resolve(event, rule);
+    // ADR-065: refused, not empty, when nobody can be told of a critical result.
+    const routing = rule.audiences.includes('treating-doctors')
+      ? await this.criticalLabs.route(str(event.payload['labOrderId']), event.payload['reraised'] === true)
+      : null;
+    const targets = routing === null ? await this.resolve(event, rule) : routing.targets;
     const now = new Date();
     const planned: PlannedWrite[] = [];
     const timeZone = await this.recipients.quietHoursZone(targets[0]);
@@ -259,6 +267,7 @@ export class NotificationDispatchService {
       for (const write of planned) {
         if (await this.write(tx, write, event, rule)) count += 1;
       }
+      await routing?.record(tx);
       await this.events.markDelivered(tx, event.id);
 
       return count;
@@ -324,12 +333,12 @@ export class NotificationDispatchService {
           ? {}
           : { hospitalMedicalRecordId: scope.hospitalMedicalRecordId }),
         recipientId: target.userId,
-        title: rule.title,
+        title: target.notice?.title ?? rule.title,
         // The body names the entity by its public id and nothing else.
         // A notification is a pointer, not a record: the client follows
         // the id to a route that enforces its own authorization, and
         // ADR-031 (patient-readable clinical data) is not decided here.
-        body: bodyFor(event),
+        body: target.notice?.body ?? bodyFor(event),
         category: rule.category,
         priority: rule.priority,
         kind: rule.kind,
@@ -389,39 +398,25 @@ export class NotificationDispatchService {
     // A reassignment names two doctors; its doctor is the one receiving it (#416).
     const doctorId = str(payload['doctorId'] ?? payload['toDoctorId']);
 
-    // A lab event names its order, and the order is the authority on who
-    // ordered it — the payload does not carry the orderer, and trusting
-    // a doctor id from the message would let a republished event address
-    // someone who never saw the patient.
+    // A lab event names its order, and the order is the authority on whose
+    // test it is. A critical result has its own routing (`fanOut`), so the
+    // patient is the only audience left.
     if (labOrderPublicId !== null) {
-      const order = await this.recipients.labOrderTarget(labOrderPublicId);
-
-      if (order === null) return [];
+      const order =
+        audience === 'patient' ? await this.recipients.labOrderTarget(labOrderPublicId) : null;
 
       // ADR-050: a patient is told only that a test changed status — the
       // rule's title is fixed and the body carries the order handle alone.
-      if (audience === 'patient') {
-        if (order.patientUserId === null) return [];
-
-        return [
-          {
-            userId: order.patientUserId,
-            patientId: order.patientId,
-            labOrderId: order.labOrderId,
-            appointmentId: null,
-          },
-        ];
-      }
-      if (audience !== 'doctor') return [];
-
-      return [
-        {
-          userId: order.doctorUserId,
-          patientId: order.patientId,
-          labOrderId: order.labOrderId,
-          appointmentId: null,
-        },
-      ];
+      return order === null || order.patientUserId === null
+        ? []
+        : [
+            {
+              userId: order.patientUserId,
+              patientId: order.patientId,
+              labOrderId: order.labOrderId,
+              appointmentId: null,
+            },
+          ];
     }
 
     const patientRowId =

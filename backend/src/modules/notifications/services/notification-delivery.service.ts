@@ -79,6 +79,8 @@ interface ClaimedDelivery {
   readonly recipientId: string;
   /** Deleted, deactivated or suspended. A locked account still belongs to its person. */
   readonly accountClosed: boolean;
+  /** A hospital's notice to a colleague who no longer works there (ADR-065). */
+  readonly leftHospital: boolean;
   readonly attempts: number;
 }
 
@@ -114,6 +116,8 @@ export const DELIVERY_CLAIM_WINDOW_MS = DELIVERY_JOB_TIMEOUT_MS - SEND_LIMITS.be
 const HELD_PAGE = 500;
 /** Why nothing is sent to an account that was closed or suspended before the send. */
 const ACCOUNT_INACTIVE = 'account-inactive';
+/** Why a hospital's notice is not sent to somebody who has left that hospital. */
+const LEFT_HOSPITAL = 'left-hospital';
 
 /**
  * NOT-01 — crash recovery and retry, on the columns the table already has
@@ -344,6 +348,14 @@ export class NotificationDeliveryService {
              u.email,
              u.id AS "recipientId",
              (u.deleted_at IS NOT NULL OR u.status IN ('inactive', 'suspended')) AS "accountClosed",
+             (n.hospital_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM doctors s JOIN doctor_employments w ON w.doctor_id = s.id
+                               WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM staff_members s JOIN hospital_staff_affiliations w ON w.staff_id = s.id
+                               WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM hospital_role_assignments w
+                               WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)) AS "leftHospital",
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id
@@ -370,6 +382,14 @@ export class NotificationDeliveryService {
     // feed; nothing leaves the platform for a closed or suspended account.
     if (delivery.accountClosed) {
       await this.finish(delivery, 'skipped', ACCOUNT_INACTIVE, null);
+
+      return 'skipped';
+    }
+
+    // Somebody who left between the fan-out and this send. For a critical
+    // result `CriticalLabRoutingService.reraise` finds who should have it now.
+    if (delivery.leftHospital) {
+      await this.finish(delivery, 'skipped', LEFT_HOSPITAL, null);
 
       return 'skipped';
     }

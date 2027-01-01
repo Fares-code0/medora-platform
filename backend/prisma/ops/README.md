@@ -12,6 +12,7 @@ are in [`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md`](../../../docs/multi-hos
 | `row-fingerprint.sql` | Per table / leaf partition: row count and content md5 (UTC rendering) | No |
 | `restore-drill.sh` | `pg_dump -Fc` → new database → `pg_restore --exit-on-error` under `PGTZ=UTC` → fingerprints compared → preflight | Creates the destination database only |
 | `prescription-text-inventory.sql` | Aggregate counts, for the one hospital named in `-v hospital=`, of the existing prescriptions whose dose is not the chosen strength or whose frequency is not in the catalogue (#483). Prints no patient or prescription data. Run by an authorised schema owner; refuses a role under Row-Level Security | No (READ ONLY transaction, rolled back) |
+| `rows-without-hospital.sql` | After the migrations `20261231100000` to `20261231100200`: the chronic conditions, conversations between colleagues and emergency contacts that have no hospital and are shown to nobody. Ids only. Exit 3 while one is left; mandatory release step ([`PRODUCTION_SETUP.md`](../../docs/PRODUCTION_SETUP.md)). Run as the schema owner; refuses a role under Row-Level Security | No (READ ONLY transaction) |
 | `require-verified-tls.sh` | Sourced by `restore-drill.sh` and `../roles/verify-patient-scope-deploy.sh`: refuses a remote target without verified TLS (#398) | No |
 
 ## preflight.sql

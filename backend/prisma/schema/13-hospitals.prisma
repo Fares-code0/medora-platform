@@ -46,6 +46,7 @@ model Hospital {
   announcements Announcement[]
   policies Policy[]
   apiKeys ApiKey[]
+  staffConversations Conversation[] @relation("ConversationStaffHospital")
 
   @@map("hospitals")
 }

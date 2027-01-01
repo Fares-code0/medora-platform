@@ -26,6 +26,8 @@ const ROLE = 'medora_rls_pc_e2e';
 const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 const MIGRATION = '20261231060000_patient_care_conversations';
 const SCOPE_MIGRATION = '20261231090500_care_thread_scope';
+/** Written on top of the two above, so rolled back before them (newest first) and applied after them. */
+const LATER = ['20261231100000_hospital_patient_isolation', '20261231100100_staff_conversation_hospital'] as const;
 
 interface Context {
   readonly scope: TenantScope;
@@ -888,6 +890,12 @@ describe('the rollback files', () => {
   const read = (path: string) => inner(readFileSync(join(__dirname, '../prisma', path), 'utf8'));
   const down = (name: string) => read(`rollbacks/${name}.down.sql`);
   const up = (name: string) => read(`migrations/${name}/migration.sql`);
+  const laterDown = async () => {
+    for (const name of [...LATER].reverse()) await owner.query(down(name));
+  };
+  const laterUp = async () => {
+    for (const name of LATER) await owner.query(up(name));
+  };
   /** Every function, grant and policy this suite is about, as the catalogue has it. */
   const catalogue = async () =>
     (
@@ -918,6 +926,7 @@ describe('the rollback files', () => {
       const after = await catalogue();
       const messages = 'SELECT count(*)::int AS n FROM messages';
       const count = (await owner.query<{ n: number }>(messages)).rows;
+      await laterDown();
       await owner.query(down(SCOPE_MIGRATION));
       const before = await catalogue();
       expect(before).not.toEqual(after);
@@ -929,6 +938,7 @@ describe('the rollback files', () => {
       await owner.query(up(MIGRATION));
       expect(await catalogue()).toEqual(before);
       await owner.query(up(SCOPE_MIGRATION));
+      await laterUp();
       expect(await catalogue()).toEqual(after);
     } finally {
       await owner.query('ROLLBACK');
@@ -939,6 +949,7 @@ describe('the rollback files', () => {
     await expect(owner.query(down(MIGRATION))).rejects.toMatchObject({ code: '55000' });
     await owner.query('BEGIN');
     try {
+      await laterDown();
       await owner.query('DELETE FROM conversations WHERE with_patient');
       // Not before the second one: its policies still use the first one's functions.
       await owner.query('SAVEPOINT order_of_rollbacks');
@@ -949,6 +960,8 @@ describe('the rollback files', () => {
       expect(await hasColumn()).toBe(0);
       await owner.query(up(MIGRATION));
       expect(await hasColumn()).toBe(1);
+      await owner.query(up(SCOPE_MIGRATION));
+      await laterUp();
     } finally {
       await owner.query('ROLLBACK');
     }

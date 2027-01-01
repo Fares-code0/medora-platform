@@ -46,11 +46,12 @@ const CLONES = 3000;
  * The cost still grows with the caseload.
  *
  * 1. The list queries alone, without Row-Level Security, in both CI jobs: the
- *    page of rows, the total, and two for the rows' own details. Healthy: up
+ *    page of rows, the total, and three for the rows' own details (the third
+ *    is the hospital's own record, which holds status and risk level). Healthy: up
  *    to 5,628 pages over 40 runs. With statistics from before the load:
  *    39,000 to 59,000.
  */
-const STATEMENTS = 4;
+const STATEMENTS = 5;
 const MAX_PAGES = 10_000;
 /**
  * 2. The whole request as production runs it: the restricted role, Row-Level

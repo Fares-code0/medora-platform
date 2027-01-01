@@ -522,7 +522,7 @@ const TABLES: readonly Table[] = [
     kind: 'identity',
     key: ['id'],
     row: (_v, p) => ({
-      patient_id: p,
+      ...scoped(p), // the hospital that recorded it (ADR-065)
       name: word(),
       relationship: 'x',
       phone: '+1 555 000 0000',
@@ -552,6 +552,12 @@ const TABLES: readonly Table[] = [
     }),
   },
 ];
+
+/**
+ * Replaced by `hospital_medical_record_conditions` and kept for its history
+ * only (20261231100000): no hospital reads or writes it any more.
+ */
+const RETIRED = new Set(['patient_chronic_conditions']);
 
 function child(
   name: string,
@@ -1580,10 +1586,23 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     ONE_ROW,
   ];
 
-  it.each(TABLES.map((t) => [t.name, t] as const))(
+  it.each(TABLES.filter((t) => !RETIRED.has(t.name)).map((t) => [t.name, t] as const))(
     '%s: hospital A staff can UPDATE, DELETE and INSERT',
     async (_name, table) => {
       expect(await writes(staffA, table)).toEqual(expectedWrites(table));
+    },
+  );
+
+  it.each(TABLES.filter((t) => RETIRED.has(t.name)).map((t) => [t.name, t] as const))(
+    '%s is retired: hospital A staff can neither read nor write it',
+    async (_name, table) => {
+      const [read, update, del] = [select(table), touch(table), remove(table)];
+      expect(await attempt(system, read.sql, read.params)).toEqual(ONE_ROW);
+      expect(await attempt(staffA, read.sql, read.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, update.sql, update.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, del.sql, del.params)).toEqual(NO_ROWS);
+      const insert = probeInsert(table, staffPatient(table));
+      expect(await attempt(staffA, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
     },
   );
 
@@ -1685,7 +1704,7 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
  * ADR-059 (20261206161000): controlled access reaches only the approved data
  * categories. The fixtures below grant every category; a table reads under
  * the grant only if a category names it (children follow their parent, and
- * the patient-identity tables follow `patients`, i.e. `identity`). Every other
+ * the insurance follows `patients`, i.e. `identity`). Every other
  * clinical table is deny-by-default.
  */
 const ALL_CATEGORIES = "ARRAY['identity','records','labs','prescriptions','allergies']";
@@ -1697,6 +1716,9 @@ const CATEGORY_OF: Readonly<Record<string, string>> = {
   patient_allergies: 'allergies',
 };
 function controlledCategory(table: Table): string | null {
+  if (RETIRED.has(table.name)) return null;
+  // Not the contacts: each hospital's are its own, and no grant opens them (ADR-065).
+  if (table.name === 'patient_emergency_contacts') return null;
   if (table.kind === 'identity') return 'identity';
   const root = table.kind === 'child' ? table.name.replace(/_.*$/, '') : table.name;
   if (table.kind === 'child') {
@@ -1787,7 +1809,7 @@ describe.each([
     });
 
     it('A’s own staff still write while the grant is live', async () => {
-      for (const table of TABLES.filter((t) => t.kind !== 'parent')) {
+      for (const table of TABLES.filter((t) => t.kind !== 'parent' && !RETIRED.has(t.name))) {
         expect(await attempt(staffA, touch(table).sql, touch(table).params), table.name).toEqual(
           ONE_ROW,
         );

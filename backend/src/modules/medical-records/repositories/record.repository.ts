@@ -1014,7 +1014,8 @@ export class RecordRepository {
  * The resource-level DR-05 predicate, in one place (audit F-01).
  *
  * A record is readable by a doctor practising at hospital H when the record
- * belongs to H and the patient holds a Hospital Medical Record at H. No care
+ * belongs to H and the patient holds a Hospital Medical Record at H that H has
+ * not removed: with the chart gone, its documents answer 404 too. No care
  * assignment is required (DR-05), and none is honoured: an assignment from a
  * hospital the doctor has left reaches nothing. A record another hospital
  * wrote — or an unstamped legacy record — is not part of H's chart, as
@@ -1028,7 +1029,7 @@ export class RecordRepository {
  * does not read the patient, and the patient's policies, for every row.
  */
 function careScope(hospitalId: string): Prisma.MedicalRecordWhereInput {
-  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId, deletedAt: null } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -1049,7 +1050,7 @@ function worklistScope(worklist: Worklist): Prisma.MedicalRecordWhereInput {
   const { hospitalId, doctorId } = worklist;
   return {
     hospitalId,
-    hospitalMedicalRecord: { is: { hospitalId, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
+    hospitalMedicalRecord: { is: { hospitalId, deletedAt: null, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
   };
 }
 

@@ -14,6 +14,7 @@ import { catchError, concatMap, from, type Observable, of, throwError } from 'rx
 
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { AppException } from '../../common/errors/app.exception';
+import { currentTenantContext } from '../database';
 
 import { runWithIdempotencyClaim } from './idempotency.context';
 import { IDEMPOTENT, type IdempotentMetadata } from './idempotent.decorator';
@@ -133,7 +134,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
         userId: user.id,
         key,
         endpoint: `${request.method} ${request.path}`.slice(0, 300),
-        fingerprint: fingerprintOf(request.body),
+        fingerprint: fingerprintOf(request.body, currentTenantContext()?.hospitalId),
       }),
     ).pipe(
       concatMap((claim) => {
@@ -224,10 +225,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
  * SHA-256 of the body as canonical JSON — keys sorted at every depth, so
  * a client that serialises the same object in another key order is still
  * sending the same request.
+ *
+ * With the hospital the caller works at: a stored answer holds what that
+ * hospital's staff may read, and it is returned before access is asked again.
+ * After a transfer the same key is a different request, refused, not executed.
  */
-export function fingerprintOf(body: unknown): string {
+export function fingerprintOf(body: unknown, hospitalId?: string): string {
   return createHash('sha256')
-    .update(canonical(body ?? null))
+    .update(canonical({ hospitalId: hospitalId ?? null, body: body ?? null }))
     .digest('hex');
 }
 

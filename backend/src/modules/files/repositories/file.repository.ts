@@ -133,18 +133,34 @@ export class FileRepository {
     return row?.order.patientId ?? null;
   }
 
-  /** The conversation participants who may see a message attachment. */
-  async participantsForMessageAttachment(fileId: string): Promise<readonly string[]> {
-    const row = await this.prisma.db.messageAttachment.findFirst({
-      where: { fileId },
-      select: {
-        message: {
-          select: { conversation: { select: { participants: { select: { userId: true } } } } },
-        },
-      },
-    });
+  /**
+   * Whether a message attachment was sent, and whether this account may open
+   * the conversation it was sent in now: a participant who works at the
+   * conversation's hospital at this moment (OD-12), the rule the messaging
+   * module and Row-Level Security apply. `visibleTo` there is this in Prisma;
+   * a conversation with a patient carries no files.
+   *
+   * Under Row-Level Security a former colleague does not see the message, so
+   * "sent" is asked of the database, which answers for its owner.
+   */
+  async messageAttachmentAccess(fileId: string, userId: string): Promise<{ sent: boolean; open: boolean }> {
+    const [row] = await this.prisma.$queryRaw<{ sent: boolean; open: boolean }[]>`
+      SELECT app_rls.message_file_sent(${fileId}::uuid) AS sent,
+             EXISTS (
+               SELECT 1 FROM message_attachments ma
+                 JOIN messages m ON m.id = ma.message_id
+                 JOIN conversations c ON c.id = m.conversation_id
+                 JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ${userId}::uuid
+                WHERE ma.file_id = ${fileId}::uuid AND NOT c.with_patient
+                  AND app_rls.current_staff_of_hospital_ctx(cp.user_id, c.staff_hospital_id)) AS open`;
+    return row ?? { sent: true, open: false };
+  }
 
-    return row?.message.conversation.participants.map((participant) => participant.userId) ?? [];
+  /** Whether the account works at the hospital now; the rule `messageAttachmentAccess` applies. */
+  async isCurrentStaff(userId: string, hospitalId: string): Promise<boolean> {
+    const [row] = await this.prisma.$queryRaw<{ staff: boolean }[]>`
+      SELECT app_rls.current_staff_of_hospital_ctx(${userId}::uuid, ${hospitalId}::uuid) AS staff`;
+    return row?.staff === true;
   }
 
   /** The account whose registration a verification document supports. */

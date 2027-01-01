@@ -418,7 +418,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.file_denied_to_patient(uuid,text)',
   'app_rls.file_denied_to_patient_ctx(text,uuid,uuid,text)',
   'app_rls.file_in_my_conversation(uuid)',
-  'app_rls.file_in_my_conversation_ctx(uuid,uuid)',
+  'app_rls.file_in_my_conversation_ctx(text,uuid,uuid,uuid,uuid)',
   'app_rls.file_of_current_patient(uuid)',
   'app_rls.has_content_grant(uuid)',
   'app_rls.has_content_grant_ctx(uuid,uuid)',
@@ -446,6 +446,11 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.may_open_care_thread(uuid,uuid)', // trigger: may the caller start such a thread
   'app_rls.message_conversation_participant(uuid)',
   'app_rls.message_in_care_thread(uuid)', // policy (#203): platform administration sees no flag of such a thread
+  // Files sent in a conversation and conversations between colleagues (OD-12):
+  // they read messages and participants that a former colleague may not read.
+  'app_rls.message_file_open_ctx(text,uuid,uuid,uuid,uuid)',
+  'app_rls.message_file_sent(uuid)',
+  'app_rls.my_threads_ctx(text,uuid,uuid,uuid)', // policies: the account's own conversations that it may open here
   'app_rls.non_clinical_actor_ctx(text,uuid)',
   'app_rls.notification_exists(uuid)',
   'app_rls.own_appointment_has_cancel_event(uuid)',
@@ -458,6 +463,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   'app_rls.release_push_token(text)',
   'app_rls.role_grant_violation(uuid,uuid)',
   'app_rls.scheduled_report_owner(uuid)',
+  'app_rls.staff_thread_here_ctx(text,uuid,uuid,uuid)', // policy: is this a conversation of a hospital where the account works now
   'app_rls.user_holds_permission(uuid,text)',
 ];
 

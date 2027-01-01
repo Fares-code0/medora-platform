@@ -92,7 +92,7 @@ export class SearchRepository {
   private scopedToDoctor(scope: SearchScopeOf) {
     return {
       careAssignments: { some: { doctorId: scope.doctorId, hospitalId: scope.hospitalId, revokedAt: null } },
-      hospitalMedicalRecords: { some: { hospitalId: scope.hospitalId } },
+      hospitalMedicalRecords: { some: { hospitalId: scope.hospitalId, deletedAt: null } },
     };
   }
 
@@ -151,8 +151,10 @@ export class SearchRepository {
     return this.prisma.db.medicalRecord.findMany({
       where: {
         doctorId: scope.doctorId,
-        // The doctor's own records at their current hospital (F-08).
+        // The doctor's own records at their current hospital (F-08), of
+        // patients it has not removed: the record itself opens for those only.
         hospitalId: scope.hospitalId,
+        hospitalMedicalRecord: { is: { deletedAt: null } },
         OR: [
           { publicId: { contains: term, mode: 'insensitive' } },
           { visitType: { contains: term, mode: 'insensitive' } },
