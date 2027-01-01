@@ -650,7 +650,7 @@ describe('request validation', () => {
 });
 
 describe('the safety-flags queue', () => {
-  async function seedFlag(status = 'open'): Promise<string> {
+  async function seedFlag(status = 'open', excerpt = 'chest pain right now'): Promise<string> {
     const message = await harness.prisma.db.message.findFirstOrThrow({
       where: { conversationId },
       select: { id: true },
@@ -661,7 +661,7 @@ describe('the safety-flags queue', () => {
         messageId: message.id,
         category: 'emergency_language',
         source: 'auto',
-        excerpt: 'chest pain right now',
+        excerpt,
         status,
         // `message_flags_resolution_complete` is an equivalence: a
         // resolved flag names its outcome and when, an unresolved one
@@ -690,6 +690,18 @@ describe('the safety-flags queue', () => {
       .expect(200);
 
     expect(dataOf<{ totalItems: number }>(open).totalItems).toBe(1);
+  });
+
+  it('masks the identifiers in an excerpt and leaves the rest readable', async () => {
+    await seedFlag('open', 'see PT-2020, MRN 4485-33, call +20 1304148617 or a.b@patients.test');
+    await seedFlag('open');
+
+    const response = await request(harness.server).get(`${ADMIN}/message-flags`).set(as(adminOne)).expect(200);
+
+    const excerpts = dataOf<{ items: { excerpt: string }[] }>(response).items.map((item) => item.excerpt);
+    // The digits are gone, not only the numbers as they were written.
+    for (const part of ['2020', '4485', '5-33', '130414', 'a.b@']) expect(excerpts.join()).not.toContain(part);
+    expect(excerpts.sort()).toEqual(['chest pain right now', 'see PT-••••, MRN ••••-••, call ••• ••• 8617 or a•••@patients.test']);
   });
 
   it('resolves a flag and records who and why', async () => {

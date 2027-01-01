@@ -50,7 +50,7 @@ import {
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { HospitalContextService, ReauthenticationPort } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
-import { maskMrn } from '../../../shared/phi';
+import { maskExcerpt, maskMrn } from '../../../shared/phi';
 import type {
   AccessRequestBody,
   OversightQuery,
@@ -353,8 +353,9 @@ export class OversightService {
         source: row.source,
         // The excerpt is stored on the flag by whoever raised it; the
         // message body is not read here, because that would be a content
-        // view without a grant.
-        excerpt: row.excerpt,
+        // view without a grant. Its identifiers are masked, not verbatim
+        // (owner, 2026-08-18): reading them takes a grant as well.
+        excerpt: maskExcerpt(row.excerpt),
         status: row.status,
         resolution: row.resolution,
         resolutionNote: row.resolutionNote,
