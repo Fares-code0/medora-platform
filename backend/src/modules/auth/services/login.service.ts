@@ -439,7 +439,7 @@ export class LoginService {
     };
   }
 
-  /** One FAILED row of the sign-in history. Also used by `SignInEnrolmentService`. */
+  /** One FAILED row of the sign-in history. Also used by `SignInEnrolmentService` and `StepUpService`. */
   async fail(
     attemptedEmail: string,
     userId: string | undefined,
