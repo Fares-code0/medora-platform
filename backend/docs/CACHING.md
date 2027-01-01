@@ -33,6 +33,11 @@ Not cached, on purpose:
 The badge is computed from two columns, and every write to either bumps the affected badges
 after it commits. Each but the last is a repository method, so no caller can skip it.
 
+On a miss, `app_rls.my_badge_counts` gives both numbers in one call (#576;
+[RLS_DESIGN](../../docs/multi-hospital/RLS_DESIGN.md)). The cache key is the user id alone: a person has at most one
+current hospital, and leaving it or moving to another bumps the badge. A start at a hospital and a change of the role do not: the
+number can then be old for up to the TTL.
+
 | # | Writer | Changes | Badges bumped |
 |---|---|---|---|
 | 1 | `NotificationDispatchService.write` | a new notification | its recipient |

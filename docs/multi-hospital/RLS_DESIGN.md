@@ -269,6 +269,12 @@ where they work now. Since these migrations the database holds both rules:
   there, looked up when the statement runs. The context alone is not enough, because it is signed before the statement.
   A file that was sent in a conversation follows the conversation, for its uploader too, and nobody attaches a file that
   they cannot read. A participant's seat is never handed to another account by an update.
+- **The unread numbers of the badge** come from one function, `app_rls.my_badge_counts` (`20261231110000`), and not from
+  the policies. It is `SECURITY DEFINER`, so it applies the rules above itself: person and hospital come from the signed
+  context only, the argument is refused for anybody else, and the employment is looked up when the statement runs.
+  For every other scope it gives no row, and the count is made under the policies. A change of the policies of
+  `notifications`, `conversations` or `conversation_participants` must change it too:
+  `rls-hospital-isolation.e2e-spec.ts` compares both counts for everybody in every context.
 - **Who treats the patient** (ADR-065): only the Hospital Admin of the row's hospital, looked up when the statement runs, adds a
   `consulting` row of `patient_doctor_assignments`, in their own name and for a doctor employed there now, or ends a live one. They can
   change nothing else of it (the trigger `patient_doctor_assignments_only_ends`) and not bring it back. A

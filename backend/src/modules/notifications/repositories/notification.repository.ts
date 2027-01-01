@@ -33,7 +33,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import type { NotificationCategory, NotificationPriority } from '../../../generated/prisma/enums';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { patientLabOrderPublicIds, PrismaService } from '../../../shared/database';
@@ -294,38 +294,58 @@ export class NotificationRepository {
    * API §10.4 — "must be O(1)-cheap", because this is the 10–15 s
    * foreground poll.
    *
-   * Two indexed aggregates in one statement, returning integers. No row
-   * is loaded and nothing is serialized beyond two numbers.
+   * Two indexed aggregates, returning integers. No row is loaded and nothing
+   * is serialized beyond two numbers.
    */
   async badgeCounts(recipientId: string): Promise<{ notifications: number; messages: number }> {
     if (!UUID.test(recipientId)) return { notifications: 0, messages: 0 };
 
-    // One statement, not two: outside a transaction each read carries its own
-    // tenant context, and that costs more than the counting (#175). Unread
-    // messages live on the participant row, per viewer; a conversation between
-    // colleagues of a hospital the recipient has left is not theirs to open,
-    // so it is not counted (OD-12). Nor is a notice of such a hospital: one
-    // question per hospital, not per notice (which `OFFSET 0` keeps so).
-    const [counts] = await this.prisma.db.$queryRaw<{ notifications: number; messages: number }[]>`
-      WITH unread AS MATERIALIZED (
-        SELECT hospital_id, patient_id FROM notifications
-         WHERE recipient_id = ${recipientId}::uuid AND read_at IS NULL AND NOT archived)
-      SELECT
-        (SELECT count(*) FROM unread u
-          WHERE u.hospital_id IS NULL
-             OR u.hospital_id IN (
-                  SELECT h.id FROM (SELECT DISTINCT hospital_id AS id FROM unread OFFSET 0) h
-                   WHERE app_rls.current_staff_of_hospital_ctx(${recipientId}::uuid, h.id))
-             OR u.patient_id IN (
-                  SELECT p.id FROM patients p WHERE p.user_id = ${recipientId}::uuid))::int AS notifications,
-        (SELECT coalesce(sum(p.unread_count), 0) FROM conversation_participants p
-           JOIN conversations c ON c.id = p.conversation_id
-          WHERE p.user_id = ${recipientId}::uuid AND NOT p.archived AND p.unread_count > 0
-            AND (c.with_patient
-                 OR app_rls.current_staff_of_hospital_ctx(p.user_id, c.staff_hospital_id)))::int AS messages`;
+    // The database counts for the signed caller, in the hospital of the context
+    // (`app_rls.my_badge_counts`, #576): one signature check and one look at the
+    // employment, where the policies repeat both for each table and row.
+    const [signed] = await this.prisma.db.$queryRaw<{ notifications: number; messages: number }[]>`
+      SELECT notifications, messages FROM app_rls.my_badge_counts(${recipientId}::uuid)`;
+    if (signed !== undefined) return signed;
+
+    // No hospital or patient context, such as a platform administrator.
+    const [counts] = await this.prisma.db.$queryRaw<{ notifications: number; messages: number }[]>(
+      badgeCountsUnderPolicies(recipientId),
+    );
 
     return counts ?? { notifications: 0, messages: 0 };
   }
+}
+
+/**
+ * The badge where `app_rls.my_badge_counts` has no answer: the same rules,
+ * counted under the policies. `test/rls-hospital-isolation.e2e-spec.ts` holds
+ * the two against each other.
+ *
+ * One statement, not two: outside a transaction each read carries its own
+ * tenant context, and that costs more than the counting (#175). Unread
+ * messages live on the participant row, per viewer; a conversation between
+ * colleagues of a hospital the recipient has left is not theirs to open, so it
+ * is not counted (OD-12). Nor is a notice of such a hospital: one question per
+ * hospital, not per notice (which `OFFSET 0` keeps so).
+ */
+export function badgeCountsUnderPolicies(recipientId: string): Prisma.Sql {
+  return Prisma.sql`
+    WITH unread AS MATERIALIZED (
+      SELECT hospital_id, patient_id FROM notifications
+       WHERE recipient_id = ${recipientId}::uuid AND read_at IS NULL AND NOT archived)
+    SELECT
+      (SELECT count(*) FROM unread u
+        WHERE u.hospital_id IS NULL
+           OR u.hospital_id IN (
+                SELECT h.id FROM (SELECT DISTINCT hospital_id AS id FROM unread OFFSET 0) h
+                 WHERE app_rls.current_staff_of_hospital_ctx(${recipientId}::uuid, h.id))
+           OR u.patient_id IN (
+                SELECT p.id FROM patients p WHERE p.user_id = ${recipientId}::uuid))::int AS notifications,
+      (SELECT coalesce(sum(p.unread_count), 0) FROM conversation_participants p
+         JOIN conversations c ON c.id = p.conversation_id
+        WHERE p.user_id = ${recipientId}::uuid AND NOT p.archived AND p.unread_count > 0
+          AND (c.with_patient
+               OR app_rls.current_staff_of_hospital_ctx(p.user_id, c.staff_hospital_id)))::int AS messages`;
 }
 
 /**

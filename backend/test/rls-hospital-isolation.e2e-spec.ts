@@ -1,7 +1,8 @@
 /**
  * DR-03, OD-12 and ADR-065 (migrations 20261231100000_hospital_patient_isolation,
- * 20261231100100_staff_conversation_hospital and
- * 20261231100200_emergency_contact_hospital): what the database itself lets
+ * 20261231100100_staff_conversation_hospital,
+ * 20261231100200_emergency_contact_hospital and
+ * 20261231110000_badge_counts_signed): what the database itself lets
  * one hospital do to what belongs to another.
  *
  * Every probe is a statement sent straight to PostgreSQL as a real LOGIN role
@@ -19,6 +20,7 @@ import { join } from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { badgeCountsUnderPolicies } from '../src/modules/notifications/repositories/notification.repository';
 import type { TenantScope } from '../src/shared/database';
 import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 import { contextStatement, installContextKey } from './support/context-key';
@@ -54,7 +56,7 @@ const id = Object.fromEntries(names.map((name) => [name, randomUUID()])) as Reco
 const doctorOf: Record<string, string> = {};
 const employmentOf: Record<string, string> = {};
 
-const at = (hospital: 'A' | 'B', user: 'stays' | 'colleague' | 'leaver' | 'atB'): Context => ({
+const at = (hospital: 'A' | 'B', user: 'stays' | 'colleague' | 'leaver' | 'atB' | 'gone'): Context => ({
   scope: 'hospital',
   hospitalId: id[hospital],
   userId: id[user],
@@ -923,6 +925,161 @@ describe('a conversation between colleagues', () => {
     } finally {
       await owner.query('DELETE FROM conversation_participants WHERE conversation_id = $1 AND user_id = $2', [id.thread, id.platformUser]);
     }
+  });
+});
+
+/**
+ * The badge (#576, migration 20261231110000) is counted by a function that runs
+ * as its owner, so no policy filters it. Its numbers are held here against the
+ * same count made under the policies, for everybody and in every context.
+ */
+describe('the badge of unread notices and messages', () => {
+  type Badge = { notifications: number; messages: number };
+  /** Each conversation has its own power of two, so a sum says which were counted. */
+  const care = { A: randomUUID(), B: randomUUID() };
+  const archived = randomUUID();
+  const ownRecord = randomUUID();
+  const self: Context = { scope: 'self', userId: id.leaver };
+  const contexts: readonly [string, Context | null][] = [
+    ['a doctor of A', stays], ['another doctor of A', colleague], ['a doctor of B', atB], ['one who moved to B', leaver],
+    ['the same one with the old context of A', leaverStale], ['a doctor of B who claims A', intruder],
+    ['one who left and works nowhere', at('A', 'gone')], ['the patient', thePatient],
+    ['the administrator of A', adminA], ['the administrator of B', adminB], ['a former administrator', formerAdmin],
+    ['the platform', platform], ['an account without a hospital', self], ['a job', { scope: 'system' }], ['nobody', null],
+    ['A, changed to B', { ...stays, tamper: { 'app.hospital_id': id.B } }],
+    ['one doctor, changed to another', { ...stays, tamper: { 'app.user_id': id.colleague } }],
+    ['a doctor, changed to a job', { ...stays, tamper: { 'app.scope': 'system' } }],
+  ];
+  const accounts = [id.stays, id.colleague, id.leaver, id.atB, id.gone, id.patientUser, id.adminA, id.adminB, id.formerAdmin, id.platformUser];
+
+  async function ask(context: Context | null, user: string): Promise<{ signed: Badge | undefined; policies: Badge | undefined }> {
+    const client = await pool.connect();
+    try {
+      await begin(client, context);
+      const signed = await client.query<Badge>('SELECT notifications, messages FROM app_rls.my_badge_counts($1)', [user]);
+      const { text, values } = badgeCountsUnderPolicies(user);
+      const policies = await client.query<Badge>(text, [...values]);
+      return { signed: signed.rows[0], policies: policies.rows[0] };
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
+  beforeAll(async () => {
+    await owner.query(
+      `INSERT INTO conversations (id, kind, with_patient, patient_id, hospital_id, hospital_medical_record_id, updated_at)
+       VALUES ($1, 'direct', true, $5, $3, $6, now()), ($2, 'direct', true, $5, $4, $7, now())`,
+      [care.A, care.B, id.A, id.B, id.patient, id.recordA, id.recordB],
+    );
+    await owner.query(
+      `INSERT INTO conversations (id, kind, staff_hospital_id, updated_at) VALUES ($1, 'direct', $2, now())`,
+      [archived, id.A],
+    );
+    for (const [thread, user, unread, put] of [
+      [id.thread, id.stays, 1, false], [id.thread, id.colleague, 2, false], [id.thread, id.leaver, 4, false],
+      [id.threadB, id.leaver, 8, false], [id.threadB, id.atB, 16, false],
+      [care.A, id.stays, 32, false], [care.A, id.patientUser, 64, false], [care.B, id.atB, 128, false], [care.B, id.patientUser, 256, false],
+      // Left the care team with a message unread, and put away.
+      [care.A, id.leaver, 512, false], [archived, id.stays, 1024, true],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO conversation_participants (conversation_id, user_id, unread_count, archived) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (conversation_id, user_id) DO UPDATE SET unread_count = $3, archived = $4`,
+        [thread, user, unread, put],
+      );
+    }
+    // The one who left A is a patient of B as well, and has a notice there as such.
+    await owner.query(
+      `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, user_id, updated_at)
+       VALUES ($1, 'PT-HI2', 'MRN-HI2', 'Own Record', '1980-01-01', 'female', 'O+', '+1 555 000 0009', $2, now())`,
+      [ownRecord, id.gone],
+    );
+    const record = (await owner.query<{ id: string }>(
+      'INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES (gen_random_uuid(), $1, $2, now()) RETURNING id',
+      [ownRecord, id.A],
+    )).rows[0]?.id;
+    for (const [recipient, patient, hospital, medicalRecord, state] of [
+      [id.gone, ownRecord, id.A, record, 'unread'],
+      [id.gone, id.patient, id.A, id.recordA, 'unread'],
+      [id.stays, id.patient, id.A, id.recordA, 'read'],
+      [id.stays, id.patient, id.A, id.recordA, 'archived'],
+      [id.stays, null, null, null, 'unread'],
+      [id.patientUser, id.patient, id.B, id.recordB, 'unread'],
+      [id.adminA, null, null, null, 'unread'],
+      [id.platformUser, null, null, null, 'unread'],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO notifications (id, recipient_id, title, body, category, kind, sender, patient_id, hospital_id, hospital_medical_record_id, read_at, archived)
+         VALUES (gen_random_uuid(), $1, 'Badge', 'Body', 'laboratory', 'alert', 'Medora', $2, $3, $4, CASE WHEN $5 = 'read' THEN now() END, $5 = 'archived')`,
+        [recipient, patient, hospital, medicalRecord, state],
+      );
+    }
+  });
+
+  it('counts what the caller may open at the hospital of the context, and nothing else', async () => {
+    const counted = async (context: Context): Promise<unknown> => (await ask(context, context.userId ?? '')).signed;
+    expect(await counted(stays)).toEqual({ notifications: 2, messages: 1 + 32 });
+    expect(await counted(colleague)).toEqual({ notifications: 0, messages: 2 });
+    expect(await counted(atB)).toEqual({ notifications: 0, messages: 16 + 128 });
+    // Only what is of B, and what is of no hospital.
+    expect(await counted(leaver)).toEqual({ notifications: 2, messages: 8 });
+    expect(await counted(leaverStale)).toEqual({ notifications: 1, messages: 0 });
+    expect(await counted(intruder)).toEqual({ notifications: 0, messages: 0 });
+    // A patient of both hospitals sees what both wrote.
+    expect(await counted(thePatient)).toEqual({ notifications: 2, messages: 64 + 256 });
+    // The application never signs the record of one person with the account of another.
+    expect(await counted({ ...thePatient, userId: id.stays })).toEqual({ notifications: 1, messages: 0 });
+  });
+
+  it('is the count that the policies give, for everybody in every context', async () => {
+    let answered = 0;
+    for (const [who, context] of contexts)
+      for (const account of accounts) {
+        const { signed, policies } = await ask(context, account);
+        const own = context !== null && context.tamper === undefined && context.userId === account;
+        // No answer about anybody else, without a hospital or patient, or for a forged context.
+        if (!own || !['hospital', 'patient'].includes(context.scope)) expect(signed, `${who} about ${account}`).toBeUndefined();
+        if (signed === undefined) continue;
+        answered += 1;
+        expect(signed, who).toEqual(policies);
+      }
+    expect(answered).toBe(11);
+  });
+
+  it('changes the moment the employment ends, also inside a transaction that was open before', async () => {
+    const client = await pool.connect();
+    try {
+      await begin(client, colleague);
+      const count = async (): Promise<unknown> =>
+        (await client.query<Badge>('SELECT notifications, messages FROM app_rls.my_badge_counts($1)', [id.colleague])).rows[0];
+      expect(await count()).toEqual({ notifications: 0, messages: 2 });
+      await owner.query('UPDATE doctor_employments SET ended_at = now() WHERE id = $1', [employmentOf[id.colleague]]);
+      expect(await count()).toEqual({ notifications: 0, messages: 0 });
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+      await owner.query('UPDATE doctor_employments SET ended_at = NULL WHERE id = $1', [employmentOf[id.colleague]]);
+    }
+  });
+
+  it('keeps callers of different hospitals apart when they ask at the same time', async () => {
+    const expected = [[stays, 33], [leaver, 8], [atB, 144], [colleague, 2], [leaverStale, 0], [thePatient, 320]] as const;
+    const answers = await Promise.all(
+      Array.from({ length: 60 }, async (_, i) => {
+        const [context, messages] = expected[i % expected.length]!;
+        return [(await ask(context, context.userId ?? '')).signed?.messages, messages];
+      }),
+    );
+    for (const [got, wanted] of answers) expect(got).toBe(wanted);
+  });
+
+  it('is not for every role of the database', async () => {
+    const { rows } = await owner.query<{ open: boolean; definer: boolean; path: string[] }>(
+      `SELECT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0) AS open, p.prosecdef AS definer, p.proconfig AS path
+         FROM pg_proc p WHERE p.oid = 'app_rls.my_badge_counts(uuid)'::regprocedure`,
+    );
+    expect(rows[0]).toEqual({ open: false, definer: true, path: ['search_path=pg_catalog'] });
   });
 });
 
