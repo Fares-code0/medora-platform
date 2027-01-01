@@ -6943,6 +6943,7 @@ export const ar: Messages = {
   'reports.filter.categories': 'فئة التقرير',
   'reports.filter.title': 'عوامل التصفية المتقدمة',
   'reports.filter.limited': 'يصفّي خادم Medora هذه التقارير حسب الفئة العمرية والجنس فقط.',
+  'reports.filter.notByPatient': 'لا تنطبق الفئة العمرية والجنس على هذا التقرير.',
   'reports.filter.anyStatus': 'أي حالة',
   'reports.filter.medication': 'فئة الدواء',
   'reports.filter.allMedications': 'كل الأدوية',

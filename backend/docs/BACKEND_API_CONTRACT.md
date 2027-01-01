@@ -513,11 +513,11 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 
 | # | Method & Route | Description |
 |---|---|---|
-| 12.1 | `GET /reports/analytics?category=overview|revenue|patients|appointments|laboratory|records|pharmacy|messages|ai&range=today|week|month|quarter|year|custom&from&to&compare=true&gender&ageBand` → `AnalyticsSnapshot` (KPI data with deltas, chart series, distribution data) per category view. `revenue` only when billing flag on (else the **flag-off alternate**, ADR-037: 200 with `{ category, billingEnabled: false, alternate: 'top-visit-types', notice, topVisitTypes[], range }` — never 404, never 500). Implemented at M17.2; the other eight categories answer 501 `not_implemented` until M21 |
+| 12.1 | `GET /reports/analytics?category=overview|revenue|patients|appointments|laboratory|records|pharmacy|messages|ai&range=today|week|month|quarter|year|custom&from&to&compare=true&gender&ageBand` → `AnalyticsSnapshot` (KPI data with deltas, chart series, distribution data) per category view. `revenue` only when billing flag on (else the **flag-off alternate**, ADR-037: 200 with `{ category, billingEnabled: false, alternate: 'top-visit-types', notice, topVisitTypes[], range }` — never 404, never 500). `gender` and `ageBand` do not apply to `messages` and `ai`, whose figures are not about patients: they are accepted there and change nothing. Implemented at M17.2; the other eight categories answer 501 `not_implemented` until M21 |
 | 12.2 | `GET /reports/insights?range=…` → `Insight[]` (workload/busiest/critical/pharmacy/lab/revenue/ai) |
 | 12.3 | Saved reports: `GET/POST /reports/saved` (name + filter snapshot) · `DELETE …/{id}` |
 | 12.4 | Scheduled: `GET/POST /reports/scheduled` (frequency daily/weekly/monthly, format, recipients) · `PATCH …/{id}` (pause/resume) · `DELETE` · `GET …/{id}/runs` (status sent/failed) — executor is a cron job; failures notify |
-| 12.5 | `POST /reports/export` `{ category, filters, format: csv\|excel\|pdf }` → sync CSV or async job → file + notification |
+| 12.5 | `POST /reports/export` `{ category, filters, format: csv\|excel\|pdf }` → sync CSV or async job → file + notification. The filters are those of 12.1 without `compare`: `range`, `from`, `to`, `gender`, `ageBand` |
 
 **Administrator reports are not offered.** `/admin/reports/hospital` and `/admin/reports/platform` (#289, #526; ADR-061 §9 D8, D9) were withdrawn before release by the owner's decision of 2026-12-31, until their authorization and privacy guarantees are settled. Both paths answer 404 to every caller. The withdrawn design, its metric definitions and its tests are in commits `e26eb473` and `9b4e8761`.
 

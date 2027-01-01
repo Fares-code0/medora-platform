@@ -2,7 +2,7 @@ import { Stack } from '@/components/layout';
 import { Button, Drawer, Input, Select, type SelectOption } from '@/components/ui';
 import { isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 
-import type { AdvancedFilterKey } from '../model/reports-service';
+import { appliedFilters, type AdvancedFilterKey } from '../model/reports-service';
 import { MEDICATION_VALUE_KEY, STATUS_VALUE_KEY, type ReportFilters } from '../model/types';
 import { reportsService } from '../service';
 
@@ -61,9 +61,10 @@ export function ReportsFiltersDrawer({
   const t = useT();
   // Only what the source applies is offered: an unapplied filter would draw
   // an unfiltered chart under a filter the doctor believes is on.
-  const supported = reportsService.capabilities.advancedFilters;
+  const supported = appliedFilters(reportsService.capabilities, filters.category);
   const applies = (key: AdvancedFilterKey) => supported.includes(key);
   const unapplied = ALL_FILTERS.filter((key) => !applies(key));
+  const byPatient = applies('age') && applies('gender');
   return (
     <Drawer
       open={open}
@@ -82,7 +83,7 @@ export function ReportsFiltersDrawer({
       <Stack gap={4}>
         {unapplied.length > 0 ? (
           <p className="text-body-sm text-text-secondary">
-            {t('reports.filter.limited')}
+            {t(byPatient ? 'reports.filter.limited' : 'reports.filter.notByPatient')}
           </p>
         ) : null}
         {filters.range === 'custom' ? (
@@ -137,31 +138,33 @@ export function ReportsFiltersDrawer({
             options={options(LAB_TEST_OPTIONS, t('reports.filter.allLabTests'))}
           />
         ) : null}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select
-            label={t('reports.filter.age')}
-            value={filters.age}
-            onChange={(value) => onFilter('age', value)}
-            options={[
-              { value: 'all', label: t('reports.filter.allAges') },
-              { value: '0-17', label: '0–17' },
-              { value: '18-39', label: '18–39' },
-              { value: '40-64', label: '40–64' },
-              // "65+" ends in a sign, so an RTL page would show "+65" (NEW-32).
-              { value: '65+', label: isolateLtr('65+') },
-            ]}
-          />
-          <Select
-            label={t('reports.filter.gender')}
-            value={filters.gender}
-            onChange={(value) => onFilter('gender', value)}
-            options={[
-              { value: 'all', label: t('reports.filter.allGenders') },
-              { value: 'female', label: t('appointments.patient.female') },
-              { value: 'male', label: t('appointments.patient.male') },
-            ]}
-          />
-        </div>
+        {byPatient ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Select
+              label={t('reports.filter.age')}
+              value={filters.age}
+              onChange={(value) => onFilter('age', value)}
+              options={[
+                { value: 'all', label: t('reports.filter.allAges') },
+                { value: '0-17', label: '0–17' },
+                { value: '18-39', label: '18–39' },
+                { value: '40-64', label: '40–64' },
+                // "65+" ends in a sign, so an RTL page would show "+65" (NEW-32).
+                { value: '65+', label: isolateLtr('65+') },
+              ]}
+            />
+            <Select
+              label={t('reports.filter.gender')}
+              value={filters.gender}
+              onChange={(value) => onFilter('gender', value)}
+              options={[
+                { value: 'all', label: t('reports.filter.allGenders') },
+                { value: 'female', label: t('appointments.patient.female') },
+                { value: 'male', label: t('appointments.patient.male') },
+              ]}
+            />
+          </div>
+        ) : null}
       </Stack>
     </Drawer>
   );

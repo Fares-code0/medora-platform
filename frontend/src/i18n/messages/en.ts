@@ -6392,6 +6392,7 @@ export const en = {
   'reports.filter.categories': 'Report category',
   'reports.filter.title': 'Advanced filters',
   'reports.filter.limited': 'The Medora server filters these reports by age band and gender only.',
+  'reports.filter.notByPatient': 'Age band and gender do not apply to this report.',
   'reports.filter.anyStatus': 'Any status',
   'reports.filter.medication': 'Medication class',
   'reports.filter.allMedications': 'All medications',

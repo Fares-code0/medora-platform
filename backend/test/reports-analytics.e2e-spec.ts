@@ -357,7 +357,7 @@ describe('range, comparison and filters', () => {
     expect(male.kpis.find((k) => k.id === 'appointments')?.value).toBe(0);
   });
 
-  it('applies both filters to the medication and the records chart', async () => {
+  it('applies both filters to the medication and the records chart, and to the export', async () => {
     const token = await seedDoctor(harness, 'reports-groups');
     const patient = await seedPatient(harness, token, { dateOfBirth: '1988-04-12', gender: 'female' });
     charts.push(patient.id);
@@ -420,6 +420,23 @@ describe('range, comparison and filters', () => {
       expect((await snapshot('pharmacy', filter)).pharmacy.points, filter).toEqual([]);
       expect((await snapshot('overview', filter)).pharmacy.points, filter).toEqual([]);
       expect((await snapshot('records', filter)).records.points, filter).toEqual([]);
+    }
+
+    // The export is the same report, so it is filtered alike.
+    const exported = async (filters: Record<string, string>) => {
+      const response = await request(harness.server)
+        .post(EXPORT)
+        .set(as(token))
+        .send({ category: 'pharmacy', format: 'csv', range: 'week', ...filters });
+      expect(response.status).toBe(200);
+      return response.text;
+    };
+    const row = `Pharmacy\r\nLabel,Value\r\n${medication.name},1\r\n`;
+    for (const filters of [{}, { gender: 'all', ageBand: 'all' }, { gender: 'female', ageBand: '18-39' }]) {
+      expect(await exported(filters), JSON.stringify(filters)).toContain(row);
+    }
+    for (const filters of [{ ageBand: '0-17' }, { gender: 'male' }]) {
+      expect(await exported(filters), JSON.stringify(filters)).not.toContain(medication.name);
     }
   });
 
@@ -714,6 +731,18 @@ describe('M21.5 — export', () => {
 
       expect(response.status).toBe(422);
       expect(errorBody(response).fieldErrors).toHaveProperty(['from']);
+    }
+  });
+
+  it('refuses a gender or an age band outside the contract, as the analytics do', async () => {
+    for (const filters of [{ gender: 'x' }, { ageBand: '90+' }]) {
+      const response = await request(harness.server)
+        .post(EXPORT)
+        .set(as(busyToken))
+        .send({ category: 'appointments', format: 'csv', ...filters });
+
+      expect(response.status).toBe(422);
+      expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual(Object.keys(filters));
     }
   });
 
