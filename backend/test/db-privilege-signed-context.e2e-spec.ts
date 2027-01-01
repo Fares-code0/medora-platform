@@ -450,6 +450,7 @@ const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
   // they read messages and participants that a former colleague may not read.
   'app_rls.message_file_open_ctx(text,uuid,uuid,uuid,uuid)',
   'app_rls.message_file_sent(uuid)',
+  'app_rls.my_badge_counts(uuid)', // the caller's own two unread counts (#576); the argument is only compared with the signed account
   'app_rls.my_threads_ctx(text,uuid,uuid,uuid)', // policies: the account's own conversations that it may open here
   'app_rls.non_clinical_actor_ctx(text,uuid)',
   'app_rls.notification_exists(uuid)',
