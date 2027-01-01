@@ -103,7 +103,7 @@ contact after it removed the old one. The rules are in
 
 | Was one value for all hospitals | Is now | Existing rows |
 |---|---|---|
-| `patients.deleted_at` | `hospital_medical_records.deleted_at` | A patient who was already removed stays removed everywhere |
+| `patients.deleted_at` | `hospital_medical_records.deleted_at` | A patient who was already removed stays removed everywhere: every Hospital Medical Record gets the date (`20261231110500_removed_patient_per_hospital`) |
 | `patients.status`, `patients.risk_level` | `hospital_patient_states` | Every record starts with the value it showed |
 | `patient_chronic_conditions` | `hospital_medical_record_conditions` | Moved on evidence only, see below |
 | `patient_emergency_contacts` of the patient | the same rows with `hospital_id` and `hospital_medical_record_id`; one primary per hospital | Set on evidence only, see below |

@@ -2,8 +2,9 @@
  * Migrations 20261231100000_hospital_patient_isolation,
  * 20261231100100_staff_conversation_hospital,
  * 20261231100200_emergency_contact_hospital,
- * 20261231100300_notification_hospital, 20261231100400_hospital_notice and
- * 20261231100500_treating_doctor_assignment on a database that already has
+ * 20261231100300_notification_hospital, 20261231100400_hospital_notice,
+ * 20261231100500_treating_doctor_assignment and
+ * 20261231110500_removed_patient_per_hospital on a database that already has
  * rows, and their rollback files.
  *
  * In a throwaway database: all are rolled back, rows of the old shape are
@@ -28,6 +29,7 @@ const PRIMARY = '20261231110200_emergency_contact_primary_replaced';
 const NOTICES = '20261231100300_notification_hospital';
 const HOSPITAL_NOTICES = '20261231100400_hospital_notice';
 const CARE = '20261231100500_treating_doctor_assignment';
+const REMOVED = '20261231110500_removed_patient_per_hospital';
 const file = (path: string) => readFileSync(join(__dirname, '../prisma', path), 'utf8');
 
 let isolated: IsolatedDatabase | undefined;
@@ -298,6 +300,7 @@ beforeAll(async () => {
   expect(await up(NOTICES)).toBe('done');
   expect(await up(HOSPITAL_NOTICES)).toBe('done');
   expect(await up(CARE)).toBe('done');
+  expect(await up(REMOVED)).toBe('done');
 }, 240_000);
 
 afterAll(async () => {
@@ -318,6 +321,23 @@ describe('the upgrade of a database with rows', () => {
     const { rows } = await owner.query(`SELECT 1 FROM hospital_medical_records h
       WHERE NOT EXISTS (SELECT 1 FROM hospital_patient_states s WHERE s.hospital_medical_record_id = h.id)`);
     expect(rows).toEqual([]);
+  });
+
+  it('takes a patient who was removed before off the list of every hospital, and nobody else', async () => {
+    const { rows } = await owner.query<{ patient: string; hospital: string }>(
+      `SELECT h.patient_id AS patient, CASE h.hospital_id WHEN $1 THEN 'A' ELSE 'B' END AS hospital
+         FROM hospital_medical_records h JOIN patients p ON p.id = h.patient_id
+        WHERE h.deleted_at IS NOT NULL AND h.deleted_at = p.deleted_at ORDER BY 2`,
+      [A],
+    );
+    expect(rows.filter(({ patient: id }) => Object.values(p).includes(id))).toEqual([
+      { patient: p['removed'], hospital: 'A' },
+      { patient: p['removed'], hospital: 'B' },
+    ]);
+    const { rows: others } = await owner.query(
+      'SELECT 1 FROM hospital_medical_records h JOIN patients p ON p.id = h.patient_id WHERE h.deleted_at IS NOT NULL AND p.deleted_at IS NULL',
+    );
+    expect(others).toEqual([]);
   });
 
   it('gives a condition to the hospital that the evidence names, and to no other', async () => {
@@ -738,6 +758,9 @@ describe('the rollback', () => {
     expect(await up(PATIENTS)).toBe('done');
     expect(await up(CONVERSATIONS)).toBe('done');
     expect(await up(CONTACTS)).toBe('done');
+    expect(await up(REMOVED)).toBe('done');
+    const still = await owner.query('SELECT deleted_at IS NOT NULL AS removed FROM hospital_medical_records WHERE patient_id = $1', [p['single']]);
+    expect(still.rows).toEqual([{ removed: true }]);
     expect(await contactHospital(e['single']!)).toBe('A');
     expect(await states(p['shared']!)).toEqual([
       { hospital: 'A', status: 'follow-up', risk: 'medium' },
