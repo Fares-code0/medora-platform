@@ -634,6 +634,16 @@ describe('the derived fields (M10.6)', () => {
     // The *next* one, not the first written.
     expect(dataOf<PatientView>(response).nextAppointment).toBe(soon.toISOString());
 
+    // An appointment that was moved still takes place.
+    await harness.prisma.appointment.updateMany({
+      where: { patientId: record.id, startsAt: soon },
+      data: { status: 'RESCHEDULED' },
+    });
+    const moved = await request(harness.server)
+      .get(`${PATIENTS}/${patient.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<PatientView>(moved).nextAppointment).toBe(soon.toISOString());
+
     await harness.prisma.appointment.deleteMany({ where: { patientId: record.id } });
   });
 

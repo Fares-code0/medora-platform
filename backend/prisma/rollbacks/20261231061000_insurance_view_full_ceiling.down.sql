@@ -6,9 +6,17 @@
 -- change (see docs/multi-hospital/DATABASE_ROLES.md §5).
 --
 -- Roll back the application first. REFUSES while a role or an account holds the
--- permission: it would then hold more than its ceiling. Revoke it first.
+-- permission: it would then hold more than its ceiling. REFUSES also while an
+-- account is denied it: the denial would be lost, and rolling forward again
+-- would not bring it back. Note such rows down, then remove them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+-- Before the check, so that nobody is given the permission after it.
+LOCK TABLE public.permissions, public.role_permissions, public.user_permissions IN SHARE ROW EXCLUSIVE MODE;
+
+-- A role that Row-Level Security filters would count no row and pass.
+SET LOCAL row_security = off;
 
 DO $guard$
 BEGIN
@@ -17,12 +25,16 @@ BEGIN
               WHERE p.code = 'patients.insurance.view_full')
      OR EXISTS (SELECT 1 FROM public.user_permissions up
                   JOIN public.permissions p ON p.id = up.permission_id
-                 WHERE p.code = 'patients.insurance.view_full' AND up.allowed) THEN
-    RAISE EXCEPTION 'a role or an account still holds patients.insurance.view_full; revoke it before rolling back'
+                 WHERE p.code = 'patients.insurance.view_full') THEN
+    RAISE EXCEPTION 'a role or an account still has a setting for patients.insurance.view_full; note it down and remove it before rolling back'
       USING ERRCODE = '55000';
   END IF;
 END
 $guard$;
+
+-- The seed of this version adds the permission; the seed of the version before
+-- stops at a code it does not know. Rolling forward again needs that seed too.
+DELETE FROM public.permissions WHERE code = 'patients.insurance.view_full';
 
 CREATE OR REPLACE FUNCTION app_rls.permission_ceiling(p_category text) RETURNS text[]
 LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog AS $fn$

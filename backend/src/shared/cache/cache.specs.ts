@@ -13,7 +13,7 @@ import type { CacheSpec } from './cache.types';
 /**
  * `GET /notifications/badge-counts` (RA-M19.1), one scope per recipient.
  *
- * Invalidated by all nine writers of the two counted columns (see
+ * Invalidated by all ten writers of the two counted columns (see
  * `docs/CACHING.md`), so the minute is only the bound on a failed
  * invalidation — short enough that a badge cannot stay wrong past the
  * next few polls, long enough that a polling client is served from Redis.

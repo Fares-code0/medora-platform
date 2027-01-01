@@ -39,7 +39,7 @@ import type {
   PatientStatus,
   RiskLevel,
 } from '../../../generated/prisma/enums';
-import { PrismaService, withPatientPrescribingLock } from '../../../shared/database';
+import { PrismaService, runAsSystemWithin, withPatientPrescribingLock } from '../../../shared/database';
 import type { ChartScope } from './patient-tabs.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +49,7 @@ const LIVE_APPOINTMENT_STATUSES = [
   'SCHEDULED',
   'CONFIRMED',
   'PENDING',
+  'RESCHEDULED',
   'AWAITING_PATIENT',
 ] as const;
 
@@ -493,18 +494,33 @@ export class PatientRepository {
    * and the row is referenced by appointments, records and orders that
    * would be orphaned by a delete.
    *
-   * `false` when the chart is already removed; its row is left as it was.
+   * Answers the participants of those conversations, or `null` when the chart is
+   * already removed; its row is left as it was.
    */
-  async deactivate(patientId: string, actorId: string): Promise<boolean> {
-    const removed = await this.prisma.db.patient.updateMany({
-      where: { id: patientId, deletedAt: null },
-      data: {
-        deletedAt: new Date(),
-        status: 'DISCHARGED',
-        ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
-      },
+  async deactivate(patientId: string, actorId: string): Promise<readonly string[] | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const removed = await tx.patient.updateMany({
+        where: { id: patientId, deletedAt: null },
+        data: {
+          deletedAt: new Date(),
+          status: 'DISCHARGED',
+          ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
+        },
+      });
+      if (removed.count !== 1) return null;
+      // Nobody can open the patient's conversations with their care team any
+      // more (#203), so what was unread must not stay on a badge. `system`: the
+      // caller need not be a party to them. Every row, not only those with a
+      // count: the update then waits for a message being sent right now.
+      const cleared = await runAsSystemWithin(tx, () =>
+        tx.conversationParticipant.updateManyAndReturn({
+          where: { conversation: { is: { withPatient: true, patientId } } },
+          data: { unreadCount: 0 },
+          select: { userId: true },
+        }),
+      );
+      return cleared.map(({ userId }) => userId);
     });
-    return removed.count === 1;
   }
 
   /** The chronic-condition rows for a list of names, from the vocabulary. */

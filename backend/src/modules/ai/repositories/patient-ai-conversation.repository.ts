@@ -18,7 +18,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import type { AiChatRole, AiMessageStatus, Prisma } from '../../../generated/prisma/client';
+import type { AiMessageStatus, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
 import { messageCounts, withLoadedCount } from './ai-message-counts';
@@ -141,33 +141,43 @@ export class PatientAiConversationRepository {
     return updated.count > 0;
   }
 
-  /** Appends a turn and touches the thread, in one transaction. */
-  async appendMessage(input: {
+  /**
+   * Stores an emergency question and its fixed answer: both or neither. A
+   * question kept without its answer would show the patient no safety text,
+   * and would reach the model as an open question on the next turn.
+   */
+  async appendEscalation(input: {
     readonly conversationId: string;
-    readonly role: AiChatRole;
-    readonly content: string;
-    readonly status: AiMessageStatus;
-    readonly escalated?: boolean;
-  }): Promise<PatientMessageRow> {
+    readonly question: string;
+    readonly answer: string;
+  }): Promise<string> {
+    const { conversationId } = input;
     return this.prisma.$transaction(async (tx) => {
-      const message = await tx.aiMessage.create({
+      // eslint-disable-next-line local/soft-delete-write-where -- turn lock on a thread the service read live, as in `beginTurn` (#280)
+      await tx.aiConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+      const newest = await tx.aiMessage.findFirst({
+        where: { conversationId },
+        select: { createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      // Never before the thread's newest row, and question before answer.
+      const now = Math.max(Date.now(), (newest?.createdAt.getTime() ?? 0) + 1);
+      await tx.aiMessage.create({
+        data: { conversationId, role: 'USER', content: input.question, status: 'COMPLETE', createdAt: new Date(now) },
+        select: { id: true },
+      });
+      const { id } = await tx.aiMessage.create({
         data: {
-          conversationId: input.conversationId,
-          role: input.role,
-          content: input.content,
-          status: input.status,
-          escalated: input.escalated ?? false,
+          conversationId,
+          role: 'ASSISTANT',
+          content: input.answer,
+          status: 'COMPLETE',
+          escalated: true,
+          createdAt: new Date(now + 1),
         },
-        select: MESSAGE_SELECT,
+        select: { id: true },
       });
-
-      // eslint-disable-next-line local/soft-delete-write-where -- touches updatedAt of a thread the service read live before this turn; filtering would turn a delete racing a stream into P2025/500 instead of the stored turn (#280)
-      await tx.aiConversation.update({
-        where: { id: input.conversationId },
-        data: { updatedAt: new Date() },
-      });
-
-      return message;
+      return id;
     });
   }
 

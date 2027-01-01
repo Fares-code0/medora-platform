@@ -17,6 +17,13 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Before the check: a key issued by an instance still running could otherwise
+-- be committed between the check and DROP COLUMN.
+LOCK TABLE public.api_keys IN ACCESS EXCLUSIVE MODE;
+
+-- A role that Row-Level Security filters would count no row and pass.
+SET LOCAL row_security = off;
+
 DO $check$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.api_keys WHERE hospital_id IS NOT NULL) THEN

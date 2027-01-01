@@ -201,6 +201,23 @@ describe('searching a board', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it('finds a value that is itself written with Arabic digits, typed in either kind', async () => {
+    stubApi({
+      'GET /administration/queue': () => envelope([LINA, { ...OMAR, patientName: 'مريض ٢٧' }]),
+    });
+    const user = userEvent.setup();
+    renderBoard(<LiveQueueSection />);
+    await screen.findByText('Lina Haddad', {}, LOAD);
+    const search = screen.getByRole('searchbox', { name: 'Search the queue' });
+
+    for (const typed of ['٢٧', '27']) {
+      await user.clear(search);
+      await user.type(search, typed);
+      expect(screen.getByText('مريض ٢٧')).toBeInTheDocument();
+      expect(screen.queryByText('Lina Haddad')).not.toBeInTheDocument();
+    }
+  });
+
   it('narrows the waiting room by MRN digits, typed in either kind of digit', async () => {
     stubApi({
       'GET /administration/waiting-room': () =>

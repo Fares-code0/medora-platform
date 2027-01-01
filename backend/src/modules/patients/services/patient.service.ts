@@ -71,6 +71,7 @@ import {
   type AuditDispatcher,
   MandatoryAuditWriter,
 } from '../../../shared/audit';
+import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PatientScopeService, principalOf, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
@@ -137,6 +138,7 @@ export class PatientService {
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly tenants: TenantContextResolver,
+    private readonly cache: CacheService,
   ) {}
 
   /**
@@ -552,7 +554,9 @@ export class PatientService {
     const row = await this.requireReachable(user, publicId);
 
     // Removed by another request since the reach check: nothing to audit.
-    if (!(await this.patients.deactivate(row.id, user.id))) throw notFound();
+    const badges = await this.patients.deactivate(row.id, user.id);
+    if (badges === null) throw notFound();
+    await this.cache.invalidate(BADGE_COUNTS, badges);
 
     await this.audit.record({
       action: 'patient.deactivate',

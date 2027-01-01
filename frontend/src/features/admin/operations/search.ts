@@ -7,6 +7,7 @@ import { asciiDigits } from '@/utils/digits';
 export function matchesSearch(search: string, values: readonly (string | null)[]): boolean {
   const wanted = asciiDigits(search.trim()).toLocaleLowerCase();
   return (
-    wanted === '' || values.some((value) => value?.toLocaleLowerCase().includes(wanted) ?? false)
+    wanted === '' ||
+    values.some((value) => value !== null && asciiDigits(value).toLocaleLowerCase().includes(wanted))
   );
 }

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isDatabaseInstant } from './database-instant';
+
 /**
  * A `YYYY-MM-DD` that exists on the calendar.
  *
@@ -26,7 +28,10 @@ export const bodyDate = z
   .string()
   .describe('An ISO 8601 date or date-time')
   .refine((value) => {
-    const day = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
-    return day === undefined || calendarDate.safeParse(day).success;
+    // Other text, such as `02/30/2026` or `2026-2-30`, would go to JavaScript's
+    // lenient parser and be stored as a date nobody sent.
+    const day = /^(\d{4}-\d{2}-\d{2})(?:T|$)/.exec(value)?.[1];
+    return day !== undefined && calendarDate.safeParse(day).success;
   }, 'Not a real date')
-  .pipe(z.coerce.date());
+  .pipe(z.coerce.date())
+  .refine(isDatabaseInstant, 'Not a real date');

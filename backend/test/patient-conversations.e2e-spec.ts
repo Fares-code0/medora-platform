@@ -1023,6 +1023,32 @@ describe('when the relationship ends', () => {
     }
   });
 
+  it('patient record removed by the doctor: the unread count leaves the doctor’s badge', async () => {
+    const id = await opened('closing four');
+    const { publicId, status } = await harness.prisma.patient.findUniqueOrThrow({
+      where: { id: records[0]!.id },
+      select: { publicId: true, status: true },
+    });
+    const unread = () =>
+      harness.prisma.conversationParticipant.findUniqueOrThrow({
+        where: { conversationId_userId: { conversationId: id, userId: own.userId } },
+        select: { unreadCount: true },
+      });
+    const badge = async () =>
+      dataOf<{ messages: number }>(await get(own, '/notifications/badge-counts')).messages;
+    expect(await unread()).toEqual({ unreadCount: 1 });
+    // Read once, so that the count is in the cache.
+    const before = await badge();
+    expect(before).toBeGreaterThan(0);
+    try {
+      expect((await remove(own, `/patients/${publicId}`)).status).toBe(204);
+      expect(await unread()).toEqual({ unreadCount: 0 });
+      expect(await badge()).toBe(before - 1);
+    } finally {
+      await harness.prisma.patient.update({ where: { id: records[0]!.id }, data: { deletedAt: null, status } });
+    }
+  });
+
   it('account unlinked: the thread leaves the action queue of the doctor, who can no longer answer', async () => {
     const id = await opened('closing queue');
     await harness.prisma.conversation.update({

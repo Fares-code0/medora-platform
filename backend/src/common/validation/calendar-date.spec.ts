@@ -26,7 +26,8 @@ describe('bodyDate', () => {
     expect(bodyDate.parse(value)).toEqual(new Date(value));
   });
 
-  it.each(['2026-02-30', '2026-02-30T10:00:00Z', '2026-13-01', 'tomorrow', '', null, 0, true])('refuses %s', (value) => {
+  it.each(['2026-02-30', '2026-02-30T10:00:00Z', '2026-13-01', 'tomorrow', '', null, 0, true,
+    '02/30/2026', '2026-2-30', '1', '2026', '+012026-01-01', '2026-01-01 10:00', '0001-01-01T00:00:00+14:00'])('refuses %s', (value) => {
     expect(bodyDate.safeParse(value).success).toBe(false);
   });
 });

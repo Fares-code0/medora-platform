@@ -338,7 +338,7 @@ function assistantFor(
     beginTurn: ({ content }: { content: string }) =>
       Promise.resolve({ user: row('USER', content), assistant: row('ASSISTANT', ''), reused: false, inFlight: false }),
     turnsFor: () => Promise.resolve([row('USER', scenario.message)]),
-    appendMessage: ({ role, content }: { role: string; content: string }) => Promise.resolve(row(role, content)),
+    appendEscalation: () => Promise.resolve('m-escalation'),
     finishMessage: (finished: { content: string; status: string; error: string | null }) =>
       Promise.resolve({ ...row('ASSISTANT', finished.content), status: finished.status, error: finished.error }),
     rename: () => Promise.resolve(),

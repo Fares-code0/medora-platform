@@ -15,6 +15,15 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Before the check: a thread opened by an instance still running could
+-- otherwise be committed between the check and DROP COLUMN.
+-- In the order in which sending a message takes them. If this reports a
+-- deadlock, nothing was changed: stop every instance and run the file again.
+LOCK TABLE public.messages, public.conversation_participants, public.conversations IN ACCESS EXCLUSIVE MODE;
+
+-- A role that Row-Level Security filters would count no row and pass.
+SET LOCAL row_security = off;
+
 DO $guard$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.conversations WHERE with_patient) THEN

@@ -373,7 +373,11 @@ describe('the rollback of the full insurance number permission (#410)', () => {
          SELECT r.id, p.id FROM roles r, permissions p WHERE r.code = 'doctor' AND p.code = $1`],
       ['user_permissions', `INSERT INTO user_permissions (user_id, permission_id, allowed)
          SELECT (SELECT user_id FROM doctors LIMIT 1), p.id, true FROM permissions p WHERE p.code = $1`],
+      // A denial would be lost with the permission.
+      ['user_permissions', `INSERT INTO user_permissions (user_id, permission_id, allowed)
+         SELECT (SELECT user_id FROM doctors LIMIT 1), p.id, false FROM permissions p WHERE p.code = $1`],
     ] as const;
+    const known = async () => (await db.query('SELECT 1 FROM permissions WHERE code = $1', [CODE])).rowCount;
     for (const [table, grant] of holders) {
       expect((await db.query(grant, [CODE])).rowCount, table).toBe(1);
       expect(await attemptRollback(), table).toBe('55000');
@@ -381,8 +385,11 @@ describe('the rollback of the full insurance number permission (#410)', () => {
       await db.query(`DELETE FROM ${table} WHERE permission_id = (SELECT id FROM permissions WHERE code = $1)`, [CODE]);
     }
 
+    expect(await known()).toBe(1);
     expect(await attemptRollback()).toBe('ok');
     expect(await inCeiling()).toBe(false);
+    // The seed of the version before stops at a permission it does not know.
+    expect(await known()).toBe(0);
     await db.query(migration(name));
     expect(await inCeiling()).toBe(true);
   });
