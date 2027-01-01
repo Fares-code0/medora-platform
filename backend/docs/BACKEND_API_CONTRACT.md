@@ -517,7 +517,7 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 | 12.2 | `GET /reports/insights?range=…` → `Insight[]` (workload/busiest/critical/pharmacy/lab/revenue/ai) |
 | 12.3 | Saved reports: `GET/POST /reports/saved` (name + filter snapshot) · `DELETE …/{id}` |
 | 12.4 | Scheduled: `GET/POST /reports/scheduled` (frequency daily/weekly/monthly, format, recipients) · `PATCH …/{id}` (pause/resume) · `DELETE` · `GET …/{id}/runs` (status sent/failed) — executor is a cron job; failures notify |
-| 12.5 | `POST /reports/export` `{ category, filters, format: csv\|excel\|pdf }` → sync CSV or async job → file + notification. The filters are those of 12.1 without `compare`: `range`, `from`, `to`, `gender`, `ageBand` |
+| 12.5 | `POST /reports/export` `{ category, format: csv\|excel\|pdf, range?, from?, to?, gender?, ageBand? }` → sync CSV or async job → file + notification. The filters are those of 12.1 without `compare`, as fields of the body itself |
 
 **Administrator reports are not offered.** `/admin/reports/hospital` and `/admin/reports/platform` (#289, #526; ADR-061 §9 D8, D9) were withdrawn before release by the owner's decision of 2026-12-31, until their authorization and privacy guarantees are settled. Both paths answer 404 to every caller. The withdrawn design, its metric definitions and its tests are in commits `e26eb473` and `9b4e8761`.
 
