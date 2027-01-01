@@ -175,8 +175,8 @@ with the platform's own identifiers filled in: a uuid, `APT-…`, `MR-…`, `LAB
 patient handle as `PT-****45`. Anything else a client put in the path stays as the parameter's
 name. Without a route, `path` is `<unmatched>` for a 404 and `<before routing>` for any other
 status. The 5xx line carries the same `path`.
-Lines written while a request runs carry `req.id` only: take the route from the line that
-finished it.
+Any other line written while a request runs carries `req.id` and `req.method` and no address:
+take the route from the line that finished it.
 
 ### 4.2 The audit ledger
 
