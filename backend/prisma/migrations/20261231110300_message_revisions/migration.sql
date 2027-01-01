@@ -1,7 +1,7 @@
 -- migration-risk: reviewed
 -- risk: adds one table and names it in one row of retention_policies; no other row changes. The previous release edits a message without writing to the table, so an edit it makes keeps no earlier text
 -- lock-impact: SHARE ROW EXCLUSIVE on messages and users for the two foreign keys of a new, empty table (no scan); lock_timeout 5s
--- rehearsal: disposable PostgreSQL 19: fresh install, upgrade with an edited message, rollback clean and refused, re-apply (test/db-derived-state.e2e-spec.ts)
+-- rehearsal: disposable PostgreSQL 19 and 16: fresh install, upgrade with an edited message, rollback clean and refused, re-apply (test/db-derived-state.e2e-spec.ts)
 --
 -- "Full history is retained for audit" (frontend/UX_ARCHITECTURE.md 2.8): an
 -- edit within the five minutes replaced the text of the message. From now on

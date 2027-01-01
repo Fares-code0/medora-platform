@@ -1,7 +1,7 @@
 -- migration-risk: reviewed
 -- risk: adds one column with a constant default to prescription_safety_warnings; no row is read, rewritten or backfilled, and no index, constraint, policy or grant changes. The previous release ignores the column
 -- lock-impact: ACCESS EXCLUSIVE on prescription_safety_warnings for a catalogue change (a constant default needs no table rewrite); lock_timeout 5s
--- rehearsal: disposable PostgreSQL 19: fresh install, upgrade over existing rows, rollback clean and refused, re-apply (test/db-derived-state.e2e-spec.ts)
+-- rehearsal: disposable PostgreSQL 19 and 16: fresh install, upgrade over existing rows, rollback clean and refused, re-apply (test/db-derived-state.e2e-spec.ts)
 --
 -- #477: a safety warning is stored with the signature, but not what it was
 -- found against. The notice "Recorded allergies not matched to this

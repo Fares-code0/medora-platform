@@ -99,6 +99,7 @@ to after that release has run, and the release must be rolled forward instead.
 | `20261231110200_emergency_contact_primary_replaced` (#574) | Nothing breaks: the newer indexes refuse less than the older ones | Nothing. Its rollback file refuses once a removed primary contact was replaced, and runs before the one of `20261231100200` |
 | `20261231110300_message_revisions` | Nothing breaks, but an edit keeps the new text only | Nothing. Its rollback file refuses while an earlier text is stored, and runs before those of `20261231090500` and `20261231060000` |
 | `20261231110400_clinical_history_append_only` | Nothing breaks: it changes and deletes none of the rows that are now kept | Nothing. Its rollback file removes rules only |
+| `20261231110500_removed_patient_per_hospital` | Nothing breaks: it copies the date of an earlier removal to a column that the earlier build does not read | Nothing. There is no rollback file, and its header says why |
 
 The rollback files of `20261231100000` to `20261231100500` **refuse** (SQLSTATE 55000) when the old shape cannot keep hospitals apart: a
 patient whose hospitals disagree on status, risk level or removal, a chronic condition that not every hospital of the patient

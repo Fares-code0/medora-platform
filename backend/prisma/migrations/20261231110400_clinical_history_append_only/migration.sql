@@ -1,7 +1,7 @@
 -- migration-risk: reviewed
 -- risk: additive restrictive policies only; no data or constraint changes. They narrow what the runtime role may do on twenty-one clinical tables: no UPDATE on six history tables, no DELETE on fifteen tables. No statement of the application does either (see below), so the previous release runs unchanged
 -- lock-impact: brief ACCESS EXCLUSIVE on each table for CREATE POLICY (catalog only, no scan), held together until the commit; lock_timeout 5s
--- rehearsal: disposable PostgreSQL 19: fresh install, rollback and re-apply (test/rls-clinical-write-policies.e2e-spec.ts, test/db-privilege-signed-context.e2e-spec.ts)
+-- rehearsal: disposable PostgreSQL 19 and 16: fresh install, rollback and re-apply (test/rls-clinical-write-policies.e2e-spec.ts, test/db-privilege-signed-context.e2e-spec.ts)
 --
 -- The history of a clinical row is written once, and a clinical row is retired,
 -- not removed (docs/multi-hospital/OWNER_DECISIONS.md, "soft delete", #278).

@@ -27,7 +27,7 @@ for migrations, not something this file introduces.
 
 ### Releasing the changes of 2026-12-31 to an environment that already runs
 
-This order matters once, for the first release that contains the migrations `20261231010000` to `20261231110400`:
+This order matters once, for the first release that contains the migrations `20261231010000` to `20261231110500`:
 
 1. Give patient app testers the new build ([RELEASE.md](../../patient-app/docs/RELEASE.md) §4.1). Older builds refuse `bloodType: null`.
 2. In the days before, count the critical laboratory results that nobody has reviewed, per hospital, as the owner (ADR-065). The new
