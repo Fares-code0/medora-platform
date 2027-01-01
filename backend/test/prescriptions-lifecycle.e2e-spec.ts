@@ -548,6 +548,26 @@ describe('POST /prescriptions/{id}/discontinue and /cancel (§7.9)', () => {
     expect(cancelled.timeline[0]?.detail).toBe('cancel: Issued to the wrong patient.');
   });
 
+  it.each([
+    ['discontinue', 'Developed hives after two doses.'],
+    ['cancel', 'Prescribed for the wrong sibling.'],
+  ])('audits that a reason was given for %s, and never its text', async (act, reason) => {
+    const token = await seedDoctor(`stop-audit-${act}`);
+    const signed = await createSigned(token, await seedPatient(token));
+
+    const view = dataOf<PrescriptionView>(await post(token, `${signed.id}/${act}`, { reason }));
+
+    const [row, ...more] = await harness.prisma.auditEvent.findMany({
+      where: { eventType: `prescription.${act}`, target: `prescription:${signed.id}` },
+    });
+    expect(more).toEqual([]);
+    expect(row?.payload).toEqual({ act, reasonGiven: true, previousStatus: 'active' });
+    expect(JSON.stringify(row)).not.toContain(reason);
+    // The chart has it, twice.
+    expect(view.discontinuedReason).toBe(reason);
+    expect(view.timeline[0]?.detail).toBe(`${act}: ${reason}`);
+  });
+
   it('stores the P4 reason on the prescription', async () => {
     const token = await seedDoctor('stop-reason');
     const patientId = await seedPatient(token);

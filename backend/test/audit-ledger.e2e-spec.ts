@@ -10,11 +10,13 @@ import {
   createAuthHarness,
   dataOf,
   errorBody,
+  fixtureHospital,
   markVerified,
   registrationBody,
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
 import { nextCode } from './support/totp';
 
 /**
@@ -242,6 +244,7 @@ afterAll(async () => {
   // the owner: this suite's own marker is what scopes the cleanup.
   await harness.prisma.auditEvent.deleteMany({ where: { incidentRef: INCIDENT } });
 
+  await cleanupAdmins(harness);
   await harness.reset();
   await harness.close();
 });
@@ -489,6 +492,46 @@ describe('M28.3 — the investigation surface', () => {
     expect(summaries).not.toContain('Same actor, an hour later');
     // The anchor is not its own correlate.
     expect(detail.correlated.map((event) => event.id)).not.toContain(anchor);
+  });
+
+  it('withholds the text a clinician typed, and says that there was one', async () => {
+    const hospitalId = await fixtureHospital(harness.prisma);
+    const hospitalAdmin = await seedAdminToken(harness, 'audit-hospital-admin', { hospitalId });
+    const text = 'Developed hives after two doses';
+    const events = [
+      ['prescription.discontinue', { act: 'discontinue', reason: text }, { act: 'discontinue', reasonGiven: true }],
+      ['prescription.cancel', { act: 'cancel', reason: text }, { act: 'cancel', reasonGiven: true }],
+      [
+        'lab_order.review',
+        { bulk: false, hadCritical: true, acknowledgmentNote: text },
+        { bulk: false, hadCritical: true, acknowledgmentGiven: true },
+      ],
+    ] as const;
+
+    for (const [eventType, stored, shown] of events) {
+      const { id } = await harness.prisma.auditEvent.create({
+        data: {
+          category: 'USER_ACTION',
+          severity: 'INFO',
+          eventType,
+          summary: 'Withheld text',
+          incidentRef: INCIDENT,
+          hospitalId,
+          payload: stored,
+        },
+        select: { id: true },
+      });
+
+      for (const token of [adminToken, hospitalAdmin.token]) {
+        const response = await request(harness.server).get(`${EVENTS}/${id}`).set(as(token));
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        expect(dataOf<{ payload: unknown }>(response).payload, eventType).toEqual(shown);
+        expect(JSON.stringify(response.body), eventType).not.toContain(text);
+      }
+      // The ledger itself is as it was written.
+      const row = await harness.prisma.auditEvent.findFirstOrThrow({ where: { id }, select: { payload: true } });
+      expect(row.payload).toEqual(stored);
+    }
   });
 
   it('answers 404 for an event that is not there', async () => {

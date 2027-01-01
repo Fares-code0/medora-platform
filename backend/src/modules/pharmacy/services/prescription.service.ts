@@ -567,9 +567,10 @@ export class PrescriptionService {
       actor: { userId: user.id, role: user.role },
       entityType: 'prescription',
       entityId: row.publicId,
-      // The act and the reason, because the status column cannot hold
-      // either: both routes write `discontinued`.
-      metadata: { act, reason: input.reason, previousStatus: prescriptionStatusToWire(current.status) },
+      // The act, because the status column cannot hold it: both routes write
+      // `discontinued`. That a reason was given, not its text: the text is
+      // chart content, on the prescription and in its timeline.
+      metadata: { act, reasonGiven: true, previousStatus: prescriptionStatusToWire(current.status) },
     });
 
     return toPrescriptionDetailView(row, new Date());

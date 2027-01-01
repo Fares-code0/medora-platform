@@ -544,7 +544,7 @@ Server-side creation only (fan-out from domain events; critical items pinned unt
 | # | Method & Route | Description | Auth |
 |---|---|---|---|
 | 14.1 | `GET /audit-events` | Filters: `q` (summary full-text), `actorRole` (any role code, custom roles included, or `system` for events with no actor), `actorId`, `category=authentication|security|user_action|admin_activity|system`, `severity=info|warning|critical`, `from/to` (time precision), `ip`; keyset pagination (100k+ rows); retention window returned in meta; `pivot` (counts by category and severity over the filtered set, never the page) on the first page, and on a cursor page only with `pivot=true` (`pivot=false` skips it) | can:`logs.view` |
-| 14.2 | `GET /audit-events/{id}` | Full structured payload + before/after diff + `correlated` (same session / same actor ±5 min) | can:`logs.view` |
+| 14.2 | `GET /audit-events/{id}` | Full structured payload + before/after diff + `correlated` (same session / same actor ±5 min). Of the reason for stopping a prescription and the note on a reviewed lab result it says only that there was one (`reasonGiven`, `acknowledgmentGiven`) | can:`logs.view` |
 | 14.3 | `POST /audit-events/export` | CSV/JSON respecting filters — **the export itself writes an audit event** | can:`logs.export` |
 | 14.4 | `GET/POST /me/incident-bookmarks` · `DELETE /me/incident-bookmarks/{id}` | Named saved event selections [SPEC] | can:`logs.view` |
 
