@@ -206,8 +206,10 @@ export class DashboardRepository {
 
   /**
    * The recent-activity feed, from three clinical sources the caller
-   * owns. Of a patient whom the hospital has removed it keeps only a result
-   * that nobody reviewed, which still waits for the doctor.
+   * owns. Nothing of a patient whom the hospital has removed: the chart is
+   * closed there (DR-03). What the feed leaves out is not a task lost: the
+   * laboratory worklist keeps a result that nobody reviewed, and the action
+   * queue a critical one.
    *
    * Deliberately **not** `user_activity_log`: that table's seven kinds
    * are account events (profile, password, login, settings, security,
@@ -238,8 +240,7 @@ export class DashboardRepository {
         where: {
           orderedBy: doctorId,
           completedAt: { not: null },
-          ...atPractice(doctorId),
-          OR: [{ reviewedAt: null }, { hospitalMedicalRecord: { is: { deletedAt: null } } }],
+          ...onOpenChart(doctorId),
         },
         select: {
           id: true,

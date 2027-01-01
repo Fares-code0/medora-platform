@@ -403,7 +403,7 @@ describe('removing a patient belongs to one hospital', () => {
       harness.prisma.visitType.findFirstOrThrow({ select: { id: true } }),
     ]);
     const own = { ...(await clinicalStampFor(harness.prisma, doctor.doctorId, patient.id)), patientId: patient.id };
-    const order = (id: string, reviewed: boolean) => ({
+    const order = (id: string, hasCriticalResult: boolean, reviewed: boolean) => ({
       ...own,
       publicId: `LAB-HI${RUN}${id}`,
       testId: test.id,
@@ -411,10 +411,10 @@ describe('removing a patient belongs to one hospital', () => {
       clinicalIndication: 'Isolation',
       status: 'COMPLETED' as const,
       completedAt: new Date(),
-      hasCriticalResult: true,
+      hasCriticalResult,
       ...(reviewed && { reviewedAt: new Date(), reviewedBy: doctor.userId }),
     });
-    await harness.prisma.labOrder.createMany({ data: [order('1', true), order('2', false)] });
+    await harness.prisma.labOrder.createMany({ data: [order('1', true, true), order('2', true, false), order('3', false, false)] });
     await harness.prisma.appointment.create({
       data: {
         ...own,
@@ -441,18 +441,16 @@ describe('removing a patient belongs to one hospital', () => {
     const open = {
       queue: ['appointment-request', 'critical-lab', 'unsigned-note'],
       unsignedNotes: 1,
-      activity: ['lab-released', 'lab-released', 'note-signed', 'prescription-issued'],
+      activity: ['lab-released', 'lab-released', 'lab-released', 'note-signed', 'prescription-issued'],
     };
     expect(await overview()).toEqual(open);
 
     expect((await remove(doctor, `/patients/${patient.publicId}`)).status).toBe(204);
-    // The request and the result nobody reviewed still wait for an answer.
-    expect(await overview()).toEqual({
-      queue: ['appointment-request', 'critical-lab'],
-      unsignedNotes: 0,
-      activity: ['lab-released'],
-    });
-    expect((await get(doctor, '/lab-orders', { pageSize: '100' })).text).toContain(`LAB-HI${RUN}2`);
+    // The request and the results nobody reviewed still wait for an answer, each in its own list.
+    const removed = { queue: ['appointment-request', 'critical-lab'], unsignedNotes: 0, activity: [] };
+    expect(await overview()).toEqual(removed);
+    const worklist = await get(doctor, '/lab-orders', { pageSize: '100' });
+    for (const id of ['2', '3']) expect(worklist.text).toContain(`LAB-HI${RUN}${id}`);
 
     await reopened(patient, A);
     expect(await overview()).toEqual(open);
