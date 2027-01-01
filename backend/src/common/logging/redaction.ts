@@ -15,6 +15,8 @@
  * classification below follows DB §10.
  */
 
+import { routeOf, type RoutedRequest, UNMATCHED_ROUTE } from '../http/matched-route';
+
 /** Credentials and secrets — DB §10 "Credentials/secrets". */
 const SECRET_PATHS = [
   'password',
@@ -179,43 +181,6 @@ export function maskPatientIds(text: string): string {
 }
 
 /**
- * A request URL as it may be logged: the path, never the query string, and
- * no public patient handle in the clear.
- *
- * MG §11.6 forbids PHI in URLs, but a client that puts a patient's name in
- * `?q=` must not turn that into a permanent record in the log store. The
- * access log and the exception filter both log a URL, so the rule lives here
- * once rather than in each — the filter used to log `request.url` whole.
- *
- * Patient handles are masked on **every** route, not only clinical ones
- * (#55, ADR-061 §3 item 11). The logger sees a raw URL before routing has
- * decided anything, so it cannot reliably tell a clinical route from any
- * other — and a `PT-…` handle in an admin, AI or notification path names a
- * patient just as well. Masking everywhere is the reading that cannot leak.
- */
-export function loggableUrl(url: string | undefined): string | undefined {
-  const path = url?.split('?')[0];
-  return path === undefined ? undefined : maskPatientIds(maskApiKeys(decodedForLog(path)));
-}
-
-/**
- * The path as the router will see it, so an encoded handle cannot slip past
- * the mask: Express decodes route params, which makes `PT-%37K2M9Q45`,
- * `%50T-7K2M9Q45` and `…%2CPT-7K2M9Q45` reach the same chart as the plain
- * form, but the pattern above only reads plain characters. A malformed
- * escape (`%E0%A4%A`) cannot be decoded, so the path is masked as it came:
- * still safe for every plain or `PT%2D` handle, and never a throw on the
- * logging path. The decoded text is only logged, never routed.
- */
-function decodedForLog(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
-/**
  * A whole platform API key (`mdra_live_<6 hex>.<secret>`, `api-key.service.ts`).
  * Group 1 is its prefix. The dot may be percent-encoded, also more than once.
  * Every part before the secret is bounded, so the run time stays linear.
@@ -228,6 +193,58 @@ export const API_KEY = /(mdra_live_[0-9a-f]{1,6})(?:\.|%(?:25){0,2}2e)[A-Za-z0-9
  */
 export function maskApiKeys(text: string): string {
   return text.replace(API_KEY, `$1.${REDACTION_CENSOR}`);
+}
+
+/**
+ * The identifiers that may stand in a logged path, each matching a whole
+ * path parameter: a uuid, a record handle as the sequences issue it, a
+ * patient handle and a platform API key. The last two are masked.
+ */
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const RECORD_HANDLE = /^(?:APT|MR|LAB|RX)-[1-9][0-9]{0,18}$/i;
+const WHOLE_PATIENT_ID = new RegExp(`^${PATIENT_ID.source}$`, 'i');
+const WHOLE_API_KEY = new RegExp(`^${API_KEY.source}$`, 'i');
+
+/** The path parameter as it may be logged, or `undefined` when it is not an identifier. */
+function loggableIdentifier(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (UUID.test(value) || RECORD_HANDLE.test(value)) return value;
+  if (WHOLE_PATIENT_ID.test(value)) return maskPatientIds(value);
+  if (WHOLE_API_KEY.test(value)) return maskApiKeys(value);
+  return undefined;
+}
+
+/** Stands for a request that was answered before a route was looked for. */
+const BEFORE_ROUTING = '<before routing>';
+
+/**
+ * What a log line says about where a request went: the route that answered
+ * it, with the identifiers of our own making filled in.
+ *
+ * MG §11.6 forbids PHI in URLs, but a client can put anything in a path: a
+ * name, an email address, a record number. None of it may become a permanent
+ * record in the log store, so the line is built from the matched route and
+ * not from the path that was sent. A parameter that is not one of the
+ * identifiers above stays as the pattern names it
+ * (`/api/v1/patients/:patientId`). The query string is never part of it.
+ *
+ * Without a route the status says why: a 404 is a path no route serves,
+ * `<unmatched>` as in the metrics, and any other answer was given before the
+ * routes were asked (`<before routing>`: a middleware, a client that left).
+ *
+ * Patient handles are masked on **every** route, not only clinical ones
+ * (#55, ADR-061 §3 item 11): a `PT-…` handle in an admin, AI or notification
+ * path names a patient just as well.
+ *
+ * The access log and the exception filter both write it, as `path`.
+ */
+export function loggablePath(request: RoutedRequest, status: number): string {
+  const route = routeOf(request);
+  if (route === UNMATCHED_ROUTE) return status === 404 ? UNMATCHED_ROUTE : BEFORE_ROUTING;
+  return route.replace(
+    /:([A-Za-z0-9_]+)/g,
+    (pattern: string, name: string) => loggableIdentifier(request.params?.[name]) ?? pattern,
+  );
 }
 
 /**

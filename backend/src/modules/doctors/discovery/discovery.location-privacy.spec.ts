@@ -10,7 +10,7 @@
  * - the real `DiscoveryRepository` runs against a recording database: every
  *   statement it issues is a read, and none of them carries the position;
  * - the real access-log configuration logs a real HTTP request: the line
- *   names the path, never the query string;
+ *   names the route, never the query string;
  * - the real exception filter logs a 5xx for that URL without the position;
  * - the service holds nothing between requests;
  * - only two request schemas in the API accept a coordinate at all.
@@ -20,12 +20,13 @@
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, relative, sep } from 'node:path';
 import { Writable } from 'node:stream';
 
 import { Logger } from '@nestjs/common';
+import express from 'express';
 import pinoHttp, { type Options } from 'pino-http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -271,7 +272,7 @@ describe('the position is used for the current search only', () => {
   });
 });
 
-describe('the access log records the path, never the position', () => {
+describe('the access log records the route, never the position', () => {
   /** Serves one request through the real pino-http configuration. */
   async function logRequest(url: string, status: number): Promise<Record<string, unknown>[]> {
     const lines: string[] = [];
@@ -281,13 +282,14 @@ describe('the access log records the path, never the position', () => {
         done();
       },
     });
-    const logger = pinoHttp(buildLoggerOptions({ appEnv: 'production' }).pinoHttp as Options, sink);
-    const server: Server = createServer((request, response) => {
-      logger(request, response);
-      response.statusCode = status;
-      response.end('{}');
+    const app = express();
+    app.use(pinoHttp(buildLoggerOptions({ appEnv: 'production' }).pinoHttp as Options, sink));
+    app.get('/api/v1/patient/discovery/search', (_request, response) => {
+      response.status(status).end('{}');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const server = await new Promise<Server>((resolve) => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
     try {
       const { port } = server.address() as AddressInfo;
       await fetch(`http://127.0.0.1:${port}${url}`);
@@ -312,12 +314,12 @@ describe('the access log records the path, never the position', () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
       expect(containsPosition(line)).toBe(false);
-      expect(line['req']).toMatchObject({ url: '/api/v1/patient/discovery/search' });
+      expect(line['path']).toBe('/api/v1/patient/discovery/search');
     }
   });
 });
 
-describe('the 5xx log line records the path, never the position', () => {
+describe('the 5xx log line records the route, never the position', () => {
   it('logs the failure without the query string', () => {
     const filter = new AllExceptionsFilter();
     const logged: unknown[] = [];
@@ -344,6 +346,9 @@ describe('the 5xx log line records the path, never the position', () => {
           url: `/api/v1/patient/discovery/search?near=${NEAR}`,
           method: 'GET',
           headers: {},
+          baseUrl: '',
+          route: { path: '/api/v1/patient/discovery/search' },
+          params: {},
         }),
       }),
     } as never);

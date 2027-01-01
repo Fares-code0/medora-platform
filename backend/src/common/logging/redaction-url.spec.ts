@@ -1,61 +1,138 @@
+import express, { type Request } from 'express';
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 
-import { loggableUrl, maskApiKeys, maskPatientIds } from './redaction';
+import { loggablePath, maskApiKeys, maskPatientIds } from './redaction';
 
-describe('loggableUrl', () => {
+/**
+ * What `loggablePath` says about a request for `path`, read when the response
+ * is finished, as the access log does. A real router, so a parameter arrives
+ * decoded exactly as the application's own routes receive it.
+ */
+async function logged(path: string): Promise<string> {
+  const app = express();
+  let line = '';
+  app.use((req: Request, res, next) => {
+    res.on('finish', () => {
+      line = loggablePath(req, res.statusCode);
+    });
+    next();
+  });
+  // As Nest mounts middleware for every path: a route layer of its own.
+  app.all('/api/v1/*', (_req, _res, next) => {
+    next();
+  });
+  for (const route of [
+    '/api/v1/patients',
+    '/api/v1/patients/:patientId',
+    '/api/v1/patients/:patientId/files/:fileId',
+    '/api/v1/patients/:patientId/links/:otherPatientId',
+    '/api/v1/patients/:patientId/profile',
+    '/api/v1/appointments/:appointmentId/reschedule',
+    '/api/v1/medical-records/:id',
+    '/api/v1/x/:id/revoke',
+  ]) {
+    app.get(route, (_req, res) => {
+      res.end();
+    });
+  }
+  await request(app).get(path);
+  return line;
+}
+
+describe('loggablePath', () => {
+  const UUID = '9f1c2e1a-7b7d-4c5e-9f5e-0c1d2e3f4a5b';
+
   it.each([
     ['/api/v1/patients?q=Mona%20Adel', '/api/v1/patients'],
     // #55, ADR-061 §3 item 11: the handle is masked, not logged in clear.
     ['/api/v1/patients/PT-1001/profile', '/api/v1/patients/PT-****01/profile'],
     ['/api/v1/patients/PT-1001?patientId=PT-1002', '/api/v1/patients/PT-****01'],
-    ['/api/v1/search?q=a?b', '/api/v1/search'],
-    ['/api/v1/appointments/APT-1001', '/api/v1/appointments/APT-1001'],
+    ['/api/v1/patients/PT-1001/links/PT-2077', '/api/v1/patients/PT-****01/links/PT-****77'],
+    // Identifiers of the platform's own making stay.
+    ['/api/v1/appointments/APT-1001/reschedule', '/api/v1/appointments/APT-1001/reschedule'],
+    ['/api/v1/appointments/A%50T-123456/reschedule', '/api/v1/appointments/APT-123456/reschedule'],
+    ['/api/v1/medical-records/MR-10042', '/api/v1/medical-records/MR-10042'],
+    ['/api/v1/medical-records/LAB-100429', '/api/v1/medical-records/LAB-100429'],
+    ['/api/v1/medical-records/RX-200099', '/api/v1/medical-records/RX-200099'],
+    [`/api/v1/patients/PT-1001/files/${UUID}`, `/api/v1/patients/PT-****01/files/${UUID}`],
     // #411: a platform API key pasted where an id belongs keeps its prefix only.
-    ['/api/v1/x/mdra_live_0a1b2c.ab-CD_ef-12/revoke', '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke'],
-    ['', ''],
-  ])('logs %s as %s', (url, expected) => {
-    expect(loggableUrl(url)).toBe(expected);
+    [
+      '/api/v1/x/mdra_live_0a1b2c.ab-CD_ef-12/revoke',
+      '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke',
+    ],
+    [
+      '/api/v1/x/mdra_live_0a1b2c%2Eab-CD_ef-12/revoke',
+      '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke',
+    ],
+    [
+      '/api/v1/x/mdra_live_0a1b2c%252Eab-CD_ef-12/revoke',
+      '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke',
+    ],
+    // The route's own spelling, whatever the client's.
+    ['/API/v1/Patients/PT-1001/', '/api/v1/patients/PT-****01'],
+    // No route: nothing of what was asked for.
+    ['/api/v1/nope/PT-1001/x', '<unmatched>'],
+    ['/', '<unmatched>'],
+  ])('logs %s as %s', async (path, expected) => {
+    expect(await logged(path)).toBe(expected);
   });
 
   it.each([
-    ['an encoded character in the handle', '/api/v1/patients/PT-%37K2M9Q45'],
-    ['an encoded prefix letter', '/api/v1/patients/%50T-7K2M9Q45'],
-    ['an encoded second prefix letter', '/api/v1/patients/P%54-7K2M9Q45'],
-    ['an encoded delimiter before the handle', '/api/v1/patients/x%2CPT-7K2M9Q45'],
-    ['an encoded hyphen', '/api/v1/patients/PT%2D7K2M9Q45'],
-  ])('masks a handle hidden by %s (the router decodes it to the same chart)', (_case, url) => {
-    const logged = loggableUrl(url) ?? '';
-    expect(logged).toContain('PT-****45');
-    expect(logged).not.toMatch(/7K2M9Q/);
+    ['an encoded character in the handle', 'PT-%37K2M9Q45'],
+    ['an encoded prefix letter', '%50T-7K2M9Q45'],
+    ['an encoded second prefix letter', 'P%54-7K2M9Q45'],
+    ['an encoded hyphen', 'PT%2D7K2M9Q45'],
+    ['lower case', 'pt-7k2m9q45'],
+  ])(
+    'masks a handle hidden by %s (the router decodes it to the same chart)',
+    async (_case, handle) => {
+      expect(await logged(`/api/v1/patients/${handle}/profile`)).toBe(
+        '/api/v1/patients/PT-****45/profile',
+      );
+    },
+  );
+
+  it.each([
+    ['a name', 'Zqname%20Xavier', 'Zqname'],
+    ['a name in lower case, like a word of a route', 'zqnadia', 'zqnadia'],
+    ['an email address', 'zqmail.x%40patients.test', 'zqmail'],
+    ['a phone number', '%2B201005550142', '201005550142'],
+    ['a record number', '0442-20', '0442'],
+    ['a record number with a prefix', 'MR-0442-20', '0442'],
+    ['an encoded slash', 'zqname%2Fprofile', 'zqname'],
+    ['a name beside a handle', 'Zqname%20PT-7K2M9Q45', 'Zqname'],
+    ['a name before a handle', 'x%2CPT-7K2M9Q45', '7K2M9Q'],
+    ['a name beside a uuid', `Zqname%20${UUID}`, 'Zqname'],
+    ['a name beside an API key', 'Zqname%20mdra_live_0a1b2c.ab-CD_ef-12', 'Zqname'],
+    ['a line break after an identifier', `${UUID}%0AZqname`, 'Zqname'],
+    ['a pattern for the replacement', '$%26$1%3ApatientId', '$'],
+  ])('writes %s as the parameter it stands for', async (_case, value, typed) => {
+    const line = await logged(`/api/v1/patients/${value}/profile`);
+    expect(line).toBe('/api/v1/patients/:patientId/profile');
+    expect(line).not.toContain(typed);
   });
 
-  it('masks a plain handle when the path carries a malformed escape it cannot decode', () => {
-    expect(loggableUrl('/api/v1/patients/PT-7K2M9Q45/files/%E0%A4%A')).toBe(
-      '/api/v1/patients/PT-****45/files/%E0%A4%A',
+  it('writes nothing of a path with an escape that cannot be decoded', async () => {
+    expect(await logged('/api/v1/patients/PT-7K2M9Q45/files/zqname%E0%A4%A')).toBe(
+      '<before routing>',
+    );
+    expect(await logged('/api/v1/x/mdra_live_0a1b2c.ab-CD_ef-12/revoke/%E0%A4%A')).toBe(
+      '<before routing>',
     );
   });
 
-  // #411: `.` as it can arrive in a URL, in a path that decodes and in one that does not.
-  it.each([
-    ['plain', '.'],
-    ['encoded', '%2E'],
-    ['encoded in lower case', '%2e'],
-    ['encoded twice', '%252E'],
-  ])('keeps only the prefix of a platform API key with its dot %s', (_case, dot) => {
-    const path = `/api/v1/x/mdra_live_0a1b2c${dot}ab-CD_ef-12/revoke`;
-    const masked = '/api/v1/x/mdra_live_0a1b2c.[redacted]/revoke';
-
-    expect(loggableUrl(path)).toBe(masked);
-    expect(loggableUrl(`${path}/%E0%A4%A`)).toBe(`${masked}/%E0%A4%A`);
-  });
-
-  it('leaves an encoded appointment handle alone', () => {
-    expect(loggableUrl('/api/v1/appointments/A%50T-123456')).toBe('/api/v1/appointments/APT-123456');
-  });
-
-  it('passes an absent URL through as absent', () => {
-    expect(loggableUrl(undefined)).toBeUndefined();
-  });
+  it.each([400, 413, 415, 500, 200])(
+    'tells a request answered %i before routing from a path with no route',
+    (status) => {
+      expect(loggablePath({}, status)).toBe('<before routing>');
+      // What the request holds while a middleware mounted for every path runs.
+      expect(loggablePath({ route: { path: '/api/v1/*' }, params: { 0: 'zqname' } }, status)).toBe(
+        '<before routing>',
+      );
+      expect(loggablePath({}, 404)).toBe('<unmatched>');
+    },
+  );
 });
 
 describe('maskPatientIds (ADR-061 §3 item 11)', () => {

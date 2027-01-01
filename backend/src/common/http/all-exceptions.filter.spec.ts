@@ -209,10 +209,9 @@ describe('a body-parser client error keeps its status (AST-G2)', () => {
 
 describe('the logged path', () => {
   // MG §11.6: no PHI in URLs — but a client that puts a patient's name in
-  // `?q=` must not turn that into a permanent record in the log store. The
-  // access log already dropped query strings; this filter logged
-  // `request.url` whole until the rule moved to `loggableUrl`.
-  it('drops the query string, which can carry a patient’s name', () => {
+  // the path or in `?q=` must not turn that into a permanent record in the
+  // log store. Both the access log and this filter write `loggablePath`.
+  it('is the matched route, never the path or the query string that was sent', () => {
     const filter = new AllExceptionsFilter();
     let payload: { path?: string } | undefined;
     Object.defineProperty(filter, 'logger', {
@@ -234,15 +233,18 @@ describe('the logged path', () => {
       switchToHttp: () => ({
         getResponse: () => response,
         getRequest: () => ({
-          url: '/api/v1/patients?q=Khaled%20Nassar&page=2',
+          url: '/api/v1/patients/Khaled%20Nassar/notes?q=Mona%20Adel&page=2',
           method: 'GET',
           headers: {},
+          baseUrl: '',
+          route: { path: '/api/v1/patients/:patientId/notes' },
+          params: { patientId: 'Khaled Nassar' },
         }),
       }),
     } as never);
 
-    expect(payload?.path).toBe('/api/v1/patients');
-    expect(JSON.stringify(payload)).not.toContain('Khaled');
+    expect(payload?.path).toBe('/api/v1/patients/:patientId/notes');
+    expect(JSON.stringify(payload)).not.toMatch(/Khaled|Mona/);
   });
 });
 

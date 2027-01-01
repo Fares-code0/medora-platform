@@ -33,8 +33,6 @@ import { Injectable } from '@nestjs/common';
 /** Seconds. Spans a cached read to a slow export. */
 export const LATENCY_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10] as const;
 
-export const UNMATCHED_ROUTE = '<unmatched>';
-
 interface Histogram {
   readonly buckets: number[];
   sum: number;

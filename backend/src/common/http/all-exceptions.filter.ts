@@ -12,7 +12,7 @@ import { AppException } from '../errors/app.exception';
 import { defaultCodeForStatus, type ErrorCode } from '../errors/error-codes';
 import { CORRELATION_ID_HEADER, getCorrelationId } from '../logging/correlation';
 import { describeError } from '../logging/error-description';
-import { loggableUrl } from '../logging/redaction';
+import { loggablePath } from '../logging/redaction';
 
 /**
  * The error envelope (API §0.3, MG §10.4).
@@ -66,8 +66,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
         {
           err: describeError(exception),
           correlationId,
-          // The path only: a query string can carry a patient's name.
-          path: loggableUrl(request.url),
+          // The route, not the address: a client can put a patient's name in both
+          // the path and the query string.
+          path: loggablePath(request, status),
           method: request.method,
         },
         'Unhandled exception',
