@@ -1,5 +1,4 @@
 import { Redis } from 'ioredis';
-import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -19,6 +18,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { forgetUsedCode, totpCode } from './support/totp';
 
 /**
  * The per-user `two_factor_reenroll` bucket over HTTP: every start counts,
@@ -33,6 +33,7 @@ const PASSWORD = 'Medora123!';
 const OWN_COUNTERS = `${RATE_LIMIT_KEY_PREFIX}two_factor_reenroll:*`;
 
 interface Account {
+  readonly email: string;
   readonly token: string;
   readonly secret: string;
 }
@@ -43,9 +44,6 @@ let alice: Account;
 let bob: Account;
 
 const bearer = (account: Pick<Account, 'token'>) => ({ Authorization: `Bearer ${account.token}` });
-
-const codeOf = (secret: string) =>
-  new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate();
 
 async function enrolled(local: string): Promise<Account> {
   const email = testEmail(local);
@@ -72,16 +70,19 @@ async function enrolled(local: string): Promise<Account> {
   await request(harness.server)
     .post(`${PREFIX}/me/2fa/enable`)
     .set(bearer({ token }))
-    .send({ code: codeOf(secret) })
+    .send({ code: totpCode(secret) })
     .expect(204);
-  return { token, secret };
+  return { email, token, secret };
 }
 
-const reenroll = (account: Account, code: string) =>
-  request(harness.server)
+/** A start with a right password and a right code. Each code works once (#413), so the used one is forgotten first. */
+async function reenroll(account: Account) {
+  await forgetUsedCode(harness, account.email);
+  return request(harness.server)
     .post(`${PREFIX}/me/2fa/reenroll`)
     .set(bearer(account))
-    .send({ password: PASSWORD, code });
+    .send({ password: PASSWORD, code: totpCode(account.secret) });
+}
 
 async function clearCounters(): Promise<void> {
   const keys = await redis.keys(OWN_COUNTERS);
@@ -132,15 +133,15 @@ beforeEach(clearCounters);
 describe('two_factor_reenroll, per authenticated user', () => {
   it('answers 429 with Retry-After past the limit; another account is not throttled', async () => {
     for (let index = 0; index < TWO_FACTOR_REENROLL_LIMIT.max; index++) {
-      expect((await reenroll(alice, codeOf(alice.secret))).status).toBe(200);
+      expect((await reenroll(alice)).status).toBe(200);
     }
 
-    const throttled = await reenroll(alice, codeOf(alice.secret));
+    const throttled = await reenroll(alice);
     expect(throttled.status).toBe(429);
     expect(Number(throttled.headers['retry-after'])).toBeGreaterThan(0);
     expect(errorBody(throttled).code).toBe('rate_limited');
 
     // Same address, different account: its own counter.
-    expect((await reenroll(bob, codeOf(bob.secret))).status).toBe(200);
+    expect((await reenroll(bob)).status).toBe(200);
   });
 });
