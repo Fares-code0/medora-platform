@@ -1,5 +1,9 @@
-/** Angle brackets, the separators JSON leaves raw (Zl, Zp, U+0085) and format characters (Cf). */
-const UNSAFE = /[<>\u0085\p{Zl}\p{Zp}\p{Cf}]/gu;
+/**
+ * Angle brackets, what JSON leaves raw of the control characters (Cc) and line
+ * separators (Zl, Zp), format characters (Cf), and the characters that Unicode
+ * lists as ignorable when shown (variation selectors, fillers).
+ */
+const UNSAFE = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** `\uXXXX` for each UTF-16 unit, which is how JSON spells a character beyond the BMP. */
 function escapeUnits(character: string): string {
@@ -15,9 +19,10 @@ function escapeUnits(character: string): string {
  * name, a visit type) are free text somebody typed, so they are neutralised:
  * `JSON.stringify` escapes quotes and newlines, and the angle brackets are
  * replaced so no value can close the block or open a fake one. The line
- * separators JSON leaves raw, and Unicode's invisible format characters, are
- * escaped the same way: they could look like a new line to a model or hide
- * text from a reader. The value itself is unchanged for whoever parses it.
+ * separators and control characters JSON leaves raw, format characters and
+ * ignorable characters are escaped the same way: they could look like a new
+ * line to a model or hide text from a reader. Blank characters that take up
+ * width stay. The value itself is unchanged for whoever parses it.
  *
  * This lowers the risk of an instruction hidden in stored text. It is not
  * the control: that is the model having no authority to act (ADR-064 §6).
