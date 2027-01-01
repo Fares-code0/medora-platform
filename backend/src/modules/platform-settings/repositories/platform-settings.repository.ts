@@ -413,8 +413,14 @@ export class PlatformSettingsRepository {
 
   /* ── Accounts (the document's `users` collection) ───────────── */
 
+  /**
+   * The accounts that work with the platform. A patient's account is not
+   * platform configuration, and no custom role can derive from `patient`
+   * (`roles.service.ts`), so this one code leaves all of them out.
+   */
   async platformUsers(limit: number): Promise<PlatformUserRow[]> {
     const rows = await this.prisma.db.user.findMany({
+      where: { role: { code: { not: 'patient' } } },
       select: {
         publicId: true,
         displayName: true,

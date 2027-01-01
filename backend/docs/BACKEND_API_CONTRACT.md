@@ -652,7 +652,7 @@ and ADR-041 §3 records why it exists instead of a mounted Bull Board.
 
 | # | Method & Route | Description |
 |---|---|---|
-| 19.1 | `GET /platform-settings` | Full `AdminSettingsDocument` (11 form slices + users/integrations/apiKeys/backups collections) |
+| 19.1 | `GET /platform-settings` | Full `AdminSettingsDocument` (11 form slices + users/integrations/apiKeys/backups collections). `users` holds the newest 100 staff and administrator accounts; patient accounts are not in it |
 | 19.2 | `PATCH /platform-settings/{slice}` | slice ∈ general/organization/branding/localization/notifications/security/email/sms/backup/retention/privacy — Zod-validated per the slice interfaces; optimistic concurrency; **security & retention slices require typed confirmation** (`confirm: true` + audited consequence text) |
 | 19.3 | Users | module 2.10 |
 | 19.4 | API keys | `POST /platform-settings/api-keys` → **full key returned exactly once** `{ key, prefix }`; `GET` lists prefix-only; `POST …/{id}/rotate`; `POST …/{id}/revoke`. **No route accepts a key.** See §19.4 below |

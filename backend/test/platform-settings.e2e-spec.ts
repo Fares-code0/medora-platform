@@ -12,6 +12,7 @@ import {
   dataOf,
   errorBody,
   markVerified,
+  patientRegistrationBody,
   registrationBody,
   testEmail,
   grantPlatformAdmin,
@@ -342,6 +343,23 @@ describe('M24.1 — the document matches the frontend contract', () => {
     expect(mine?.id.startsWith('usr_')).toBe(true);
     expect(mine?.role).toBe('admin');
     expect(mine?.active).toBe(true);
+  });
+
+  it('leaves patient accounts out of the document', async () => {
+    const email = testEmail('platform-patient');
+    await request(harness.server).post(REGISTER).send(patientRegistrationBody({ email }));
+    // The newest account there is, so a list without the filter would hold it.
+    const account = await harness.prisma.user.findUniqueOrThrow({
+      where: { email },
+      select: { publicId: true, role: { select: { code: true } } },
+    });
+    expect(account.role.code).toBe('patient');
+
+    const doc = await document();
+    expect(doc.users.map((user) => user.role)).not.toContain('patient');
+    expect(JSON.stringify(doc)).not.toContain(email);
+    expect(JSON.stringify(doc)).not.toContain(account.publicId);
+    expect(doc.users.map((user) => user.email)).toContain(testEmail('platform-admin'));
   });
 });
 
