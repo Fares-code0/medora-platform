@@ -83,6 +83,9 @@ import {
  */
 const MFA_REQUIRED_ROLES: readonly string[] = ['admin'];
 
+/** A whole text that is the public number of a clinical row: `PT-…`, `MR-…`, `LAB-…`, `RX-…`, `APT-…`. */
+const REFERENCE = /^[A-Z]{2,4}-[A-Za-z0-9_-]+$/;
+
 export interface PaginatedPlatformUsers {
   readonly items: readonly PlatformUserView[];
   readonly page: number;
@@ -129,22 +132,24 @@ export class PlatformUserService {
    * API §2.8's feed, for the account an administrator is looking at —
    * RM M29.1's "admin profile view".
    *
-   * ## Why it is the same projection as `/me/activity`
+   * ## Why it reuses the projection of `/me/activity`
    *
    * `AccountService.activityFeed` is reused rather than reimplemented, so
-   * an administrator sees exactly what the account's owner sees. Two
-   * projections of one feed would eventually disagree about which fields
-   * are shown, and the divergence would be invisible: nobody compares
-   * the two screens.
+   * an administrator sees the entries the account's owner sees, in the
+   * same order and with the same total. Two projections of one feed would
+   * eventually disagree, and the divergence would be invisible: nobody
+   * compares the two screens.
    *
-   * ## There is no PHI question here, and that is a property of the table
+   * ## The reference of a clinical row stays with the owner
    *
-   * `user_activity_log` holds account events — a password changed, a
-   * setting saved, a sign-in — and `shared/activity`'s contract forbids
-   * clinical content and values outright: "a summary names *what
-   * changed*, never the value it changed to". So this is not a PHI
-   * surface and needs no masking, unlike every admin projection of a
-   * `patients` row (API §4.11).
+   * The clinical modules file their work under `profile`, with the number
+   * of the patient, record, order, prescription or appointment as the
+   * detail. It helps the owner find the row again; an administrator of
+   * accounts reads what was done and when, not for whom. Such a detail is
+   * the reference and nothing else, and it is left out. A new username, the
+   * number of appointments moved for time off and a device stay: they are
+   * about the account, and looking into a takeover needs them. So a writer
+   * here keeps a reference out of a sentence.
    *
    * ## `roles.manage`, inherited from the controller
    *
@@ -159,7 +164,14 @@ export class PlatformUserService {
     // must not learn from the shape of the answer that it might.
     if (target === null) throw AppException.notFound('User not found');
 
-    return this.accounts.activityFeed(target.id, query);
+    const feed = await this.accounts.activityFeed(target.id, query);
+
+    return {
+      ...feed,
+      items: feed.items.map((entry) =>
+        entry.kind === 'profile' && REFERENCE.test(entry.detail ?? '') ? { ...entry, detail: null } : entry,
+      ),
+    };
   }
 
   async update(

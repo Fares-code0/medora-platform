@@ -146,7 +146,7 @@ plus `Set-Cookie: medora_rt=…` (TTL: rememberMe → 30 d, else 12 h — slidin
 | 2.9b | `POST /me/2fa/reenroll` `{ password, code }` → `{ otpauthUrl, secret, enrolmentToken }` · `POST /me/2fa/reenroll/confirm` `{ enrolmentToken, code }` → `{ recoveryCodes }` | Replace an existing factor (owner decision Q7 / R4): current password + current-factor code, then a code from the new secret; only then are the factor and recovery codes replaced, atomically. The old factor and codes keep working until confirm succeeds | ✓ |
 | 2.10 | `GET /admin/users` · `POST /admin/users` (invite) · `PATCH /admin/users/{id}` (role/active) | Platform users panel (`PlatformUser`: id, name, email, role ∈ PlatformRole, active, lastActiveAt) | can:`doctors.manage` or `roles.manage` |
 
-Business rules: username unique; 2.3 revokes other sessions on success [RECOMMENDATION]; 2.10 deactivation is soft (never delete users with clinical trails).
+Business rules: username unique; 2.3 revokes other sessions on success [RECOMMENDATION]; 2.10 deactivation is soft (never delete users with clinical trails); an administrator's view of an account's feed (`GET /admin/users/{id}/activity`) has the entries of 2.8, with `detail` `null` where it is the number of a patient, record, lab order, prescription or appointment.
 
 ---
 
