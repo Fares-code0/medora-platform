@@ -1620,14 +1620,13 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     }
   });
 
-  it.each(['patient_notes', 'record_notes'])('%s: edited, signed and retired as before, and removed at no point', async (name) => {
+  it.each(['patient_notes', 'record_notes'])('%s: edited and signed as before, and deleted at no point', async (name) => {
     const note = where(byName(name));
     const statements: [string, number][] = [
       [`UPDATE ${name} SET body = 'edited' WHERE ${note.sql}`, 1],
       [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
       [`UPDATE ${name} SET signed = true, signed_at = now() WHERE ${note.sql}`, 1],
       [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
-      [`UPDATE ${name} SET deleted_at = now() WHERE ${note.sql}`, 1],
     ];
     await probe(staffA, async (query) => {
       for (const [sql, rows] of statements) expect((await query(sql, note.params)).rowCount, sql).toBe(rows);

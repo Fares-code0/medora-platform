@@ -6,7 +6,8 @@
 -- The history of a clinical row is written once, and a clinical row is retired,
 -- not removed (docs/multi-hospital/OWNER_DECISIONS.md, "soft delete", #278).
 -- 20261205110100 put the second rule into the database for the clinical roots
--- and their history. This migration completes it, in the same way:
+-- and their history. This migration extends it to the tables below, in the same
+-- way:
 --
 --   A. `<table>_no_update` on the history tables: an entry that can be changed
 --      is not a history. The application only inserts there (searched in src/,
