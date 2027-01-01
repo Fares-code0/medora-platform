@@ -39,6 +39,9 @@ export class AttachmentUnavailable extends Error {
   }
 }
 
+/** Rolls back an edit that changed no message — see `edit`. */
+class MessageNotEdited extends Error {}
+
 /**
  * API §9.4 `attachmentIds` — the **file ids** of uploads from `POST
  * /files` with kind `message_attachment` (RM M12.5's one upload path:
@@ -254,6 +257,10 @@ export class MessageRepository {
    * records that the five-minute window is policy rather than a CHECK,
    * because a constraint would make yesterday's messages illegal the
    * moment an administrator widened it.
+   *
+   * 0 when no message was edited, and then no earlier text is stored
+   * either: when the caller's access ends between the two writes, the
+   * second finds no message and the first is rolled back.
    */
   async edit(input: {
     readonly messageId: string;
@@ -282,8 +289,12 @@ export class MessageRepository {
         where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
         data: { body: input.body, editedAt: now },
       });
+      if (result.count === 0) throw new MessageNotEdited();
 
       return result.count;
+    }).catch((error: unknown) => {
+      if (error instanceof MessageNotEdited) return 0;
+      throw error;
     });
   }
 

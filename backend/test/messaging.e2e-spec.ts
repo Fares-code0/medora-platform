@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { waitUntil } from './support/barrier';
 import {
@@ -12,6 +12,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { duringNextEdit } from './support/message-edit-window';
 
 /**
  * Messaging — API §9, RM M20.1–M20.3, M20.5.
@@ -639,6 +640,42 @@ describe('the edit window and the delete refusal — M20.3', () => {
     expect(at(true)).toBeGreaterThanOrEqual(both.held);
     expect(at(false)).toBeGreaterThanOrEqual(at(true));
     expect(last.editedAt?.getTime()).toBe(at(false));
+  });
+
+  describe('when the author stops working there during the edit', () => {
+    const endEmployment = (endedAt: Date | null) =>
+      harness.prisma.doctorEmployment.updateMany({ where: { doctor: { is: { userId: alice.userId } } }, data: { endedAt } });
+    const stored = (messageId: string) =>
+      harness.prisma.db.message.findUniqueOrThrow({ where: { id: messageId }, select: { body: true, editedAt: true } });
+
+    it.each(['before the insert', 'after the insert'] as const)('%s of the earlier text: 404, and nothing is written', async (moment) => {
+      const id = await newThread(alice, [bob]);
+      const messageId = await send(alice, id, 'start');
+      duringNextEdit(harness.app, moment, () => endEmployment(new Date()));
+      try {
+        const refused = await edit(messageId, id, 'changed');
+        expect(refused.status, JSON.stringify(refused.body)).toBe(404);
+        expect(errorBody(refused).message).toBe('Message not found');
+      } finally {
+        vi.restoreAllMocks();
+        await endEmployment(null);
+      }
+      expect(await stored(messageId)).toEqual({ body: 'start', editedAt: null });
+      expect(await earlierTexts(messageId)).toEqual([]);
+    });
+
+    it('and any other failure is still a 500, and writes nothing', async () => {
+      const id = await newThread(alice, [bob]);
+      const messageId = await send(alice, id, 'start');
+      duringNextEdit(harness.app, 'after the insert', () => Promise.reject(new Error('something else')));
+      try {
+        expect((await edit(messageId, id, 'changed')).status).toBe(500);
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(await stored(messageId)).toEqual({ body: 'start', editedAt: null });
+      expect(await earlierTexts(messageId)).toEqual([]);
+    });
   });
 
   it('refuses at minute six with 409, not 403', async () => {

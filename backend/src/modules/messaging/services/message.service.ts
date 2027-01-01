@@ -198,9 +198,19 @@ export class MessageService {
       throw conversationClosed();
     }
 
-    return conversation.withPatient
-      ? this.editInCareThread(user.id, conversationId, messageId, body, now)
-      : this.editOwn(user.id, conversationId, messageId, body, now);
+    if (conversation.withPatient) return this.editInCareThread(user.id, conversationId, messageId, body, now);
+
+    try {
+      return await this.editOwn(user.id, conversationId, messageId, body, now);
+    } catch (error) {
+      if (error instanceof AppException) throw error;
+      // Stopped working there during the edit: 404, as when no message was
+      // edited. When this check fails too, the first error is the one to report.
+      if (!(await this.conversations.mayOpen(user, conversationId).catch(() => true))) {
+        throw AppException.notFound('Message not found');
+      }
+      throw error;
+    }
   }
 
   /**

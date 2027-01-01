@@ -26,6 +26,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { captureLogs } from './support/captured-logs';
+import { duringNextEdit } from './support/message-edit-window';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 import { nextCode } from './support/totp';
 
@@ -922,6 +923,31 @@ describe('when an edit and the end of the relationship overlap', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it.each([
+    ['the patient', 'before the insert', () => patient, '/me/conversations', 409],
+    ['the doctor', 'after the insert', () => own, '/conversations', 404],
+  ] as const)('%s, %s of the earlier text: nothing is written', async (_who, moment, session, base, expected) => {
+    const id = await opened('as it was');
+    await post(own, `/conversations/${id}/messages`, { body: 'as it was' }).expect(201);
+    const mine = (await thread(patient, id)).items.find(
+      (message) => (message.author === 'me') === (base === '/me/conversations'),
+    )!;
+    duringNextEdit(harness.app, moment, () =>
+      harness.prisma.patientDoctorAssignment.updateMany({
+        where: { patientId: records[0]!.id, doctorId: own.doctorId },
+        data: { revokedAt: new Date() },
+      }),
+    );
+    try {
+      const refused = await patch(session(), `${base}/${id}/messages/${mine.id}`, { body: 'changed' });
+      expect(refused.status, JSON.stringify(refused.body)).toBe(expected);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(await harness.prisma.message.findUniqueOrThrow({ where: { id: mine.id } })).toMatchObject({ body: 'as it was', editedAt: null });
+    expect(await harness.prisma.messageRevision.count({ where: { messageId: mine.id } })).toBe(0);
   });
 });
 
