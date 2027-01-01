@@ -359,7 +359,9 @@ describe('range, comparison and filters', () => {
 
   it('applies both filters to the medication and the records chart, and to the export', async () => {
     const token = await seedDoctor(harness, 'reports-groups');
-    const patient = await seedPatient(harness, token, { dateOfBirth: '1988-04-12', gender: 'female' });
+    // The route reads the real clock, so the age is given and not the date.
+    const born = `${String(new Date().getUTCFullYear() - 30)}-01-01`;
+    const patient = await seedPatient(harness, token, { dateOfBirth: born, gender: 'female' });
     charts.push(patient.id);
     const ids = {
       patientId: (await harness.prisma.patient.findUniqueOrThrow({ where: { publicId: patient.id }, select: { id: true } })).id,
