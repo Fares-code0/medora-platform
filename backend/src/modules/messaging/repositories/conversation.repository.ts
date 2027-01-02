@@ -27,7 +27,7 @@ import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { DoctorPracticeStatus, DoctorVerificationStatus } from '../../../generated/prisma/enums';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
-import type { ClinicalReach } from '../../../shared/authz';
+import { liveCareAssignment, type ClinicalReach } from '../../../shared/authz';
 import type { MessagingFolder } from '../dto/messaging-enums';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,12 +74,15 @@ export interface Viewer {
  * its participants outlives their employment. So membership is not enough
  * there either: the reader must work at that hospital now. One that belongs to
  * no hospital is nobody's.
+ *
+ * One between colleagues about a patient asks for more, and is not in this
+ * filter: `openStaffThreads`.
  */
 export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
   const { userId, hospitalId: staffHospitalId, careHospitalId: hospitalId } = viewer;
   // No hospital, no thread. Never `staffHospitalId: null`, which would match one without a hospital.
   if (staffHospitalId === null) return { id: { in: [] } };
-  const colleagues = { withPatient: false, staffHospitalId };
+  const colleagues = { withPatient: false, patientId: null, staffHospitalId };
   if (hospitalId === null) return colleagues;
   return {
     OR: [
@@ -104,6 +107,36 @@ export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
       },
     ],
   };
+}
+
+/**
+ * Which of these conversations between colleagues the reader may open now; of
+ * all of theirs about a patient when `ids` is left out.
+ *
+ * The rule is the database's own, `app_rls.readable_threads_ctx`, asked here so
+ * that there is one: somebody in the conversation treats the patient at its
+ * hospital today, and the reader is that doctor or was asked in, and is not a
+ * doctor whose care of the patient has ended since they joined.
+ */
+export async function openStaffThreads(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  { userId, hospitalId }: Viewer,
+  ids?: readonly string[],
+): Promise<string[]> {
+  if (hospitalId === null || !UUID.test(userId)) return [];
+  const rows = await db.$queryRaw<{ id: string }[]>(
+    openStaffThreadIds(userId, hospitalId, ids === undefined ? undefined : Prisma.sql`${[...ids]}::uuid[]`),
+  );
+  return rows.map(({ id }) => id);
+}
+
+function openStaffThreadIds(userId: string, hospitalId: string, ids?: Prisma.Sql): Prisma.Sql {
+  const mine = Prisma.sql`ARRAY(
+    SELECT c.id FROM public.conversation_participants p JOIN public.conversations c ON c.id = p.conversation_id
+     WHERE p.user_id = ${userId}::uuid AND NOT c.with_patient AND c.patient_id IS NOT NULL
+       AND c.staff_hospital_id = ${hospitalId}::uuid)`;
+  return Prisma.sql`SELECT t.id FROM app_rls.readable_threads_ctx(
+    'hospital', ${userId}::uuid, ${hospitalId}::uuid, NULL::uuid, ${ids ?? mine}) AS t(id)`;
 }
 
 const MEMBERSHIP_SELECT = {
@@ -211,10 +244,10 @@ export class ConversationRepository {
     viewer: Viewer,
     criteria: ConversationCriteria,
   ): Promise<{ rows: readonly ParticipantRow[]; totalItems: number }> {
-    const { userId } = viewer;
-    if (!UUID.test(userId) || viewer.hospitalId === null) return { rows: [], totalItems: 0 };
+    const { userId, hospitalId } = viewer;
+    if (!UUID.test(userId) || hospitalId === null) return { rows: [], totalItems: 0 };
 
-    const { ids, totalItems } = await this.threadPage(viewer, criteria);
+    const { ids, totalItems } = await this.threadPage({ ...viewer, hospitalId }, criteria);
     if (ids.length === 0) return { rows: [], totalItems };
 
     const found = await this.prisma.db.conversationParticipant.findMany({
@@ -264,7 +297,7 @@ export class ConversationRepository {
    * first, then most recently active, the order the thread list renders in.
    */
   private async threadPage(
-    viewer: Viewer,
+    viewer: Viewer & { readonly hospitalId: string },
     criteria: ConversationCriteria,
   ): Promise<{ ids: string[]; totalItems: number }> {
     const { userId } = viewer;
@@ -282,7 +315,8 @@ export class ConversationRepository {
           JOIN public.conversations c ON c.id = p.conversation_id
          WHERE p.user_id = ${userId}::uuid
            AND ${inFolder(criteria.folder, userId)}
-           AND ((NOT c.with_patient AND c.staff_hospital_id = ${viewer.hospitalId}::uuid)
+           AND ((NOT c.with_patient AND c.staff_hospital_id = ${viewer.hospitalId}::uuid
+                 AND (c.patient_id IS NULL OR c.id IN (${openStaffThreadIds(userId, viewer.hospitalId)})))
                 OR c.id = ANY(${care}::uuid[]))
            ${matches})
       SELECT (SELECT count(*)::int FROM mine) AS "totalItems",
@@ -321,7 +355,8 @@ export class ConversationRepository {
   /**
    * The caller's membership row, or null — the authorization check. A care
    * thread is asked about in full; `with_patient` and `staff_hospital_id` never
-   * change, so a thread between colleagues is answered by the first read.
+   * change, so a thread between colleagues about no patient is answered by the
+   * first read.
    */
   async membership(viewer: Viewer, conversationId: string): Promise<MembershipRow | null> {
     if (!UUID.test(viewer.userId) || !UUID.test(conversationId)) return null;
@@ -334,7 +369,9 @@ export class ConversationRepository {
     // Read after the row: gone when the caller stopped working there in between.
     if (row === null || (row.conversation as typeof row.conversation | null) === null) return null;
     if (!row.conversation.withPatient) {
-      return viewer.hospitalId !== null && row.conversation.staffHospitalId === viewer.hospitalId ? row : null;
+      if (viewer.hospitalId === null || row.conversation.staffHospitalId !== viewer.hospitalId) return null;
+      if (row.conversation.patientId === null) return row;
+      return (await openStaffThreads(this.prisma, viewer, [conversationId])).length === 1 ? row : null;
     }
     const visible = await this.prisma.db.conversationParticipant.findFirst({
       where: { conversationId, userId: viewer.userId, conversation: visibleTo(viewer) },
@@ -557,6 +594,21 @@ export class ConversationRepository {
     });
 
     return rows.map((row) => row.id);
+  }
+
+  /** Does one of these accounts treat the patient at this hospital today? */
+  async anyTreats(userIds: readonly string[], patientId: string, hospitalId: string): Promise<boolean> {
+    const care = liveCareAssignment();
+    const row = await this.prisma.db.patientDoctorAssignment.findFirst({
+      where: {
+        ...care,
+        patientId,
+        hospitalId,
+        doctor: { is: { ...care.doctor.is, userId: { in: [...userIds] } } },
+      },
+      select: { id: true },
+    });
+    return row !== null;
   }
 
   /**

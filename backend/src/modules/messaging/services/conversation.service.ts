@@ -104,6 +104,19 @@ export class ConversationService {
     // can never stand at a hospital other than the patient's record.
     if (chart !== undefined && chart.hospitalId !== hospitalId) throw participantsNotFound();
 
+    // Without a doctor who treats the patient nobody could open it, the author
+    // included (`openStaffThreads`). The chart shows who treats the patient.
+    if (
+      chart !== undefined &&
+      !(await this.conversations.anyTreats([userId, ...requested], chart.patientId, hospitalId))
+    ) {
+      throw AppException.validation(
+        { participantIds: ['Add a doctor who treats this patient'] },
+        'A conversation about a patient needs a doctor who treats the patient',
+        'treating_doctor_required',
+      );
+    }
+
     const id = await this.conversations.create({
       authorId: userId,
       participantIds: requested,

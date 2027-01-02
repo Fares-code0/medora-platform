@@ -20,6 +20,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { worksAtNow } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,10 +136,9 @@ export class FileRepository {
 
   /**
    * Whether a message attachment was sent, and whether this account may open
-   * the conversation it was sent in now: a participant who works at the
-   * conversation's hospital at this moment (OD-12), the rule the messaging
-   * module and Row-Level Security apply. `visibleTo` there is this in Prisma;
-   * a conversation with a patient carries no files.
+   * the conversation it was sent in now: the rule of `openStaffThreads` in the
+   * messaging module and of Row-Level Security, asked of the same function. A
+   * conversation with a patient carries no files.
    *
    * Under Row-Level Security a former colleague does not see the message, so
    * "sent" is asked of the database, which answers for its owner.
@@ -152,15 +152,14 @@ export class FileRepository {
                  JOIN conversations c ON c.id = m.conversation_id
                  JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ${userId}::uuid
                 WHERE ma.file_id = ${fileId}::uuid AND NOT c.with_patient
-                  AND app_rls.current_staff_of_hospital_ctx(cp.user_id, c.staff_hospital_id)) AS open`;
+                  AND EXISTS (SELECT 1 FROM app_rls.readable_threads_ctx(
+                        'hospital', cp.user_id, c.staff_hospital_id, NULL::uuid, ARRAY[c.id]))) AS open`;
     return row ?? { sent: true, open: false };
   }
 
-  /** Whether the account works at the hospital now; the rule `messageAttachmentAccess` applies. */
-  async isCurrentStaff(userId: string, hospitalId: string): Promise<boolean> {
-    const [row] = await this.prisma.$queryRaw<{ staff: boolean }[]>`
-      SELECT app_rls.current_staff_of_hospital_ctx(${userId}::uuid, ${hospitalId}::uuid) AS staff`;
-    return row?.staff === true;
+  /** Whether the account works at the hospital now. */
+  isCurrentStaff(userId: string, hospitalId: string): Promise<boolean> {
+    return worksAtNow(this.prisma, userId, hospitalId);
   }
 
   /** The account whose registration a verification document supports. */

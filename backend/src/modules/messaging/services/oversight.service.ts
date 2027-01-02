@@ -57,6 +57,7 @@ import type {
   ResolveFlagBody,
   FlagQuery,
 } from '../dto/oversight.schema';
+import type { Viewer } from '../repositories/conversation.repository';
 import { ConversationService } from './conversation.service';
 import { OversightRepository, type GrantRow } from '../repositories/oversight.repository';
 
@@ -138,9 +139,9 @@ export class OversightService {
    * works nowhere lists nothing, and a conversation nobody attributed to a
    * hospital is left to platform oversight.
    */
-  private async reachOf(user: AuthenticatedUser): Promise<'platform' | { hospitalId: string | null }> {
+  private async reachOf(user: AuthenticatedUser): Promise<'platform' | Viewer> {
     if ((await this.contexts.forRequest(user)).kind === 'platform') return 'platform';
-    return { hospitalId: (await this.conversations.viewerOf(user)).hospitalId };
+    return this.conversations.viewerOf(user);
   }
 
   /** API §9.11 — request access. Self-serve or pending, by policy. */
