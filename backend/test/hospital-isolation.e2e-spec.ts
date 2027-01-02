@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import { FILE_STORAGE, type FileStoragePort, type FileUpload, type StoredFile } from '../src/shared/files';
 import {
   type AuthHarness,
@@ -237,7 +238,11 @@ const found = async (session: Session, patient: TestPatient, filter: Record<stri
 
 beforeAll(async () => {
   harness = await createAuthHarness(`hiso-${RUN}`, {
-    overrides: [{ token: FILE_STORAGE, value: new InMemoryStorage() }],
+    overrides: [
+      { token: FILE_STORAGE, value: new InMemoryStorage() },
+      // Off in the product (`post-563-corrections.e2e-spec.ts`); what it does is held here.
+      { token: PATIENT_REMOVAL_POLICY, value: { available: true } },
+    ],
   });
   A = await makeHospital(harness, 'Isolation A');
   B = await makeHospital(harness, 'Isolation B');
@@ -445,7 +450,15 @@ describe('removing a patient belongs to one hospital', () => {
     };
     expect(await overview()).toEqual(open);
 
-    expect((await remove(doctor, `/patients/${patient.publicId}`)).status).toBe(204);
+    // The critical result nobody reviewed holds the removal back, and nothing changes.
+    const refused = await remove(doctor, `/patients/${patient.publicId}`);
+    expect([refused.status, (refused.body as { code: string }).code]).toEqual([409, 'critical_result_waits']);
+    expect(await overview()).toEqual(open);
+    // One from before that rule: as such a removal left the record.
+    await harness.prisma.hospitalMedicalRecord.update({
+      where: { patientId_hospitalId: { patientId: patient.id, hospitalId: A } },
+      data: { deletedAt: new Date() },
+    });
     // The request and the results nobody reviewed still wait for an answer, each in its own list.
     const removed = { queue: ['appointment-request', 'critical-lab'], unsignedNotes: 0, activity: [] };
     expect(await overview()).toEqual(removed);
@@ -606,7 +619,7 @@ describe('risk level and status belong to one hospital', () => {
     expect((await patch(doctorA, `/patients/${patient.publicId}`, { riskLevel: 'critical', status: 'follow-up' })).status).toBe(200);
     await alsoTreatedBy(patient, doctorB);
     expect(await view(doctorA, patient)).toMatchObject({ riskLevel: 'critical', status: 'follow-up' });
-    expect(await view(doctorB, patient)).toMatchObject({ riskLevel: 'low', status: 'active' });
+    expect(await view(doctorB, patient)).toMatchObject({ riskLevel: 'not-assessed', status: 'active' });
   });
 
   it('answers 404 to a hospital the patient has never been at, whatever hospital the request names', async () => {
@@ -617,7 +630,7 @@ describe('risk level and status belong to one hospital', () => {
     const named = await patch(doctorA, `/patients/${patient.publicId}`, { riskLevel: 'critical', hospitalId: B });
     expect([404, 422]).toContain(named.status);
     expect((await get(doctorA, `/patients/${patient.publicId}`).set('X-Hospital-Id', B)).status).toBe(404);
-    expect(await view(doctorB, patient)).toMatchObject({ riskLevel: 'low' });
+    expect(await view(doctorB, patient)).toMatchObject({ riskLevel: 'not-assessed' });
   });
 
   it('still shares what is about the person: a corrected phone number is seen at both', async () => {
@@ -858,10 +871,12 @@ describe('a hospital’s conversations belong to whoever works there now', () =>
   }
 
   /** The allowed half: before leaving, every one of these roads is open. */
-  async function reachesAll(session: Session, at: Setting): Promise<void> {
+  async function reachesAll(session: Session, at: Setting, aboutPatient = true): Promise<void> {
     expect((await get(session, '/conversations', { pageSize: '100' })).text).toContain(at.text);
     expect((await get(session, `/conversations/${at.thread}/messages`)).text).toContain(`${at.text} from A`);
-    expect((await get(session, `/conversations/${at.about}/messages`)).text).toContain(`${at.text} about the patient`);
+    const about = await get(session, `/conversations/${at.about}/messages`);
+    if (aboutPatient) expect(about.text).toContain(`${at.text} about the patient`);
+    else expect(about.status).toBe(404);
     expect((await get(session, '/messages/search', { q: at.text })).text).toContain(`${at.text} from A`);
     expect((await get(session, `/attachments/${at.attachment}/download`)).status).toBe(200);
     expect((await get(session, `/files/${at.file}`)).status).toBe(200);
@@ -1031,7 +1046,12 @@ describe('a hospital’s conversations belong to whoever works there now', () =>
 
     // Current membership decides: employed at A again, the thread is theirs again.
     await read(post(platform, `/hospitals/${A}/doctor-employments`, { doctorId: leaver.doctorId, reason: 'Works at hospital A again' }));
-    await reachesAll(await signIn(leaver.email), at);
+    // The one about a patient only with the patient: that care ended with the employment.
+    const back = { ...leaver, ...(await signIn(leaver.email)) };
+    await reachesAll(back, at, false);
+    const { patientId } = await harness.prisma.conversation.findUniqueOrThrow({ where: { id: at.about }, select: { patientId: true } });
+    await alsoTreatedBy({ id: patientId!, publicId: '', name: '' }, back);
+    await reachesAll(back, at);
   });
 
   it('other staff whose affiliation ended keep nothing', async () => {

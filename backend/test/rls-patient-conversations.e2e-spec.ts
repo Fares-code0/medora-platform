@@ -31,6 +31,10 @@ const LATER = [
   '20261231100000_hospital_patient_isolation',
   '20261231100100_staff_conversation_hospital',
   '20261231110300_message_revisions',
+  '20270102100100_assessed_risk_and_hospital_notes',
+  '20270102100200_staff_conversation_patient_care',
+  '20270102100300_legacy_record_decisions',
+  '20270102100400_removal_keeps_critical_results',
 ] as const;
 
 interface Context {
@@ -547,13 +551,13 @@ describe('a care thread belongs to one hospital and one patient', () => {
     const flags = (context: Context) => attempt(context, 'SELECT 1 FROM message_flags WHERE id = $1', [flag]);
     // No column is read, so that no read policy takes part.
     const blind = [
-      ['UPDATE conversations SET last_activity_at = now()', 1],
-      ['UPDATE conversation_participants SET unread_count = 0', 2],
-      ['UPDATE messages SET updated_at = now()', 2],
-    ] as const;
+      'UPDATE conversations SET last_activity_at = now()',
+      'UPDATE conversation_participants SET unread_count = 0',
+      'UPDATE messages SET updated_at = now()',
+    ];
     const touched = async () => {
       const counts: number[] = [];
-      for (const [sql] of blind) counts.push(Number(await attempt(doctor, sql, [])));
+      for (const sql of blind) counts.push(Number(await attempt(doctor, sql, [])));
       return counts;
     };
     try {
@@ -567,7 +571,9 @@ describe('a care thread belongs to one hospital and one patient', () => {
         async () => {
           expect(await seats(doctor)).toBe(1);
           expect(await flags(doctor)).toBe(0);
-          expect(await touched()).toEqual(before.map((count, index) => count - blind[index]![1]));
+          // The thread of colleagues about this patient closes as well.
+          expect(await touched()).toEqual([0, 0, 0]);
+          expect(before.every((count) => count > 0)).toBe(true);
         },
       );
     } finally {
@@ -948,6 +954,8 @@ describe('the rollback files', () => {
   const down = (name: string) => read(`rollbacks/${name}.down.sql`);
   const up = (name: string) => read(`migrations/${name}/migration.sql`);
   const laterDown = async () => {
+    // Nothing may be left that the release before cannot hold.
+    for (const list of ['patients', 'hospital_patient_states']) await owner.query(`UPDATE ${list} SET risk_level = 'low'`);
     for (const name of [...LATER].reverse()) await owner.query(down(name));
   };
   const laterUp = async () => {

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { DomainEventRepository } from '../src/modules/notifications/repositories/domain-event.repository';
 import { NotificationDeliveryService } from '../src/modules/notifications/services/notification-delivery.service';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import { runAsSystem } from '../src/shared/database';
 import { type InlineJobQueue, JOB_QUEUE, JobRegistry } from '../src/shared/jobs';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
@@ -274,12 +275,26 @@ function failing(): () => void {
 const reviewedNow = (order: string, by: Session) =>
   harness.prisma.labOrder.update({ where: { publicId: order }, data: { reviewedAt: new Date(), reviewedBy: by.userId } });
 
+/** What a removal from before critical results held it back has left at hospital A. */
+async function removedBefore(patient: string): Promise<void> {
+  const { id: patientId } = await harness.prisma.patient.findUniqueOrThrow({ where: { publicId: patient }, select: { id: true } });
+  await harness.prisma.hospitalMedicalRecord.update({
+    where: { patientId_hospitalId: { patientId, hospitalId: A } },
+    data: { deletedAt: new Date() },
+  });
+  await harness.prisma.patientDoctorAssignment.updateMany({
+    where: { patientId, hospitalId: A, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
 beforeAll(async () => {
   lock = await acquireDeliveryWorkerLock();
 }, DELIVERY_WORKER_LOCK_TIMEOUT_MS + 10_000);
 
 beforeAll(async () => {
-  harness = await createAuthHarness('critlab');
+  // The removal is off in the product; its rules are held all the same.
+  harness = await createAuthHarness('critlab', { overrides: [{ token: PATIENT_REMOVAL_POLICY, value: { available: true } }] });
   dispatch = asJob(harness.app.get(NotificationDispatchService));
   delivery = asJob(harness.app.get(NotificationDeliveryService));
 
@@ -1118,17 +1133,78 @@ describe('while a critical result stays unreviewed', () => {
   });
 
   it('is raised for the hospital that removed the patient too, and stops once it is reviewed', async () => {
-    const doctor = await doctorAt(A);
+    const [doctor, colleague, elsewhere] = [await doctorAt(A), await doctorAt(A), await doctorAt(B)];
     const patient = await patientOf(doctor);
     const [removed, reviewed] = [await criticalResult(patient, doctor), await criticalResult(patient, doctor)];
     await drainAll(removed);
     await reviewedNow(reviewed, doctor);
-    await read(request(harness.server).delete(`${API}/patients/${patient}`).set(as(doctor)));
+    await treats(elsewhere, patient);
+    await removedBefore(patient);
 
     await reraise();
     await drainAll(removed);
     expect(await told(removed)).toEqual(ids(doctor, adminA));
     expect(await told(reviewed)).toEqual(ids(doctor));
+
+    // Any doctor of that hospital finds, reads and reviews it, and nothing else of the patient.
+    const worklist = async () => (await get(colleague, '/lab-orders', { pageSize: '100' })).text;
+    expect(await worklist()).toContain(removed);
+    expect(await worklist()).not.toContain(reviewed);
+    const opened = await read<{ results: { id: string; flag: string }[] }>(get(colleague, `/lab-orders/${removed}`));
+    for (const path of [`/patients/${patient}`, `/patients/${patient}/notes`]) {
+      expect((await get(colleague, path)).status, path).toBe(404);
+    }
+    expect((await postLab(harness, colleague.token, `/${removed}/results`, { results: [{ analyte: 'Sodium', value: '141' }] })).status).toBe(404);
+    for (const path of [`/lab-orders/${removed}`]) expect((await get(elsewhere, path)).status).toBe(404);
+    expect((await postLab(harness, elsewhere.token, `/${removed}/review`, { note: 'x' })).status).toBe(404);
+
+    const critical = opened.results.filter(({ flag }) => flag.startsWith('critical')).map(({ id }) => id);
+    const review = await postLab(harness, colleague.token, `/${removed}/review`, { acknowledgedResultIds: critical, note: 'Called the patient' });
+    expect(review.status, JSON.stringify(review.body)).toBe(200);
+    expect(await worklist()).not.toContain(removed);
+    expect(
+      await harness.prisma.auditEvent.count({ where: { eventType: 'lab_order.review', target: `lab_order:${removed}`, actorId: colleague.userId } }),
+    ).toBe(1);
+    await reraise(new Date(TODAY.getTime() + 3_600_000));
+    await drainAll(removed);
+    expect(await told(removed)).toEqual(ids(doctor, adminA));
+  });
+
+  it('keeps the patient while it waits, whoever asks at the same moment', async () => {
+    const doctor = await doctorAt(A);
+    const patient = await patientOf(doctor);
+    const order = await criticalResult(patient, doctor);
+    const removal = () => request(harness.server).delete(`${API}/patients/${patient}`).set(as(doctor));
+    for (const answer of await Promise.all([removal(), removal()])) {
+      expect([answer.status, (answer.body as { code: string }).code]).toEqual([409, 'critical_result_waits']);
+    }
+    expect((await get(doctor, `/patients/${patient}`)).status).toBe(200);
+
+    // Reviewed, and then another critical value: that one waits again.
+    await reviewedNow(order, doctor);
+    await entered(doctor, order, '7.4');
+    expect((await removal()).status).toBe(409);
+    await harness.prisma.labOrder.update({ where: { publicId: order }, data: { reviewedAt: new Date() } });
+    expect((await removal()).status).toBe(204);
+  });
+
+  it('shows a critical value entered after the review on both dashboards, to those it concerns', async () => {
+    const [doctor, elsewhere, bystander] = [await doctorAt(A), await doctorAt(B), await doctorAt(A)];
+    const patient = await patientOf(doctor, elsewhere);
+    const order = await criticalResult(patient, doctor);
+    const shown = (session: Session) =>
+      Promise.all(
+        ['/dashboard/doctor/critical-alerts', '/dashboard/doctor/action-queue'].map(async (path) => (await get(session, path)).text.includes(order)),
+      );
+    expect(await shown(doctor)).toEqual([true, true]);
+    await reviewedNow(order, doctor);
+    expect(await shown(doctor)).toEqual([false, false]);
+    await entered(doctor, order, '7.4');
+    expect(await shown(doctor)).toEqual([true, true]);
+    for (const session of [elsewhere, bystander]) expect(await shown(session)).toEqual([false, false]);
+    // The number above the list of results says the same.
+    const waiting = async (session: Session) => dataOf<{ criticalUnreviewed: number }>(await get(session, '/lab-orders/summary')).criticalUnreviewed;
+    expect([await waiting(doctor), await waiting(elsewhere), await waiting(bystander)]).toEqual([1, 0, 0]);
   });
 
   it('tells each person once when two jobs run at the same moment', async () => {

@@ -956,6 +956,150 @@ describe('a conversation between colleagues', () => {
  * as its owner, so no policy filters it. Its numbers are held here against the
  * same count made under the policies, for everybody and in every context.
  */
+describe('what a hospital keeps of a patient since 2027-01-02', () => {
+  const state = 'hospital_patient_states WHERE hospital_medical_record_id = $1';
+  /** Runs the statements in one transaction of the caller; what the last one answered, or the SQLSTATE. */
+  async function chain(context: Context, steps: readonly (readonly [string, readonly unknown[]])[]): Promise<unknown> {
+    const client = await pool.connect();
+    try {
+      await begin(client, context);
+      let last: unknown;
+      for (const [sql, params] of steps) last = (await client.query<{ v: unknown }>(sql, [...params])).rows[0]?.v;
+      return last;
+    } catch (error) {
+      return (error as { code?: string }).code ?? 'unknown';
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+  }
+
+  it('is a risk level with the one who assessed it, whoever they say it was', async () => {
+    const assess = (by: string) =>
+      [`UPDATE hospital_patient_states SET risk_level = 'high', risk_assessed_by = $2, risk_assessed_at = '2001-01-01'
+         WHERE hospital_medical_record_id = $1`, [id.recordA, by]] as const;
+    const stamp = [`SELECT risk_assessed_by::text || ' ' || (risk_assessed_at > now() - interval '1 minute')::text AS v FROM ${state}`, [id.recordA]] as const;
+    expect(await chain(stays, [assess(id.colleague), stamp])).toBe(`${id.stays} true`);
+    const withdraw = [`UPDATE hospital_patient_states SET risk_level = 'not_assessed' WHERE hospital_medical_record_id = $1`, [id.recordA]] as const;
+    expect(await chain(stays, [assess(id.stays), withdraw])).toBe(DENIED);
+    // Administration does not assess.
+    expect(NOTHING).toContain(await run(adminA, ...assess(id.adminA)));
+  });
+
+  it('is a note that the other cannot read or change, and that nobody writes on the person', async () => {
+    await owner.query(`UPDATE hospital_patient_states SET medical_notes = 'of ' || hospital_id::text WHERE patient_id = $1`, [id.patient]);
+    try {
+      const mine = ['SELECT string_agg(medical_notes, chr(44)) AS v FROM hospital_patient_states', []] as const;
+      expect(await chain(stays, [mine])).toBe(`of ${id.A}`);
+      expect(await chain(atB, [mine])).toBe(`of ${id.B}`);
+      expect(await run(atB, `UPDATE hospital_patient_states SET medical_notes = 'x' WHERE hospital_medical_record_id = $1`, [id.recordA])).toBe(0);
+      for (const context of [stays, atB, { scope: 'system' } as Context]) {
+        expect(await run(context, `UPDATE patients SET medical_notes = 'x' WHERE id = $1`, [id.patient])).toBe(DENIED);
+      }
+    } finally {
+      await owner.query('UPDATE hospital_patient_states SET medical_notes = NULL WHERE patient_id = $1', [id.patient]);
+    }
+  });
+
+  it('is no older note, account or decision: no context of the application reaches those', async () => {
+    await owner.query(`INSERT INTO retired_patient_notes (patient_id, note) VALUES ($1, 'older')`, [id.patient]);
+    try {
+      for (const context of [stays, atB, adminA, thePatient, platform, { scope: 'system' } as Context, null]) {
+        for (const sql of [
+          'SELECT 1 FROM retired_patient_notes',
+          'DELETE FROM retired_patient_notes',
+          'SELECT 1 FROM legacy_record_decisions',
+          `UPDATE legacy_record_decisions SET reason = 'x'`,
+          'SELECT 1 FROM app_rls_private.legacy_records',
+          `SELECT app_rls_private.leave_legacy_record('medical_note', '${id.patient}', 'x', 'x', 'x')`,
+          `SELECT app_rls_private.assign_legacy_record('medical_note', '${id.patient}', '${id.A}', 'x', 'x', 'x')`,
+        ]) {
+          expect(NOTHING, `${context?.scope ?? 'no context'}: ${sql}`).toContain(await run(context, sql));
+        }
+      }
+    } finally {
+      await owner.query('DELETE FROM retired_patient_notes WHERE patient_id = $1', [id.patient]);
+    }
+  });
+
+  it('is not removed while a critical result waits there, and only there', async () => {
+    const order = randomUUID();
+    const removal = 'UPDATE hospital_medical_records SET deleted_at = now() WHERE id = $1';
+    await owner.query(
+      `INSERT INTO lab_orders (id, public_id, patient_id, test_id, ordered_by, clinical_indication, hospital_id,
+                               hospital_medical_record_id, doctor_employment_id, updated_at)
+       VALUES ($1, $2, $3, (SELECT id FROM lab_test_catalogue LIMIT 1), $4, 'indication', $5, $6, $7, now())`,
+      [order, `LAB-HI${order.slice(0, 8)}`, id.patient, doctorOf[id.stays], id.A, id.recordA, employmentOf[id.stays]],
+    );
+    const result = (at: string) =>
+      owner.query(
+        `INSERT INTO lab_results (lab_order_id, analyte, value_text, value_numeric, unit, ref_text, flag, resulted_at, updated_at)
+         VALUES ($1, $2, '7.1', 7.1, 'mmol/L', '3.5-5.1', 'critical-high', ${at}, now())`,
+        [order, `Analyte ${at}`],
+      );
+    try {
+      expect(await run(stays, removal, [id.recordA]), 'without a critical value').toBe(1);
+      await result(`now() - interval '2 hours'`);
+      expect(await run(stays, removal, [id.recordA])).toBe('23514');
+      expect(await run({ scope: 'system' }, removal, [id.recordA])).toBe('23514');
+      expect(await run(atB, removal, [id.recordB])).toBe(1);
+
+      await owner.query(`UPDATE lab_orders SET reviewed_at = now() - interval '1 hour', reviewed_by = $2 WHERE id = $1`, [order, id.stays]);
+      expect(await run(stays, removal, [id.recordA]), 'reviewed').toBe(1);
+      await result('now()');
+      expect(await run(stays, removal, [id.recordA]), 'another value after the review').toBe('23514');
+    } finally {
+      await owner.query('DELETE FROM lab_results WHERE lab_order_id = $1', [order]);
+      await owner.query('DELETE FROM lab_orders WHERE id = $1', [order]);
+    }
+  });
+
+  it('is a conversation between colleagues about the patient, for who treats the patient and who was asked in', async () => {
+    const [thread, message] = [randomUUID(), randomUUID()];
+    await owner.query(
+      `INSERT INTO conversations (id, kind, topic, patient_id, hospital_id, hospital_medical_record_id, staff_hospital_id, updated_at)
+       VALUES ($1, 'group', 'Case', $2, $3, $4, $3, now())`,
+      [thread, id.patient, id.A, id.recordA],
+    );
+    for (const member of [id.stays, id.colleague, id.atB]) {
+      await owner.query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [thread, member]);
+    }
+    await owner.query(`INSERT INTO messages (id, conversation_id, author_id, body, updated_at) VALUES ($1, $2, $3, 'case', now())`, [message, thread, id.stays]);
+    const opens = async (context: Context) => [
+      await run(context, 'SELECT 1 FROM conversations WHERE id = $1', [thread]),
+      await run(context, 'SELECT 1 FROM messages WHERE conversation_id = $1', [thread]),
+      await run(context, `INSERT INTO messages (conversation_id, author_id, body, updated_at) VALUES ($1, $2, 'more', now())`, [thread, context.userId]),
+    ];
+    const care = (revoked: boolean) =>
+      owner.query(`UPDATE patient_doctor_assignments SET revoked_at = CASE WHEN $2 THEN clock_timestamp() END WHERE id = $1`, [id.primaryA, revoked]);
+    try {
+      expect(await opens(stays)).toEqual([1, 1, 1]);
+      expect(await opens(colleague)).toEqual([1, 1, 1]);
+      expect(await opens(at('A', 'atB')), 'another hospital').toEqual([0, 0, DENIED]);
+      // Who treats the patient at B has no part in the conversation of A.
+      expect(await opens(atB)).toEqual([0, 0, DENIED]);
+
+      await care(true);
+      for (const former of [stays, colleague]) expect(await opens(former)).toEqual([0, 0, DENIED]);
+    } finally {
+      await care(false);
+      await owner.query('DELETE FROM conversations WHERE id = $1', [thread]);
+    }
+    expect((await owner.query('SELECT 1 FROM messages WHERE id = $1', [message])).rowCount).toBe(0);
+  });
+
+  it('is asked of the context of each caller, also when many ask on few connections', async () => {
+    await owner.query(`UPDATE hospital_patient_states SET medical_notes = 'of ' || hospital_id::text WHERE patient_id = $1`, [id.patient]);
+    try {
+      const callers = Array.from({ length: 60 }, (_, n) => (n % 2 === 0 ? stays : atB));
+      const answers = await Promise.all(callers.map((context) => chain(context, [['SELECT string_agg(medical_notes, chr(44)) AS v FROM hospital_patient_states', []]])));
+      expect(answers).toEqual(callers.map(({ hospitalId }) => `of ${String(hospitalId)}`));
+    } finally {
+      await owner.query('UPDATE hospital_patient_states SET medical_notes = NULL WHERE patient_id = $1', [id.patient]);
+    }
+  });
+});
+
 describe('the badge of unread notices and messages', () => {
   type Badge = { notifications: number; messages: number };
   /** Each conversation has its own power of two, so a sum says which were counted. */

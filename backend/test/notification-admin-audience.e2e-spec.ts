@@ -53,6 +53,7 @@ let reopenedDoctorId = '';
 type Resolver = {
   forAudience(
     audience: 'administrators',
+    topic: string,
     payload: Record<string, unknown>,
   ): Promise<readonly { userId: string; hospitalId?: string }[]>;
 };
@@ -139,7 +140,7 @@ describe('administrators for one hospital (OD-07)', () => {
 
 describe('the record-issue notification audience', () => {
   it("follows the record's hospital", async () => {
-    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', {
+    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', 'medical_record.issue_reported', {
       issueId: 'issue-1',
       recordId: RECORD,
     });
@@ -223,7 +224,7 @@ describe('the record-issue notification audience', () => {
 
   it('keeps the platform-wide audience for an event with no hospital anchor', async () => {
     // e.g. `doctor.verification_reopened`: no record, no hospital — unchanged.
-    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', {
+    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', 'medical_record.issue_reported', {
       doctorId: 'd-1',
     });
     const users = targets.map((target) => target.userId);
