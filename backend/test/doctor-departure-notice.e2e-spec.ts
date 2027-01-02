@@ -107,7 +107,7 @@ async function emails(hospitalId: string): Promise<Record<string, string>> {
     where: { notification: { hospitalId, title: TITLE } },
     data: { createdAt: new Date(Date.UTC(2000, 0, 1)) },
   });
-  await asJob(harness.app.get(NotificationDeliveryService)).run(5);
+  await asJob(harness.app.get(NotificationDeliveryService)).run(100);
   const rows = await harness.prisma.notificationDelivery.findMany({
     where: { channel: 'EMAIL', notification: { hospitalId, title: TITLE } },
     select: { status: true, error: true, notification: { select: { recipientId: true } } },

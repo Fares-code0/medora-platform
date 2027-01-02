@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { type ClusterRoleWindow, CLUSTER_ROLE_LOCK_TIMEOUT_MS, openClusterRoleWindow } from './support/cluster-role-window';
 import {
   closeThenDrop,
   createIsolatedDatabase,
@@ -34,6 +35,7 @@ let database: IsolatedDatabase;
 let owner: Client;
 let backup: Client;
 let dir: string;
+let window: ClusterRoleWindow | undefined;
 let pgbin: string | undefined;
 let toolsMismatch = '';
 
@@ -84,29 +86,13 @@ function dump(table: string): Promise<{ code: number; output: string }> {
   });
 }
 
-/**
- * Roles belong to the whole server. A migration grants functions to every
- * login that can read, so a spec that migrates a database of its own meanwhile
- * grants them to this role too, and it cannot be dropped until that database
- * is. Waits for it; after 40 s the role stays behind, unable to sign in.
- */
-async function dropRole(admin: Client): Promise<void> {
-  for (const until = Date.now() + 40_000; ; ) {
-    try {
-      await admin.query(`DROP ROLE IF EXISTS ${ROLE}`);
-      return;
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== '2BP01') throw error;
-      if (Date.now() > until) break;
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-    }
-  }
-  await admin.query(`ALTER ROLE ${ROLE} NOLOGIN PASSWORD NULL`);
-}
-
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'medora-backup-role-'));
   database = await createIsolatedDatabase(process.env['DATABASE_URL'] ?? '', 'backuprole');
+  // Migrations grant to every login that can read, in whichever database they
+  // run: none may run while this role exists, or the template refuses it and it
+  // cannot be dropped.
+  window = await openClusterRoleWindow(process.env['DATABASE_URL'] ?? '');
   owner = new Client({ connectionString: database.url });
   await owner.connect();
   await owner.query(SCRIPT);
@@ -133,7 +119,7 @@ beforeAll(async () => {
     if (pgbin === undefined)
       toolsMismatch = `pg_dump ${String(client)} cannot dump PostgreSQL ${String(server)}, and no local container has usable tools`;
   }
-}, 180_000);
+}, 180_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
 afterAll(async () => {
   await backup?.end();
@@ -142,8 +128,9 @@ afterAll(async () => {
   } finally {
     const admin = new Client({ connectionString: process.env['DATABASE_URL'] });
     await admin.connect();
-    await dropRole(admin);
+    await admin.query(`DROP ROLE IF EXISTS ${ROLE}`);
     await admin.end();
+    await window?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
