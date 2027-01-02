@@ -84,6 +84,26 @@ function dump(table: string): Promise<{ code: number; output: string }> {
   });
 }
 
+/**
+ * Roles belong to the whole server. A migration grants functions to every
+ * login that can read, so a spec that migrates a database of its own meanwhile
+ * grants them to this role too, and it cannot be dropped until that database
+ * is. Waits for it; after 40 s the role stays behind, unable to sign in.
+ */
+async function dropRole(admin: Client): Promise<void> {
+  for (const until = Date.now() + 40_000; ; ) {
+    try {
+      await admin.query(`DROP ROLE IF EXISTS ${ROLE}`);
+      return;
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== '2BP01') throw error;
+      if (Date.now() > until) break;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  }
+  await admin.query(`ALTER ROLE ${ROLE} NOLOGIN PASSWORD NULL`);
+}
+
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'medora-backup-role-'));
   database = await createIsolatedDatabase(process.env['DATABASE_URL'] ?? '', 'backuprole');
@@ -122,7 +142,7 @@ afterAll(async () => {
   } finally {
     const admin = new Client({ connectionString: process.env['DATABASE_URL'] });
     await admin.connect();
-    await admin.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropRole(admin);
     await admin.end();
     rmSync(dir, { recursive: true, force: true });
   }

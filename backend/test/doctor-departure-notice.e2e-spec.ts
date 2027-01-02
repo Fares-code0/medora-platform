@@ -102,7 +102,12 @@ const notices = (hospitalId: string) =>
   });
 /** How the email of each notice ended, by recipient. */
 async function emails(hospitalId: string): Promise<Record<string, string>> {
-  await asJob(harness.app.get(NotificationDeliveryService)).run(200);
+  // Before whatever other specs have queued: the queue is shared, and a run has an end.
+  await harness.prisma.notificationDelivery.updateMany({
+    where: { notification: { hospitalId, title: TITLE } },
+    data: { createdAt: new Date(Date.UTC(2000, 0, 1)) },
+  });
+  await asJob(harness.app.get(NotificationDeliveryService)).run(5);
   const rows = await harness.prisma.notificationDelivery.findMany({
     where: { channel: 'EMAIL', notification: { hospitalId, title: TITLE } },
     select: { status: true, error: true, notification: { select: { recipientId: true } } },
