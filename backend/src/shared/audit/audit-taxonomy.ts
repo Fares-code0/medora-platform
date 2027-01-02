@@ -110,6 +110,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   file: 'user_action',
   // #203: a patient and a care team doctor starting to write to each other.
   conversation: 'user_action',
+  // A critical result's email that was given up: beside the order's own events.
+  notification: 'user_action',
 };
 
 /**
@@ -216,6 +218,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
 
   // Clinical acts whose reversal is expensive or whose subject is gone.
   'patient.deactivate': 'warning',
+  'patient.deactivate_refused': 'warning',
+  // A critical result's email that nothing sends again.
+  'notification.critical_email_given_up': 'critical',
   // Who treats a patient changes, and with it who is told and can write (ADR-065).
   'patient.treating_doctor_assigned': 'warning',
   'patient.treating_doctor_ended': 'warning',

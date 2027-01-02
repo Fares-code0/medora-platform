@@ -711,9 +711,11 @@ async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise
  * then not be given the care of the same patient at the next hospital, whose
  * critical results would have missed them (ADR-065).
  *
- * Answers how many assignments ended.
+ * Answers how many assignments ended. Throws, and so undoes the whole change,
+ * when one is still open afterwards: the former doctor would keep the patient
+ * and the critical results would still go to them.
  */
-async function endCareAt(
+export async function endCareAt(
   tx: Tx,
   employment: {
     readonly id: string;
@@ -723,16 +725,16 @@ async function endCareAt(
   },
   now: Date,
 ): Promise<number> {
-  const { count } = await runAsSystemWithin(tx, () =>
-    tx.patientDoctorAssignment.updateMany({
-      where: {
-        doctorId: employment.doctorId,
-        revokedAt: null,
-        OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
-      },
-      data: { revokedAt: now },
-    }),
-  );
+  const open = {
+    doctorId: employment.doctorId,
+    revokedAt: null,
+    OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
+  };
+  const { count, left } = await runAsSystemWithin(tx, async () => {
+    const ended = await tx.patientDoctorAssignment.updateMany({ where: open, data: { revokedAt: now } });
+    return { count: ended.count, left: await tx.patientDoctorAssignment.count({ where: open }) };
+  });
+  if (left > 0) throw new Error(`${String(left)} care assignments stayed open at the hospital the doctor leaves`);
   await clearUnreadAt(tx, employment.userId, employment.hospitalId);
   return count;
 }
