@@ -91,6 +91,14 @@ export const EMPTY_DOSAGE: DraftDosage = {
   instructions: '',
 };
 
+/** What the renewed prescription says, as stored: shown to the doctor, never copied by itself. */
+export interface PreviousPrescription {
+  readonly name: string;
+  readonly strength: string;
+  readonly dosage: string;
+  readonly frequency: string;
+}
+
 export type DraftOrigin = 'new' | 'renewal';
 
 export interface PrescriptionDraft {
@@ -101,6 +109,7 @@ export interface PrescriptionDraft {
   readonly origin: DraftOrigin;
   /** Set when the draft was opened by renewing an existing prescription. */
   readonly renewedFrom: string | null;
+  readonly previous?: PreviousPrescription;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -178,6 +187,32 @@ export function suggestedInstructions(
   const via =
     spec.route === 'Oral' ? ' by mouth' : spec.route === 'Inhalation' ? '' : ` (${spec.route.toLowerCase()})`;
   return `${verb} ${strength}, ${frequency.toLowerCase()}${via}.`;
+}
+
+/**
+ * The instructions after the strength or the frequency changed. Text the form
+ * proposed names the old dose, so it is proposed again; text the doctor wrote
+ * is left as it is. Any listed strength and frequency counts as proposed: an
+ * older prescription can hold the proposal for a dose it does not have.
+ */
+export function instructionsAfterChange(
+  spec: MedicationSpec,
+  before: { readonly strength: string; readonly frequency: string | null },
+  after: { readonly strength: string; readonly frequency: string | null },
+  text: string,
+): string {
+  const proposed =
+    text.trim() === '' ||
+    [before.strength, ...spec.strengths].some((strength) =>
+      [before.frequency, ...spec.frequencies].some(
+        (frequency) =>
+          frequency !== null && text === suggestedInstructions(spec, strength, frequency),
+      ),
+    );
+  if (!proposed) return text;
+  return after.strength === '' || after.frequency === null
+    ? ''
+    : suggestedInstructions(spec, after.strength, after.frequency);
 }
 
 /* ── Per-step validation ────────────────────────────────────────── */

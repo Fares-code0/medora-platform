@@ -416,6 +416,22 @@ function AuthoringFlow({
       />
     ) : null;
 
+  // Beside the choice it informs: on the medication step, above the strength.
+  const previousNotice =
+    flow.draft.previous === undefined ? null : (
+      <Alert
+        variant="info"
+        title={t('pharmacy.renew.previousTitle', { id: flow.draft.renewedFrom ?? '' })}
+      >
+        {tx('pharmacy.renew.previous', {
+          name: <bdi>{flow.draft.previous.name}</bdi>,
+          strength: <bdi>{flow.draft.previous.strength}</bdi>,
+          dosage: <bdi>{flow.draft.previous.dosage}</bdi>,
+          frequency: <bdi>{flow.draft.previous.frequency}</bdi>,
+        })}
+      </Alert>
+    );
+
   return (
     <PageContainer width="xl">
       <PageSections>
@@ -488,6 +504,7 @@ function AuthoringFlow({
                     monographs={prescriptionService.capabilities.monographs}
                     genericName={flow.draft.medication?.genericName ?? null}
                     strength={flow.draft.medication?.strength ?? null}
+                    strengthNotice={previousNotice}
                     onSelectMedication={flow.setMedication}
                     onSelectStrength={flow.setStrength}
                     validation={flow.validation.medication}
@@ -495,6 +512,7 @@ function AuthoringFlow({
                   />
                 ) : null}
 
+                {flow.step === 'dosage' ? previousNotice : null}
                 {flow.step === 'dosage' ? (
                   <DosageStep
                     formulary={formulary}
