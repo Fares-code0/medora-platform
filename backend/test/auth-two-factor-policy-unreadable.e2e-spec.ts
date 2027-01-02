@@ -1,4 +1,3 @@
-import { Secret, TOTP } from 'otpauth';
 import pg from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +16,7 @@ import {
   PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
   type PlatformSettingsLock,
 } from './support/platform-settings-lock';
+import { nextCode, totpCode } from './support/totp';
 
 /**
  * #468 — "two-factor required for everyone" fails closed at sign-in.
@@ -182,9 +182,7 @@ describe('nobody with a second factor is locked out', () => {
     const bearer = { Authorization: `Bearer ${accessToken}` };
     const setup = await request(harness.server).post(`${PREFIX}/me/2fa/setup`).set(bearer).send({ password: PASSWORD });
     const enrolment = dataOf<{ secret: string; recoveryCodes: string[] }>(setup);
-    const secret = Secret.fromBase32(enrolment.secret);
-    const currentCode = () => new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret }).generate();
-    await request(harness.server).post(`${PREFIX}/me/2fa/enable`).set(bearer).send({ code: currentCode() });
+    await request(harness.server).post(`${PREFIX}/me/2fa/enable`).set(bearer).send({ code: totpCode(enrolment.secret) });
     if (code === 'admin') {
       await harness.prisma.user.update({ where: { email }, data: { roleId: (await adminRole()).id } });
     }
@@ -194,7 +192,7 @@ describe('nobody with a second factor is locked out', () => {
     const challenge = async () => dataOf<{ otpToken: string }>(await signIn(email).expect(200)).otpToken;
     const byCode = await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken: await challenge(), code: currentCode() });
+      .send({ otpToken: await challenge(), code: nextCode(enrolment.secret) });
     const byRecovery = await request(harness.server)
       .post(`${PREFIX}/auth/otp/recovery`)
       .send({ otpToken: await challenge(), recoveryCode: enrolment.recoveryCodes[0] });

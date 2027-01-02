@@ -23,6 +23,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { ADMIN_DENIED_PHI, ceilingFor } from './authz-policy';
 import {
   PERMISSION_CAPABILITIES,
   PERMISSIONS,
@@ -60,14 +61,14 @@ function locks(value: readonly string[] | undefined): readonly string[] {
 }
 
 describe('permission catalogue parity with the frontend', () => {
-  it('carries the same 22 capabilities, in the same order', async () => {
+  it('carries the same 23 capabilities, in the same order', async () => {
     const frontend = await loadFrontendPermissions();
 
     expect(PERMISSIONS).toEqual(frontend.PERMISSION_CAPABILITIES.map((c) => c.id));
     // Stated separately: the roadmap's M5.1 verify step turns on the count
-    // ("a 23rd permission cannot exist"), so a change of size should read
+    // ("a further permission cannot exist unnoticed"), so a change of size should read
     // as its own failure rather than as an ordering diff.
-    expect(PERMISSIONS).toHaveLength(22);
+    expect(PERMISSIONS).toHaveLength(23);
   });
 
   it('carries the same five platform roles', async () => {
@@ -146,6 +147,19 @@ describe('the deliberate asymmetries (reconciliation §5)', () => {
   });
 });
 
+describe('patients.insurance.view_full (#410, OD-001)', () => {
+  it('is in no seeded bundle, and only a doctor may ever be given it', () => {
+    for (const role of PLATFORM_ROLES) {
+      expect(SEEDED_MATRIX[role], role).not.toContain('patients.insurance.view_full');
+    }
+    for (const category of ['admin', 'nurse', 'reception', 'laboratory', 'pharmacy', 'patient'] as const) {
+      expect(ceilingFor(category).has('patients.insurance.view_full'), category).toBe(false);
+    }
+    expect(ceilingFor('doctor').has('patients.insurance.view_full')).toBe(true);
+    expect(ADMIN_DENIED_PHI).toContain('patients.insurance.view_full');
+  });
+});
+
 describe('catalogue integrity', () => {
   it('has metadata for every permission and no orphan metadata', () => {
     const metaIds = PERMISSION_CAPABILITIES.map((c: CapabilityMeta) => c.id);
@@ -184,10 +198,12 @@ describe('catalogue integrity', () => {
 
   it('leaves no capability unheld by every role', () => {
     // An orphaned capability is a feature nobody can reach.
-    for (const permission of PERMISSIONS) {
-      const holders = PLATFORM_ROLES.filter((role) => SEEDED_MATRIX[role].includes(permission));
+    // One is held by nobody on purpose: its roles are not decided (#410).
+    const unheld = PERMISSIONS.filter(
+      (permission) => !PLATFORM_ROLES.some((role) => SEEDED_MATRIX[role].includes(permission)),
+    );
 
-      expect(holders.length, `${permission} is held by no role`).toBeGreaterThan(0);
-    }
+    expect(unheld).toEqual(['patients.insurance.view_full']);
+    expect(PERMISSION_CAPABILITIES.filter((capability) => capability.mayBeUnheld).map((capability) => capability.id)).toEqual(unheld);
   });
 });

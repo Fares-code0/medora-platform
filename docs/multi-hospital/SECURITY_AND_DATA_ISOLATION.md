@@ -2,7 +2,12 @@
 
 **Governing decisions (FINAL):** DR-01…DR-12, OD-01…OD-08, OD-12, OD-13, OQ-01.
 **Work phases:** 22, 22A, 28, and **30 (the critical gate)**.
-**Status:** FOUNDATION ONLY on PR #5's unmerged branch. Hospital, HospitalLocation, and Clinic tables
+**Status (2026-12-30):** hospital isolation is enforced in the Backend, and by Row-Level Security for the
+runtime role, since PR #61. See §2.1 and [`IMPLEMENTATION_CONTRACTS.md`](IMPLEMENTATION_CONTRACTS.md).
+ADR-047, which records the design, is still *Proposed*. This status does not say that any gate in §0 or
+§10 has been passed.
+
+*Original status (PR #5):* FOUNDATION ONLY on PR #5's unmerged branch. Hospital, HospitalLocation, and Clinic tables
 exist there, but no hospital isolation or cross-hospital security test has been implemented (AF-23).
 The foundation does not authorize real multi-hospital access.
 
@@ -21,6 +26,9 @@ The foundation does not authorize real multi-hospital access.
 ---
 
 ## 0. PR #5 implementation boundary and remaining production gates
+
+> This section describes PR #5 as it was. What has been implemented since is in §2.1. The gates remain
+> the requirement.
 
 PR #5 adds the Hospital/Clinic/Location schema foundation and PostgreSQL constraint tests. It does not
 implement hospital context, tenant-scoped application access, staff affiliations, clinical-record
@@ -86,19 +94,31 @@ TECHNICAL RECOMMENDATION unless noted.
 
 ### 2.1 Phase 22 shadow mode — implementation status
 
-Phase 22 computes hospital-aware decisions **without enforcing them**. Nothing below grants, widens
-or refuses access; the legacy care-assignment rule (ADR-022) still makes every real decision.
+*Updated 2026-12-30.* Phase 22 first computed hospital-aware decisions **without enforcing them**, next to
+the legacy care-assignment rule (ADR-022). PR #61 replaced that rule: the enforced decision is now the
+DR-05 reach rule (ADR-047, *Proposed*), always on, with no flag. The shadow comparison is still in the
+code, off by default, and never grants, widens or refuses access.
 
 | Piece | What it does | Where |
 |---|---|---|
-| Hospital context | Server-derived, resolved lazily and at most once per request (an `AsyncLocalStorage` memo opened by middleware; no global interceptor, so routes that never read it pay nothing). Doctor → the one active `DoctorEmployment`; Hospital Admin → the one active hospital `admin` role assignment; patient → unresolved until a resource is known. Only a hospital with `status = 'ACTIVE'` and `deleted_at IS NULL` yields context: a suspended, inactive or soft-deleted hospital reads as missing context. Missing, ambiguous or unmapped scope stays `unresolved`; a lookup failure is `resolution_unavailable` and is not cached. Platform scope is never inferred (OD-07 mapping pending). | `backend/src/shared/authz/hospital-context.service.ts`, `request-scope.ts` |
-| Patient scope comparison | `PatientScopeService.canReach` decides with the legacy rule first, then **starts** `HospitalPatientScopeShadow` detached — not awaited — so a slow, hung or failing comparison can neither delay nor change the returned decision (audit F1). Its result is discarded; a synchronous throw and an asynchronous rejection are both caught and logged. A legacy repository failure still propagates before any shadow work runs. The comparison is **opt-in**: `HOSPITAL_SCOPE_SHADOW_COMPARISON` defaults to `false`, and off no shadow exists and the pre-Phase-22 path runs unchanged. Enable it under real load only after its queries are bounded (condition C1 — they share the application pool with no enforced timeout). | `backend/src/shared/authz/patient-scope.service.ts`, `hospital-patient-scope.shadow.ts` |
+| Hospital context | Server-derived, resolved lazily and at most once per request (an `AsyncLocalStorage` memo opened by middleware; no global interceptor, so routes that never read it pay nothing). Doctor → the one active `DoctorEmployment`; Hospital Admin → the one active hospital `admin` role assignment; patient → unresolved until a resource is known. Only a hospital with `status = 'ACTIVE'` and `deleted_at IS NULL` yields context: a suspended, inactive or soft-deleted hospital reads as missing context. Missing, ambiguous or unmapped scope stays `unresolved`; a lookup failure is `resolution_unavailable` and is not cached. Platform scope comes only from an active `platform_admin_grants` row and is never inferred (OD-07). | `backend/src/shared/authz/hospital-context.service.ts`, `request-scope.ts` |
+| Patient scope comparison | `PatientScopeService.canReach` decides with the DR-05 reach rule first, then **starts** `HospitalPatientScopeShadow` detached — not awaited — so a slow, hung or failing comparison can neither delay nor change the returned decision (audit F1). Its result is discarded; a synchronous throw and an asynchronous rejection are both caught and logged. A repository failure in the reach rule still propagates before any shadow work runs. The comparison is **opt-in**: `HOSPITAL_SCOPE_SHADOW_COMPARISON` defaults to `false`, and off no shadow exists. An in-flight cap limits the comparisons and a statement timeout limits the shadow's own query (condition C1); enabling it under real load is a separate decision (#26). | `backend/src/shared/authz/patient-scope.service.ts`, `hospital-patient-scope.shadow.ts` |
 | Shadow rule (fail closed) | Allow only when the doctor's context is one active employment **and** exactly one live care assignment links doctor and patient **and** that assignment is owned by the same `ACTIVE`, non-deleted hospital, bound to the active employment and to the patient's `HospitalMedicalRecord` there. Legacy assignments without a hospital are never assigned one by guesswork. Every non-doctor role — Hospital Admin and Platform Admin included — gets no clinical access. | `hospital-patient-scope.shadow.ts` |
-| Observation | The shadow passes only role, outcome and reason to the logger — no patient identifier, hospital name, token or session id. **The log line is not free of patient identifiers, however:** the request logger adds its own `req` fields to every line written inside a request, and `req.url` keeps the path (only query strings are dropped, `common/logging/logger.config.ts`), so a divergence on a route such as `/api/v1/patients/PT-1001` carries that public patient id — as every access-log line for that request already does. `legacy_allow_shadow_deny` is expected while legacy rows are unowned; `legacy_deny_shadow_allow` is logged as a warning and must not occur. | same |
+| Observation | The shadow passes only role, outcome and reason to the logger — no patient identifier, hospital name, token or session id. The request logger adds its own `req` fields to every line written inside a request: the correlation id and the method, and no address (`common/logging/logger.config.ts`). The access-log line of the same request names the route, with a patient handle masked (`PT-****45`). In the outcome names, `legacy` now means the enforced DR-05 decision. `legacy_allow_shadow_deny` is expected, because the shadow rule also requires a care assignment and DR-05 does not; `legacy_deny_shadow_allow` is logged as a warning and must not occur. | same |
 
-Still not in place: enforcement in the data-access layer, Platform Admin vs Hospital Admin guards, RLS,
-grants, Break-Glass and termination-driven session invalidation. The tenant-context gate in §0 is
-therefore still open.
+Implemented since (`IMPLEMENTATION_CONTRACTS.md` has the contracts):
+
+| Control | Where (`backend/`) |
+|---|---|
+| Doctor reach (DR-05): one active employment at an `ACTIVE` hospital, a verified doctor in ACTIVE or VACATION practice, and a `HospitalMedicalRecord` for the patient there. Otherwise 404 | `src/shared/authz/prisma-patient-assignment.repository.ts`, `patient-scope.service.ts` |
+| Platform Admin and Hospital Admin tiers | `src/shared/authz/authorization.guard.ts` |
+| RLS with a transaction-local tenant context. Staging and production refuse to start without the context, or on a role that bypasses RLS | `src/shared/database/tenant-context.ts`, `prisma.service.ts`; [`RLS_DESIGN.md`](RLS_DESIGN.md) |
+| Controlled cross-hospital access: approved requests and emergency override | `src/modules/controlled-access/` |
+| Ending an employment revokes the account's sessions in the same transaction | `src/modules/hospitals/repositories/hospital-staffing.repository.ts` |
+
+This table says what is implemented, not that a gate has passed. For the limits, see ADR-047 in
+[`DECISIONS.md`](../DECISIONS.md) and its
+[acceptance review](../audits/ADR-046-047-ACCEPTANCE-REVIEW.md).
 
 ## 3. Path 1 — Cross-Hospital Access Grant controls
 

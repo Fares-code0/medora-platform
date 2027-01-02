@@ -32,9 +32,9 @@ import type { ActionQueueKind } from './overview.types';
  *   and answers a Platform Admin with 403 `hospital_scope_required`
  *   (`appointment-oversight.service.ts`). Not called.
  * - **Hospital figures** (today's patients, appointments, queue, waiting room):
- *   `GET /administration/overview` counts rows that the database hides from
- *   platform scope, so it would answer zeros. Not called. Dependency: a
- *   hospital-scoped session or a platform-wide aggregate endpoint.
+ *   `GET /administration/overview` answers each of them as not available,
+ *   because no read across hospitals is approved (#536). Not called.
+ *   Dependency: a hospital-scoped session or an approved platform-wide read.
  * - **Patient account issues** (the `patient-flags` row): the platform has no
  *   patient roster (`/admin/patients` is Blocked).
  * - **Platform telemetry, service health and the live user count**: the demo

@@ -28,6 +28,7 @@ import {
   type AuditEventRow,
 } from '../repositories/audit.repository';
 import type { AuditQuery } from '../dto/audit.schema';
+import { readablePayload } from './audit-payload';
 import type { ScopedAuditQuery } from '../repositories/audit.repository';
 
 /** How many correlated events §14.2 hands back with a detail. */
@@ -138,8 +139,9 @@ export class AuditQueryService {
       // The structured detail §14.2 asks for, including whatever
       // before/after diff the writer recorded. Never clinical content —
       // `AuditMetadata` is scalar-only by contract and names fields
-      // rather than values (MG §11.6).
-      payload: event.payload ?? {},
+      // rather than values (MG §11.6), and `readablePayload` withholds why a
+      // prescription was stopped and the note of a laboratory review.
+      payload: readablePayload(event.eventType, event.payload),
       correlated: correlated.map(toView),
     };
   }

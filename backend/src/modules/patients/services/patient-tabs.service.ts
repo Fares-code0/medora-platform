@@ -33,8 +33,15 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
+import {
+  type OptionalPageQuery,
+  pageRequestOf,
+  requireComplete,
+  UNPAGED_TAKE,
+} from '../../../common/http/optional-paging';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
+import { isCheckViolation } from '../../../shared/database';
 import {
   assertScanClean,
   DOWNLOAD_TTL_SECONDS,
@@ -177,9 +184,20 @@ export class PatientTabsService {
   async contacts(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<readonly EmergencyContactView[]> {
+    query: OptionalPageQuery,
+  ): Promise<readonly EmergencyContactView[] | PaginatedTab<EmergencyContactView>> {
     const chart = await this.requireReachable(user, publicId, 'contacts');
-    return (await this.tabs.contacts(chart.patientId)).map(toContactView);
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const rows = await this.tabs.contacts(chart, { skip: 0, take: UNPAGED_TAKE });
+      return requireComplete(rows).map(toContactView);
+    }
+
+    const [rows, totalItems] = await Promise.all([
+      this.tabs.contacts(chart, windowOf(page)),
+      this.tabs.countContacts(chart),
+    ]);
+    return paginate(rows.map(toContactView), page, totalItems);
   }
 
   async addContact(
@@ -190,7 +208,7 @@ export class PatientTabsService {
     const chart = await this.requireReachable(user, publicId);
 
     const created = await this.tabs.createContact({
-      patientId: chart.patientId,
+      scope: chart,
       actorId: user.id,
       name: input.name,
       relationship: input.relationship,
@@ -211,7 +229,7 @@ export class PatientTabsService {
   ): Promise<EmergencyContactView> {
     const chart = await this.requireReachable(user, publicId);
 
-    const updated = await this.tabs.updateContact(chart.patientId, contactId, user.id, input);
+    const updated = await this.tabs.updateContact(chart, contactId, user.id, input);
     if (updated === null) throw AppException.notFound('Contact not found');
 
     await this.record(user, publicId, 'patient.contact_update', {
@@ -230,7 +248,7 @@ export class PatientTabsService {
   ): Promise<void> {
     const chart = await this.requireReachable(user, publicId);
 
-    const removed = await this.tabs.removeContact(chart.patientId, contactId, user.id, input.reason);
+    const removed = await this.tabs.removeContact(chart, contactId, user.id, input.reason);
     if (removed === 0) throw AppException.notFound('Contact not found');
 
     await this.record(user, publicId, 'patient.contact_remove', {
@@ -360,19 +378,28 @@ export class PatientTabsService {
   ): Promise<VitalSignView> {
     const chart = await this.requireReachable(user, publicId);
 
-    const created = await this.tabs.createVitals({
-      scope: chart,
-      actorId: user.id,
-      recordedAt: input.recordedAt === undefined ? undefined : new Date(input.recordedAt),
-      systolic: input.systolic,
-      diastolic: input.diastolic,
-      heartRate: input.heartRate,
-      temperatureC: input.temperatureC,
-      respiratoryRate: input.respiratoryRate,
-      oxygenSaturation: input.oxygenSaturation,
-      weightKg: input.weightKg,
-      heightCm: input.heightCm,
-    });
+    const created = await this.tabs
+      .createVitals({
+        scope: chart,
+        actorId: user.id,
+        recordedAt: input.recordedAt === undefined ? undefined : new Date(input.recordedAt),
+        systolic: input.systolic,
+        diastolic: input.diastolic,
+        heartRate: input.heartRate,
+        temperatureC: input.temperatureC,
+        respiratoryRate: input.respiratoryRate,
+        oxygenSaturation: input.oxygenSaturation,
+        weightKg: input.weightKg,
+        heightCm: input.heightCm,
+      })
+      .catch((error: unknown) => {
+        // The table's lower limit is above the contract's until a clinical
+        // review settles it (prisma/pending/README.md).
+        if (isCheckViolation(error, 'patient_vital_signs_temperature_range')) {
+          throw AppException.validation({ temperatureC: ['This temperature is outside the range that can be stored'] });
+        }
+        throw error;
+      });
 
     // No values in the metadata: a blood pressure is clinical content,
     // and `AuditMetadata` forbids it. That a reading was taken, by whom
@@ -523,9 +550,22 @@ export class PatientTabsService {
   }
 
   /** API §4.5 — studies, "grouped by category". */
-  async studies(user: AuthenticatedUser, publicId: string): Promise<readonly StudyGroupView[]> {
+  async studies(
+    user: AuthenticatedUser,
+    publicId: string,
+    query: OptionalPageQuery,
+  ): Promise<readonly StudyGroupView[] | PaginatedTab<PatientStudyView>> {
     const chart = await this.requireReachable(user, publicId, 'studies');
-    const rows = await this.tabs.studies(chart);
+    const page = pageRequestOf(query);
+    if (page !== null) {
+      const [items, totalItems] = await Promise.all([
+        this.tabs.studies(chart, windowOf(page)),
+        this.tabs.countStudies(chart),
+      ]);
+      return paginate(items.map(toStudyView), page, totalItems);
+    }
+
+    const rows = requireComplete(await this.tabs.studies(chart, { skip: 0, take: UNPAGED_TAKE }));
 
     return [...PatientTabsRepository.groupStudies(rows)].map(([category, studies]) => ({
       category,
@@ -610,7 +650,11 @@ export class PatientTabsService {
   }
 }
 
-function paginate<T>(
+export function windowOf(page: TabQuery): { skip: number; take: number } {
+  return { skip: (page.page - 1) * page.pageSize, take: page.pageSize };
+}
+
+export function paginate<T>(
   items: readonly T[],
   query: TabQuery,
   totalItems: number,

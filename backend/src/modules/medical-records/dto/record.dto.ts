@@ -79,6 +79,11 @@ export interface RecordAllergyView {
 export interface RecordNoteView {
   readonly id: string;
   readonly author: string;
+  /**
+   * Whether the viewer wrote this note, and so may sign it. Told apart by
+   * account, not by `author`: a display name need not match the profile's.
+   */
+  readonly mine: boolean;
   readonly authoredAt: string;
   readonly title: string;
   readonly body: string;

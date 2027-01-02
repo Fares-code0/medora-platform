@@ -21,6 +21,7 @@ import {
   type DoctorSession,
   futureAt,
   type PatientSession,
+  publish,
   publishOne,
   useServer,
 } from './support/booking-fixture';
@@ -271,5 +272,67 @@ describe('staff reschedule under the doctor lock reads no zone it already has', 
       select: { payload: true },
     });
     expect(events.map((event) => (event.payload as { timezone?: string }).timezone)).toEqual([expected]);
+  });
+});
+
+describe('a schedule lock that is not released in time (#281)', () => {
+  it('answers 503 with Retry-After on every route that waits for it, and writes nothing', async () => {
+    const slotId = await publishOne(doctor, futureAt(74, '10:00'));
+    const slotTime = new Date(futureAt(75, '10:00'));
+    const post = (path: string, body: object): Promise<request.Response> =>
+      request(harness.server)
+        .post(path)
+        .set('Authorization', `Bearer ${doctor.token}`)
+        .send(body)
+        .then((response) => response);
+
+    // A real holder: another connection keeps the doctor's row locked.
+    const gate = createGate();
+    const holder = observer.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctor.doctorId}::uuid FOR NO KEY UPDATE`;
+        await gate.arrive();
+      },
+      { timeout: 60_000 },
+    );
+    await waitUntil(() => Promise.resolve(gate.arrivals() === 1 ? true : undefined), 'the holder to lock the row', 10_000);
+
+    let responses: Record<string, request.Response>;
+    try {
+      const [staffBooking, patientBooking, publishing, timeOff] = await Promise.all([
+        post('/api/v1/appointments', {
+          patientId: records[0]!.publicId,
+          dateTime: slotTime.toISOString(),
+          visitType: 'Consultation',
+          reason: 'Follow-up review',
+        }),
+        bookSlot(patients[0]!, { slotId, reason: 'Check-up' }),
+        publish(doctor, { startsAt: slotTime.toISOString(), durationMin: 30 }),
+        post('/api/v1/me/time-off', {
+          from: slotTime.toISOString(),
+          to: new Date(slotTime.getTime() + 3_600_000).toISOString(),
+        }),
+      ]);
+      responses = { staffBooking, patientBooking, publishing, timeOff };
+    } finally {
+      gate.open();
+      await holder;
+    }
+
+    for (const [name, response] of Object.entries(responses)) {
+      expect(response.status, `${name} ${JSON.stringify(response.body)}`).toBe(503);
+      expect(errorBody(response).code, name).toBe('service_unavailable');
+      expect(response.headers['retry-after'], name).toBe('2');
+    }
+    const at = { startsAt: slotTime };
+    expect(await harness.prisma.appointment.count({ where: { doctorId: doctor.doctorId, ...at } })).toBe(0);
+    expect(await harness.prisma.appointment.count({ where: { publishedSlotId: slotId } })).toBe(0);
+    expect(
+      await harness.prisma.publishedSlot.count({ where: { employment: { doctorId: doctor.doctorId }, ...at } }),
+    ).toBe(0);
+    expect(await harness.prisma.doctorTimeOff.count({ where: { doctorId: doctor.doctorId, ...at } })).toBe(0);
+
+    // The lock is free again: the same request succeeds.
+    expect((await bookSlot(patients[0]!, { slotId, reason: 'Check-up' })).status).toBe(201);
   });
 });

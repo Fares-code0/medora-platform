@@ -258,7 +258,8 @@ regardless.
   changes. Tests that relied on the broad database behaviour were updated to grant the categories they
   read (`rls-clinical-write-policies`, `rls-runtime-role`, `rls-write-guards`).
 - Residual, documented: `identity` exposes the `patients` row and the identity tables that follow it
-  (`patient_insurance`, `patient_emergency_contacts`, `patient_chronic_conditions`); `records` exposes
+  (`patient_insurance`, `patient_emergency_contacts`, `patient_chronic_conditions`; since ADR-065 only
+  `patient_insurance`, because the other two belong to one hospital now); `records` exposes
   the record's child tables (notes, diagnoses, medications on the record). Narrowing those further is a
   category-taxonomy decision.
 - No API contract change; no client change needed.

@@ -90,6 +90,8 @@ export function ChartNoteDialog({
   };
 
   const submit = () => {
+    // Enter reaches here even while Save is busy; a second write is a second note.
+    if (write.isPending) return;
     setShowIssues(true);
     if (!valid) return;
     const input = { title, body };

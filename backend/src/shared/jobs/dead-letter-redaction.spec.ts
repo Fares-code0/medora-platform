@@ -217,6 +217,8 @@ describe('sanitizeDeadLetterError — cheap residual leaks', () => {
     ['a Set-Cookie header', 'Set-Cookie: session=SESSIONVAL2; HttpOnly', 'SESSIONVAL2'],
     ['an AWS key id', 'AKIAIOSFODNN7EXAMPLE failed', 'AKIAIOSFODNN7EXAMPLE'],
     ['an sk- key', 'rejected sk-ant-api03-abcDEF12345xyz', 'abcDEF12345xyz'],
+    ['a platform API key', 'refused mdra_live_0a1b2c.ab-CD_ef-12', 'ab-CD_ef-12'],
+    ['a platform API key with its dot encoded', 'refused mdra_live_0a1b2c%2Eab-CD_ef-12', 'ab-CD_ef-12'],
     ['a short Basic value', 'Basic dTpw', 'dTpw'],
     ['a padded short Basic value', 'Basic YQ==', 'YQ'],
     ['a passphrase', 'passphrase=hello', 'hello'],

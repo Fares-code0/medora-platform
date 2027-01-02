@@ -13,6 +13,9 @@
  *    COUNT(*) FROM ai_messages WHERE 1=1 GROUP BY …)`, whose cost grows with
  *    every message ever written (455 ms under RLS for 25 threads on the
  *    review dataset). The repositories now count only the listed threads.
+ * 3. The dashboard asks for the author's signed notes of the last month first.
+ *    With many notes, `record_notes_author_id_signed_at_idx` (migration
+ *    20261231030300) helps this query only when it has a start date.
  *
  * Runs on the owner connection (`DATABASE_URL`); it reads and EXPLAINs only.
  */
@@ -23,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { AiConversationRepository } from '../src/modules/ai/repositories/ai-conversation.repository';
 import { PatientAiConversationRepository } from '../src/modules/ai/repositories/patient-ai-conversation.repository';
+import { DashboardRepository } from '../src/modules/dashboard/repositories/dashboard.repository';
 import type { PrismaService } from '../src/shared/database';
 import { withSoftDelete } from '../src/shared/database/soft-delete';
 
@@ -85,7 +89,7 @@ describe('AI thread lists count only the listed threads', () => {
 
   it('doctor threads: no whole-table ai_messages aggregate, at most two statements', async () => {
     statements.length = 0;
-    await new AiConversationRepository(prisma).list(owner, {});
+    await new AiConversationRepository(prisma).list({ ownerId: owner, hospitalId: owner }, {});
     expect(statements.some((sql) => WHOLE_TABLE_AGGREGATE.test(sql))).toBe(false);
     expect(statements.length).toBeLessThanOrEqual(2);
   });
@@ -95,5 +99,17 @@ describe('AI thread lists count only the listed threads', () => {
     await new PatientAiConversationRepository(prisma).list(owner);
     expect(statements.some((sql) => WHOLE_TABLE_AGGREGATE.test(sql))).toBe(false);
     expect(statements.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('the dashboard’s signed notes', () => {
+  it('are asked for from a start date first, then without one', async () => {
+    statements.length = 0;
+    const nobody = '00000000-0000-4000-8000-00000000a1a2';
+    await new DashboardRepository(prisma).recentActivity(nobody, nobody, 8);
+    const notes = statements.filter((sql) => sql.includes('FROM "public"."record_notes"'));
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatch(/"signed_at" >= \$\d/);
+    expect(notes[1]).not.toMatch(/"signed_at" >=/);
   });
 });

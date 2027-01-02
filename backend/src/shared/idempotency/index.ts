@@ -6,7 +6,7 @@
  * also calls `commitIdempotencyWithin(tx, body)` inside it (D-06),
  * so the stored result commits with the operation.
  */
-export { Idempotent } from './idempotent.decorator';
+export { IDEMPOTENT, Idempotent, type IdempotentMetadata } from './idempotent.decorator';
 export { IdempotencyKernelModule } from './idempotency.module';
 export {
   commitIdempotencyWithin,

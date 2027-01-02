@@ -284,6 +284,36 @@ describe('POST /me/appointments', () => {
     expect(row.hospitalMedicalRecordId).toBe(record!.id);
   });
 
+  it('opens the record again at a hospital that had removed the patient, and at no other (DR-03)', async () => {
+    const patientId = records[2]!.id;
+    const me = await patient(2);
+    const record = { patientId_hospitalId: { patientId, hospitalId: doctorA.hospitalId } };
+    const elsewhere = { patientId_hospitalId: { patientId, hospitalId: doctorB.hospitalId } };
+    await harness.prisma.hospitalMedicalRecord.deleteMany({ where: { patientId, appointments: { none: {} } } });
+    for (const { hospitalId } of [doctorA, doctorB]) {
+      const { id } = await harness.prisma.hospitalMedicalRecord.upsert({
+        where: { patientId_hospitalId: { patientId, hospitalId } },
+        create: { patientId, hospitalId, deletedAt: new Date() },
+        update: { deletedAt: new Date() },
+      });
+      await harness.prisma.hospitalPatientState.updateMany({
+        where: { hospitalMedicalRecordId: id },
+        data: { status: 'DISCHARGED', riskLevel: 'HIGH' },
+      });
+    }
+
+    const detail = await booked(me, await publishSlot(doctorA));
+
+    const select = { id: true, deletedAt: true, state: { select: { status: true, riskLevel: true } } } as const;
+    const opened = await harness.prisma.hospitalMedicalRecord.findUniqueOrThrow({ where: record, select });
+    expect(opened).toMatchObject({ deletedAt: null, state: { status: 'ACTIVE', riskLevel: 'HIGH' } });
+    const row = await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: detail.id } });
+    expect(row).toMatchObject({ hospitalMedicalRecordId: opened.id, isNewPatient: false });
+    const other = await harness.prisma.hospitalMedicalRecord.findUniqueOrThrow({ where: elsewhere, select });
+    expect(other.deletedAt).not.toBeNull();
+    expect(other.state).toEqual({ status: 'DISCHARGED', riskLevel: 'HIGH' });
+  });
+
   it('refuses a reschedule request for a pending booking (409), exactly as availableActions says, until it is confirmed', async () => {
     // Audit X-1 (2026-12-16): the patient app's contract probe booked and then
     // requested a reschedule at once, and got 409. Owner decision 5 allows a
@@ -426,7 +456,20 @@ describe('POST /me/appointments/:id/cancel', () => {
     const response = await cancel(me, detail.id).expect(200);
     const cancelled = dataOf<Detail>(response);
     expect(cancelled.status).toBe('cancelled');
-    expect(cancelled.cancelledReason).toBe('patient:schedule_conflict — Work trip');
+    // The patient reads the closed code (#79); the clinic's row keeps the note.
+    expect(cancelled.cancelledReason).toBe('patient:schedule_conflict');
+    expect(JSON.stringify(response.body)).not.toContain('Work trip');
+    const read = await request(harness.server)
+      .get(`/api/v1/me/appointments/${detail.id}`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .expect(200);
+    expect(JSON.stringify(read.body)).not.toContain('Work trip');
+    expect(
+      await harness.prisma.appointment.findUniqueOrThrow({
+        where: { publicId: detail.id },
+        select: { cancelledReason: true },
+      }),
+    ).toEqual({ cancelledReason: 'patient:schedule_conflict — Work trip' });
     expect(cancelled.availableActions).toEqual([]);
 
     // The freed slot is bookable again.
@@ -440,6 +483,37 @@ describe('POST /me/appointments/:id/cancel', () => {
     const topics = events.map((event) => event.topic);
     expect(topics).toContain('appointment.cancelled_by_patient');
     expect(topics).not.toContain('appointment.cancelled');
+  });
+
+  // Migration 20261231030100 (#174) lets a patient session store an event of
+  // exactly this shape and no other, so the two must not drift apart.
+  it.each([
+    ['with a note', { reasonCode: 'schedule_conflict', note: 'Work trip' }, 'patient:schedule_conflict — Work trip'],
+    ['without a note', { reasonCode: 'feeling_better' }, 'patient:feeling_better'],
+  ])('writes one history event of the shape the database requires, %s', async (_case, body, reason) => {
+    const me = await patient(1);
+    // The account's name signs the event, never the chart's.
+    await harness.prisma.user.update({ where: { id: me.userId }, data: { displayName: 'Account Name 174' } });
+    const detail = await booked(me, await publishSlot(doctorA));
+    await request(harness.server)
+      .post(`${ME_APPOINTMENTS}/${detail.id}/cancel`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .send(body)
+      .expect(200);
+
+    const events = await harness.prisma.appointmentEvent.findMany({
+      where: { appointment: { publicId: detail.id }, toStatus: 'CANCELLED' },
+      select: { fromStatus: true, reason: true, detail: true, actorName: true, actorId: true },
+    });
+    expect(events).toEqual([
+      {
+        fromStatus: 'PENDING',
+        reason,
+        detail: { by: 'patient', reasonCode: body.reasonCode },
+        actorName: 'Account Name 174',
+        actorId: me.userId,
+      },
+    ]);
   });
 
   it('refuses after the start (409) and on a terminal appointment (409)', async () => {

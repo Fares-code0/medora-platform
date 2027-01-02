@@ -44,6 +44,30 @@ export const ar: Messages = {
     'تم تسجيل خروجك من هذا الجهاز، لكن الخادم لم يؤكد بعد انتهاء جلستك لديه. ستستمر المحاولة ما دامت هذه الصفحة مفتوحة. إذا كان الجهاز مشتركًا فابقَ حتى تختفي هذه الرسالة.',
   'login.error.inactive': 'هذا الحساب غير نشط. تواصل مع المسؤول.',
   'login.error.twoFactorRequired': 'يتطلب هذا الحساب المصادقة الثنائية. تواصل مع المسؤول.',
+  'login.twoFactor.required':
+    'يتطلب هذا الحساب المصادقة الثنائية. أعدّها لتسجيل الدخول. ستحتاج إلى تطبيق مصادقة.',
+  'login.twoFactor.notNeeded':
+    'لا حاجة إلى إعداد المصادقة الثنائية هنا. سجّل الدخول بكلمة المرور.',
+  'login.twoFactor.notHere':
+    'لا يمكن لهذا الحساب إعداد المصادقة الثنائية هنا. حاول تسجيل الدخول مرة أخرى. إذا رُفض ذلك، فتواصل مع المسؤول.',
+  'login.twoFactor.expired':
+    'لم يعد هذا الإعداد صالحًا. أدخل كلمة المرور وسجّل الدخول للبدء من جديد.',
+  'login.twoFactor.unconfirmed':
+    'لم يؤكد الخادم هذا الرمز. حاول مرة أخرى، أو سجّل الدخول لمعرفة ما إذا كانت المصادقة الثنائية مفعّلة.',
+  'login.twoFactor.done':
+    'انتظر الرمز التالي في تطبيق المصادقة، ثم سجّل الدخول بكلمة المرور وذلك الرمز. يعمل كل رمز مرة واحدة فقط.',
+  'twoFactorDeadline.title': {
+    zero: 'انتهت مهلة إعداد المصادقة الثنائية',
+    one: 'تبقّى يوم واحد لإعداد المصادقة الثنائية',
+    two: 'تبقّى يومان لإعداد المصادقة الثنائية',
+    few: 'تبقّت {count} أيام لإعداد المصادقة الثنائية',
+    many: 'تبقّى {count} يومًا لإعداد المصادقة الثنائية',
+    other: 'تبقّى {count} يوم لإعداد المصادقة الثنائية',
+  },
+  'twoFactorDeadline.over': 'انتهت مهلة إعداد المصادقة الثنائية',
+  'twoFactorDeadline.body':
+    'اعتبارًا من {date} لن تتمكن من تسجيل الدخول قبل إعدادها. ستحتاج إلى تطبيق مصادقة.',
+  'twoFactorDeadline.action': 'إعدادها الآن',
   'login.error.rateLimited': 'محاولات تسجيل دخول كثيرة جدًا. انتظر بضع دقائق ثم حاول مرة أخرى.',
   'login.error.unsupportedRole':
     'لا تتوفر بعد مساحة عمل لدور هذا الحساب في تطبيق ميدورا على الويب. اطلب من المسؤول تعيين دور مدعوم.',
@@ -123,7 +147,8 @@ export const ar: Messages = {
   'otp.resendIn': 'يمكنك الطلب مجددًا خلال',
   'otp.resent':
     'يعرض تطبيق المصادقة رمزًا جديدًا كل 30 ثانية. تنتهي محاولة تسجيل الدخول هذه بعد 10 دقائق من بدئها.',
-  'otp.error.invalid': 'الرمز غير صحيح. حاول مرة أخرى.',
+  'otp.error.invalid':
+    'الرمز غير صحيح أو سبق استخدامه. انتظر الرمز التالي في التطبيق، ثم حاول مرة أخرى.',
   'otp.error.generic': 'تعذّر التحقّق من الرمز. حاول مرة أخرى.',
   'otp.error.expired': 'انتهت صلاحية تسجيل الدخول هذا. ارجع وسجّل الدخول مرة أخرى.',
   'otp.useRecoveryCode': 'استخدام رمز استرداد بدلًا من ذلك',
@@ -136,6 +161,10 @@ export const ar: Messages = {
   'otp.recovery.error.generic': 'تعذّر التحقّق من رمز الاسترداد. حاول مرة أخرى.',
 
   // Lock screen
+  'lock.soon.title': 'ستُقفل هذه الجلسة بعد قليل',
+  'lock.soon.body':
+    'لم تستخدم ميدورا منذ ساعة تقريبًا. اختر «متابعة العمل» للمتابعة.',
+  'lock.soon.keep': 'متابعة العمل',
   'lock.title': 'الجلسة مقفلة',
   'lock.subtitle': 'أدخل كلمة المرور لمتابعة ما كنت تعمل عليه.',
   'lock.unlock': 'إلغاء القفل',
@@ -308,7 +337,7 @@ export const ar: Messages = {
   'invitation.submitCode': 'تفعيل الحساب',
   'invitation.successTitle': 'أصبح حسابك مفعَّلًا',
   'invitation.successBody':
-    'سجِّل الدخول ببريدك الإلكتروني وكلمة المرور الجديدة ورمز تطبيق المصادقة.',
+    'انتظر الرمز التالي في تطبيق المصادقة، ثم سجِّل الدخول ببريدك الإلكتروني وكلمة المرور الجديدة وذلك الرمز. يعمل كل رمز مرة واحدة فقط.',
   'invitation.successCta': 'الانتقال إلى تسجيل الدخول',
   'invitation.error.token': 'لم يعد رابط الدعوة صالحًا. اطلب رابطًا جديدًا من المسؤول.',
   'invitation.error.code': 'هذا الرمز غير صحيح. راجع تطبيق المصادقة وحاول مجددًا.',
@@ -694,7 +723,7 @@ export const ar: Messages = {
   'admin.operations.unavailable.appointments':
     'سجل المواعيد يخص مستشفى واحدًا، ويرفض الخادم طلب مسؤول المنصة هنا (hospital_scope_required)، لذلك لا يوجد سجل مواعيد على مستوى المنصة لعرضه. يراه موظفو الاستقبال ومسؤول كل مستشفى في مساحة عملهم.',
   'admin.operations.unavailable.clinic':
-    'تُحتسب هذه اللمحة من مواعيد المستشفى وقائمة الانتظار وغرفة الانتظار فيه. تُخفي قاعدة البيانات هذه السجلات عن نطاق المنصة، فتظهر كل الأرقام صفرًا. لذا تحتاج إلى جلسة بنطاق مستشفى، أو إلى ملخّص على مستوى المنصة من الخادم.',
+    'تُحتسب هذه اللمحة من مواعيد المستشفى وقائمة الانتظار وغرفة الانتظار فيه، ولا يقدّم الخادم أرقامًا تجمع عدة مستشفيات. لذا تحتاج إلى جلسة بنطاق مستشفى، أو إلى ملخّص معتمد على مستوى المنصة من الخادم.',
   'admin.operations.now': 'الآن',
   'admin.board.updatedAt': 'آخر تحديث {time}',
   'admin.board.refresh': 'تحديث',
@@ -718,7 +747,7 @@ export const ar: Messages = {
   'admin.queue.next': 'التالي',
   'admin.queue.delayed': 'متأخر',
   'admin.queue.estimated': 'المقدَّر {minutes}',
-  'admin.queue.mrn': 'رقم الملف {mrn}',
+  'admin.queue.mrn': 'رقم الملف \u2066{mrn}\u2069',
   'admin.queue.waiting': 'الانتظار',
   'admin.queue.advance': 'تمت المعاينة',
   'admin.queue.advance.aria': 'تحديد التذكرة {ticket} كمُعايَنة',
@@ -779,9 +808,9 @@ export const ar: Messages = {
   'admin.overviewLive.row.verifications': 'طلبات توثيق أطباء معلّقة',
   'admin.overviewLive.row.licence': 'تراخيص تنتهي قريبًا',
   'admin.overviewLive.row.flags': 'بلاغات سلامة مفتوحة في المحادثات',
-  'admin.overviewLive.hospital.title': 'غير معروضة على مستوى المنصة',
+  'admin.overviewLive.hospital.title': 'غير متاحة على مستوى المنصة',
   'admin.overviewLive.hospital.body':
-    'مرضى اليوم والمواعيد وقائمة الانتظار وغرفة الانتظار تخص مستشفى واحدًا، وتُخفيها قاعدة البيانات عن نطاق المنصة، فتظهر أرقامها صفرًا. تجدها في مساحة عمل كل مستشفى.',
+    'مرضى اليوم والمواعيد وقائمة الانتظار وغرفة الانتظار تخص مستشفى واحدًا، ولا يقدّم الخادم أرقامًا تجمع عدة مستشفيات. تجدها في مساحة عمل كل مستشفى.',
   'admin.overviewLive.appointments.body':
     'لا تُحتسب المواعيد التي تنتظر ردّ طبيب: سجل المواعيد وظيفة خاصة بالمستشفى، ويرفض الخادم طلب مسؤول المنصة له. يراها مسؤول كل مستشفى في مساحة عمله.',
   'admin.overviewLive.patients.body': 'لا تُحتسب مشكلات حسابات المرضى لأن المنصة لا تملك قائمة بالمرضى.',
@@ -951,7 +980,7 @@ export const ar: Messages = {
   'appointments.row.viewDetailsOf': 'عرض تفاصيل {reference}',
   'appointments.row.actionsFor': 'إجراءات {reference}',
   'appointments.row.moreActionsFor': 'مزيد من الإجراءات لـ {reference}',
-  'appointments.drawer.mrnLine': 'رقم الملف {mrn} · {id}',
+  'appointments.drawer.mrnLine': 'رقم الملف \u2066{mrn}\u2069 · {id}',
   'appointments.drawer.demographics': '{age}، {sex}',
   'appointments.drawer.dateLine': '{date} ({relative})',
   'appointments.drawer.timeLine': '{time} لمدة {duration}',
@@ -1385,7 +1414,7 @@ export const ar: Messages = {
   'admin.hospitals.form.name': 'اسم المستشفى',
   'admin.hospitals.form.optional': 'اختياري',
   'admin.hospitals.form.timezoneHelp': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo.',
-  'admin.hospitals.form.timezoneHelpNew': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo. اتركه فارغًا لاستخدام المنطقة الافتراضية للمنصة.',
+  'admin.hospitals.form.timezoneHelpNew': 'اسم منطقة زمنية وفق IANA، مثل Africa/Cairo. إذا تركته فارغًا يُستخدم التوقيت العالمي UTC.',
   'admin.hospitals.form.unchanged': 'لم يتغيّر شيء بعد.',
   'admin.hospitals.form.error.nameShort': 'أدخل حرفين على الأقل.',
   'admin.hospitals.form.error.tooLong': 'استخدم {max} حرفًا أو أقل.',
@@ -2107,8 +2136,7 @@ export const ar: Messages = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'كيف يصل إليك ميدورا. تُطبَّق التغييرات فورًا.',
-  'settings.notifications.quietHours.description': 'تأجيل الإشعارات غير الحرجة خلال هذه الفترة.',
-  'settings.notifications.quietHours.enableHint': 'تصل تنبيهات المرضى الحرجة وتنبيهات الأمان دائمًا.',
+  'settings.notifications.quietHours.enableHint': 'لا تؤخّر ساعات الهدوء أي تنبيه حرج.',
   'settings.notifications.categories.title': 'فئات التنبيهات',
   'settings.notifications.categories.description': 'اختر أنواع التنبيهات التي تصلك.',
   'settings.notifications.securityAlwaysOn': 'مفعّلة دائمًا لحماية الحساب.',
@@ -2329,6 +2357,7 @@ export const ar: Messages = {
       'تصف هذه الإعدادات {count} موعد، والطلب الواحد ينشر {max} موعد بحد أقصى. اختر وقت بدء لاحقًا أو آخر وقت بدء أبكر أو عددًا أصغر.',
   },
   'publishedSlots.issue.date': 'اختر تاريخًا.',
+  'publishedSlots.issue.beyondHorizon': 'لا يمكن نشر موعد يبعد أكثر من 90 يومًا من اليوم.',
   'publishedSlots.issue.time': 'أدخل وقتًا.',
   'publishedSlots.issue.duration': 'أدخل عددًا صحيحًا من الدقائق بين 5 و480.',
   'publishedSlots.issue.count': 'أدخل عددًا صحيحًا لا يقل عن 1.',
@@ -2531,6 +2560,12 @@ export const ar: Messages = {
   'admin.refusal.server': 'تعذّر على الخادم إكمال هذا ({ref}). لم يتغيّر شيء.',
   'admin.refusal.loadForbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا القسم.',
   'admin.refusal.refused': 'رفضت المنصة هذا التغيير. لم يتغيّر شيء.',
+  'admin.refusal.stale':
+    'تغيّر هذا بعد أن فتحته، لذلك لم يُحفظ تغييرك. راجع أحدث نسخة ثم حاول مرة أخرى.',
+  'admin.stale.title': 'تغيّر هذا بعد أن فتحته',
+  'admin.stale.body':
+    'لم تُحفظ تغييراتك. يعرض هذا النموذج الآن أحدث نسخة مضافًا إليها تغييراتك. راجعها ثم احفظ مرة أخرى.',
+  'admin.stale.savedValue': 'تغيّر الحقل «{field}» من جهتين. القيمة المحفوظة الآن هي:',
   'errorPage.forbidden.title': 'لا يمكنك الوصول إلى هذه الصفحة',
   'errorPage.forbidden.description':
     'لا يتضمن حسابك صلاحية عرض هذا القسم. إن كنت تعتقد أن هذا خطأ، فتواصل مع المسؤول.',
@@ -2720,6 +2755,35 @@ export const ar: Messages = {
   'hospitalAdmin.staffing.employment.endTitle': 'إنهاء هذا التعيين؟',
   'hospitalAdmin.staffing.employment.endBody': 'يُسجَّل خروج الطبيب فورًا ويفقد الوصول السريري في هذا المستشفى. لا يمكن التراجع عن ذلك؛ وسيلزم بدء تعيين جديد.',
   'hospitalAdmin.staffing.employment.ended': 'انتهى التعيين',
+  'hospitalAdmin.treating.title': 'الأطباء المعالجون',
+  'hospitalAdmin.treating.description': 'يُبلَّغون فورًا بنتائج المختبر الحرجة لهذا المريض، ويمكنهم تبادل الرسائل معه إن كان يستخدم التطبيق. يستطيع كل طبيب يعمل هنا فتح الملف، سواء كان معالجًا أم لا.',
+  'hospitalAdmin.treating.loadFailed': 'تعذّر تحميل الأطباء المعالجين',
+  'hospitalAdmin.treating.nobody.title': 'لا يوجد طبيب معالج متاح',
+  'hospitalAdmin.treating.nobody.body': 'لا تصل نتائج المختبر الحرجة لهذا المريض إلى أي طبيب متاح. أسنِد المريض إلى طبيب.',
+  'hospitalAdmin.treating.since': 'منذ {time}',
+  'hospitalAdmin.treating.primary': 'الطبيب الأساسي',
+  'hospitalAdmin.treating.onVacation': 'في إجازة',
+  'hospitalAdmin.treating.unavailable': 'لا يمكنه العلاج الآن',
+  'hospitalAdmin.treating.assign.open': 'إسناد إلى طبيب',
+  'hospitalAdmin.treating.assign.title': 'إسناد المريض إلى طبيب معالج',
+  'hospitalAdmin.treating.assign.doctor': 'الطبيب',
+  'hospitalAdmin.treating.assign.choose': 'اختر طبيبًا',
+  'hospitalAdmin.treating.assign.doctorHelp': 'الأطباء العاملون في هذا المستشفى الذين لا يعالجون هذا المريض بعد. ابحث بالاسم إن لم يظهر الطبيب في القائمة.',
+  'hospitalAdmin.treating.assign.more': 'يعمل هنا أطباء أكثر مما يظهر في القائمة. ابحث بالاسم للعثور على الآخرين.',
+  'hospitalAdmin.treating.assign.noneFound': 'لم يُعثر على طبيب آخر في هذا المستشفى.',
+  'hospitalAdmin.treating.assign.submit': 'إسناد المريض',
+  'hospitalAdmin.treating.assign.failed': 'لم يُسنَد المريض إلى الطبيب',
+  'hospitalAdmin.treating.assign.needsStaffing': 'يتطلب إسناد المريض إلى طبيب صلاحية إدارة الأطباء، وحسابك لا يملكها.',
+  'hospitalAdmin.treating.assign.done': 'أُسنِد المريض إلى الطبيب',
+  'hospitalAdmin.treating.end.open': 'إنهاء الإسناد',
+  'hospitalAdmin.treating.end.label': 'إنهاء إسناد المريض إلى {name}',
+  'hospitalAdmin.treating.end.title': 'إنهاء إسناد المريض إلى هذا الطبيب؟',
+  'hospitalAdmin.treating.end.body': 'لن يُبلَّغ الطبيب بعد الآن بنتائج المختبر الحرجة لهذا المريض، ولن يتمكن من مراسلته. ويبقى بإمكانه فتح الملف ما دام يعمل في هذا المستشفى.',
+  'hospitalAdmin.treating.end.confirm': 'إنهاء الإسناد',
+  'hospitalAdmin.treating.end.failed': 'لم ينتهِ الإسناد',
+  'hospitalAdmin.treating.end.done': 'انتهى الإسناد',
+  'hospitalAdmin.error.doctorNotEligible': 'لا يمكن لهذا الطبيب علاج المرضى في مستشفاك اليوم. اختر طبيبًا آخر.',
+  'hospitalAdmin.error.alreadyAssigned': 'هذا الطبيب يعالج المريض بالفعل.',
   // Administrator scope and the Hospital Admin workspace (#120)
   'adminScope.loading': 'جارٍ التحقق من صلاحياتك الإدارية…',
   'adminScope.error.title': 'تعذّر التحقق من صلاحياتك الإدارية',
@@ -2906,7 +2970,7 @@ export const ar: Messages = {
   // Hospital Admin: patient account linking (#125)
   'hospitalAdmin.nav.accountLinking': 'ربط الحسابات',
   'hospitalAdmin.accountLinking.title': 'ربط حسابات المرضى',
-  'hospitalAdmin.accountLinking.caption': 'اربط حساب المريض في تطبيق Medora بسجله في هذا المستشفى، باستخدام الرمز الذي يعرضه المريض في المكتب.',
+  'hospitalAdmin.accountLinking.caption': 'اربط حساب المريض في تطبيق Medora بسجله في هذا المستشفى، باستخدام الرمز الذي يعرضه المريض في المكتب. واختر مريضًا لعرض أطبائه المعالجين واختيارهم أيضًا.',
   'hospitalAdmin.accountLinking.drawerTitle': 'ربط حساب المريض',
   'hospitalAdmin.accountLinking.checkTitle': 'تحقّق من الشخص، لا من الشاشة',
   'hospitalAdmin.accountLinking.checkBody': 'المعرّفات مخفية جزئيًا. تحقّق من هوية المريض بوثيقة رسمية حضوريًا، وتأكد أن هذا سجله قبل الربط. لا يمكن ربط إلا مريض تربطه بمستشفاك علاقة سريرية؛ الحجز وحده لا يكفي.',
@@ -3041,7 +3105,7 @@ export const ar: Messages = {
     many: '{count} سنة',
     other: '{count} سنة',
   },
-  'records.subject': '{subject} · {name} (رقم الملف {mrn})',
+  'records.subject': '{subject} · {name} (رقم الملف \u2066{mrn}\u2069)',
   'records.separator.comma': '، ',
   'records.separator.semicolon': '؛ ',
   // Vital signs
@@ -3302,7 +3366,7 @@ export const ar: Messages = {
   'records.new.patient.placeholder': 'ابحث بالاسم أو رقم الملف…',
   'records.new.patient.count': 'المرضى المعروضون: {shown} من {total}',
   'records.new.patient.required': 'اختر المريض صاحب هذه الزيارة.',
-  'records.new.patient.option': '{name} — رقم الملف {mrn}',
+  'records.new.patient.option': '{name} — رقم الملف \u2066{mrn}\u2069',
   'records.new.patient.noAllergies': 'لا توجد حساسية مسجَّلة',
   'records.new.visit.date': 'تاريخ الزيارة',
   'records.new.visit.dateHelp':
@@ -3344,7 +3408,7 @@ export const ar: Messages = {
   'records.review.allergies.title': 'الحساسية المسجَّلة',
   'records.review.allergies.source':
     'منقولة من سجل المريض، لا من هذا النموذج — لا تُعدَّل قائمة الحساسية من هنا.',
-  'records.review.patient': '{name} · رقم الملف {mrn}',
+  'records.review.patient': '{name} · رقم الملف \u2066{mrn}\u2069',
   'records.review.date': 'التاريخ',
   'records.review.type': 'النوع',
   'records.review.primary': 'رئيسي',
@@ -3542,7 +3606,7 @@ export const ar: Messages = {
   'patients.imaging.noticeTitle': 'تقارير التصوير غير متاحة في هذا الإصدار',
   'patients.imaging.noticeBody':
     'الفحوص المطلوبة لهذا المريض مدرجة أدناه، لكن لا توجد خدمة تصوير أو خدمة PACS متصلة، لذلك لا يوجد تقرير لفتحه. يقرأ جانب المختبر من D-05 طلبات حقيقية، أما التصوير فليس له مصدر مماثل في أي مكان من التطبيق.',
-  'patients.mrn': 'رقم الملف {mrn}',
+  'patients.mrn': 'رقم الملف \u2066{mrn}\u2069',
   'patients.header.age': {
     zero: '{count} سنة',
     one: '{count} سنة',
@@ -3645,6 +3709,8 @@ export const ar: Messages = {
     other: '{count} مرض موثَّق',
   },
   'patients.overview.noChronic': 'لا توجد أمراض مزمنة موثَّقة.',
+  'patients.overview.chronicUnavailable':
+    'تعذّر تحميل الأمراض المزمنة لهذا الملف. لا يعني ذلك أنه لا توجد أمراض مزمنة.',
   'patients.overview.recentVisits': 'الزيارات الأخيرة',
   'patients.overview.recentVisitsHint': 'أحدث المواعيد المكتملة',
   'patients.overview.noVisits': 'لا زيارات مكتملة بعد.',
@@ -4544,9 +4610,9 @@ export const ar: Messages = {
     many: '{count} سنة',
     other: '{count} سنة',
   },
-  'pharmacy.patient.mrnValue': 'رقم الملف الطبي {mrn}',
-  'pharmacy.patient.withMrn': '\u2068{name}\u2069 · رقم الملف الطبي {mrn}',
-  'pharmacy.patient.contextLine': 'رقم الملف الطبي {mrn} · العمر {age} · {gender} · \u2066{bloodType}\u2069',
+  'pharmacy.patient.mrnValue': 'رقم الملف الطبي \u2066{mrn}\u2069',
+  'pharmacy.patient.withMrn': '\u2068{name}\u2069 · رقم الملف الطبي \u2066{mrn}\u2069',
+  'pharmacy.patient.contextLine': 'رقم الملف الطبي \u2066{mrn}\u2069 · العمر {age} · {gender} · \u2066{bloodType}\u2069',
   'pharmacy.patient.optionLine': 'العمر {age} · {gender} · \u2066{bloodType}\u2069 · {allergies}',
   'pharmacy.patient.allergiesList': 'الحساسية: {allergies}',
   'pharmacy.patient.noKnownAllergies': 'لا توجد حساسية معروفة',
@@ -4684,6 +4750,8 @@ export const ar: Messages = {
   'pharmacy.renew.started': 'تجديد {id}',
   'pharmacy.renew.startedBody':
     'عُبِّئت مسودة مسبقًا من بياناتها. يُجرى فحص السلامة مجددًا قبل أن تتمكن من التوقيع.',
+  'pharmacy.renew.previousTitle': 'ما ورد في الوصفة {id}',
+  'pharmacy.renew.previous': '{name}. التركيز: {strength}. الجرعة: {dosage}. عدد المرات: {frequency}.',
   'pharmacy.renew.failed': 'تعذّر بدء التجديد',
   'pharmacy.renew.notInFormulary': 'لم يعد هذا الدواء مدرجًا في دستور الأدوية.',
   // Detail page.
@@ -4967,7 +5035,8 @@ export const ar: Messages = {
   'settings.posture.strong': 'أمان حسابك قوي.',
   'settings.posture.good': 'حسابك في وضع جيد — يتوفّر تحسين واحد.',
   'settings.posture.atRisk': 'حسابك يحتاج إلى انتباهك.',
-  'settings.twoFactor.error.codeMismatch': 'الرمز غير مطابق. استخدم أحدث رمز من التطبيق.',
+  'settings.twoFactor.error.codeMismatch':
+    'الرمز غير مطابق أو سبق استخدامه. انتظر الرمز التالي في التطبيق، ثم حاول مرة أخرى.',
   'settings.twoFactor.error.password': 'كلمة المرور غير صحيحة.',
   'settings.twoFactor.error.cannotDisable': 'لا يمكن إيقاف المصادقة الثنائية لهذا الحساب.',
   'settings.twoFactor.error.tooManyAttempts':
@@ -4977,7 +5046,8 @@ export const ar: Messages = {
   'settings.twoFactor.error.lockedOut':
     'أُدخلت كلمة مرور غير صحيحة مرات كثيرة جدًا. حسابك مقفل مؤقتًا، وتم تسجيل الخروج من هذه الجلسة.',
   'settings.twoFactor.error.stillOn': 'المصادقة الثنائية لا تزال مفعّلة.',
-  'settings.twoFactor.error.currentCode': 'الرمز غير مطابق لتطبيق المصادقة الحالي.',
+  'settings.twoFactor.error.currentCode':
+    'الرمز غير مطابق لتطبيق المصادقة الحالي أو سبق استخدامه. انتظر الرمز التالي، ثم حاول مرة أخرى.',
   'settings.twoFactor.error.notVerified': 'تعذّر التحقق من تطبيق المصادقة لديك.',
   'settings.twoFactor.error.expired': 'انتهت صلاحية عملية الاستبدال هذه قبل تأكيدها. ابدأ من جديد.',
   'settings.twoFactor.error.newCode': 'الرمز غير مطابق. استخدم أحدث رمز من التطبيق الجديد.',
@@ -5506,7 +5576,7 @@ export const ar: Messages = {
   'appt.patient.findPlaceholder': 'ابحث بالاسم أو رقم الملف أو المعرّف…',
   'appt.patient.shown': 'المرضى: {shown} من {total}',
   'appt.patient.noMatch': 'لا مريض يطابق «{query}».',
-  'appt.patient.option': '{name} — رقم الملف {mrn}',
+  'appt.patient.option': '{name} — رقم الملف \u2066{mrn}\u2069',
   'appt.patient.yourSchedule': 'جدولك',
   'appt.patient.specialtySchedule': '{specialty} · جدولك',
   'appt.patient.ownSchedule': 'تُحجز المواعيد في جدولك أنت فقط، فالخادم لا يتيح الحجز لطبيب آخر.',
@@ -5604,6 +5674,8 @@ export const ar: Messages = {
   'messaging.list.noMatchBody': 'لا توجد محادثة أو رسالة تطابق هذا البحث.',
   'messaging.list.emptyBody': 'ستظهر المحادثات هنا عندما يراسلك فريق الرعاية.',
   'messaging.list.label': 'المحادثات: {folder}',
+  'messaging.withPatient.label': 'مع مريض',
+  'messaging.withPatient.notice': 'المريض يقرأ هذه المحادثة. لا يمكن إرسال الملفات هنا.',
   'messaging.list.pinned': 'مثبّتة',
   'messaging.list.starred': 'مميّزة بنجمة',
   'messaging.list.matches': {
@@ -5772,7 +5844,7 @@ export const ar: Messages = {
   'dash.alert.reviewResult': 'مراجعة النتيجة',
   'dash.alert.openToday': 'فتح مواعيد اليوم',
   'dash.alert.viewAppointment': 'عرض الموعد',
-  'doctorSearch.patient': 'مريض · رقم الملف {mrn}',
+  'doctorSearch.patient': 'مريض · رقم الملف \u2066{mrn}\u2069',
   'doctorSearch.appointment': 'موعد · {date}',
   'doctorSearch.record': 'سجل طبي · {date}',
   'doctorSearch.lab': 'فحص مختبر · {code}',
@@ -6252,12 +6324,14 @@ export const ar: Messages = {
     'أحرف لاتينية وأرقام وشرطة سفلية وشرطة. يُحفظ بأحرف صغيرة، ولا يمكن تغييره لاحقًا.',
   'adminx.roles.create.base': 'الدور الأساسي',
   'adminx.roles.create.chooseBase': 'اختر دورًا أساسيًا',
+  'adminx.roles.create.hospital': 'حدّد المستشفى الذي يتبع له هذا الدور',
   'adminx.roles.create.notUsable': 'غير قابل للاستخدام في تطبيق الويب هذا بعد',
   'adminx.roles.create.notUsableBody':
     'تحتفظ الحسابات التي تُمنح دورًا مخصّصًا بصلاحياته في واجهة API الخاصة بميدورا، لكنها لا تستطيع تسجيل الدخول إلى تطبيق الويب هذا: يفتح التطبيق مساحة العمل بحسب الدور، ولا تحدد الجلسة بعدُ الدور الأساسي الذي أُنشئ منه الدور المخصّص. لا عمود لهذا الدور في المصفوفة أعلاه.',
   'adminx.roles.error.codeShort': 'استخدم حرفين على الأقل',
   'adminx.roles.error.codeLong': 'اجعله أقل من 30 حرفًا',
   'adminx.roles.error.codePattern': 'أحرف لاتينية وأرقام وشرطة سفلية وشرطة؛ ابدأ بحرف',
+  'adminx.roles.error.codeReserved': 'هذا الرمز محجوز؛ اختر رمزًا آخر',
   'adminx.roles.error.codeTaken': 'يوجد بالفعل دور بالرمز "{code}"',
   'adminx.roles.error.labelShort': 'أدخل اسم الدور',
   'adminx.roles.error.labelLong': 'اجعله أقل من 60 حرفًا',
@@ -6458,6 +6532,11 @@ export const ar: Messages = {
   'adminx.capability.patients.revealIdentity': 'كشف هوية المريض',
   'adminx.capability.patients.revealIdentity.description':
     'كشف اسم المريض أو رقم الملف الطبي. يُسجَّل كل كشف في سجل التدقيق.',
+  'adminx.capability.patients.insurance.view_full': 'كشف رقم التأمين كاملًا',
+  'adminx.capability.patients.insurance.view_full.description':
+    'الاطلاع على رقم التأمين الكامل للمريض. يُسجَّل كل كشف في سجل التدقيق.',
+  'adminx.capability.patients.insurance.view_full.lock':
+    'لم يُحدَّد بعد أيّ الأدوار يمكنه الاطلاع على رقم التأمين كاملًا.',
   'adminx.capability.records.view': 'عرض السجلات الطبية',
   'adminx.capability.records.view.description':
     'فتح محتوى السجلات والتشخيصات والمستندات السريرية المرفقة.',
@@ -6866,6 +6945,7 @@ export const ar: Messages = {
   'reports.filter.categories': 'فئة التقرير',
   'reports.filter.title': 'عوامل التصفية المتقدمة',
   'reports.filter.limited': 'يصفّي خادم Medora هذه التقارير حسب الفئة العمرية والجنس فقط.',
+  'reports.filter.notByPatient': 'لا تنطبق الفئة العمرية والجنس على هذا التقرير.',
   'reports.filter.anyStatus': 'أي حالة',
   'reports.filter.medication': 'فئة الدواء',
   'reports.filter.allMedications': 'كل الأدوية',
@@ -7255,7 +7335,7 @@ export const ar: Messages = {
   'admin.rooms.department.unlinkedHelp':
     'يجب ربط القسم بقسم من الدليل قبل أن تُضاف إليه غرف. اربطه من صفحة الأقسام.',
   'admin.rooms.department.noneYet':
-    'لا توجد أقسام نشطة في هذا المستشفى بعد. أضف قسمًا من صفحة الأقسام أولًا.',
+    'لا توجد أقسام نشطة في هذا المستشفى بعد. فعّل قسمًا من صفحة الأقسام أولًا، أو أضفه منها إذا لم يكن في القائمة.',
   'admin.rooms.platformReadOnly': 'للعرض فقط. الغرف تابعة لمستشفى، ولا يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الغرف مستشفاها؛ صفِّ حسب المستشفى لعرض غرف مستشفى واحد.',
   'admin.rooms.new': 'إضافة غرفة',
   'admin.rooms.search.placeholder': 'ابحث في الغرف…',

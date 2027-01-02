@@ -1,12 +1,11 @@
 /**
  * The trend query (RM M14.6 — API §8.8).
  *
- * One query, not one per analyte: the analytes are asked for together
- * and `analyte: { in: [...] }` rides the same
- * `lab_results (analyte, resulted_at)` index DB §8 created for exactly
- * this chart. Three round trips where one will do is three times the
- * latency on a drawer a clinician opens from a result they are already
- * looking at.
+ * One query per analyte, run together: the contract caps them at three,
+ * and each rides the `lab_results (analyte, resulted_at)` index DB §8
+ * created for exactly this chart. One query for all of them would share
+ * one row cap, and a potassium measured daily would push a yearly sodium
+ * off the chart.
  *
  * ## Which orders count, and which do not
  *
@@ -53,8 +52,8 @@ export type TrendRow = Prisma.LabResultGetPayload<{ select: typeof TREND_SELECT 
 export class LabTrendRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Every released numeric result for these analytes, oldest first. */
-  pointsFor(input: {
+  /** The newest released numeric results of each analyte, oldest first within it. */
+  async pointsFor(input: {
     readonly patientId: string;
     /** DR-05 at resource level (F-01): the reader's hospital's orders only. */
     readonly hospitalId: string;
@@ -62,7 +61,24 @@ export class LabTrendRepository {
     readonly from?: Date | undefined;
     readonly to?: Date | undefined;
   }): Promise<readonly TrendRow[]> {
-    return this.prisma.db.labResult.findMany({
+    // The names match without regard to case, so two spellings of one
+    // analyte are one query; twice would plot every point twice.
+    const analytes = new Map(input.analytes.map((analyte) => [analyte.toLowerCase(), analyte]));
+    const series = await Promise.all(
+      [...analytes.values()].map((analyte) => this.newestPoints({ ...input, analyte })),
+    );
+
+    return series.flat();
+  }
+
+  private async newestPoints(input: {
+    readonly patientId: string;
+    readonly hospitalId: string;
+    readonly analyte: string;
+    readonly from?: Date | undefined;
+    readonly to?: Date | undefined;
+  }): Promise<readonly TrendRow[]> {
+    const newestFirst = await this.prisma.db.labResult.findMany({
       where: {
         deletedAt: null,
         // Case-insensitive on the analyte name, because the parameter is
@@ -70,7 +86,7 @@ export class LabTrendRepository {
         // spelling is the catalogue's (see `lab-result.repository.ts`),
         // so `mode: 'insensitive'` is the only tolerance needed — no
         // substring matching, which would fold "Free T3" into "Free T4".
-        OR: input.analytes.map((analyte) => ({ analyte: { equals: analyte, mode: 'insensitive' as const } })),
+        analyte: { equals: input.analyte, mode: 'insensitive' },
         valueNumeric: { not: null },
         order: {
           patientId: input.patientId,
@@ -91,13 +107,16 @@ export class LabTrendRepository {
       // Ordered in the database rather than in memory: the index is
       // `(analyte, resulted_at)`, so this is the sort it already
       // produces, and a client charting a long history should not pay
-      // for a sort the query plan gave away for free.
-      orderBy: { resultedAt: 'asc' },
+      // for a sort the query plan gave away for free. Newest first, so the
+      // cap below drops the oldest points and never the current ones.
+      orderBy: { resultedAt: 'desc' },
       // A patient with a decade of daily potassiums would otherwise
       // stream thousands of points into a 400-pixel chart. 500 per
-      // request is well past what a line chart can resolve and far short
+      // analyte is well past what a line chart can resolve and far short
       // of what would hurt.
       take: 500,
     });
+
+    return newestFirst.reverse();
   }
 }

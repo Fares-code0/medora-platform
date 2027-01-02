@@ -2,6 +2,11 @@
 
 > **Proposed.** The owner has stated a preference. This document authorizes no code or schema change.
 
+> **Approved by the owner on 2026-12-30: P1 to P4 as recommended** ([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). The basic version may be built
+> without a migration. P5 (Database Lead) is still open.
+>
+> **P1 to P4 are built (2026-12-30).** Sections 3 and 5 describe the code before that.
+
 | | |
 |---|---|
 | Date | 2026-12-23 |
@@ -96,8 +101,8 @@ Acceptance criteria:
 
 | # | Item | Recommendation | Decides | Approve / Reject |
 |---|---|---|---|---|
-| P1 | Option D, recorded as system provisioning, not an exception to D-02 | Approve | Product Owner | |
-| P2 | Departments start INACTIVE and the Hospital Admin activates each one | Approve | Product Owner | |
-| P3 | `Idempotency-Key` on hospital creation | Approve, in the same change | Product Owner | |
-| P4 | May staff be assigned to an inactive department? | No. Refuse with 422 | Product Owner | |
+| P1 | Option D, recorded as system provisioning, not an exception to D-02 | Approve | Product Owner | Approved 2026-12-30 |
+| P2 | Departments start INACTIVE and the Hospital Admin activates each one | Approve | Product Owner | Approved 2026-12-30 |
+| P3 | `Idempotency-Key` on hospital creation | Approve, in the same change | Product Owner | Approved 2026-12-30 |
+| P4 | May staff be assigned to an inactive department? | No. Refuse with 422 | Product Owner | Approved 2026-12-30 |
 | P5 | Unique index on hospital and catalogue entry | Optional, later. Check existing rows first | Database Lead | |

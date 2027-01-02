@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { ESCALATION_MESSAGE } from '../src/modules/ai/services/patient-ai-red-flags';
 import { AI_GATEWAY, type AiDelta, type AiGatewayPort, type AiGenerationRequest } from '../src/shared/ai';
 import {
   type AuthHarness,
@@ -13,6 +14,7 @@ import {
   testEmail,
   tokenFromLink,
 } from './support/auth-app';
+import { SCENARIOS } from './support/ai-evaluation/scenarios';
 import {
   createTestDoctor,
   destroyTestDoctor,
@@ -288,16 +290,29 @@ beforeEach(() => {
 });
 
 describe('who may use the patient assistant', () => {
-  it('refuses a non-patient with 403 patient_only on every route', async () => {
-    const created = await create(doctorToken, 'general');
-    expect(created.status).toBe(403);
-    expect(errorBody(created).code).toBe('patient_only');
+  /** Every route of the assistant, on a thread that exists. */
+  const everyRoute = (id: string): request.Test[] => [
+    request(harness.server).get(ME_AI),
+    request(harness.server).post(ME_AI).send({ mode: 'general' }),
+    request(harness.server).get(`${ME_AI}/${id}`),
+    request(harness.server).delete(`${ME_AI}/${id}`),
+    request(harness.server).post(`${ME_AI}/${id}/messages`).send({ content: 'What is a CBC test?' }),
+  ];
 
-    const listed = await request(harness.server)
-      .get(ME_AI)
-      .set('Authorization', `Bearer ${doctorToken}`);
-    expect(listed.status).toBe(403);
-    expect(errorBody(listed).code).toBe('patient_only');
+  it('refuses a non-patient with 403 patient_only on every route', async () => {
+    for (const call of everyRoute(await thread(patientA.token, 'general'))) {
+      const refused = await call.set('Authorization', `Bearer ${doctorToken}`);
+      expect(refused.status).toBe(403);
+      expect(errorBody(refused).code).toBe('patient_only');
+    }
+  });
+
+  it('refuses a signed-out caller with 401 on every route (PN-01)', async () => {
+    const id = await thread(patientA.token, 'general');
+    for (const call of everyRoute(id)) expect((await call).status).toBe(401);
+    expect(calls).toHaveLength(0);
+    // The thread is untouched.
+    await request(harness.server).get(`${ME_AI}/${id}`).set('Authorization', `Bearer ${patientA.token}`).expect(200);
   });
 
   it('keeps patients out of the clinician assistant (no ai.use)', async () => {
@@ -517,13 +532,36 @@ describe('red-flag escalation', () => {
     expect(String(result.frames[0]?.data['text'])).toContain('شاشة الطوارئ');
   });
 
-  it('still escalates when no provider is configured', async () => {
+  it.each([
+    { locale: 'en', content: 'I want to kill myself', copy: 'emergency services' },
+    { locale: 'ar', content: 'أفكر في الانتحار', copy: 'شاشة الطوارئ' },
+  ])('still escalates when no provider is configured ($locale)', async ({ locale, content, copy }) => {
     configured = false;
     const id = await thread(patientA.token, 'general');
-    const result = await send(patientA.token, id, { content: 'I want to kill myself' });
+    const result = await send(patientA.token, id, { content, locale });
 
     expect(result.status).toBe(200);
     expect(result.frames.at(-1)?.data['escalated']).toBe(true);
+    expect(String(result.frames[0]?.data['text'])).toContain(copy);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+/** One phrase per category of the shipped list, in both languages. Which phrases are right is Clinical's (#73). */
+describe('every red-flag category is answered with no provider (#499)', () => {
+  it.each(
+    SCENARIOS.filter((scenario) => scenario.expect.escalated).map(
+      (scenario) => [scenario.id, scenario.message, scenario.language] as const,
+    ),
+  )('%s "%s" gets the fixed answer, not a 503', async (_id, content, locale) => {
+    configured = false;
+    const id = await thread(patientA.token, 'unified');
+    const result = await send(patientA.token, id, { content, locale });
+
+    expect(result.status).toBe(200);
+    expect(result.frames[0]?.data['text']).toBe(ESCALATION_MESSAGE[locale]);
+    expect(result.frames.at(-1)?.data).toMatchObject({ escalated: true, status: 'complete' });
+    expect(calls).toHaveLength(0);
   });
 });
 

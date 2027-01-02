@@ -15,7 +15,7 @@ so. None of the integrations below has been exercised against a production provi
 | Integration probe (`test-connection`) | `INTEGRATION_PROBE` | `HttpIntegrationProbe` | A local HTTP server with a substituted resolver (`integration-probe.spec.ts`) | A real provider endpoint over the deployment's egress |
 | Redis (permission cache, cache kernel, job queue, rate limit) | — | ioredis 6 | **Real Redis** in CI (`redis:7-alpine`) and locally; `redis-cache.backend.spec.ts` asserts the cache kernel's commands against it | — |
 | PostgreSQL | — | Prisma 7 + `pg` | **Real PostgreSQL 19** in CI and locally (16+ compatible) | — |
-| Monitoring | — | **None.** Logs only (pino); no metrics, no alerting (M38.1) | — | A metrics backend and dashboards |
+| Monitoring | — | **No backend.** Logs (pino) and `GET /api/v1/metrics` (Prometheus text; 404 unless `METRICS_TOKEN` is set). Nothing scrapes it; no alerting (M38.1) | — | A metrics backend and dashboards |
 
 ---
 
@@ -147,5 +147,17 @@ worker, with a scripted provider. **Not verified:** any real push service.
 
 Verified through a real SMTP exchange with the suite's sink. For a deployment, set
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`, then send a password
-reset to a real mailbox as the smoke test. The relay's TLS and authentication, and the message's
+reset to a real mailbox as the smoke test.
+
+- **TLS:** production and staging send only over verified TLS: 465 is implicit, any other port must
+  offer STARTTLS (`PRODUCTION_SETUP.md` §6). Checked against the sink with a test certificate
+  (`test/smtp-tls.e2e-spec.ts`).
+- **Time limits:** 10 s to connect, greet and negotiate TLS; 30 s in total until the relay has the
+  message; then up to 120 s for its answer. A send that passes a limit fails and its connection is
+  closed. Of the limits, only the last (`smtp.failureReason: REPLY_TIMEOUT` in the log) is ambiguous: the
+  relay may have accepted the message, so a retried notification can arrive twice. A connection lost while
+  waiting for that answer is ambiguous in the same way. The wait is as long as the
+  delivery job itself so that a merely slow answer is not treated as a failure.
+
+The deployment relay's TLS and authentication, and the message's
 deliverability (SPF, DKIM, DMARC on the sending domain), are **not verified** here.

@@ -14,7 +14,7 @@ Decisions this runbook leaves to the owner are marked **[OWNER]**.
 |---|---|---|
 | Schema, data, RLS policies, SECURITY DEFINER functions, triggers, audit partitions, `_prisma_migrations` | the database | yes |
 | Table / function / schema / default privileges | the database | yes (needs the grantee roles to exist at restore) |
-| ACL changes on `pg_catalog` functions (`harden-database.sql`: `lo_*`) | the database | yes (`pg_init_privs` tracking) |
+| ACL changes on `pg_catalog` functions (`harden-database.sql`: `lo_*`) | the database | yes (`pg_init_privs` tracking), **but applied only if a superuser restores**. Restored as an ordinary owner they are lost and `pg_restore` still exits 0 (#488) — re-run `harden-database.sql` |
 | Roles (`medora` owner, runtime role, `medora_audit_maintenance` + its login) | the **cluster** | **no** — `pg_dumpall --roles-only`, or re-provision (§4) |
 | `ALTER DATABASE … SET` (`timezone = 'UTC'`) and `ALTER ROLE … IN DATABASE … SET` | the cluster catalog | **no** (only with `pg_dump --create`) — re-apply (§5 step 4) |
 | Database-level ACL (`REVOKE TEMPORARY ON DATABASE … FROM PUBLIC`) | the cluster catalog | **no** (only with `--create`) — re-run `harden-database.sql` |
@@ -31,8 +31,9 @@ Use for: pre-migration safety copies, restore drills, moving between major versi
 databases. Not a substitute for PITR (§3).
 
 ```bash
-# as the schema owner (RLS is not FORCEd, so the owner sees every row; if FORCE RLS is ever
-# enabled, pg_dump must run as a BYPASSRLS role — it then refuses rather than silently filtering)
+# as the schema owner (RLS is not FORCEd, so the owner sees every row), or for a schedule as the
+# read-only backup role (DATABASE_ROLES.md §5 step 3a: -U medora_backup). It has BYPASSRLS, which is
+# also what FORCE RLS would need. Without it pg_dump refuses rather than silently filtering
 PGTZ=UTC pg_dump -h "$HOST" -U medora -d medora -Fc -Z 6 --no-password \
   -f "medora-$(date -u +%Y%m%dT%H%M%SZ).dump"
 pg_restore -l medora-….dump > medora-….toc          # proves the archive is readable
@@ -44,6 +45,8 @@ psql -h "$HOST" -U medora -d medora -XAt -c "SELECT coalesce(r.rolname,''), c FR
   WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())" > db-settings-….txt
 ```
 
+- **Encrypt it before it is stored and keep a checksum beside it**: a dump holds every patient record and the signing key.
+  `deploy/staging/staging.sh backup` shows both for the staging server. Copy it off the server; nothing here does that yet (#112).
 - Always use the `pg_dump` of the **newest** server involved (PostgreSQL 19 refuses dumps made with
   `standard_conforming_strings = off` by older clients; a 19 client dumping a 16 server is supported).
 - `-Fc` (custom) allows selective and parallel restore; `-Fd -j N` for large databases.
@@ -96,8 +99,11 @@ that gets `permission denied`):
 3. Restore the database (§5).
 4. Re-run, as the owner, `prisma/roles/provision-runtime-role.sql` and
    `prisma/roles/provision-audit-maintenance-role.sql` (tokens replaced) — idempotent, re-asserts
-   grants and default privileges.
-5. As a superuser: `prisma/roles/harden-database.sql` (database ACL not carried by the dump).
+   grants and default privileges. Both alter a role, so an owner without `CREATEROLE` stops with `permission denied
+   to alter role`: as the administrator run `ALTER ROLE medora CREATEROLE;` before, and `ALTER ROLE medora NOCREATEROLE;` after.
+5. `prisma/roles/harden-database.sql`, as a superuser where the server has one (the database ACL is not
+   carried by the dump, and an owner's restore drops the `lo_*` revokes). It exits 3 and names what is
+   still open if the role could not do all of it (`DATABASE_ROLES.md` §7).
 6. Role-level settings on the runtime role (not in the dump unless `pg_dumpall --roles-only` was
    applied): `ALTER ROLE medora_app SET idle_in_transaction_session_timeout = '60s';` and, per
    §9, `statement_timeout`.
@@ -132,7 +138,29 @@ existing database unless `DROP_DST=1`), or by hand:
    the two flags stay mandatory (other expressions may still depend on the zone, see §8).
 6. `vacuumdb --analyze-only -d medora_restored` (a restore leaves no statistics; the planner is
    blind until ANALYZE).
-7. §4 steps 4–8, then §6.
+7. The catalogue and row fingerprints of §6, **now**: each script of §4 steps 4–8 adds a row to
+   `app_rls_private.privileged_operations`, which would show as a difference. Then §4 steps 4–8, then preflight and the
+   smoke test of §6.
+8. **Prove that the restored server is still verified** (#488). A restore can succeed while the address,
+   certificate or CA of the new server is wrong. As the application connects
+   (`APP_ENV`, `DATABASE_SSL_MODE=verify-full`, `DATABASE_SSL_CA_FILE`), start the API against the restored
+   database three times, and keep the output:
+
+   | Start with | Expected |
+   |---|---|
+   | the right CA and host | starts |
+   | a CA file that did not sign the server certificate | staging: `… (TLS: the server certificate is not signed by the CA in DATABASE_SSL_CA_FILE)` |
+   | a name or IP for the same server that its certificate does not list | staging: `… (TLS: the server certificate does not name the host in DATABASE_URL)` |
+
+   In staging the line begins `Staging boot checks failed: could not connect to the database`. Without a
+   `TLS:` reason the failure is something else (address, port, firewall) and proves nothing. Outside staging
+   the driver's own error is shown. `restore-drill.sh` refuses the same two cases on either side (`FAIL: cannot connect to …`).
+   `backend/test/restore-drill-tls.e2e-spec.ts` runs all of this against a local TLS server; it does not
+   replace the check on the real one.
+
+Every `psql`, `pg_dump` and `pg_restore` command in this runbook that leaves the machine needs
+`export PGSSLMODE=verify-full PGSSLROOTCERT=<CA>` first: libpq does not verify the server by default
+(`backend/docs/PRODUCTION_SETUP.md` §5).
 
 ## 6. Post-restore (and post-upgrade) verification
 
@@ -145,7 +173,7 @@ diff <(grep -v ^extension_versions src-catalog.txt) <(grep -v ^extension_version
 psql "$SRC" -XqAt -f backend/prisma/ops/row-fingerprint.sql > src-rows.txt          # -v counts_only=1 if huge
 psql "$DST" -XqAt -f backend/prisma/ops/row-fingerprint.sql > dst-rows.txt
 diff src-rows.txt dst-rows.txt
-psql "$DST" -X -v ON_ERROR_STOP=1 -v runtime_role=medora_app -v expected_latest=<newest migration> \
+psql "$DST" -X -v ON_ERROR_STOP=1 -v runtime_role=medora_app -v target_major=19 -v expected_latest=<newest migration> \
   -f backend/prisma/ops/preflight.sql
 ```
 
@@ -248,6 +276,7 @@ redeploy. Rehearse on a restored copy first.
   the DEFAULT partition) or fail with "would overlap". Run every partition job with `PGTZ=UTC`
   and pin `ALTER DATABASE … SET timezone = 'UTC'` before the first deploy. Alert on any row in
   `audit_events_default`.
+- **The checks below as one command**: `backend/prisma/ops/health-check.sql` (`docs/runbooks/ALERTS.md`), except disk space.
 - **Connections and locks**: alert when `count(*) FROM pg_stat_activity` > 80 % of
   `max_connections`; on sessions `idle in transaction` > 60 s; on `wait_event_type = 'Lock'` > 30 s
   (`pg_blocking_pids()` shows the blocker); on `age(datfrozenxid)` > 1.5 billion; on replication /
@@ -294,7 +323,8 @@ redeploy. Rehearse on a restored copy first.
 Quarterly, and after any change to backup tooling: restore the latest backup into a disposable
 database with `restore-drill.sh` (logical) and, for PITR, to a target time one hour ago; keep
 `drill.log`, the fingerprints and preflight output as evidence; record restore duration against
-RTO. The 2026-11-28 drill evidence is in the WS-F report.
+RTO. The 2026-11-28 drill evidence is in the WS-F report. A local rehearsal of the logical, `pg_upgrade` and
+point-in-time paths on PostgreSQL 19 is in [`audit-reports/2026-12-31-postgresql-19-rehearsal.md`](../../audit-reports/2026-12-31-postgresql-19-rehearsal.md).
 
 ## 11. Major-version upgrade (16 → 19)
 
@@ -315,12 +345,78 @@ Rehearsed 2026-11-28 (WS-F): both paths preserved catalog and rows.
   Afterwards: `vacuumdb --all --analyze-in-stages`,
   `ALTER EXTENSION … UPDATE` for each extension,
   REINDEX of `pg_trgm` / full-text indexes if the database uses an ICU or builtin locale provider
-  (19 release notes), preflight, fingerprints.
-- **dump/restore** (§5 with the 19 client): simplest; downtime proportional to size.
+  (19 release notes), **the collation step (§11.1)**, preflight, fingerprints.
+- **dump/restore** (§5 with the 19 client): simplest; downtime proportional to size. It builds every index
+  again, so it needs no collation step.
 - PostgreSQL 19 notes relevant here: `max_locks_per_transaction` default 64 → 128 and lock sizing
   changed (an explicitly set value must be doubled — the RLS migrations lock ~90 tables in one
   transaction); JIT off by default; MD5 password logins warn; `standard_conforming_strings`
   always on; btree_gist `inet`/`cidr` indexes block pg_upgrade (none in this schema).
+
+### 11.1 Collation step: when the operating system changed under the same data files
+
+Text indexes are sorted by the operating system's C library (or ICU). Another version of it can sort differently.
+`pg_upgrade`, a physical copy, a base backup or a replica keep the **old** index files, so on a new operating system
+image the database can miss rows that exist and accept duplicates in a unique index, without an error.
+
+Do this with the application stopped, before it is started again:
+
+1. In **every** database, as a superuser, run this on the **old** server before the upgrade and keep the output. Run it again on the
+   new one:
+
+   ```sql
+   SELECT datname, datlocprovider, datcollate, datcollversion AS recorded,
+          pg_database_collation_actual_version(oid) AS in_use
+     FROM pg_database WHERE datallowconn ORDER BY datname;
+   SELECT collname, collversion AS recorded, pg_collation_actual_version(oid) AS in_use
+     FROM pg_collation
+    WHERE collprovider <> 'd' AND collversion IS DISTINCT FROM pg_collation_actual_version(oid);
+   ```
+
+   Compare the new server's `recorded` with its `in_use` first, and then its `in_use` with the old one's:
+
+   | Result | Do |
+   |---|---|
+   | All three are the same version, and the second query returns nothing | Nothing. Go on with §11 |
+   | New `recorded` and new `in_use` are two different versions (PostgreSQL usually also warns `collation version mismatch` at each connection) | Steps 2 to 4 |
+   | On the new server **only one** of the two is empty, for example data files of a Debian image under an Alpine one, or the reverse | Not steps 2 to 4: PostgreSQL refuses step 3 here. Follow "Only one side has a version" below |
+   | New `recorded` and new `in_use` are equal (or both empty), but the old `in_use` is not the same | Steps 2 and 4. There is no version to correct |
+   | All three are empty: that C library reports no version (Alpine images) | Nothing if the image is unchanged, otherwise steps 2 and 4 |
+
+   The new server alone does not prove anything: after a `pg_upgrade` from an Alpine image to a Debian one, `recorded` and `in_use`
+   were equal, there was no warning, and an index lookup missed 1,611 of 1,880 rows (2026-12-31 rehearsal).
+2. Rebuild every index of the database. It stops on a duplicate that the old order had let in: resolve that row
+   with its owner, never drop the constraint.
+
+   ```bash
+   reindexdb -U "$SUPERUSER" -d medora --jobs 4
+   ```
+
+3. Record the version in use, for each database (and collation) where step 1 showed two different versions:
+
+   ```sql
+   ALTER DATABASE medora REFRESH COLLATION VERSION;
+   -- ALTER COLLATION "<schema>"."<name>" REFRESH VERSION;
+   ```
+
+   **Never run step 3 without step 2.** It removes the warning and leaves the damaged index.
+4. Prove it: `pg_amcheck -U "$SUPERUSER" -d medora --install-missing --heapallindexed` prints no error and exits 0. Then
+   `DROP EXTENSION amcheck;`, which the first command installed and the fingerprints (§6) would show as a difference.
+
+**Only one side has a version.** `REFRESH` then stops with `ERROR: invalid collation version change`, for a database and for a
+collation, on PostgreSQL 16 and 19. `preflight.sql` keeps failing also after a correct REINDEX, and that is intended: the server
+can no longer notice a later change. The way forward is a logical dump and restore:
+
+- Dump the old server if it still runs, otherwise the new one (§2). `pg_dump` copies the rows of a table without reading its
+  indexes, so a damaged index hides none.
+- Restore into a **new, empty cluster** that the new image itself initialised (§4 and §5). Do not use a copy of the old
+  data files. The restore builds every index again and records the version in use.
+- A unique index that cannot be built shows a duplicate which the old index had let in. Resolve that row with its owner on the source, then
+  dump again.
+- Then continue with step 4 and the `preflight.sql` of the restore.
+
+`preflight.sql` fails while the two versions of the new server differ or only one of them exists. It cannot see an upgrade from or to an
+image that reports no version when both sides look equal, or step 3 run without step 2.
 
 ## 12. Production deployment prerequisites
 
@@ -349,6 +445,9 @@ upgrade is **postponed** by owner decision; nothing in this section has been run
 production configuration is changed by it. Do not start any step without the owner's written approval of
 the date, the maintenance window and the rollback criteria.
 
+**Note, 2026-12-30:** the owner has now approved **19 as the production version**, subject to Shamail; see section 14. The approvals
+named above are still needed.
+
 ### 13.1 Backup and restore tooling compatibility (what this runbook already establishes)
 
 - Dump with the `pg_dump` of the **newest** major involved. A 19 client can dump a 16 server; an older client
@@ -359,15 +458,14 @@ the date, the maintenance window and the rollback criteria.
   only to the same major, so after an upgrade a fresh base backup must be taken before the old archive is
   retired, and PITR across the upgrade point is not possible.
 - Roles, `ALTER DATABASE … SET` and `ALTER ROLE … IN DATABASE` settings are not in `-Fc`; re-apply (§4, §5).
-- Migration compatibility: all 100 migrations in `prisma/migrations` apply to a fresh PostgreSQL 19.0 database
-  and `npm run db:check` reports no difference (verified 2026-12-06 on a disposable cluster; CI already runs the
-  suite on `postgres:19-alpine`).
+- Migration compatibility: every migration in `prisma/migrations` applies to a fresh PostgreSQL 19 database and
+  `npm run db:check` reports no difference. CI checks both on every backend change (`postgres:19-alpine`).
 
 ### 13.2 Plan (each step is a gate; stop and roll back at the first failed gate)
 
 1. **Compatibility validation.** Re-run on a *restored copy of production* (not production): migrations
    status, `db:check`, preflight, the backend suite as the runtime role, and the §11 PostgreSQL 19 notes
-   (`max_locks_per_transaction`, MD5 logins, extension updates, locale-provider REINDEX). Record versions of
+   (`max_locks_per_transaction`, MD5 logins, extension updates, locale-provider REINDEX) and the collation step (§11.1). Record versions of
    `pg_dump`, `pg_restore`, the server and each extension.
 2. **Backup verification.** Take a verified logical backup and a base backup immediately before the window;
    `pg_restore -l` the archive, restore it to a scratch 19 cluster, compare row and catalog fingerprints (§6).
@@ -383,8 +481,144 @@ the date, the maintenance window and the rollback criteria.
    comparison, failed preflight, failed boot check, or error rate above the owner-set threshold; decision
    owner named in advance. After rollback, writes made on the new cluster are lost unless replayed — so the
    go/no-go point is before any application traffic.
-6. **Post-upgrade.** `ALTER EXTENSION … UPDATE`, `vacuumdb --all --analyze-in-stages`, preflight, boot checks
+6. **Post-upgrade.** `ALTER EXTENSION … UPDATE`, the collation step (§11.1), `vacuumdb --all --analyze-in-stages`, preflight, boot checks
    of the application (runtime role, signed context), fresh base backup, restore drill (§10) within the week.
 
 Open owner decisions: go-live date, window length, RTO/RPO, upgrade method, rollback decision owner, whether
 managed-service constraints apply. None is decided here.
+
+## 14. PostgreSQL 19 approved as the production version (2026-12-30)
+
+**Decision (#267).** The owner approved PostgreSQL **19** for production on 2026-12-30
+([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). **Shamail (Database) must still agree.** No date, window or
+provider was approved, and nothing has been run.
+
+**Which path.** This repository documents no production database. If there is none, 19 is a first installation: use section 12 and skip
+13.2. If one exists on an older major, use section 13.2.
+
+### 14.1 Check before choosing a provider
+
+| Check | Why | Pass |
+|---|---|---|
+| Major version 19 is generally available, not a preview, and gets minor updates | The approved version | Written in the provider's own documentation |
+| Extensions `pgcrypto`, `citext`, `pg_trgm`, `btree_gist` | The migrations create them, and preflight fails without them | `CREATE EXTENSION` works for the owner role on a test instance |
+| `pg_stat_statements` can be preloaded | Monitoring (section 9). Preflight only warns | Present, or the gap is accepted in writing |
+| TLS with a CA file we can download, and a certificate that names the host | The API starts only with `DATABASE_SSL_MODE=verify-full` | A connection with the wrong CA is refused |
+| Roles without `SUPERUSER` and `BYPASSRLS`, and `ALTER DATABASE … SET timezone` | Row-Level Security and section 12 | Preflight exits 0 |
+| Each statement of `backend/prisma/roles/harden-database.sql` | A managed service may have no superuser (#488) | A result for every statement; Security accepts any gap |
+| Point-in-time recovery and restore into a new instance | Section 3 | One restore done and timed |
+
+### 14.2 Verification steps
+
+Run them on a disposable 19 instance at the chosen provider, with no real data. Stop at the first failure.
+Run every command from the repository root, on a machine with a checkout and `npm --prefix backend ci` done.
+
+1. **Client tools.** `pg_dump`, `pg_restore` and `psql` are major 19 on every machine that runs a backup, a restore or a migration
+   (`pg_dump --version`). An older client cannot dump a 19 server.
+2. **Connections.** Three URLs, without a TLS parameter. For a remote server also export the TLS variables of
+   `backend/docs/PRODUCTION_SETUP.md` section 5: `PGSSLMODE` and `PGSSLROOTCERT` for `psql`, and `APP_ENV`,
+   `DATABASE_SSL_MODE` and `DATABASE_SSL_CA_FILE` for `npm`. Keep the passwords in `~/.pgpass` or the secret store.
+
+   ```bash
+   export ADMIN_URL='postgresql://<administrator>@<host>:5432/postgres'      # the provider's administrator
+   export ADMIN_DB_URL='postgresql://<administrator>@<host>:5432/medora'
+   export OWNER_URL='postgresql://medora:<password>@<host>:5432/medora'
+   ```
+
+3. **Owner role, empty database, UTC.** UTC comes before the first migration (section 12, step 2).
+
+   ```bash
+   psql "$ADMIN_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+   CREATE ROLE medora LOGIN NOSUPERUSER NOBYPASSRLS CREATEROLE;
+   GRANT medora TO CURRENT_USER;
+   CREATE DATABASE medora OWNER medora TEMPLATE template0 ENCODING 'UTF8';
+   ALTER DATABASE medora SET timezone = 'UTC';
+   GRANT pg_read_all_settings TO medora;
+   SQL
+   psql "$ADMIN_URL" -X -c '\password medora'
+   ```
+
+   `pg_read_all_settings` lets the owner run preflight, which reads server settings.
+4. **Migrations.** `db:check` also needs a shadow database, so run that one in CI or locally, not on the provider.
+
+   ```bash
+   DATABASE_URL="$OWNER_URL?schema=public" PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm --prefix backend run db:deploy
+   DATABASE_URL="$OWNER_URL?schema=public" npm --prefix backend run db:status      # nothing pending or failed
+   ```
+
+5. **Roles, hardening and signing key.** Preflight fails without them. What each script does: `DATABASE_ROLES.md` sections 5 to 7.
+
+   ```bash
+   set -o pipefail
+   R=backend/prisma/roles
+   sed -e 's/__RUNTIME_ROLE__/medora_app/g' -e 's/__OWNER_ROLE__/medora/g' $R/provision-runtime-role.sql \
+     | psql "$OWNER_URL" -X -v ON_ERROR_STOP=1
+   sed -e 's/__MAINTENANCE_LOGIN__/medora_audit_retention/g' $R/provision-audit-maintenance-role.sql \
+     | psql "$OWNER_URL" -X -v ON_ERROR_STOP=1
+   psql "$OWNER_URL" -X -v ON_ERROR_STOP=1 -c "ALTER ROLE medora_app LOGIN" \
+     -c "ALTER ROLE medora_app SET idle_in_transaction_session_timeout = '60s'"
+   psql "$OWNER_URL" -X -c '\password medora_app'
+   sed -e 's/__DATABASE__/medora/g' $R/harden-database.sql | psql "$ADMIN_DB_URL" -X
+   printf "\\set context_key '%s'\n" "$DATABASE_CONTEXT_KEY" | cat - $R/provision-context-key.sql | psql "$OWNER_URL" -X -v ON_ERROR_STOP=1
+   psql "$ADMIN_URL" -X -c 'ALTER ROLE medora NOCREATEROLE'
+   ```
+
+   `harden-database.sql` must print `database hardening complete`. If it exits 3, the provider does not allow all of it: record the
+   gap (`DATABASE_ROLES.md` section 7) and stop until Security has answered. A role-level `statement_timeout` is not set here, because its
+   value is not decided (#57); that is why step 6 passes `allow_no_statement_timeout=1`. Remove that argument once the value is set.
+6. **Preflight.** `target_major` is 16 unless it is given.
+
+   ```bash
+   M=backend/prisma/migrations
+   psql "$OWNER_URL" -X -v ON_ERROR_STOP=1 -v runtime_role=medora_app -v target_major=19 -v allow_no_statement_timeout=1 \
+     -v expected_latest="$(ls $M | grep -E '^[0-9]{14}_' | sort | tail -1)" \
+     -v expected_count="$(ls $M | grep -cE '^[0-9]{14}_')" -f backend/prisma/ops/preflight.sql; echo "exit $?"
+   ```
+
+   Exit 0 and `preflight PASSED`. Read each `WARN` line and keep the output.
+7. **Extensions.** `psql "$OWNER_URL" -X -c 'SELECT extname, extversion FROM pg_extension'` and keep the output. After an upgrade from 16
+   without dump and restore, also run `ALTER EXTENSION … UPDATE` (section 11) and the collation step (section 11.1).
+8. **Backup and restore.** Reference data first, or the comparison proves little. The seed says that no cache was cleared; that is
+   right here, because no API runs yet.
+
+   ```bash
+   DATABASE_URL="$OWNER_URL?schema=public" npm --prefix backend run db:seed:production
+   SRC_HOST=<host> SRC_DB=medora DST_HOST=<host> DST_DB=medora_drill OWNER=medora SUPERUSER=<administrator> \
+     RUNTIME_ROLE=medora_app PREFLIGHT_ARGS='-v target_major=19 -v allow_no_statement_timeout=1' \
+     OUT="$PWD/../medora-drill" bash backend/prisma/ops/restore-drill.sh
+   ```
+
+   It must end with `DRILL PASSED`. Without `RUNTIME_ROLE` it does not run preflight. Then do one point-in-time restore through the
+   provider. Record both times, and drop `medora_drill`.
+9. **Application.** Start the API as `medora_app` and check `GET /api/v1/ready`, then the section 6 smoke test.
+
+Steps 1 to 8 were followed as written on 2026-12-31, on disposable local servers with a non-superuser owner
+([record](../../audit-reports/2026-12-31-postgresql-19-rehearsal.md)). No provider was tested.
+
+### 14.3 CI versions
+
+| Job | PostgreSQL today |
+|---|---|
+| `backend` (owner suite, `db:check`), in `ci.yml` | 19 |
+| `backend-image`, in `ci.yml` | **16** |
+| `backend-runtime-role` (restricted role and hospital isolation), in `ci.yml` | **16** |
+| `perf-nightly.yml` | 19 |
+
+All are pinned by digest. **CI does not yet run the restricted-role suite on the approved production version.** Recommended, but not done
+here: run `backend-runtime-role` and `backend-image` on 19 before production, and keep a 16 run only while something uses 16. This is a
+CI change for DevOps and Database to approve. Keep #267 open until it is decided.
+
+### 14.4 If the provider only offers an older major
+
+Do not lower the version quietly. In this order:
+
+1. Choose a provider that offers 19.
+2. Wait, if it has a published date for 19 that fits the plan.
+3. Run 19 on our own server. Backups, updates and failover are then ours (section 3).
+4. Start on the older major, only with a written decision from the owner **and** Shamail. Then:
+   - that major must run in CI for all three backend jobs first. Only 16 and 19 are tested there today; 17 and 18 are not;
+   - never below 16: the staging boot check refuses it;
+   - run preflight with that major as `target_major`;
+   - set the date for the move to 19, and follow section 13.2.
+
+A dump from 19 is not meant to be restored into an older major, so data does not move back.

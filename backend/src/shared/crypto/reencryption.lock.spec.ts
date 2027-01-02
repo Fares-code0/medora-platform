@@ -94,9 +94,18 @@ class ScriptedLock extends ReencryptionLock {
   readonly sent: { text: string; values: readonly unknown[] }[] = [];
   private nextPid = 4000;
   holderName: string | null | undefined = undefined;
+  /** The guarded write succeeds instead of throwing `writeError`. */
+  acceptWrites = false;
+  /** What `COMMIT` answers with, instead of succeeding. */
+  commitError: Error | undefined = undefined;
+  /** From now on every statement runs on this backend, as a pooler could do. */
+  movedTo: number | undefined = undefined;
 
-  constructor(private readonly writeError: Error) {
-    super(new ConfigService({ DATABASE_URL: 'postgresql://scripted/none' } as unknown as Env));
+  constructor(
+    private readonly writeError: Error,
+    env: Partial<Env> = {},
+  ) {
+    super(new ConfigService({ DATABASE_URL: 'postgresql://scripted/none', ...env } as unknown as Env));
   }
 
   protected override createClient(): LockSessionClient {
@@ -111,9 +120,16 @@ class ScriptedLock extends ReencryptionLock {
       on: () => undefined,
       query: <R extends object>(text: string, values: readonly unknown[] = []) => {
         sent.push({ text, values });
+        const moved = this.movedTo === undefined ? {} : { pid: this.movedTo };
         const answer = (rows: object[]) =>
-          Promise.resolve({ rows: rows as R[], rowCount: rows.length });
-        if (text.includes('WITH guard')) return Promise.reject(writeError);
+          Promise.resolve({
+            rows: rows.map((row) => ({ ...row, ...moved })) as R[],
+            rowCount: rows.length,
+          });
+        if (text === 'COMMIT' && this.commitError !== undefined) return Promise.reject(this.commitError);
+        if (text.includes('WITH guard')) {
+          return this.acceptWrites ? answer([{ pid, held: locked, updated: 1 }]) : Promise.reject(writeError);
+        }
         if (text.includes('pg_try_advisory_lock')) {
           locked = true;
           return answer([{ pid, locked: true }]);
@@ -226,5 +242,68 @@ describe('the lock session names its run (S4)', () => {
     expect(await lock.holder()).toEqual({ held: true, runId: null, mode: null });
     lock.holderName = undefined;
     expect(await lock.holder()).toEqual({ held: false, runId: null, mode: null });
+  });
+});
+
+describe('the tenant context of the lock session (#410)', () => {
+  const contexts = (lock: ScriptedLock) => lock.sent.filter(({ text }) => text.includes("'app."));
+  const refuse = new Error('Connection terminated unexpectedly');
+
+  /** What the writes sent, without the statements that take the lock. */
+  const written = (lock: ScriptedLock, from: number) =>
+    lock.sent.slice(from).map(({ text }) => {
+      if (text.includes("'app.")) return text.includes(', false)') ? 'session context' : 'context';
+      if (text.includes('WITH guard')) return 'write';
+      return text.includes('AS held') ? 'check' : text;
+    });
+  const taken = async () => {
+    const lock = new ScriptedLock(refuse, { DATABASE_TENANT_CONTEXT: true });
+    lock.acceptWrites = true;
+    const held = (await lock.acquire())!;
+    return { lock, held, from: lock.sent.length };
+  };
+
+  it('belongs to the transaction of one write, after the backend was checked', async () => {
+    const { lock, held, from } = await taken();
+    expect(contexts(lock)).toHaveLength(0);
+    expect(await held.guardedSwap(swap)).toBe(true);
+    expect(await held.guardedSwap(swap)).toBe(true);
+    const one = ['BEGIN', 'check', 'context', 'write', 'COMMIT'];
+    expect(written(lock, from)).toEqual([...one, ...one]);
+    expect(contexts(lock)[0]?.values).toContain('system');
+  });
+
+  it('is rolled back when the write fails, and the session does nothing more', async () => {
+    const { lock, held, from } = await taken();
+    lock.acceptWrites = false;
+    await expect(held.guardedSwap(swap)).rejects.toBeInstanceOf(ReencryptionLockLostError);
+    expect(written(lock, from)).toEqual(['BEGIN', 'check', 'context', 'write', 'ROLLBACK']);
+    await expect(held.guardedSwap(swap)).rejects.toBeInstanceOf(ReencryptionLockLostError);
+    expect(lock.sent).toHaveLength(from + 5);
+  });
+
+  it.each([
+    ['the connection is lost', refuse, true],
+    ['the server refuses it', serverError('ERROR', '23514'), false],
+  ])('leaves the outcome unknown only when it is: at COMMIT %s', async (_label, cause, unknown) => {
+    const { lock, held, from } = await taken();
+    lock.commitError = cause;
+    await expect(held.guardedSwap(swap)).rejects.toMatchObject({ writeOutcomeUnknown: unknown });
+    expect(written(lock, from)).toEqual(['BEGIN', 'check', 'context', 'write', 'COMMIT', 'ROLLBACK']);
+  });
+
+  it('is never sent to another backend', async () => {
+    const { lock, held, from } = await taken();
+    lock.movedTo = 9999;
+    await expect(held.guardedSwap(swap)).rejects.toThrow('different server backend');
+    expect(written(lock, from)).toEqual(['BEGIN', 'check', 'ROLLBACK']);
+  });
+
+  it('is not sent when the application sets no tenant context', async () => {
+    const lock = new ScriptedLock(refuse);
+    const held = await lock.acquire();
+    await expect(held?.guardedSwap(swap)).rejects.toBeInstanceOf(ReencryptionLockLostError);
+    await held?.release();
+    expect(contexts(lock)).toHaveLength(0);
   });
 });

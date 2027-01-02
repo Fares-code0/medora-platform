@@ -14,6 +14,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * #280 — the Administration Center's soft-deleted rows answer 404 to an
@@ -92,7 +93,7 @@ async function signUpAdmin(local: string, hospitalId?: string): Promise<string> 
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

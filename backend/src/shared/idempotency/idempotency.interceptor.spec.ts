@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { fingerprintOf } from './idempotency.interceptor';
 
 describe('fingerprintOf', () => {
+  it('is bound to the hospital, which a body cannot imitate', () => {
+    const body = { a: 1 };
+    const atA = fingerprintOf(body, 'A');
+    expect(fingerprintOf(body, 'A')).toBe(atA);
+    for (const other of [fingerprintOf(body, 'B'), fingerprintOf(body), fingerprintOf({ hospitalId: 'A', body })]) {
+      expect(other).not.toBe(atA);
+    }
+  });
+
   it('is a SHA-256 hex digest', () => {
     expect(fingerprintOf({ a: 1 })).toMatch(/^[0-9a-f]{64}$/);
   });

@@ -39,6 +39,13 @@ import {
   lostRace,
 } from '../../../common/http/optimistic-concurrency';
 import {
+  type OptionalPageQuery,
+  pageRequestOf,
+  requireComplete,
+  UNPAGED_ROW_LIMIT,
+  UNPAGED_TAKE,
+} from '../../../common/http/optional-paging';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -101,8 +108,17 @@ import {
   type Worklist,
 } from '../repositories/record.repository';
 
-import { assertEditable, recordStatusMachine } from './record-status.machine';
+import { assertEditable, assertSignable, recordStatusMachine } from './record-status.machine';
 import { toDetailView, toVersionView, toView } from './record-projection';
+
+/** One page of `GET …/{id}/versions`, newest first (#282). */
+export interface PaginatedRecordVersions {
+  readonly items: readonly RecordVersionView[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
 
 export interface PaginatedRecords {
   readonly items: readonly MedicalRecordView[];
@@ -199,7 +215,7 @@ export class RecordService {
   async exportOne(user: AuthenticatedUser, publicId: string): Promise<CsvFile> {
     const row = await this.require(user, publicId);
     const now = new Date();
-    const record = toDetailView(row, now);
+    const record = toDetailView(row, now, user.id);
 
     const body = toCsv(FIELD_VALUE_COLUMNS, recordFields(record));
 
@@ -224,7 +240,7 @@ export class RecordService {
 
     await this.recordPhiRead(user, row.publicId, 'medical_record.view');
 
-    return toDetailView(row, new Date());
+    return toDetailView(row, new Date(), user.id);
   }
 
   /**
@@ -261,6 +277,8 @@ export class RecordService {
         'The appointment could not be linked',
       );
     }
+
+    assertFollowUpAfterVisit(input.visitDate, input.followUpDate ?? null, 'followUpDate');
 
     const children = await this.resolveChildren(input);
     const actorName = await this.actorName(user);
@@ -338,6 +356,16 @@ export class RecordService {
 
     assertEditable(current.status);
 
+    // Against the stored half when only one date was sent. The version check
+    // under the row lock (D-04) is what keeps that half current.
+    if (input.visitDate !== undefined || input.followUpDate !== undefined) {
+      assertFollowUpAfterVisit(
+        input.visitDate ?? current.visitDate,
+        input.followUpDate === undefined ? current.followUpDate : input.followUpDate,
+        input.followUpDate === undefined ? 'visitDate' : 'followUpDate',
+      );
+    }
+
     const children = await this.resolveChildren(input);
     const changes = diffOf(current, input);
 
@@ -395,7 +423,7 @@ export class RecordService {
       },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /** API §6.5 — the guarded lifecycle. */
@@ -429,7 +457,7 @@ export class RecordService {
       metadata: { from: recordStatusToWire(current.status), to: recordStatusToWire(target) },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -469,7 +497,7 @@ export class RecordService {
       metadata: { aiAssisted: input.aiAssisted },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -482,6 +510,9 @@ export class RecordService {
    * rather than 404, deliberately: the note is not hidden from this
    * caller — they can read it in the document they just fetched — so
    * masking the refusal would only be confusing.
+   *
+   * An archived record takes no signature: checked here and again under the
+   * row lock, as editability is for a note.
    */
   async signNote(
     user: AuthenticatedUser,
@@ -501,11 +532,21 @@ export class RecordService {
       throw AppException.conflict('The note is already signed', 'note_already_signed');
     }
 
-    const signed = await this.records.signNote(
-      current.id,
-      noteId,
-      this.eventWithin(current.publicId, 'medical_record.note_signed'),
-    );
+    assertSignable(current.status);
+
+    let signed: boolean;
+    try {
+      signed = await this.records.signNote(
+        current.id,
+        noteId,
+        assertSignable,
+        this.eventWithin(current.publicId, 'medical_record.note_signed'),
+      );
+    } catch (error) {
+      if (error instanceof RecordGone) throw recordNotFound();
+
+      throw error;
+    }
     if (!signed) throw AppException.conflict('The note is already signed', 'note_already_signed');
 
     await this.afterCommit(user, current.publicId, {
@@ -513,7 +554,7 @@ export class RecordService {
       summary: 'Signed a clinical note',
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -581,7 +622,7 @@ export class RecordService {
       metadata: { attachmentId, kind: input.kind },
     });
 
-    return toDetailView(await this.require(user, publicId), new Date());
+    return toDetailView(await this.require(user, publicId), new Date(), user.id);
   }
 
   /**
@@ -626,10 +667,34 @@ export class RecordService {
   async versions(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<readonly RecordVersionView[]> {
+    query: OptionalPageQuery,
+  ): Promise<readonly RecordVersionView[] | PaginatedRecordVersions> {
     const current = await this.require(user, publicId);
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const rows = await this.records.versions(current.id, { skip: 0, take: UNPAGED_TAKE });
+      // The PHI-read interceptor audits a served read and skips a failed one.
+      // A refusal still says how long the trail is, so it is recorded here.
+      if (rows.length > UNPAGED_ROW_LIMIT) {
+        await this.recordPhiRead(user, current.publicId, 'medical_record.versions_view');
+      }
+      return requireComplete(rows).map(toVersionView);
+    }
 
-    return (await this.records.versions(current.id)).map(toVersionView);
+    const [rows, totalItems] = await Promise.all([
+      this.records.versions(current.id, {
+        skip: (page.page - 1) * page.pageSize,
+        take: page.pageSize,
+      }),
+      this.records.countVersions(current.id),
+    ]);
+    return {
+      items: rows.map(toVersionView),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / page.pageSize),
+    };
   }
 
   /** API §6.9 — flag a data error into the admin queue. */
@@ -955,6 +1020,26 @@ function plainChildren(input: CreateRecordInput | UpdateRecordInput): RecordChil
           })),
         }),
   };
+}
+
+/**
+ * `medical_records_follow_up_after_visit`, as a field error. By UTC calendar
+ * day, as the CHECK compares them, so a follow-up on the visit's day passes.
+ */
+function assertFollowUpAfterVisit(
+  visitDate: Date,
+  followUpDate: Date | null,
+  field: 'visitDate' | 'followUpDate',
+): void {
+  if (followUpDate === null) return;
+
+  const day = (value: Date): number => Math.floor(value.getTime() / 86_400_000);
+  if (day(followUpDate) >= day(visitDate)) return;
+
+  throw AppException.validation(
+    { [field]: ['The follow-up date must not be before the visit date'] },
+    'The follow-up is before the visit',
+  );
 }
 
 /** The scalar columns an update writes, in Prisma's shape. */

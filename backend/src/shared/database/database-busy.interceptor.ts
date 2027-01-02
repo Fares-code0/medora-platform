@@ -10,12 +10,44 @@ import {
 import { catchError, Observable, throwError } from 'rxjs';
 
 import { AppException } from '../../common/errors/app.exception';
+import { describeError } from '../../common/logging/error-description';
 
 import { hasCommittedWrite, trackCommittedWrites } from './commit-tracking';
 import { isDatabaseBusy } from './prisma-errors';
 
-/** Seconds a client is told to wait before retrying a busy database. */
+/**
+ * Seconds a client is told to wait before retrying a busy database. Also sent
+ * with the 503 of a locked doctor's schedule (#281), which is the same wait
+ * answered by its own handler. Short, because the request has already waited
+ * for the lock timeout and a schedule transaction normally ends well within it.
+ */
 export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
+
+const logger = new Logger('DatabaseBusy');
+
+function databaseBusyResponse(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: 'The service is busy. Try again.',
+    retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
+  });
+}
+
+/**
+ * The same 503 for work done before any interceptor runs: a guard's reads.
+ * The handler has not started, so nothing of the request is written and a
+ * retry is always safe.
+ */
+export async function retryableWhenBusy<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof HttpException || !isDatabaseBusy(error)) throw error;
+    logger.warn({ err: describeError(error) }, 'Database busy in a guard: answering 503');
+    throw databaseBusyResponse();
+  }
+}
 
 /**
  * ADR-057 — a global, retryable 503 for "the database could not take this
@@ -30,7 +62,9 @@ export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
  * reaches `AllExceptionsFilter` and stays a 500.
  *
  * An interceptor rather than a change to `AllExceptionsFilter`, because
- * `common/` is the lowest layer and may not import the shared kernel.
+ * `common/` is the lowest layer and may not import the shared kernel. Guards
+ * run before interceptors, so the two that read it first answer the same 503
+ * through `retryableWhenBusy`; `MaintenanceModeGuard` answers a 503 of its own.
  */
 @Injectable()
 export class DatabaseBusyInterceptor implements NestInterceptor {
@@ -53,15 +87,7 @@ export class DatabaseBusyInterceptor implements NestInterceptor {
           return throwError(() => error);
         }
         this.logger.warn('Database busy: answering 503 (pool, lock wait or transaction timeout)');
-        return throwError(
-          () =>
-            new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-              message: 'Service unavailable',
-              code: 'service_unavailable',
-              detail: 'The service is busy. Try again.',
-              retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
-            }),
-        );
+        return throwError(databaseBusyResponse);
       }),
     );
   }

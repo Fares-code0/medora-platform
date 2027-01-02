@@ -10,7 +10,9 @@ import {
   RESCHEDULE_REQUEST_TTL_HOURS,
   rescheduleRequestCutoff,
   patientAvailableActions,
+  CANCEL_REASON_CODES,
   patientCancelledReason,
+  patientReasonCode,
   rescheduleRefusal,
   type PatientActionFacts,
 } from './patient-appointment.policy';
@@ -162,5 +164,25 @@ describe('D1 / D7 constants', () => {
     expect(isRescheduleRequestLapsed(filedAt(48 * 60), NOW)).toBe(true); // 48h00
     expect(isRescheduleRequestLapsed(filedAt(48 * 60 + 1), NOW)).toBe(true); // 48h01
     expect(rescheduleRequestCutoff(NOW).toISOString()).toBe('2027-02-27T10:00:00.000Z');
+  });
+});
+
+describe('patientReasonCode', () => {
+  it.each(CANCEL_REASON_CODES)('returns the code %s, with or without a note', (code) => {
+    expect(patientReasonCode(patientCancelledReason(code))).toBe(`patient:${code}`);
+    expect(patientReasonCode(patientCancelledReason(code, 'Travelling'))).toBe(`patient:${code}`);
+  });
+
+  it.each([
+    null,
+    '',
+    'Clinic closed',
+    'patient:unknown_code',
+    'patient:costly',
+    'patient:cost_more',
+    'said patient:cost',
+    'patient: cost',
+  ])('returns nothing for %j', (stored) => {
+    expect(patientReasonCode(stored)).toBeNull();
   });
 });

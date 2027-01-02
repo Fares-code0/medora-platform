@@ -1,3 +1,6 @@
+import { useEffect } from 'react';
+
+import { useDoctorProfile } from '@/app/providers';
 import { Stack } from '@/components/layout';
 import { Input, Select, Textarea } from '@/components/ui';
 import { useT } from '@/i18n';
@@ -36,6 +39,27 @@ export function RecordVisitStep({
   showIssues,
 }: RecordVisitStepProps) {
   const t = useT();
+  const { profile } = useDoctorProfile();
+  const own = profile.department;
+  const departments =
+    own === '' || RECORD_DEPARTMENTS.includes(own)
+      ? RECORD_DEPARTMENTS
+      : [own, ...RECORD_DEPARTMENTS];
+  /*
+   * The doctor's own department is the default. It is shown at once, but goes
+   * into the draft only with the step's first entry: an untouched form must
+   * not ask about unsaved changes when it is left.
+   */
+  const department = visit.department ?? (own === '' ? null : own);
+  const started =
+    visit.visitDate !== null ||
+    visit.visitType !== null ||
+    narrative.chiefComplaint !== '' ||
+    narrative.historyOfPresentIllness !== '' ||
+    narrative.physicalExamination !== '';
+  useEffect(() => {
+    if (started && visit.department === null && own !== '') onVisitChange('department', own);
+  }, [started, visit.department, own, onVisitChange]);
   const missing = (field: NarrativeField) => showIssues && narrative[field].trim() === '';
   return (
     <Stack gap={5}>
@@ -69,13 +93,10 @@ export function RecordVisitStep({
         label={t('appointments.column.department')}
         required
         placeholder={t('records.new.visit.departmentPlaceholder')}
-        options={RECORD_DEPARTMENTS.map((department) => ({
-          value: department,
-          label: department,
-        }))}
-        value={visit.department}
+        options={departments.map((name) => ({ value: name, label: name }))}
+        value={department}
         onChange={(value) => onVisitChange('department', value)}
-        error={showIssues && visit.department === null ? t('records.new.visit.departmentRequired') : undefined}
+        error={showIssues && department === null ? t('records.new.visit.departmentRequired') : undefined}
       />
 
       <Textarea

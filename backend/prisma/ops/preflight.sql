@@ -76,6 +76,7 @@ DECLARE
   v_fail      text[] := ARRAY[]::text[];
   v_warn      text[] := ARRAY[]::text[];
   v_list      text;
+  v_one_side  text;
   v_n         bigint;
   v_txt       text;
   v_src       text;
@@ -245,6 +246,14 @@ BEGIN
     IF v_txt !~* '(^|,)lock_timeout=' THEN
       RAISE NOTICE 'INFO runtime role % has no role-level lock_timeout (the application sets it per transaction)', v_rt;
     END IF;
+    -- Connection limit (#57). No number is judged here: the budget is ADR-057's formula.
+    SELECT rolconnlimit INTO v_n FROM pg_catalog.pg_roles WHERE oid = v_rt_oid;
+    RAISE NOTICE 'INFO runtime role % CONNECTION LIMIT %; max_connections %, of which reserved %', v_rt, v_n,
+      current_setting('max_connections'),
+      current_setting('superuser_reserved_connections')::int + coalesce(current_setting('reserved_connections', true)::int, 0);
+    IF v_n < 0 THEN
+      v_warn := v_warn || format('runtime role %s has no CONNECTION LIMIT: the application can use every connection that is not reserved (ADR-057 budget, #57)', v_rt);
+    END IF;
     IF pg_catalog.has_schema_privilege(v_rt_oid, 'public', 'CREATE') THEN
       v_fail := v_fail || format('runtime role %s may CREATE in schema public', v_rt);
     END IF;
@@ -259,13 +268,20 @@ BEGIN
               WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE') THEN
     v_fail := v_fail || 'PUBLIC holds CREATE on schema public (REVOKE CREATE ON SCHEMA public FROM PUBLIC)'::text;
   END IF;
-  -- prisma/roles/harden-database.sql (superuser step). Database-level ACLs are not
-  -- carried by `pg_dump -Fc` without --create, so a restore silently loses this one.
+  -- prisma/roles/harden-database.sql. Database-level ACLs are not carried by
+  -- `pg_dump -Fc` without --create, so a restore silently loses this one. The dump
+  -- does carry the large-object REVOKEs, but a restore run by a role that is not a
+  -- superuser cannot apply them and does not fail (#488).
   IF pg_catalog.has_database_privilege('public', current_database(), 'TEMPORARY') THEN
-    v_warn := v_warn || format('PUBLIC may create TEMP tables in %s (run prisma/roles/harden-database.sql as a superuser)', current_database());
+    v_warn := v_warn || format('PUBLIC may create TEMP tables in %s (run prisma/roles/harden-database.sql as the database owner or a superuser)', current_database());
   END IF;
-  IF pg_catalog.has_function_privilege('public', 'pg_catalog.lo_create(oid)', 'EXECUTE') THEN
-    v_warn := v_warn || 'PUBLIC may create large objects (outside RLS; run prisma/roles/harden-database.sql)'::text;
+  SELECT string_agg(fn, ', ') INTO v_list
+    FROM unnest(ARRAY['pg_catalog.lo_create(oid)', 'pg_catalog.lo_creat(integer)', 'pg_catalog.lo_from_bytea(oid, bytea)',
+                      'pg_catalog.lo_put(oid, bigint, bytea)', 'pg_catalog.lo_open(oid, integer)',
+                      'pg_catalog.lo_import(text)', 'pg_catalog.lo_import(text, oid)']) fn
+   WHERE pg_catalog.has_function_privilege('public', fn, 'EXECUTE');
+  IF v_list IS NOT NULL THEN
+    v_warn := v_warn || format('PUBLIC may use large objects (outside RLS; run prisma/roles/harden-database.sql as a superuser): %s', v_list);
   END IF;
 
   -- ── 7. RLS enabled on every table that has policies ─────────────────────
@@ -310,6 +326,38 @@ BEGIN
      AND NOT i.indisvalid;
   IF v_list IS NOT NULL THEN
     v_fail := v_fail || ('INVALID index(es) (failed concurrent build): ' || v_list);
+  END IF;
+
+  -- ── 8c. Collation version ───────────────────────────────────────────────
+  -- Text indexes sorted by another version of the C library or ICU miss rows and
+  -- accept duplicates (runbook §11.1). Both versions are NULL where the library
+  -- reports none (musl), and this check then says nothing. When only one side has
+  -- a version, PostgreSQL refuses to record the one in use ("invalid collation
+  -- version change"), so only a restore into a new cluster clears it.
+  SELECT string_agg(line, '; ' ORDER BY line) FILTER (WHERE recorded IS NOT NULL AND actual IS NOT NULL),
+         string_agg(line, '; ' ORDER BY line) FILTER (WHERE recorded IS NULL OR actual IS NULL)
+    INTO v_list, v_one_side
+    FROM (SELECT 'database ' || datname AS what, datcollversion AS recorded,
+                 pg_catalog.pg_database_collation_actual_version(oid) AS actual
+            FROM pg_catalog.pg_database WHERE datname = current_database()
+          UNION ALL
+          SELECT DISTINCT 'collation ' || c.oid::regcollation::text, c.collversion, pg_catalog.pg_collation_actual_version(c.oid)
+            FROM pg_catalog.pg_collation c JOIN pg_catalog.pg_attribute a ON a.attcollation = c.oid
+            JOIN pg_catalog.pg_class t ON t.oid = a.attrelid
+           WHERE t.relnamespace IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('public', 'app_rls', 'app_rls_private'))
+             -- `default` is the database's own collation, checked above.
+             AND c.collprovider <> 'd') v
+   CROSS JOIN LATERAL format('%s recorded %s, in use %s', what, coalesce(recorded, 'none'), coalesce(actual, 'none')) AS line
+   WHERE recorded IS DISTINCT FROM actual;
+  IF v_list IS NOT NULL THEN
+    v_fail := v_fail || ('collation version changed: text indexes may be wrong, REINDEX first, then REFRESH the version (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_list);
+  END IF;
+  IF v_one_side IS NOT NULL THEN
+    v_fail := v_fail || ('collation version missing on one side: text indexes may be wrong, and PostgreSQL refuses REFRESH here, so REINDEX cannot clear this. Make a logical dump and restore it into a new cluster (docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md §11.1): ' || v_one_side);
+  END IF;
+  IF v_list IS NULL AND v_one_side IS NULL THEN
+    RAISE NOTICE 'INFO collation version: %', coalesce(pg_catalog.pg_database_collation_actual_version(
+      (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())), 'not reported by the C library');
   END IF;
 
   -- ── 9. Signed tenant context key (WS-A, 2026120519xxxx) ─────────────────

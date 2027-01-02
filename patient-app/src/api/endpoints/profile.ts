@@ -59,6 +59,9 @@ const accountSchema = z.object({
 });
 
 /**
+ * `bloodType` is `null` unless the clinic verified it (#79); no record of
+ * a verification exists yet, so today it always is.
+ *
  * `gender` and `bloodType` arrive as the WIRE vocabulary — `female`,
  * `O+` — not the Prisma member names (`FEMALE`, `O_POSITIVE`). ADR-023
  * §2 makes that mapping the API layer's job and it is done server-side,
@@ -71,7 +74,7 @@ const patientRecordSchema = z.object({
   dateOfBirth: z.string(),
   age: z.number(),
   gender: z.string(),
-  bloodType: z.string(),
+  bloodType: z.string().nullable(),
   phone: z.string(),
   email: z.string().nullable(),
   address: z.string().nullable(),

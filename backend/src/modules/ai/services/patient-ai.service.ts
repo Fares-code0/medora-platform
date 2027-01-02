@@ -25,10 +25,14 @@
  *
  * ## A send, in order
  *
+ * 0. Over the send limit, or nothing can count it (#269): refused, unless the
+ *    message matches the red-flag check. Then the fixed escalation answer is
+ *    sent and nothing is stored, so the limit still bounds what is written.
  * 1. Ownership (404).
  * 2. **Red-flag pre-check** — deterministic, before anything else that could
  *    fail. On a match: the question and a fixed, localised escalation answer
- *    are persisted (`escalated: true`), and the gateway is **not** called.
+ *    are persisted together (`escalated: true`), and the gateway is **not**
+ *    called. If they cannot be stored, the answer is sent all the same.
  *    This runs even with no provider configured.
  * 3. Unconfigured gateway → 503 `service_unavailable`, nothing persisted —
  *    the model is never faked.
@@ -44,7 +48,7 @@
  * The transcript log records shape only (M37.3): no text, no patient id.
  */
 
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
@@ -98,7 +102,8 @@ export type PatientAiStreamEvent =
   | { readonly type: 'delta'; readonly text: string }
   | {
       readonly type: 'done';
-      readonly messageId: string;
+      /** `null` for an emergency answer that is not stored: sent past the rate limit, or the write failed. */
+      readonly messageId: string | null;
       readonly status: string;
       readonly error: string | null;
       readonly escalated: boolean;
@@ -106,6 +111,8 @@ export type PatientAiStreamEvent =
 
 @Injectable()
 export class PatientAiService {
+  private readonly logger = new Logger(PatientAiService.name);
+
   constructor(
     private readonly conversations: PatientAiConversationRepository,
     private readonly context: PatientAiContextService,
@@ -186,34 +193,52 @@ export class PatientAiService {
     conversationId: string,
     input: SendPatientMessageInput,
     signal: AbortSignal,
+    limitRefusal?: AppException,
   ): AsyncGenerator<PatientAiStreamEvent> {
     requirePatient(user);
+    const emergency = detectRedFlag(input.content) !== null;
+    if (limitRefusal !== undefined && !emergency) throw limitRefusal;
+
     const header = await this.conversations.header(user.id, conversationId);
     if (header === null) throw notFound();
 
     const mode = modeOf(header);
-    const locale = input.locale ?? (await this.preferredLocale(user.id));
+    // Settings that cannot be read must not hold back an emergency answer.
+    const locale =
+      input.locale ??
+      (await this.preferredLocale(user.id).catch((cause: unknown): PatientAiLocale => {
+        if (emergency) return 'en';
+        throw cause;
+      }));
     const startedAt = Date.now();
 
     // 2. The red-flag pre-check, before the gateway and before the
     //    configuration check: an emergency is answered on every deployment.
-    if (detectRedFlag(input.content) !== null) {
-      await this.conversations.appendMessage({
-        conversationId,
-        role: 'USER',
-        content: input.content,
-        status: 'COMPLETE',
-      });
-      await this.nameThread(user.id, header, input.content);
-
+    if (emergency && limitRefusal !== undefined) {
+      yield { type: 'delta', text: ESCALATION_MESSAGE[locale] };
+      yield { type: 'done', messageId: null, status: 'complete', error: null, escalated: true };
+      return;
+    }
+    if (emergency) {
       const text = ESCALATION_MESSAGE[locale];
-      const answer = await this.conversations.appendMessage({
-        conversationId,
-        role: 'ASSISTANT',
-        content: text,
-        status: 'COMPLETE',
-        escalated: true,
-      });
+      // The safety text does not depend on the exchange being stored: when a
+      // write fails it is still sent, as an answer that was not kept.
+      let messageId: string | null = null;
+      try {
+        messageId = await this.conversations.appendEscalation({
+          conversationId,
+          question: input.content,
+          answer: text,
+        });
+        await this.nameThread(user.id, header, input.content);
+      } catch (cause) {
+        // The class of the failure only: its message can quote the patient.
+        this.logger.error({
+          event: 'patient_ai.escalation_store_failed',
+          conversationId,
+          error: cause instanceof Error ? cause.name : 'unknown',
+        });
+      }
 
       // Shape only. The matched category is deliberately not logged or
       // audited: "this patient mentioned suicide" is itself health data.
@@ -229,7 +254,7 @@ export class PatientAiService {
       });
 
       yield { type: 'delta', text };
-      yield { type: 'done', messageId: answer.id, status: 'complete', error: null, escalated: true };
+      yield { type: 'done', messageId, status: 'complete', error: null, escalated: true };
       return;
     }
 

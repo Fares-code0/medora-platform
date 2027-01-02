@@ -4,15 +4,17 @@ import { Alert } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Drawer } from '@/components/ui';
 import { AccountLinkPanel } from '@/features/admin/patients/account-link/AccountLinkPanel';
+import { TreatingDoctorsPanel } from '@/features/hospital-admin';
 import { MaskedDirectoryPage, type MaskedPatient } from '@/features/staff';
 import { useT } from '@/i18n';
 
 /**
  * Patient account linking for a Hospital Admin (#125, ADR-048).
  *
- * Composed here because it joins two features (§3.4): the masked patient
- * directory (staff) to find the record, and the account-link panel (admin)
- * to link it with the code the patient shows at the desk.
+ * Composed here because it joins features (§3.4): the masked patient
+ * directory (staff) to find the record, the account-link panel (admin) to
+ * link it with the code the patient shows at the desk, and the patient's
+ * treating doctors at this hospital (hospital-admin, ADR-065).
  *
  * - Both endpoints are hospital-tier on the API: `GET /patients` lists only
  *   this administrator's hospital, and `POST /patients/:id/account-link`
@@ -53,6 +55,11 @@ export function HospitalAccountLinkingPage() {
             {/* Keyed by record: nothing typed for one patient carries over to the next. */}
             <AccountLinkPanel
               key={selected.patientId}
+              patientId={selected.patientId}
+              subject={<MaskedIdentity patient={selected} compact />}
+            />
+            <TreatingDoctorsPanel
+              key={`doctors-${selected.patientId}`}
               patientId={selected.patientId}
               subject={<MaskedIdentity patient={selected} compact />}
             />

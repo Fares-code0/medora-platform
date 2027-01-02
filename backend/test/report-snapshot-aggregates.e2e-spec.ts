@@ -114,8 +114,62 @@ beforeAll(async () => {
   patients.push({ id: otherRow.id, publicId: otherPatient.id });
   await book(otherDoctorId, otherRow.id, '2026-06-02T10:00:00Z'); // another doctor's book
 
-  // The fifth patient is removed: the age chart no longer counts her.
-  await harness.prisma.patient.update({ where: { id: patients[4]!.id }, data: { deletedAt: new Date('2026-06-15T00:00:00Z') } });
+  // Records of two visit types and prescriptions of two medicines, for the
+  // same patients: inside both windows, in the long one only, outside both,
+  // one removed, and another doctor's.
+  const medications = await harness.prisma.medication.findMany({ take: 2, orderBy: { name: 'asc' }, select: { id: true, name: true } });
+  const chart = async (doctorId: string, patientId: string, index: number, at: string, deleted = false) => {
+    seq += 1;
+    const stamp = await clinicalStampFor(harness.prisma, doctorId, patientId);
+    const createdAt = new Date(at);
+    const deletedAt = deleted ? new Date('2026-06-10T00:00:00Z') : null;
+    await harness.prisma.medicalRecord.create({
+      data: {
+        ...stamp,
+        publicId: `MR-AGG${String(seq).padStart(4, '0')}`,
+        patientId,
+        doctorId,
+        visitDate: createdAt,
+        visitType: ['Consultation', 'Follow-up'][index % 2]!,
+        chiefComplaint: 'Aggregates test',
+        historyOfPresentIllness: 'n/a',
+        physicalExamination: 'n/a',
+        createdAt,
+        deletedAt,
+      },
+    });
+    await harness.prisma.prescription.create({
+      data: {
+        ...stamp,
+        publicId: `RX-AGG${String(seq).padStart(4, '0')}`,
+        patientId,
+        medicationId: medications[index % 2]!.id,
+        prescribingDoctorId: doctorId,
+        strength: '500 mg',
+        dosage: '1 tablet',
+        frequency: 'twice daily',
+        route: 'ORAL',
+        durationDays: 7,
+        quantity: 14,
+        instructions: 'After food.',
+        startDate: createdAt,
+        endDate: createdAt,
+        createdAt,
+        deletedAt,
+      },
+    });
+  };
+  for (const [index, patient] of patients.slice(0, 5).entries()) {
+    await chart(doctor.id, patient.id, index, '2026-06-02T10:00:00Z');
+    await chart(doctor.id, patient.id, index, '2026-06-24T23:59:59Z');
+    await chart(doctor.id, patient.id, index + 1, '2026-04-10T10:00:00Z'); // the long window only
+  }
+  await chart(doctor.id, patients[0]!.id, 0, '2026-06-03T10:00:00Z', true); // removed
+  await chart(doctor.id, patients[1]!.id, 1, '2026-02-01T10:00:00Z'); // outside both windows
+  await chart(otherDoctorId, otherRow.id, 0, '2026-06-02T10:00:00Z'); // another doctor's
+
+  // The fifth patient is removed from the hospital: the age chart no longer counts her.
+  await harness.prisma.hospitalMedicalRecord.updateMany({ where: { patientId: patients[4]!.id }, data: { deletedAt: new Date('2026-06-15T00:00:00Z') } });
 
   const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
     where: { doctorId: doctor.id },
@@ -127,6 +181,7 @@ beforeAll(async () => {
   const conversation = await harness.prisma.conversation.create({
     data: {
       topic: 'Aggregates test',
+      staffHospitalId: employment.hospitalId,
       lastActivityAt: NOW,
       participants: { create: [{ userId: myUserId }] },
       messages: {
@@ -151,7 +206,8 @@ afterAll(async () => {
   await harness.prisma.conversationParticipant.deleteMany({ where: { conversationId } });
   await harness.prisma.conversation.deleteMany({ where: { id: conversationId } });
   await harness.prisma.appointment.deleteMany({ where: { publicId: { startsWith: 'APT-AGG' } } });
-  await harness.prisma.patient.updateMany({ where: { id: patients[4]?.id ?? '' }, data: { deletedAt: null } });
+  await harness.prisma.prescription.deleteMany({ where: { publicId: { startsWith: 'RX-AGG' } } });
+  await harness.prisma.hospitalMedicalRecord.updateMany({ where: { patientId: patients[4]?.id ?? '' }, data: { deletedAt: null } });
   await destroyLabFixtures(harness, patients.map((patient) => patient.publicId));
   await harness.reset();
   await harness.close();
@@ -159,39 +215,42 @@ afterAll(async () => {
 
 /* ── The oracle: the row-based logic #273 replaced ─────────────────────── */
 
-async function rows(window: Window, demographics: Demographics) {
+function chosen(demographics: Demographics) {
   const birth = band(demographics.ageBand);
+  if (demographics.gender === 'all' && birth === null) return {};
+  return {
+    patient: {
+      ...(demographics.gender === 'all' ? {} : { gender: demographics.gender.toUpperCase() as 'FEMALE' | 'MALE' }),
+      ...(birth === null ? {} : { dateOfBirth: birth }),
+    },
+  };
+}
+
+async function rows(window: Window, demographics: Demographics) {
   return harness.prisma.appointment.findMany({
     where: {
       doctorId: me.doctorId,
       hospitalId: me.hospitalId,
       deletedAt: null,
       startsAt: { gte: window.from, lt: window.to },
-      ...(demographics.gender === 'all' && birth === null
-        ? {}
-        : {
-            patient: {
-              ...(demographics.gender === 'all' ? {} : { gender: demographics.gender.toUpperCase() as 'FEMALE' | 'MALE' }),
-              ...(birth === null ? {} : { dateOfBirth: birth }),
-            },
-          }),
+      ...chosen(demographics),
     },
     select: { startsAt: true, patientId: true },
     orderBy: { startsAt: 'asc' },
   });
 }
 
-function band(ageBand: Demographics['ageBand']): { gte?: Date; lte?: Date } | null {
+function band(ageBand: Demographics['ageBand']): { gt?: Date; lte?: Date } | null {
   const atAge = (years: number) => new Date(Date.UTC(NOW.getUTCFullYear() - years, NOW.getUTCMonth(), NOW.getUTCDate()));
   switch (ageBand) {
     case 'all':
       return null;
     case '0-17':
-      return { gte: atAge(18) };
+      return { gt: atAge(18) };
     case '18-39':
-      return { gte: atAge(40), lte: atAge(18) };
+      return { gt: atAge(40), lte: atAge(18) };
     case '40-64':
-      return { gte: atAge(65), lte: atAge(40) };
+      return { gt: atAge(65), lte: atAge(40) };
     case '65+':
       return { lte: atAge(65) };
   }
@@ -235,7 +294,11 @@ async function oracle(window: Window, demographics: Demographics) {
     }
   }
   const live = await harness.prisma.patient.findMany({
-    where: { id: { in: [...seen] }, deletedAt: null },
+    where: {
+      id: { in: [...seen] },
+      deletedAt: null,
+      hospitalMedicalRecords: { some: { hospitalId: me.hospitalId, deletedAt: null } },
+    },
     select: { dateOfBirth: true },
   });
   const ages = { '0-17': 0, '18-39': 0, '40-64': 0, '65+': 0 };
@@ -257,6 +320,39 @@ async function oracle(window: Window, demographics: Demographics) {
   };
 }
 
+/** The records chart and the medication chart, counted from their rows. */
+async function chartOracle(window: Window, demographics: Demographics) {
+  const where = {
+    hospitalId: me.hospitalId,
+    deletedAt: null,
+    createdAt: { gte: window.from, lt: window.to },
+    ...chosen(demographics),
+  };
+  const records = await harness.prisma.medicalRecord.findMany({
+    where: { ...where, doctorId: me.doctorId },
+    select: { visitType: true },
+  });
+  const prescriptions = await harness.prisma.prescription.findMany({
+    where: { ...where, prescribingDoctorId: me.doctorId },
+    select: { medication: { select: { name: true } } },
+  });
+  return {
+    records: countByLabel(records.map((row) => row.visitType)),
+    medications: countByLabel(prescriptions.map((row) => row.medication.name)),
+  };
+}
+
+function countByLabel(labels: readonly string[]) {
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return byLabel([...counts.entries()].map(([label, value]) => ({ label, value })));
+}
+
+/** Both charts sort by count; equal counts have no order of their own. */
+function byLabel<T extends { readonly label: string }>(points: readonly T[]): T[] {
+  return [...points].sort((a, b) => a.label.localeCompare(b.label));
+}
+
 /* ── The comparison ─────────────────────────────────────────────────── */
 
 describe('report snapshot aggregates equal the row-based logic they replaced (#273)', () => {
@@ -273,6 +369,12 @@ describe('report snapshot aggregates equal the row-based logic they replaced (#2
         // The unchanged count agrees with the aggregates.
         expect(await repo.appointmentCount(me, window, demographics, NOW)).toBe(expected.total);
       });
+
+      it(`${name}, ${demographics.gender} / ${demographics.ageBand}: the records and medication charts`, async () => {
+        const expected = await chartOracle(window, demographics);
+        expect(byLabel(await repo.recordsByType(me, window, demographics, NOW))).toEqual(expected.records);
+        expect(byLabel(await repo.prescriptionsByMedication(me, window, demographics, NOW, 8))).toEqual(expected.medications);
+      });
     }
   }
 
@@ -283,13 +385,49 @@ describe('report snapshot aggregates equal the row-based logic they replaced (#2
     expect(all.patientCount).toBeGreaterThan(1);
     // The soft-deleted patient had appointments but is not in the age chart.
     expect(all.ageDistribution.reduce((sum, entry) => sum + entry.value, 0)).toBe(all.patientCount - 1);
+    // The chosen group changes the records and medication charts: ten rows of
+    // two kinds for everyone, two rows of one kind for the only man over 65.
+    const everyone = await chartOracle(SHORT, { gender: 'all', ageBand: 'all' });
+    const oneMan = await chartOracle(SHORT, { gender: 'male', ageBand: '65+' });
+    for (const chart of ['records', 'medications'] as const) {
+      expect(everyone[chart].map((point) => point.value).sort()).toEqual([4, 6]);
+      expect(oneMan[chart].map((point) => point.value)).toEqual([2]);
+    }
     const long = await oracle(LONG, { gender: 'all', ageBand: 'all' });
     expect(long.appointmentTrend.map((point) => point.label)).toEqual(['2026-03', '2026-04', '2026-05', '2026-06']);
+  });
+
+  it('the four age bands count every patient once, on the birthday that moves one between bands too', async () => {
+    const { id } = patients[0]!;
+    const { dateOfBirth } = await harness.prisma.patient.findUniqueOrThrow({ where: { id }, select: { dateOfBirth: true } });
+    const counts = async () => {
+      const inBand = (ageBand: Demographics['ageBand']) => repo.patientCount(me, SHORT, { gender: 'all', ageBand }, NOW);
+      return [await inBand('0-17'), await inBand('18-39'), await inBand('40-64'), await inBand('65+')];
+    };
+    const everyone = await repo.patientCount(me, SHORT, { gender: 'all', ageBand: 'all' }, NOW);
+    try {
+      for (const [birthday, index] of [['2008-06-20', 1], ['1986-06-20', 2], ['1961-06-20', 3]] as const) {
+        await harness.prisma.patient.update({ where: { id }, data: { dateOfBirth: new Date(`${birthday}T00:00:00Z`) } });
+        const onTheDay = await counts();
+        expect(onTheDay.reduce((sum, n) => sum + n, 0), birthday).toBe(everyone);
+
+        // A day younger, the same patient is one band down.
+        await harness.prisma.patient.update({
+          where: { id },
+          data: { dateOfBirth: new Date(new Date(`${birthday}T00:00:00Z`).getTime() + 86_400_000) },
+        });
+        const dayBefore = await counts();
+        expect(dayBefore[index], birthday).toBe(onTheDay[index]! - 1);
+        expect(dayBefore[index - 1], birthday).toBe(onTheDay[index - 1]! + 1);
+      }
+    } finally {
+      await harness.prisma.patient.update({ where: { id }, data: { dateOfBirth } });
+    }
   });
 
   it('messages per weekday: UTC days, the removed message not counted', async () => {
     const window: Window = { from: new Date('2026-06-01T00:00:00Z'), to: new Date('2026-06-08T00:00:00Z') };
     // Mon 00:00 -> Mon; Sun 23:59:59 -> Sun; Wed 12:00 -> Wed; the deleted one is ignored.
-    expect(await repo.messagesByWeekday(myUserId, window)).toEqual([1, 0, 1, 0, 0, 0, 1]);
+    expect(await repo.messagesByWeekday(myUserId, me, window)).toEqual([1, 0, 1, 0, 0, 0, 1]);
   });
 });

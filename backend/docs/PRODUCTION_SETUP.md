@@ -17,13 +17,56 @@ can sign in, and which credentials must be rotated and how. RM **M38.4**.
 |---|---|---|---|
 | 1 | Apply migrations | `npm run db:deploy` | A checkout with dev dependencies (the CI job or an operator machine), `DATABASE_URL` → production |
 | 2 | Reference data | `npm run db:seed:production` | Same, with the deployment's `REDIS_URL` too: the seed invalidates the API's reference-data caches on exit and **exits 1 if it cannot** (RM M31.1, `docs/CACHING.md`) |
-| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`). Boot also refuses `JOBS_ENABLED=true` with `JOBS_DRIVER=inline` unless `JOBS_INLINE_SINGLE_INSTANCE=true` is declared: see §3.1 |
+| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. It sets only `NODE_ENV=production`, so the deployment must set `APP_ENV`: with `NODE_ENV=production` the API and the CLI commands refuse to start when `APP_ENV` is missing, and always when it is not a known value (#398). Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`). Boot also refuses `JOBS_ENABLED=true` with `JOBS_DRIVER=inline` unless `JOBS_INLINE_SINGLE_INSTANCE=true` is declared: see §3.1 |
 | 4 | First administrator | `npm run admin:bootstrap -- --email <address> --confirm` | Anywhere with the deployment's full environment and the build — inside the production image is the intended place |
 | 5 | The invitee completes it | Opens the link, sets a password, enrols an authenticator app, signs in | Their browser |
 
 Steps 1 and 2 need `prisma/`, which the production image does not contain (`Dockerfile`
 copies `dist/`, `node_modules/` and `package.json` only). That is the existing arrangement
 for migrations, not something this file introduces.
+
+### Releasing the changes of 2026-12-31 to an environment that already runs
+
+This order matters once, for the first release that contains the migrations `20261231010000` to `20261231110500`:
+
+1. Give patient app testers the new build ([RELEASE.md](../../patient-app/docs/RELEASE.md) §4.1). Older builds refuse `bloodType: null`.
+2. In the days before, count the critical laboratory results that nobody has reviewed, per hospital, as the owner (ADR-065). The new
+   API raises each of them again for the patient's doctors of today who were not told, at most 100 in 5 minutes, and once
+   for the Hospital Admins where there is no such doctor; after that they get one summary a day per hospital. A hospital with neither is
+   named to the Platform Admins. Have a long list reviewed first: nobody can once traffic has stopped.
+
+   ```sql
+   SELECT h.public_id, count(*) FROM lab_orders o JOIN hospitals h ON h.id = o.hospital_id
+    WHERE o.has_critical_result AND o.deleted_at IS NULL
+      AND (o.reviewed_at IS NULL OR EXISTS (
+        SELECT 1 FROM lab_results r WHERE r.lab_order_id = o.id AND r.deleted_at IS NULL
+           AND r.flag IN ('critical-low', 'critical-high') AND r.resulted_at > o.reviewed_at))
+    GROUP BY 1 ORDER BY 2 DESC;
+   ```
+
+   Count, too, the care assignments that an earlier version left open when a doctor moved away. Nothing ends them by itself. They give
+   neither alerts nor messages, but a doctor who came back has those patients on their lists. To end one, a Hospital Admin
+   assigns the doctor anew, and then ends that.
+
+   ```sql
+   SELECT h.public_id, a.role, count(*) FROM patient_doctor_assignments a
+     JOIN doctor_employments e ON e.id = a.doctor_employment_id JOIN hospitals h ON h.id = a.hospital_id
+    WHERE a.revoked_at IS NULL AND e.ended_at IS NOT NULL GROUP BY 1, 2 ORDER BY 3 DESC;
+   ```
+
+3. Stop all traffic and the background jobs, staff traffic too. After `20261231100000` an earlier API cannot change a patient's status or removal, and an earlier API shows patients an empty lab list on the new database ([ROLLBACK_PROCEDURE.md](ROLLBACK_PROCEDURE.md) §3).
+4. `npm run db:deploy`, then `npm run db:seed:production`.
+5. **Mandatory:** `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f prisma/ops/rows-without-hospital.sql`, as the owner. It fails while a
+   chronic condition, an emergency contact or a conversation between colleagues has no hospital. Those are kept but **shown to no
+   hospital, so a diagnosis or a contact is missing from the chart**, and `db:deploy` does not say so. Assign them, or have a clinician accept the list, before you open
+   traffic ([DATA_MODEL_CHANGES.md](../../docs/multi-hospital/DATA_MODEL_CHANGES.md) §6). Do this first on a restored copy, so that
+   the list is known and decided before the day.
+6. Start the new API on every instance.
+7. Run the patient-scope check ([DATABASE_ROLES.md](../../docs/multi-hospital/DATABASE_ROLES.md), steps 13 and 14).
+8. Open traffic.
+9. Later, and only when no earlier build will serve again: encrypt the insurance numbers (§2.2). Its last step cannot be undone.
+
+Rotate `DATA_ENCRYPTION_KEY` (§2.1) only with this build or a later one: an earlier build does not know the insurance numbers.
 
 ### Building the image (#135)
 
@@ -78,6 +121,13 @@ it replaces Node 20, which is past its end of life). `file-type@22` and
 2. To return the repository to the old baseline, revert the commit that introduced this
    section, in a pull request. It moves no package version.
 3. Run `npm ci` again in every checkout after switching Node back.
+
+### PostgreSQL version: 19
+
+Approved by the owner for production on 2026-12-30, **subject to Shamail (Database)** (#267). Nothing has been installed or upgraded. Run
+preflight with `-v target_major=19`. Where this file says a check was made on PostgreSQL 16, that is what was tested then.
+Provider checks, verification steps, CI versions and what to do if only an older major is offered:
+[runbook, section 14](../../docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md#14-postgresql-19-approved-as-the-production-version-2026-12-30).
 
 ### Step 2 — `db:seed:production`
 
@@ -163,7 +213,7 @@ administrator exists.
 | **First administrator's second factor** | `user_credentials.totp_secret_enc`, recovery codes `recovery_codes_enc` (AES-256-GCM under `DATA_ENCRYPTION_KEY`) | Shown once at phase 1. Store the recovery codes offline | — |
 | **Bootstrap invitation link** | `admin_invitations.token_hash` (SHA-256; the raw token exists only in the mail or the printed output) | Single use, seven days. Superseded by reissuing; see *If a bootstrap link leaks* | — |
 | `JWT_SECRET` | Environment (≥ 32 characters; production refuses the example placeholder) | Rotate on a schedule and on suspicion. Generate with `openssl rand -base64 48` | Every **access token** signed with the old value is refused at once. Refresh tokens are opaque random values stored hashed, not JWTs, so sessions continue: the next refresh mints an access token under the new key. Rotate on every instance at once |
-| `DATA_ENCRYPTION_KEY` | Environment (base64 of exactly 32 bytes) | **Rotate with the procedure in §2.1**, never by replacing the value alone. Generate with `openssl rand -base64 32` | Encrypts every stored TOTP secret, recovery-code set and integration credential. Replacing it without §2.1 makes all of them undecryptable: every account with two-factor authentication — every administrator — is locked out. With §2.1 there is no lockout window |
+| `DATA_ENCRYPTION_KEY` | Environment (base64 of exactly 32 bytes) | **Rotate with the procedure in §2.1**, never by replacing the value alone. Generate with `openssl rand -base64 32` | Encrypts every stored TOTP secret, recovery-code set and integration credential, and the insurance numbers that §2.2 has encrypted. Replacing it without §2.1 makes all of them undecryptable: every account with two-factor authentication — every administrator — is locked out, and an insurance number whose plain copy was removed is lost. With §2.1 there is no lockout window |
 | Database, SMTP, S3, Redis credentials | Environment | Per provider | Restart the API with the new values |
 
 Generate secrets on the deployment's own machine, never commit them, and never reuse the
@@ -282,7 +332,7 @@ Exit codes:
 | 3 | Another re-encryption holds the lock (PostgreSQL advisory lock); nothing was done | Wait for it to finish (`--status`) |
 | 4 | The audit ledger could not record the run. If the start could not be recorded, nothing was written. If the outcome could not be recorded, the rewrites stand but are unverified on record | Restore the ledger, then rerun |
 | 5 | Stopped by SIGTERM or SIGINT, between rows. The outcome is recorded as `reencrypt_failed` with status `interrupted` and its counts, where the ledger allowed it | Rerun |
-| 6 | The connection behaves like a transaction-mode pooler; nothing was done | Use a direct or session-mode `DATABASE_URL` |
+| 6 | The connection behaves like a transaction-mode pooler, or Row-Level Security would hide rows from it; nothing was done | Use a direct or session-mode `DATABASE_URL`, and the API's own `DATABASE_TENANT_CONTEXT` and `DATABASE_CONTEXT_KEY` |
 
 **A dry run never authorizes retiring a key (R4).** It exits 0 when its own read-only pass
 found every value conforming, writes nothing, is not audited, and tells you to run `--confirm`
@@ -298,6 +348,14 @@ holder that does not identify itself is assumed to be none of the listed runs. A
 started and never recorded an outcome stays listed permanently; the ledger is append-only.
 It makes `--status` exit 1 only until a later run completes, because that run's
 verification pass has re-read every value since.
+
+#### Which database role it runs as
+
+Run it with the API's own environment, so as the runtime role: production and staging refuse to
+start as the owner. Row-Level Security filters that role, so the command reads and writes under
+the signed `system` context, on the Prisma connections and on the lock's own (there for the
+transaction of one write only). It checks first that no row of an encrypted table is hidden from it,
+and stops with exit 6 if one could be. It never reports a table it cannot see as clean.
 
 #### Locking, connections and timeouts (R2, R3, R8)
 
@@ -406,10 +464,86 @@ under a new key. If only the key leaked, that is the containment. If the databas
 well, the TOTP secrets and recovery-code digests must be treated as disclosed: users
 re-enrol and receive new recovery codes (`INCIDENT_RESPONSE.md` §3.3).
 
+**Insurance numbers move with the key.** `patient_insurance.policy_number_hash` is derived from the
+same key as `policy_number_enc`, and the re-seal writes both in one statement. Rotate only with a
+build that has this column: an earlier one leaves the insurance numbers under the old key and still
+exits 0. The first `insurance:encrypt` (§2.2) and a rotation exclude each other; finish one first.
+
 The column list is in `EnvelopeReencryptionService`, and
 `test/envelope-key-rotation.e2e-spec.ts` fails if the schema gains a `bytea` column that the
 list does not cover. The regressions for the review's findings F1–F7 are in
 `test/envelope-key-rotation-hardening.e2e-spec.ts`.
+
+### 2.2 Encrypting the stored insurance numbers (#410)
+
+`patient_insurance.policy_number` was plain text. The number now belongs in `policy_number_enc`
+(AES-256-GCM under `DATA_ENCRYPTION_KEY`, bound to its row and patient), with a keyed digest in
+`policy_number_hash` so the database still refuses the same number twice for one patient.
+
+**The migration encrypts nothing, because the database has no key. Until an operator has run the
+command below, existing numbers are still plain text.** The API reads both forms, the encrypted one
+first. If a stored ciphertext does not open, the request fails and the log names the row; the plain
+column is not used in its place.
+
+`npm run insurance:encrypt` runs from the build, with the API's own environment and as the runtime
+role. No environment had been encrypted when this was written (2026-12-31).
+
+| Step | Do | Going back |
+|---|---|---|
+| 1. Migrate | `db:deploy`. Adds the columns; the previous build still works | The rollback file loses nothing |
+| 2. Deploy | This build on every instance | The previous build still works |
+| 3. Preview | `npm run insurance:encrypt`. Writes nothing | — |
+| 4. Encrypt | `npm run insurance:encrypt -- --confirm` until **exit 0**. The plain numbers stay | The previous build still works, and the rollback file loses nothing |
+| 5. Check | Open an insurance number that step 4 encrypted through the API, and compare it with the plain one. Take a backup, and store `DATA_ENCRYPTION_KEY` apart from it | — |
+| 6. Clear | `npm run insurance:encrypt -- --confirm --clear-plain` until **exit 0**. Add `--number-read-through-api` only if the run says that it could not check the key and step 5 was right | **None.** The previous build cannot read these rows, and the rollback file refuses to run. Only a fix forward |
+| 7. Clean up | As the owner of the table: `VACUUM (FULL, ANALYZE, VERBOSE) public.patient_insurance;`, again until it reports **`0 dead row versions cannot be removed yet`**. Writes the table's file again without the plain numbers and renews the planner statistics. Any other number means that an older transaction was still open on the server, also in another database, and that **plain numbers are still in the file**. It locks the table while it runs. The runtime role may not run it | — |
+
+Take step 6 only when no earlier build will serve again. After it, `DATA_ENCRYPTION_KEY` is the only
+way to read the numbers: if it is lost, they are lost.
+
+What the command does:
+
+- **Encrypt.** One row at a time, each in its own transaction: encrypt, store, read back, open and
+  compare. If the result differs, that row is rolled back and the run stops.
+- **Clear**, only with both flags, only if no row needs a person, and only under a proven key.
+  Each ciphertext is opened and compared again before the plain number next to it is removed.
+- **It leaves alone, counts and names by `patient_insurance.id`:** a number the patient already has on
+  another live policy, a ciphertext no configured key opens, and a ciphertext that says something
+  other than the plain number. A person has to correct these rows; then run it again.
+- **It refuses to start (exit 4)** if `DATA_ENCRYPTION_KEY` opens none of the encrypted values already
+  stored, or if Row-Level Security would hide rows from it. The insurance numbers it wrote itself
+  do not prove the key, because a wrong key opens them too.
+- **It clears nothing under a key that nothing proves.** That is so when no other encrypted value is
+  stored (no second factor, no integration secret). It says so. Step 5 is then the only check, and
+  `--number-read-through-api` states that it was made. The first run never clears in this case,
+  whatever the flags.
+- **If step 5 fails,** the command had another key than the API. Do not clear. Add the command's key to
+  the API's `DATA_ENCRYPTION_KEY_PREVIOUS` and run `crypto:reencrypt -- --confirm` (§2.1).
+- **Nobody else changes an encrypted number.** The database refuses a change of the ciphertext or its
+  digest outside scope `system`, except by the owner. A later feature that replaces a number has to
+  change that rule (migration `20261231090200`).
+- **Safe to stop and to rerun.** SIGTERM and SIGINT stop it between two rows. It does not touch
+  `updated_at`. It holds the lock of §2.1, so it never overlaps a rotation or another run.
+- **Output and audit are counts and row ids, never a number.** A real run writes
+  `patient_insurance.encrypt_started` before its first write, then `patient_insurance.encrypted` or
+  `patient_insurance.encrypt_failed`.
+
+| Code | Meaning |
+|---|---|
+| **0** | Every number is encrypted and was opened; with `--clear-plain`, no plain number is left. True when the run ended |
+| 1 | Work remains (always so for a dry run that finds plain rows), rows need a person, or the run failed |
+| 2 | Usage error; nothing was done |
+| 3 | A re-encryption or another run holds the lock; nothing was done |
+| 4 | Refused: wrong key, hidden rows, or a transaction-mode pooler. Nothing was written |
+| 5 | Stopped by a signal. What was written is complete |
+
+Clearing the column does not reach copies made before it. The table's file and the planner statistics
+(`pg_stats`, visible to the owner) hold plain numbers until step 7. A `VACUUM` without `FULL` frees that space
+but does not overwrite it, so a file-level backup made later would still contain them. Backups, WAL archives and replicas' files hold them
+until they expire.
+
+The rules above are held by `test/insurance-encryption.e2e-spec.ts`, as the owner and as the runtime
+role. It has never been run against a real environment.
 
 ---
 
@@ -448,7 +582,7 @@ firing, undeclared: only reachable outside production). The same object is logge
 by `JobsBootstrap` (a warning for `unsafe-unknown`). It is **this instance's** configuration,
 not a fleet-wide view.
 
-### 3.2 BullMQ behaviour (bullmq 6.3.8)
+### 3.2 BullMQ behaviour (bullmq 6.7.16)
 
 - **One logical schedule.** `registerSchedulers` calls `upsertJobScheduler(job.name, …)`, keyed
   by the job name, with `startDate = nextRunAfter(…)` for interval jobs. N replicas upserting
@@ -459,7 +593,7 @@ not a fleet-wide view.
   ("two replicas over many short intervals…").
 - **Retries.** Each job is added with `attempts = retry.attempts` and a custom backoff computed
   by `backoffDelayMs`. The broker owns the retry loop; only the final failure writes the
-  kernel's (process-local) dead letter on the instance that observed it.
+  kernel's dead letter, a PostgreSQL row that every replica lists (ADR-051).
 - **Redis down mid-run.** The worker and queue use ioredis, which reconnects. The `error`
   listener logs `The job broker reported an error` and the API keeps serving requests. **Tested**
   (#138, against a private `redis-server` killed with SIGKILL for four 250 ms intervals and
@@ -477,6 +611,14 @@ not a fleet-wide view.
   `BROKER_START_WAIT_MS` (10 s), logs `The job broker did not answer at boot…` and lets the API
   boot; the registration stays pending and completes when Redis comes up (the test starts Redis
   afterwards and sees the scheduler appear). Redis being unreachable is also visible on `/health`.
+- **Redis down at shutdown.** **Tested** (#138): BullMQ's `close()` does not settle while Redis is
+  unreachable. `BullmqJobQueue.stop()` checks the broker every `BROKER_STOP_WAIT_MS` (2 s); after
+  two checks in a row without an answer (at most 7 s) it logs `The job broker did not answer at
+  shutdown…` and lets the shutdown go on. A job cut off this way counts as stalled once Redis is
+  back with its data (below). While Redis answers, `stop()` still waits for the running job.
+- **Manual runs and replays.** **Tested** (#138): `POST …/jobs/{name}/run` and `…/replay` answer 503
+  `service_unavailable` while Redis is down, and on an instance with `JOBS_ENABLED=false`; a replay
+  stays available. Send them to an instance that runs jobs.
 - **Lock expiry and stalled jobs.** The worker uses BullMQ's defaults (`lockDuration` 30 s,
   renewed at half that, `stalledInterval` 30 s, `maxStalledCount` 1). A worker that dies or
   whose event loop stalls beyond the lock has its job treated as stalled and re-delivered to
@@ -484,20 +626,25 @@ not a fleet-wide view.
   safe under duplicate execution; see 3.3. **Tested** with `lockDuration` 500 ms and
   `stalledInterval` 250 ms: replica A's worker was force-closed mid-job, replica B received the
   same job id after the lock expired, the handler ran twice, and the job completed once (not
-  failed). A job stalled more than `maxStalledCount` times is failed (BullMQ's documented
-  behaviour; not tested).
-- **Per-attempt timeout.** `JobRunner.withTimeout` races the handler against `timeoutMs` but
-  does not cancel it. A timed-out handler can keep running while the retry starts, under either
-  driver, so overlap is possible even on a single instance for a slow handler.
+  failed).
+- **Stalled more than `maxStalledCount` times.** **Tested**: a manual run or replay whose worker
+  died twice does not run a third time; the next worker fails it (`job stalled more than allowable
+  limit`) into the broker's failed set and writes one dead letter, whatever retries were left. A
+  **scheduled** occurrence is never failed for stalling: it is re-delivered every time.
+- **Per-attempt timeout.** At `timeoutMs`, `JobRunner.withTimeout` fails the attempt and aborts its
+  `signal`. With `DATABASE_TENANT_CONTEXT=true` (required in production) every further database
+  statement of the handler is refused and an open transaction rolls back; without it the handler
+  keeps its database access. Work outside the database (a mail being sent) goes on either way unless
+  the handler watches the signal, and can overlap the retry under either driver.
 - **Overlap guard.** Inline has a per-job, per-process overlap guard (`InlineJobQueue.running`),
   and since ADR-052 a cross-replica one for scheduled runs (the slot lease, §3.4).
   BullMQ runs one job at a time per worker (`concurrency` 1), but different replicas' workers
   can run different occurrences of one job concurrently if a run outlasts its interval.
-- **Metrics and dead letters are process-local** under both drivers (`processLocal: true`).
+- **Metrics are process-local** under both drivers (`processLocal: true`); dead letters are not (ADR-051).
 
 ### 3.3 Idempotence under duplicate execution
 
-Nine schedules are runnable; four are registered but blocked and run nothing
+Fourteen schedules are runnable; four are registered but blocked and run nothing
 (`ai.usage-log-retention`, `appointments.satisfaction-survey-dispatch`,
 `platform-settings.backup-run`, `reports.scheduled-run`). "Safe" means a duplicate or concurrent
 second execution leaves the same end state, judged from the code; it is not a tested
@@ -507,26 +654,33 @@ property, except where a spec is cited elsewhere in the repository.
 |---|---|---|
 | `appointments.reschedule-request-sweep` | Safe | `PatientBookingRepository.retire` flips `pending` to `superseded` with a compare-and-set on `status='pending'` under a row lock, and writes the patient's in-app notice (`appointment.reschedule_request.expired` / `.superseded`, deduped per request) in the same transaction; the repository documents it as idempotent. The staff queue GET no longer writes: it lists stale rows as the sweep will store them (#83). Bounded batch |
 | `audit.retention-sweep` | Safe; a truly concurrent pair can fail one attempt, no data loss | `drop_audit_events_partition` returns silently when the partition is already gone (migration `20261125100000_audit_retention_maintenance_role`), so a repeat run is a no-op. `create_audit_events_partition` checks `to_regclass` and then creates (`20261125090000_audit_partition_hardening`), a check-then-create race: two concurrent creates can make one fail with "relation already exists", and a concurrent DROP after both passed the check can fail one too. The failed attempt is retried and then finds the work done. In production the runtime role is not entitled to drop, so drops are deferred to the maintenance CLI (`AuditRetentionService.sweep`) and the job mostly creates partitions |
+| `auth.mail-run` | Safe; no mail twice | Idle unless `AUTH_MAIL_QUEUE_ENABLED` is or was on (#537). `claimNext` takes one due row with `FOR UPDATE SKIP LOCKED`; the row is spent in the transaction that creates the link, before the relay is contacted, and only by the worker whose attempt is the current one. A crash before that is retried, a crash after it is recorded as `failed` and not sent again. See `AUTH_MAIL_QUEUE.md` |
 | `auth.refresh-successor-sweep` | Safe | One `UPDATE … FOR UPDATE SKIP LOCKED` that re-checks the predicate; clearing an already-NULL column is a no-op (`SessionService.clearLapsedSuccessors`) |
 | `doctors.license-expiry-warning` | Safe | Publishes to the outbox with `dedupeKey = license-expiry:<doctor>:<band>:<expiresOn>` and `createMany … skipDuplicates` (`LicenseExpiryService`, `PrismaOutbox`). Result counts are reported per run, not per distinct warning |
+| `idempotency.expiry-sweep` | Safe | Deletes stored `Idempotency-Key` responses past their window; the predicate is the time, so a repeat finds nothing (`IdempotencyStore.purgeExpired`, ADR-014) |
+| `jobs.dead-letter-retention-sweep` | Safe | Deletes `job_dead_letters` rows older than `DEAD_LETTER_RETENTION_DAYS` in bounded batches; the predicate is the age (ADR-051) |
+| `patients.link-code-purge` | Safe | Deletes expired codes, and spent ones when a retention is set, by age, so a repeat finds nothing (`PatientAccountLinkRepository.purgeLinkCodes`) |
 | `jobs.schedule-lease-retention-sweep` | Safe | Deletes finished or expired `job_schedule_leases` rows older than 7 days in bounded batches; the predicate is the age, so a repeat deletes nothing twice, and a live lease is never deleted (ADR-052) |
 | `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
 | `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
 | `notifications.event-drain` | Safe against concurrent runs; at-least-once on crash or timeout, one notification per (event, recipient) (#270) | `claimNext` spends an attempt on one `pending` row (`FOR UPDATE SKIP LOCKED`) and leaves it `pending`; the fan-out (notifications and delivery rows) and the `delivered` flip are then one transaction holding the row lock, so a crash, deploy or timeout rolls the whole fan-out back and a later run retries it, and a concurrent drain skips the locked row or finds it no longer `pending`. A failed attempt keeps the masked `last_error` and stays `pending` until `OUTBOX_MAX_ATTEMPTS` (5), then `failed` (dead letter, error log with `alert`, `deadLettered` in the job outcome). Retry spacing is the 1-minute interval; no column was added. See `NOTIFICATION_OUTBOX.md` |
-| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on crash or on a slow batch | `claim` takes up to 50 rows with `SKIP LOCKED` and stamps `last_attempt_at` once for the batch; a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: the job timeout is 120 s (`notification.jobs.ts`) but `JobRunner.withTimeout` never cancels the handler, and the SMTP transport uses nodemailer's default timeouts, so a batch that outlasts the lease can be re-claimed and re-sent even on a single instance. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). **Reported, not changed** |
+| `notifications.critical-lab-reraise` | Safe | Publishes `lab_result.critical` again for an unreviewed result when somebody who should have the alert was not told, or as an alarm when there is nobody. The `dedupeKey` names the order, its last notice, those people and the hour or day, so a concurrent pair publishes once. At most 100 per run. Also asked for when a treating doctor is assigned or ended (ADR-065) |
+| `notifications.critical-lab-summary` | Safe | Publishes `hospital.lab_review_summary` for a hospital with open critical results and an administrator. The `dedupeKey` is the hospital and its calendar day, so a concurrent pair publishes once; a day whose event told nobody gets a second and a third (ADR-065) |
+| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on a crash, or when the relay answers too late | `claimNext` takes one row with `SKIP LOCKED`, sends it, records the outcome, then takes the next, up to 50 per run; `last_attempt_at` is stamped per row, and a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). No row is claimed later than 85 s into the 120 s job (`DELIVERY_CLAIM_WINDOW_MS`), so an email the run does not reach keeps its attempts. A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: one email may take up to 150 s (`SmtpMailer`, #491: 30 s until the relay has the message, 120 s for its answer), so a relay that has the message but answers after the job ended can receive it again. That concerns the one email in hand, not the rest of the queue. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). See `NOTIFICATION_OUTBOX.md` |
 | `pharmacy.prescription-expiry-sweep` | Safe | `expirePast` updates with a compare-and-set on the status it read; `markRefillsDue` updates `WHERE refillStatus = 'AVAILABLE'`. A concurrent pair can report overlapping counts in their results; the state change happens once |
 
 `auth.refresh-successor-sweep` also runs on every instance regardless of topology: `SuccessorRetentionService` (ADR-045, RA-045.2) performs the same sweep independently of `JOBS_ENABLED` and `JOBS_DRIVER`, which is why the job's own duplicate runs are harmless (`auth.jobs.ts` header).
 
-No handler was found whose duplicate execution corrupts state. The two items flagged above
-(`notifications.event-drain` loss window, `notifications.delivery-run` double send after a crash)
-exist with a single instance too and are not caused by the topology.
+No handler was found whose duplicate execution corrupts state. The double send of
+`notifications.delivery-run` after a crash exists with a single instance too and is not caused by
+the topology.
 
 ### 3.4 Inline slot leases (#138, ADR-052)
 
 Source: `src/shared/jobs/schedule-lease.ts`, `prisma-schedule-lease.store.ts`,
 `inline-job-queue.ts`; migration `20261204160000_job_schedule_leases`; tests
-`test/schedule-lease.e2e-spec.ts`.
+`test/schedule-lease.e2e-spec.ts` (PostgreSQL) and `inline-job-queue.spec.ts` (outages, on a
+simulated clock with a simulated store).
 
 Each inline timer fire is for a **slot**: the instant on the epoch grid that `nextRunAfter`
 computed, which every replica computes identically. Before running, the replica inserts
@@ -540,11 +694,29 @@ the replica that got a row back runs. Rules:
 | No late catch-up | A claim is refused for a slot older than one already claimed for that job. |
 | Crash detection | The owner renews `expires_at` every 10 s (TTL 30 s, database clock) and sets `finished_at` at the end. A crashed owner's lease stops blocking at most 30 s after its last renewal; the first slot after that runs. |
 | Missed slots | A slot nobody claimed (every scheduler down, or refused by the rules above) is **skipped, not caught up**. Every registered sweep selects its work by predicate, so the next run picks it up; for a daily job that is the next day. |
+| Expired lease | It belongs to whoever takes it first, never to both. Its owner takes it again by renewing (every 10 s, and once before each retry) as long as nobody claimed a newer slot. So a database outage alone ends no run, and the retries of §3.2 can still ride it out. |
+| Lost lease | Another replica claimed a newer slot after the lease expired. The run ends as it does at a timeout (§3.2): `signal` aborts, further database statements are refused, no retry, and a dead letter `JobLeaseLostError job_lease_lost` if it can be stored (otherwise only the log line and the metric remain). |
 | Database unreachable | The claim throws and the replica runs nothing (fail closed). |
 | Manual runs and replays | No slot, no lease; unchanged (per-process guard only). |
 
-Claims of one job are serialized by a transaction-scoped advisory lock (released at commit, never
-held during a run) so that the overlap and late-slot checks see each other's rows.
+Claims and renewals of one job are serialized by a transaction-scoped advisory lock (released at
+commit, never held during a run) so that the overlap, late-slot and newer-slot checks see each
+other's rows. All of them read through the primary key `(job_name, slot_start)`.
+
+**What can still overlap.** A run overlaps a newer one when all of its replica's renewals fail until
+the lease expires (30 s after the last good one), another replica can reach the database, and a
+newer slot falls due. The other replica then runs that slot, and the first one cannot know it yet:
+
+- while its renewals fail, the older run goes on. If the database is out of reach for that replica,
+  its statements fail too, but work outside the database (an email, a stored file, a call to a
+  provider) can happen beside the newer run. If only the renewals fail, for example because every
+  pooled connection is busy, its statements can overlap too;
+- the first renewal that gets an answer ends the older run. Renewals start every 10 s, so after the
+  database is reachable again this takes at most 10 s plus the time of that renewal. A retry asks
+  first, and starts beside the newer run only without an answer within 10 s.
+
+If no replica can reach the database, none can claim a slot, so nothing overlaps. With one replica
+this cannot happen at all. §3.3 says why a second run of each job is safe.
 
 **Behaviour matrix** (what is proven by a test, what is documented from the code or BullMQ's
 documentation, and what is unknown):
@@ -557,7 +729,9 @@ documentation, and what is unknown):
 | Missed interval (outage) | **Tested**: slots during a gap are skipped; a late fire for one is refused | **Tested**: one overdue occurrence runs on recovery (worker gap and broker SIGKILL); the rest are skipped |
 | Long run past its interval | **Tested**: lease renewed past 3 TTLs; the next slot is skipped on every replica (no overlap); the slot after runs once | Documented: different replicas can run consecutive occurrences concurrently; not tested |
 | Broker or database down at boot | Documented, not tested here: `PrismaService` connects eagerly at boot, so with the database down the API does not boot (unchanged). Database down later: claims throw and nothing runs | **Tested**: boot continues after 10 s; schedules register when Redis returns |
-| Handler timeout | Documented: `withTimeout` does not cancel the handler; the lease is marked finished when the run (with retries) settles, so a timed-out handler still running is not covered by the lease after that | Same; not tested |
+| Handler timeout | **Tested** (`job-runner.spec.ts`, `tenant-context.spec.ts`): the run ends at `timeoutMs`, `signal` aborts and further database statements are refused. Work outside the database can go on, and the lease no longer covers it | The same code runs the attempt |
+| Database outage longer than the lease, nobody else took it | **Tested**: the run continues, takes its lease again and completes; a failed attempt is retried (outages of 4 to 19, 9 to 21, 4 to 25, 4 to 40 and 4 to 60 s) | Not applicable; see "Lock expiry" in §3.2 |
+| Lease taken by another replica during an outage | **Tested**: the older run ends at its first renewal after the outage, or before its next retry; a renewal and a claim that race have exactly one winner | Not applicable |
 
 **Retention.** `jobs.schedule-lease-retention-sweep` (hourly) deletes finished or expired leases
 whose slot is older than 7 days, in batches of 1000 (at most 100 per run). A live lease is never
@@ -589,12 +763,15 @@ FROM job_schedule_leases WHERE job_name = 'files.orphan-sweep' ORDER BY slot_sta
 ## 4. Rate limiting and the trusted proxy (#78)
 
 **Required in production: `RATE_LIMIT_ENABLED=true`, with `TRUST_PROXY` verified first.**
-Boot does not refuse without it (the schema default is `false`), so a deployment that never
-sets it runs with the credential routes (login, OTP, registration, recovery) and both AI send
-routes **unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
-`patient_ai_thread`, `patient_directory_search`) are enforced regardless of the flag in `APP_ENV=production`. A production
+Boot refuses without it only when an AI provider is named (`AI_PROVIDER` set, with or without a
+key, #269). Otherwise the schema default is `false`, so a deployment that never sets it
+runs with the credential routes (login, OTP, registration, recovery)
+**unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
+the four assistant buckets, `patient_directory_search`, `patient_message`) are enforced regardless of the flag in `APP_ENV=production`. A production
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.
+
+`two_factor_reenroll` (`POST /me/2fa/reenroll`) is a protected bucket too, with a fixed limit and no variables.
 
 | Variable | Production value | Notes |
 |---|---|---|
@@ -604,9 +781,9 @@ deployment defect.
 | `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; **owner/Security decision pending** on partition versus refuse (#100). At most the smallest protected `*_MAX` (5 with the defaults, after #314), or boot fails. Unset in production logs a boot warning |
 | `METRICS_TOKEN` | A secret of 32+ characters | Without it `GET /api/v1/metrics` answers 404, so the rate-limit metrics cannot be scraped |
 
-Only `APP_ENV=production` forces the protected buckets on; in `staging` a flag left unset counts
-nothing, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
-accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Boot never refuses for a missing
+Only `APP_ENV=production` forces every protected bucket on; in `staging` a flag left unset counts
+only the four assistant buckets, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
+accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Apart from the AI provider rule above, boot never refuses for a missing
 flag, proxy setting or instance bound: the log warnings are the only signal.
 
 The operator procedure (required values, how to choose `TRUST_PROXY` from the topology, the two
@@ -662,7 +839,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     - the CA file is set and readable;
     - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
 
-    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none), and `NODE_ENV=production` alone does not count.
+    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none). `NODE_ENV=production` with no `APP_ENV` counts as production once there is a database URL (#398).
   - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
 
     ```bash
@@ -670,7 +847,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
 - **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
-  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them, though not for the application or the Prisma CLI.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them. The Prisma CLI does the same, and the application refuses to start in that case (#398).
   - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
   - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
 
@@ -693,23 +870,31 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
   - `psql` and `pg_dump` run by hand, including the commands in the runbooks. Nothing enforces verification there: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
   - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only (`db:seed:multihospital` refuses anything but the loopback test database the driver will really use). Never point them at staging or production.
 
-## 6. Redis and object storage TLS (#341)
+## 6. Redis, object storage and mail TLS (#341, #496)
 
-Production and staging refuse to start unless both connections use TLS with certificate and hostname
-verification (`src/config/service-tls.ts`). Development, test and CI keep cleartext Redis and MinIO.
+Production and staging refuse to start unless the Redis and object-storage connections use TLS with
+certificate and hostname verification (`src/config/service-tls.ts`), and they send mail only over such a
+connection. Development, test and CI keep cleartext Redis, MinIO and mail.
 
 | Variable | Production / staging | Local / CI |
 |---|---|---|
 | `REDIS_URL` | **`rediss://…`**, lower case, no query parameter except `family` | `redis://localhost:6379` |
 | `S3_ENDPOINT` | **`https://…`** | `http://localhost:9000` |
+| `SMTP_PORT` | `465` for implicit TLS; any other port (`587`) must offer STARTTLS | `1025` |
+| `SMTP_USER`, `SMTP_PASSWORD` | both required; the server refuses to start with only the user (#491) | unset |
 | `NODE_TLS_REJECT_UNAUTHORIZED` | unset; `0` is refused | unset |
 | `NODE_EXTRA_CA_CERTS` | only for a private CA: path to its PEM bundle | unset |
 
 - **What it covers:** the cache, the permission cache, the rate limiter, the job queue and its worker, the
   health checks, uploads and downloads, and the cache invalidation at the end of `db:seed:production` and
   `db:seed`. The seeds refuse before they write anything, and `NODE_ENV=production` alone counts as production
-  for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `audit:retention`, `retention:dry-run`)
+  for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `insurance:encrypt`, `audit:retention`, `retention:dry-run`)
   validate the whole environment, so they need these values too.
+- **Mail (#496):** the relay is not contacted at boot. One that offers no TLS, or whose certificate is untrusted or
+  does not name `SMTP_HOST`, receives neither credentials nor a message: each email fails, the readiness check
+  reports mail as `down`, and the log names the cause under `smtp`: `failureReason` for a refused certificate (for
+  example `ERR_TLS_CERT_ALTNAME_INVALID`), `errorCode: ETLS` for a relay that offers no STARTTLS. Implicit TLS on a
+  port other than 465 is not supported.
 - **The certificate must name the host** in the URL (DNS name, or IP address if the URL uses one). With
   `S3_FORCE_PATH_STYLE=false` the client connects to `<bucket>.<endpoint host>`, so the storage certificate must
   cover that name too.

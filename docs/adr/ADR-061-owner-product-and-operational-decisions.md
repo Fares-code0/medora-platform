@@ -164,3 +164,8 @@ The Product Owner explicitly approved the following refinement to the hospital/p
 This resolves the Product Owner policy question in #56 about whether staff, departments, rooms, shifts, and related hospital operational resources are hospital-scoped. It does not complete the technical isolation work in #56 or its related implementation issues.
 
 **Implementation boundary:** this is an owner decision, not implementation authorization. It does not authorize code, schema, migration, RLS, grants, backfill, APIs, routes, UI, merge, or deployment. Technical work must be separately scoped, tested, and reviewed under the existing ownership boundaries.
+
+## Note, 2026-12-30: item 15
+
+The owner approved removing the `database/` folder (#108). Item 15 said such exports may remain; they no longer do. Prisma stays
+the only source. Record: [DECISIONS.md](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30).

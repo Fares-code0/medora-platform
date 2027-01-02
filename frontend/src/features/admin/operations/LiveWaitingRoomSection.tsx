@@ -81,7 +81,7 @@ export function LiveWaitingRoomSection() {
   const rows = all.filter(
     (row) =>
       (filter === 'all' || row.status === filter) &&
-      matchesSearch(search, [row.patientName, row.area]),
+      matchesSearch(search, [row.patientName, row.patientMrn, row.area]),
   );
 
   const confirm = () => {

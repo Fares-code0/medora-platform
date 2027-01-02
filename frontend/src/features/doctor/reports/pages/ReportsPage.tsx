@@ -21,6 +21,7 @@ import { ReportsFiltersDrawer } from '../components/ReportsFiltersDrawer';
 import { SavedReportsRail } from '../components/SavedReportsRail';
 import { ScheduledReportsPanel } from '../components/ScheduledReportsPanel';
 import { useReportFilters } from '../hooks/useReportFilters';
+import { appliedFilters } from '../model/reports-service';
 import {
   CATEGORY_VIEW,
   MEDICATION_VALUE_KEY,
@@ -119,8 +120,10 @@ export function ReportsPage() {
       CHIP_KEYS.filter(
         (key) =>
           filters[key] !== 'all' &&
-          // A chip only for a filter the source applies (`capabilities`).
-          (reportsService.capabilities.advancedFilters as readonly string[]).includes(key),
+          // A chip only for a filter the source applies to this category.
+          (
+            appliedFilters(reportsService.capabilities, filters.category) as readonly string[]
+          ).includes(key),
       ).map((key) => ({
         key,
         label: chipLabel(t, key, String(filters[key])),

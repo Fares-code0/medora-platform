@@ -67,6 +67,8 @@ describe('PatientContextStrip — current medications', () => {
     expect(list.getByText('Warfarin')).toBeInTheDocument();
     expect(list.getByText(/Prescription RX-20419/)).toBeInTheDocument();
     expect(list.getByText(/Patient-reported/)).toBeInTheDocument();
+    // Isolated, so an Arabic line cannot move the 5 away from its unit.
+    expect(list.getByText(/Prescription RX-20419/).textContent).toContain('\u20685 mg\u2069');
     // An unknown high-alert flag is not rendered as "not high-alert" either way.
     expect(list.queryByText('High-alert')).not.toBeInTheDocument();
   });

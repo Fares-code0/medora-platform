@@ -128,7 +128,7 @@ export const en = {
   'auth.error.accountInactive':
     'This account is not active, so it cannot sign in right now. Contact support for help.',
   'auth.error.otpInvalid':
-    'That code is not right. Check it against the newest code in your authenticator app.',
+    'That code is not right or was already used. Wait for the next code in your authenticator app, then try again.',
   'auth.error.tokenInvalid': 'That link is no longer valid. Request a new one.',
   'auth.error.emailTaken': 'There is already an account with that email address.',
   'auth.error.weakPassword': 'Choose a stronger password.',
@@ -308,12 +308,12 @@ export const en = {
   'security.twoFactor.codeLabel': '6-digit code',
   'security.twoFactor.confirm': 'Turn on two-factor authentication',
   'security.twoFactor.enabled':
-    'Two-factor authentication is on. You will be asked for a code the next time you sign in.',
+    'Two-factor authentication is on. You will be asked for a new code the next time you sign in. Each code works only once.',
   'security.twoFactor.disableIntro':
-    'Already using two-factor authentication? Enter your password to turn it off. Every other device will be signed out.',
+    'Already using two-factor authentication? Enter your password to turn it off. You will be signed out on every device, this phone included, and will need to sign in again.',
   'security.twoFactor.disable': 'Turn off two-factor authentication',
   'security.twoFactor.disabled':
-    'Two-factor authentication is off, and every other device has been signed out.',
+    'Turning off two-factor authentication signed you out on every device, including this phone. Sign in again to continue.',
   'security.twoFactor.statusOn': 'Two-factor authentication is on.',
   'security.twoFactor.statusOff': 'Two-factor authentication is off.',
   'security.twoFactor.codesLeftOne': '1 recovery code left.',
@@ -334,7 +334,7 @@ export const en = {
   'security.twoFactor.replaceExpired':
     'This replacement expired before it was confirmed. Start again.',
   'security.twoFactor.currentCodeInvalid':
-    'That code did not match your current authenticator app.',
+    'That code did not match your current authenticator app or was already used. Wait for the next code, then try again.',
   'security.twoFactor.lockedOut':
     'Too many failed attempts. For your security, this session has been signed out.',
   'security.twoFactor.signInAgain': 'Sign in again',

@@ -124,7 +124,8 @@ export const tr: PartialMessages = {
   'otp.resendIn': 'Yeniden istemek için kalan süre:',
   'otp.resent':
     'Kimlik doğrulama uygulamanız her 30 saniyede bir yeni kod gösterir. Bu oturum açma işlemi, başladıktan 10 dakika sonra sona erer.',
-  'otp.error.invalid': 'Bu kod hatalı. Lütfen yeniden deneyin.',
+  'otp.error.invalid':
+    'Bu kod hatalı veya daha önce kullanılmış. Uygulamanızdaki bir sonraki kodu bekleyin, ardından yeniden deneyin.',
   'otp.error.generic': 'Kod doğrulanamadı. Lütfen yeniden deneyin.',
   'otp.error.expired': 'Bu oturum açma işleminin süresi doldu. Geri dönüp yeniden oturum açın.',
   'otp.useRecoveryCode': 'Bunun yerine kurtarma kodu kullan',
@@ -271,7 +272,7 @@ export const tr: PartialMessages = {
   'admin.operations.unavailable.waitingRoom':
     'Bekleme odası tek bir hastaneye aittir ve API burada platform yöneticisini reddeder (hospital_scope_required); bu nedenle gösterilecek platform genelinde bir bekleme odası yoktur. Resepsiyon ve her hastanenin kendi masası onu kendi çalışma alanında görür.',
   'admin.operations.unavailable.clinic':
-    'Bu özet, bir hastanenin randevularından, sırasından ve bekleme odasından hesaplanır. Veritabanı bu satırları platform kapsamından gizler; bu yüzden her rakam sıfır görünürdü. Hastane kapsamlı bir oturum ya da API’den platform genelinde bir özet gerekir.',
+    'Bu özet, bir hastanenin randevularından, sırasından ve bekleme odasından hesaplanır ve API hastaneler geneli için hiçbir rakam vermez. Hastane kapsamlı bir oturum ya da API’den onaylanmış, platform genelinde bir özet gerekir.',
   'admin.operations.now': 'Az önce',
   'admin.queue.stat.inQueue': 'Sırada',
   'admin.queue.stat.averageWait': 'Ortalama bekleme',
@@ -333,9 +334,9 @@ export const tr: PartialMessages = {
   'admin.overviewLive.row.verifications': 'Bekleyen doktor doğrulamaları',
   'admin.overviewLive.row.licence': 'Yakında sona erecek lisanslar',
   'admin.overviewLive.row.flags': 'Konuşmalardaki açık güvenlik bildirimleri',
-  'admin.overviewLive.hospital.title': 'Platform düzeyinde gösterilmez',
+  'admin.overviewLive.hospital.title': 'Platform düzeyinde kullanılamıyor',
   'admin.overviewLive.hospital.body':
-    'Bugünün hastaları, randevular, sıra ve bekleme odası tek bir hastaneye aittir ve veritabanı bunları platform kapsamından gizler; sıfır görünürdü. Bunlar her hastanenin kendi çalışma alanında görünür.',
+    'Bugünün hastaları, randevular, sıra ve bekleme odası tek bir hastaneye aittir ve API hastaneler geneli için hiçbir rakam vermez. Bunlar her hastanenin kendi çalışma alanında görünür.',
   'admin.overviewLive.patients.body':
     'Hasta hesabı sorunları sayılmaz: platformda hasta listesi yoktur.',
   'admin.profileLive.account.title': 'Hesabınız',
@@ -1160,7 +1161,8 @@ export const tr: PartialMessages = {
   'invitation.codeLabel': '6 haneli kodu girin',
   'invitation.submitCode': 'Hesabı etkinleştir',
   'invitation.successTitle': 'Hesabınız etkin',
-  'invitation.successBody': 'E-postanız, yeni parolanız ve doğrulayıcı kodunuzla oturum açın.',
+  'invitation.successBody':
+    'Doğrulayıcı uygulamanızdaki bir sonraki kodu bekleyin, ardından e-postanız, yeni parolanız ve o kodla oturum açın. Her kod yalnızca bir kez kullanılabilir.',
   'invitation.successCta': 'Oturum açmaya git',
   'invitation.error.token':
     'Bu davet bağlantısı artık geçerli değil. Bir yöneticiden yenisini isteyin.',

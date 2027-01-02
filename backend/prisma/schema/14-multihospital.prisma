@@ -144,10 +144,15 @@ model HospitalMedicalRecord {
   hospitalId String @map("hospital_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// This hospital removed the patient from its own list. The record and its
+  /// clinical rows stay, and no other hospital's record changes.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
   patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
   hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  state HospitalPatientState?
   chronicConditions HospitalMedicalRecordCondition[]
   allergies PatientAllergy[]
+  emergencyContacts PatientEmergencyContact[]
   documents PatientDocument[]
   notes PatientNote[]
   history PatientMedicalHistory[]
@@ -172,6 +177,24 @@ model HospitalMedicalRecord {
   @@map("hospital_medical_records")
 }
 
+/// What one hospital decides about a patient: status and risk level. One row
+/// per Hospital Medical Record, made by a trigger when the record is opened.
+/// Not columns of the record: an approved `identity` grant opens another
+/// hospital's record row, and does not cover a clinical judgement.
+model HospitalPatientState {
+  hospitalMedicalRecordId String @map("hospital_medical_record_id") @db.Uuid
+  hospitalId String @map("hospital_id") @db.Uuid
+  patientId String @map("patient_id") @db.Uuid
+  status PatientStatus @default(ACTIVE)
+  riskLevel RiskLevel @default(LOW) @map("risk_level")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  medicalRecord HospitalMedicalRecord @relation(fields: [hospitalMedicalRecordId, hospitalId, patientId], references: [id, hospitalId, patientId], onDelete: Cascade, map: "hospital_patient_states_record_fkey")
+  @@id([hospitalMedicalRecordId, hospitalId, patientId])
+  @@map("hospital_patient_states")
+}
+
+/// A chronic condition as one hospital records it.
 model HospitalMedicalRecordCondition {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   hospitalMedicalRecordId String @map("hospital_medical_record_id") @db.Uuid

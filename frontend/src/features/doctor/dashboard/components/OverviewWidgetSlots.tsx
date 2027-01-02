@@ -47,6 +47,7 @@ export function NotificationsSlot({ overview, menu, className }: DashboardWidget
   return (
     <NotificationsWidget
       items={overview.data?.alerts ?? []}
+      more={overview.data?.moreAlerts ?? 0}
       loading={overview.loading}
       error={overview.error}
       menu={menu}

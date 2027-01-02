@@ -46,11 +46,14 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Only `Date`: a slot may be at most 90 days ahead, and these are in October 2099.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2099-10-01T08:00:00.000Z') });
   granted.current = new Set<Permission>(['appointments.manageOwn']);
   vi.spyOn(availabilityService, 'get').mockResolvedValue(AVAILABILITY);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -358,6 +361,43 @@ describe('publishing', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText('Some details were refused. They are marked above.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('the 90-day limit (#72)', () => {
+  it('stops a date past the limit before asking the server', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    const publish = vi.spyOn(publishedSlotService, 'publish');
+    renderPage();
+
+    await fillSeries({ date: '2099-12-31' });
+    expect(screen.getByLabelText(/^Date/)).toHaveAttribute('max', '2099-12-30');
+    // The publish button is off while the form describes no slot; Enter still submits.
+    fireEvent.submit(screen.getByLabelText(/^Date/).closest('form')!);
+
+    expect(
+      await screen.findByText('A slot can be published at most 90 days ahead.', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('shows the server refusal on the date', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
+      Object.assign(new Error('validation'), {
+        kind: 'validation',
+        code: 'beyond_publishing_horizon',
+        fieldErrors: { startsAt: ['A slot can be published at most 90 days ahead'] },
+      }),
+    );
+    renderPage();
+
+    await fillSeries({});
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+
+    expect(
+      await screen.findByText('A slot can be published at most 90 days ahead.', undefined, LOAD),
     ).toBeInTheDocument();
   });
 });

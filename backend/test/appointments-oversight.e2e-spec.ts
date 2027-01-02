@@ -28,6 +28,7 @@ import {
   type DeliveryWorkerLock,
 } from './support/delivery-worker-lock';
 import { FUTURE_MONDAY } from './support/future-dates';
+import { nextCode } from './support/totp';
 
 /**
  * Appointment oversight and the time-off resolution (RM M11.5, M11.6 —
@@ -207,7 +208,7 @@ async function seedAdmin(local: string, hospital?: string): Promise<string> {
   return dataOf<SessionPayload>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -247,7 +248,7 @@ async function seedPlatformAdmin(local: string): Promise<string> {
   return dataOf<SessionPayload>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -1438,6 +1439,12 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
     ]);
     expect(await noticesHeld(reference, people)).toEqual({ patient: 1, a: 0, b: 0 });
 
+    // The failed event waits before its next attempt (#335). That wait is over.
+    const ended = await harness.prisma.domainEvent.updateMany({
+      where: { status: 'pending', nextAttemptAt: { gt: new Date() }, payload: { path: ['appointmentId'], equals: reference } },
+      data: { nextAttemptAt: null },
+    });
+    expect(ended.count).toBe(1);
     expect(await noticesAbout(reference, people)).toEqual({ patient: 1, a: 0, b: 1 });
     // Nothing is left to deliver a second time.
     await asJob(service).drain();

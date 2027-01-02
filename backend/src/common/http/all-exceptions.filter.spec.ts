@@ -1,5 +1,8 @@
+import { createServer, get, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 import { HttpStatus } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AllExceptionsFilter } from './all-exceptions.filter';
 
@@ -206,10 +209,9 @@ describe('a body-parser client error keeps its status (AST-G2)', () => {
 
 describe('the logged path', () => {
   // MG §11.6: no PHI in URLs — but a client that puts a patient's name in
-  // `?q=` must not turn that into a permanent record in the log store. The
-  // access log already dropped query strings; this filter logged
-  // `request.url` whole until the rule moved to `loggableUrl`.
-  it('drops the query string, which can carry a patient’s name', () => {
+  // the path or in `?q=` must not turn that into a permanent record in the
+  // log store. Both the access log and this filter write `loggablePath`.
+  it('is the matched route, never the path or the query string that was sent', () => {
     const filter = new AllExceptionsFilter();
     let payload: { path?: string } | undefined;
     Object.defineProperty(filter, 'logger', {
@@ -231,14 +233,108 @@ describe('the logged path', () => {
       switchToHttp: () => ({
         getResponse: () => response,
         getRequest: () => ({
-          url: '/api/v1/patients?q=Khaled%20Nassar&page=2',
+          url: '/api/v1/patients/Khaled%20Nassar/notes?q=Mona%20Adel&page=2',
           method: 'GET',
           headers: {},
+          baseUrl: '',
+          route: { path: '/api/v1/patients/:patientId/notes' },
+          params: { patientId: 'Khaled Nassar' },
         }),
       }),
     } as never);
 
-    expect(payload?.path).toBe('/api/v1/patients');
-    expect(JSON.stringify(payload)).not.toContain('Khaled');
+    expect(payload?.path).toBe('/api/v1/patients/:patientId/notes');
+    expect(JSON.stringify(payload)).not.toMatch(/Khaled|Mona/);
+  });
+});
+
+describe('a failure after the response has started', () => {
+  /** Runs `fail` against a real response, and reports what the client received. */
+  async function streamed(
+    fail: (response: ServerResponse, handle: () => void) => void,
+  ): Promise<{ body: string; ended: boolean; logged: unknown[] }> {
+    const filter = new AllExceptionsFilter();
+    const logged: unknown[] = [];
+    Object.defineProperty(filter, 'logger', {
+      value: { error: (payload: unknown) => logged.push(payload) },
+    });
+    let thrown: unknown;
+
+    const server = createServer((_request, response) => {
+      const handle = () => {
+        try {
+          filter.catch(new Error('stream failed'), {
+            switchToHttp: () => ({
+              getResponse: () => response,
+              getRequest: () => ({ url: '/api/v1/stream', method: 'POST', headers: {} }),
+            }),
+          } as never);
+        } catch (error) {
+          thrown = error;
+          response.destroy();
+        }
+      };
+      fail(response, handle);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const { port } = server.address() as AddressInfo;
+      const received = await new Promise<{ body: string; ended: boolean }>((resolve) => {
+        get({ port, host: '127.0.0.1' }, (incoming) => {
+          let body = '';
+          incoming.on('data', (chunk: Buffer) => (body += chunk.toString()));
+          incoming.on('error', () => undefined);
+          incoming.on('close', () => resolve({ body, ended: incoming.complete }));
+        });
+      });
+      expect(thrown).toBeUndefined();
+      return { ...received, logged };
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  it('logs the cause and ends the stream, adding nothing to it', async () => {
+    const { body, ended, logged } = await streamed((response, handle) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.write('data: partial\n\n', handle);
+    });
+
+    expect(body).toBe('data: partial\n\n');
+    expect(ended).toBe(true);
+    expect(logged).toHaveLength(1);
+  });
+
+  it('leaves a response that has already ended as it was sent', async () => {
+    const { body, ended } = await streamed((response, handle) => {
+      response.end('done');
+      handle();
+    });
+
+    expect(body).toBe('done');
+    expect(ended).toBe(true);
+  });
+
+  it('destroys a response that can no longer be written', () => {
+    const response = {
+      headersSent: true,
+      writableEnded: false,
+      writable: false,
+      setHeader: () => {
+        throw new Error('headers already sent');
+      },
+      end: vi.fn(),
+      destroy: vi.fn(),
+    };
+    new AllExceptionsFilter().catch(new Error('stream failed'), {
+      switchToHttp: () => ({
+        getResponse: () => response,
+        getRequest: () => ({ url: '/api/v1/stream', method: 'POST', headers: {} }),
+      }),
+    } as never);
+
+    expect(response.destroy).toHaveBeenCalledTimes(1);
+    expect(response.end).not.toHaveBeenCalled();
   });
 });

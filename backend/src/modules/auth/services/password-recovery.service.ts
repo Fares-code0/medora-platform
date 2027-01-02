@@ -9,9 +9,10 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { TokenKind } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { PasswordService } from './password.service';
-import { RESEND_COOLDOWN_SECONDS } from './otp-challenge.service';
+import { OtpChallengeService, RESEND_COOLDOWN_SECONDS } from './otp-challenge.service';
 import { ReauthenticationService } from './reauthentication.service';
 import { SessionService } from './session.service';
 import { PASSWORD_RESET_TTL_SECONDS, VerificationTokenService } from './verification-token.service';
@@ -48,15 +49,20 @@ export class PasswordRecoveryService {
     private readonly identity: IdentityRepository,
     private readonly tokens: VerificationTokenService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly reauthentication: ReauthenticationService,
     private readonly prisma: PrismaService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
+    private readonly challenges: OtpChallengeService,
   ) {}
 
-  /** Always resolves. See the anti-enumeration note above. */
+  /**
+   * The same outcome for every address: it resolves, or, with the mail queue on
+   * and its row not stored, answers 503. See the anti-enumeration note above.
+   */
   forgot(email: string): Promise<void> {
     // Pre-authentication (D-02): no caller is known yet, so this runs under
     // `system`, as every lookup that decides who the caller is does.
@@ -65,6 +71,8 @@ export class PasswordRecoveryService {
 
   private async forgotAsSystem(email: string): Promise<void> {
     const user = await this.identity.findByEmail(email.trim());
+    // The same work for every address (#537); the worker decides what is sent.
+    if (this.mailQueue.enabled) return this.mailQueue.request('password_reset', user?.id ?? null);
     if (user === null) return;
 
     const lastIssued = await this.tokens.lastIssuedAt(user.id, TokenKind.PASSWORD_RESET);
@@ -91,7 +99,8 @@ export class PasswordRecoveryService {
    *
    * Now the token is only *checked* up front, the Argon2id hash is
    * computed outside any transaction (it is the slow step and holds no
-   * lock), and the claim, the credential write and the session revocation
+   * lock), and the claim, the credential write, the end of any sign-in
+   * still waiting for its second factor and the session revocation
    * commit together or not at all. A failure anywhere leaves the token
    * unspent and every session as it was. Two requests racing on one link
    * serialise on the token row inside the transaction; the loser's claim
@@ -129,6 +138,7 @@ export class PasswordRecoveryService {
       if (!(await this.tokens.claim(pending.id, tx))) throw tokenInvalid();
 
       await writeCredential(tx, user.id, passwordHash);
+      await this.challenges.consumeAllFor(user.id, tx);
 
       // Every session, including the one the attacker may be holding — and
       // only once the new password is certain to commit with it.
@@ -181,18 +191,23 @@ export class PasswordRecoveryService {
       );
     }
 
-    // An update, not `writeCredential`'s upsert: the guard above has
-    // already proved the row exists, and a change never creates one.
-    await this.prisma.db.userCredential.update({
-      where: { userId: user.id },
-      data: {
-        passwordHash: await this.passwords.hash(newPassword),
-        passwordUpdatedAt: new Date(),
-        // A password change is also the end of a lockout: the person who
-        // proved they can change it is not the person being locked out.
-        failedAttempts: 0,
-        lockedUntil: null,
-      },
+    const passwordHash = await this.passwords.hash(newPassword);
+
+    await this.prisma.$transaction(async (tx) => {
+      // An update, not `writeCredential`'s upsert: the guard above has
+      // already proved the row exists, and a change never creates one.
+      await tx.userCredential.update({
+        where: { userId: user.id },
+        data: {
+          passwordHash,
+          passwordUpdatedAt: new Date(),
+          // A password change is also the end of a lockout: the person who
+          // proved they can change it is not the person being locked out.
+          failedAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+      await this.challenges.consumeAllFor(user.id, tx);
     });
 
     // Every session but this one: the user is present, and signing them

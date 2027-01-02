@@ -36,6 +36,7 @@ const LIVE_APPOINTMENT_STATUSES = [
   'SCHEDULED',
   'CONFIRMED',
   'PENDING',
+  'RESCHEDULED',
   'AWAITING_PATIENT',
 ] as const;
 
@@ -141,7 +142,7 @@ export class AdminDoctorRepository {
       this.prisma.db.doctor.findMany({
         where,
         select: SUMMARY_SELECT,
-        orderBy: orderFor(criteria.sort),
+        orderBy: [orderFor(criteria.sort), { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),
@@ -185,8 +186,8 @@ export class AdminDoctorRepository {
           // D-11: live primary care relationships, at every hospital the doctor
           // holds one — not the global `patients.assigned_doctor_id` shortcut,
           // which is set once at registration and never follows a revocation.
-          // One live assignment per (patient, doctor) is a unique index, so this
-          // counts patients, not rows.
+          // One live assignment per (patient, doctor, hospital) is a unique index
+          // and a doctor works at one hospital, so this counts patients, not rows.
           this.prisma.db.patientDoctorAssignment.groupBy({
             by: ['doctorId'],
             where: { doctorId: { in: [...doctorIds] }, role: 'primary', revokedAt: null },

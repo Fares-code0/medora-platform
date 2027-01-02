@@ -1791,6 +1791,182 @@
         ],
         "type": "object"
       },
+      "CareTeamMemberView": {
+        "additionalProperties": false,
+        "properties": {
+          "doctorId": {
+            "type": "string"
+          },
+          "hospital": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "specialty": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "doctorId",
+          "hospital",
+          "name",
+          "role",
+          "specialty",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ClinicOverviewView": {
+        "additionalProperties": false,
+        "properties": {
+          "averageWaitingMinutes": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cancelled": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "clinicOccupancy": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "completed": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "doctorUtilization": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "hourlyActivity": {
+            "items": {
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "queueLength": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "range": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "todaysAppointments": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "todaysPatients": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unavailable": {
+            "items": {
+              "enum": [
+                "averageWaitingMinutes",
+                "cancelled",
+                "clinicOccupancy",
+                "completed",
+                "doctorUtilization",
+                "hourlyActivity",
+                "queueLength",
+                "todaysAppointments",
+                "todaysPatients",
+                "waiting"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unavailableReason": {
+            "enum": [
+              "cross_hospital_figures_not_approved",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "waiting": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "averageWaitingMinutes",
+          "cancelled",
+          "clinicOccupancy",
+          "completed",
+          "doctorUtilization",
+          "hourlyActivity",
+          "queueLength",
+          "range",
+          "todaysAppointments",
+          "todaysPatients",
+          "unavailable",
+          "unavailableReason",
+          "waiting"
+        ],
+        "type": "object"
+      },
       "ClinicView": {
         "additionalProperties": false,
         "properties": {
@@ -1827,6 +2003,22 @@
         ],
         "type": "object"
       },
+      "ConversationParticipantView": {
+        "additionalProperties": false,
+        "properties": {
+          "self": {
+            "type": "boolean"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "self",
+          "userId"
+        ],
+        "type": "object"
+      },
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
@@ -1860,6 +2052,9 @@
               "id": {
                 "type": "string"
               },
+              "mine": {
+                "type": "boolean"
+              },
               "sentAt": {
                 "type": "string"
               }
@@ -1868,6 +2063,7 @@
               "authorId",
               "body",
               "id",
+              "mine",
               "sentAt"
             ],
             "type": [
@@ -1881,6 +2077,12 @@
           "participantIds": {
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationParticipantView"
             },
             "type": "array"
           },
@@ -1907,6 +2109,9 @@
           },
           "unreadCount": {
             "type": "number"
+          },
+          "withPatient": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1918,12 +2123,14 @@
           "lastMessage",
           "muted",
           "participantIds",
+          "participants",
           "patientId",
           "pinned",
           "readOnly",
           "starred",
           "topic",
-          "unreadCount"
+          "unreadCount",
+          "withPatient"
         ],
         "type": "object"
       },
@@ -1995,6 +2202,36 @@
           "email",
           "expiresAt",
           "role"
+        ],
+        "type": "object"
+      },
+      "CriticalAlertsView": {
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/CriticalAlertView"
+            },
+            "type": "array"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "totalItems": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "alerts",
+          "generatedAt",
+          "nextCursor",
+          "totalItems"
         ],
         "type": "object"
       },
@@ -2111,6 +2348,12 @@
               }
             ]
           },
+          "baseRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": "string"
           },
@@ -2133,6 +2376,7 @@
         "required": [
           "activeHospital",
           "adminScope",
+          "baseRole",
           "email",
           "id",
           "name",
@@ -2736,6 +2980,7 @@
       },
       "ErrorEnvelope": {
         "additionalProperties": false,
+        "description": "A 429, and a 503 `service_unavailable` sent because the database is busy or a doctor's schedule is locked, carry a `Retry-After` header (seconds). Nothing was written; send the same request again after it.",
         "properties": {
           "code": {
             "examples": [
@@ -3457,6 +3702,22 @@
         ],
         "type": "object"
       },
+      "InsuranceNumberView": {
+        "additionalProperties": false,
+        "properties": {
+          "policyNumber": {
+            "type": "string"
+          },
+          "revealedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "policyNumber",
+          "revealedAt"
+        ],
+        "type": "object"
+      },
       "JobMetricsView": {
         "additionalProperties": false,
         "properties": {
@@ -3661,10 +3922,10 @@
       "JsonArray": {
         "additionalProperties": false,
         "properties": {
-          "__@unscopables@41": {
+          "__@unscopables@46": {
             "additionalProperties": false,
             "properties": {
-              "__@unscopables@41": {
+              "__@unscopables@46": {
                 "type": "boolean"
               },
               "length": {
@@ -3678,7 +3939,7 @@
           }
         },
         "required": [
-          "__@unscopables@41",
+          "__@unscopables@46",
           "length"
         ],
         "type": "object"
@@ -4605,6 +4866,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -4685,7 +4947,7 @@
         "additionalProperties": false,
         "properties": {
           "matrix": {
-            "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre"
+            "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull"
           },
           "revision": {
             "type": "number"
@@ -5144,6 +5406,9 @@
           "kind": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "sentAt": {
             "type": "string"
           },
@@ -5159,6 +5424,7 @@
           "editedAt",
           "id",
           "kind",
+          "mine",
           "sentAt",
           "status"
         ],
@@ -6333,6 +6599,37 @@
         ],
         "type": "object"
       },
+      "PaginatedRecordVersions": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordVersionView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
       "PaginatedSearch": {
         "additionalProperties": false,
         "properties": {
@@ -6364,12 +6661,105 @@
         ],
         "type": "object"
       },
+      "PaginatedTab_EmergencyContactView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmergencyContactView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
       "PaginatedTab_HistoryEventView": {
         "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
               "$ref": "#/components/schemas/HistoryEventView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "PaginatedTab_PatientAlertView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientAlertView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "PaginatedTab_PatientAllergyView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientAllergyView"
             },
             "type": "array"
           },
@@ -6494,6 +6884,37 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/PatientNoteView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "PaginatedTab_PatientStudyView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientStudyView"
             },
             "type": "array"
           },
@@ -7007,6 +7428,156 @@
           "scheduledAt",
           "status",
           "visitType"
+        ],
+        "type": "object"
+      },
+      "PatientConversationPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientConversationView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          },
+          "unreadCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages",
+          "unreadCount"
+        ],
+        "type": "object"
+      },
+      "PatientConversationView": {
+        "additionalProperties": false,
+        "properties": {
+          "canReply": {
+            "type": "boolean"
+          },
+          "doctor": {
+            "additionalProperties": false,
+            "properties": {
+              "doctorId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "specialty": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "doctorId",
+              "name",
+              "specialty",
+              "title"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "hospital": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastActivityAt": {
+            "type": "string"
+          },
+          "lastMessage": {
+            "additionalProperties": false,
+            "properties": {
+              "author": {
+                "enum": [
+                  "care_team",
+                  "me",
+                  "system"
+                ],
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "sentAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "author",
+              "body",
+              "id",
+              "sentAt"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "topic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unreadCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "canReply",
+          "doctor",
+          "hospital",
+          "id",
+          "lastActivityAt",
+          "lastMessage",
+          "topic",
+          "unreadCount"
         ],
         "type": "object"
       },
@@ -7861,6 +8432,50 @@
         ],
         "type": "object"
       },
+      "PatientMessageView": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "enum": [
+              "care_team",
+              "me",
+              "system"
+            ],
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "editedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "body",
+          "conversationId",
+          "editedAt",
+          "id",
+          "sentAt",
+          "status"
+        ],
+        "type": "object"
+      },
       "PatientNoteView": {
         "additionalProperties": false,
         "properties": {
@@ -7907,6 +8522,9 @@
       "PatientProfileBundle": {
         "additionalProperties": false,
         "properties": {
+          "activeMedicationCount": {
+            "type": "number"
+          },
           "chronicConditions": {
             "items": {
               "type": "string"
@@ -7946,6 +8564,7 @@
           }
         },
         "required": [
+          "activeMedicationCount",
           "chronicConditions",
           "clinicalAlerts",
           "emergencyContacts",
@@ -7968,7 +8587,10 @@
             "type": "number"
           },
           "bloodType": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "dateOfBirth": {
             "type": "string"
@@ -8823,6 +9445,12 @@
               "null"
             ]
           },
+          "against": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "detail": {
             "type": "string"
           },
@@ -8842,6 +9470,7 @@
         "required": [
           "acknowledgedAt",
           "acknowledgedReason",
+          "against",
           "detail",
           "id",
           "kind",
@@ -9143,7 +9772,7 @@
         ],
         "type": "object"
       },
-      "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre": {
+      "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull": {
         "additionalProperties": false,
         "properties": {
           "admin": {
@@ -9163,6 +9792,7 @@
                 "logs.export",
                 "logs.view",
                 "messages.send",
+                "patients.insurance.view_full",
                 "patients.manageAccounts",
                 "patients.revealIdentity",
                 "patients.view",
@@ -9193,6 +9823,7 @@
                 "logs.export",
                 "logs.view",
                 "messages.send",
+                "patients.insurance.view_full",
                 "patients.manageAccounts",
                 "patients.revealIdentity",
                 "patients.view",
@@ -9223,6 +9854,7 @@
                 "logs.export",
                 "logs.view",
                 "messages.send",
+                "patients.insurance.view_full",
                 "patients.manageAccounts",
                 "patients.revealIdentity",
                 "patients.view",
@@ -9253,6 +9885,7 @@
                 "logs.export",
                 "logs.view",
                 "messages.send",
+                "patients.insurance.view_full",
                 "patients.manageAccounts",
                 "patients.revealIdentity",
                 "patients.view",
@@ -9283,6 +9916,7 @@
                 "logs.export",
                 "logs.view",
                 "messages.send",
+                "patients.insurance.view_full",
                 "patients.manageAccounts",
                 "patients.revealIdentity",
                 "patients.view",
@@ -9725,6 +10359,9 @@
           "id": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "signed": {
             "type": "boolean"
           },
@@ -9744,6 +10381,7 @@
           "authoredAt",
           "body",
           "id",
+          "mine",
           "signed",
           "signedAt",
           "title"
@@ -10329,6 +10967,9 @@
           "messageId": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "sentAt": {
             "type": "string"
           },
@@ -10344,6 +10985,7 @@
           "body",
           "conversationId",
           "messageId",
+          "mine",
           "sentAt",
           "topic"
         ],
@@ -10457,6 +11099,12 @@
       "SessionUserPayload": {
         "additionalProperties": false,
         "properties": {
+          "baseRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": "string"
           },
@@ -10477,11 +11125,39 @@
           }
         },
         "required": [
+          "baseRole",
           "email",
           "id",
           "name",
           "permissions",
           "role"
+        ],
+        "type": "object"
+      },
+      "SignInEnrolment": {
+        "additionalProperties": false,
+        "properties": {
+          "enrolmentToken": {
+            "type": "string"
+          },
+          "otpauthUrl": {
+            "type": "string"
+          },
+          "recoveryCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrolmentToken",
+          "otpauthUrl",
+          "recoveryCodes",
+          "secret"
         ],
         "type": "object"
       },
@@ -11101,6 +11777,67 @@
         ],
         "type": "object"
       },
+      "TreatingDoctorEndedView": {
+        "additionalProperties": false,
+        "properties": {
+          "endedAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endedAt",
+          "id"
+        ],
+        "type": "object"
+      },
+      "TreatingDoctorView": {
+        "additionalProperties": false,
+        "properties": {
+          "assignedAt": {
+            "type": "string"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "on_vacation",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "doctorId": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "consulting",
+              "primary"
+            ],
+            "type": "string"
+          },
+          "specialty": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignedAt",
+          "availability",
+          "doctorId",
+          "fullName",
+          "id",
+          "role",
+          "specialty"
+        ],
+        "type": "object"
+      },
       "TrendPointView": {
         "additionalProperties": false,
         "properties": {
@@ -11160,11 +11897,30 @@
         ],
         "type": "object"
       },
+      "TwoFactorEnrolmentWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "daysRemaining": {
+            "type": "number"
+          },
+          "deadline": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "daysRemaining",
+          "deadline"
+        ],
+        "type": "object"
+      },
       "TwoFactorStatus": {
         "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
+          },
+          "enrolment": {
+            "$ref": "#/components/schemas/TwoFactorEnrolmentWindow"
           },
           "recoveryCodesRemaining": {
             "type": "number"
@@ -13530,6 +14286,9 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -13540,7 +14299,8 @@
                           "id",
                           "pinned",
                           "priority",
-                          "title"
+                          "title",
+                          "updatedAt"
                         ],
                         "type": "object"
                       },
@@ -13674,6 +14434,9 @@
                         },
                         "title": {
                           "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -13684,7 +14447,8 @@
                         "id",
                         "pinned",
                         "priority",
-                        "title"
+                        "title",
+                        "updatedAt"
                       ],
                       "type": "object"
                     }
@@ -13782,6 +14546,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13868,6 +14641,9 @@
                         },
                         "title": {
                           "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -13878,7 +14654,8 @@
                         "id",
                         "pinned",
                         "priority",
-                        "title"
+                        "title",
+                        "updatedAt"
                       ],
                       "type": "object"
                     }
@@ -13890,7 +14667,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {
@@ -14137,7 +14925,7 @@
                     "default": null
                   },
                   "name": {
-                    "maxLength": 120,
+                    "maxLength": 80,
                     "minLength": 1,
                     "type": "string"
                   },
@@ -14319,7 +15107,7 @@
                     ]
                   },
                   "name": {
-                    "maxLength": 120,
+                    "maxLength": 80,
                     "minLength": 1,
                     "type": "string"
                   },
@@ -14450,6 +15238,9 @@
                           "name": {
                             "type": "string"
                           },
+                          "updatedAt": {
+                            "type": "string"
+                          },
                           "usageCount": {
                             "type": "number"
                           }
@@ -14460,6 +15251,7 @@
                           "id",
                           "kind",
                           "name",
+                          "updatedAt",
                           "usageCount"
                         ],
                         "type": "object"
@@ -14570,6 +15362,9 @@
                         "name": {
                           "type": "string"
                         },
+                        "updatedAt": {
+                          "type": "string"
+                        },
                         "usageCount": {
                           "type": "number"
                         }
@@ -14580,6 +15375,7 @@
                         "id",
                         "kind",
                         "name",
+                        "updatedAt",
                         "usageCount"
                       ],
                       "type": "object"
@@ -14678,6 +15474,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -14743,6 +15548,9 @@
                         "name": {
                           "type": "string"
                         },
+                        "updatedAt": {
+                          "type": "string"
+                        },
                         "usageCount": {
                           "type": "number"
                         }
@@ -14753,6 +15561,7 @@
                         "id",
                         "kind",
                         "name",
+                        "updatedAt",
                         "usageCount"
                       ],
                       "type": "object"
@@ -14765,7 +15574,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {
@@ -15288,72 +16108,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "averageWaitingMinutes": {
-                          "type": "number"
-                        },
-                        "cancelled": {
-                          "type": "number"
-                        },
-                        "clinicOccupancy": {
-                          "type": "number"
-                        },
-                        "completed": {
-                          "type": "number"
-                        },
-                        "doctorUtilization": {
-                          "type": "number"
-                        },
-                        "hourlyActivity": {
-                          "items": {
-                            "type": "number"
-                          },
-                          "type": "array"
-                        },
-                        "queueLength": {
-                          "type": "number"
-                        },
-                        "range": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "from": {
-                              "type": "string"
-                            },
-                            "to": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "from",
-                            "to"
-                          ],
-                          "type": "object"
-                        },
-                        "todaysAppointments": {
-                          "type": "number"
-                        },
-                        "todaysPatients": {
-                          "type": "number"
-                        },
-                        "waiting": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "averageWaitingMinutes",
-                        "cancelled",
-                        "clinicOccupancy",
-                        "completed",
-                        "doctorUtilization",
-                        "hourlyActivity",
-                        "queueLength",
-                        "range",
-                        "todaysAppointments",
-                        "todaysPatients",
-                        "waiting"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/ClinicOverviewView"
                     }
                   },
                   "required": [
@@ -15708,6 +16463,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -15784,7 +16548,18 @@
                 }
               }
             },
-            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "content": {
@@ -18558,6 +19333,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `ai_doctor_thread` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `ai_doctor_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -18603,6 +19418,46 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `ai_doctor_thread` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `ai_doctor_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -18814,6 +19669,46 @@
         "responses": {
           "201": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `ai_doctor` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `ai_doctor`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -19256,6 +20151,18 @@
       },
       "post": {
         "operationId": "Appointment_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -20534,11 +21441,9 @@
             "name": "actorRole",
             "required": false,
             "schema": {
-              "enum": [
-                "doctor",
-                "admin",
-                "system"
-              ],
+              "maxLength": 30,
+              "minLength": 2,
+              "pattern": "^[a-z][a-z0-9_-]*$",
               "type": "string"
             }
           },
@@ -21111,11 +22016,9 @@
             "name": "actorRole",
             "required": false,
             "schema": {
-              "enum": [
-                "doctor",
-                "admin",
-                "system"
-              ],
+              "maxLength": 30,
+              "minLength": 2,
+              "pattern": "^[a-z][a-z0-9_-]*$",
               "type": "string"
             }
           },
@@ -21253,6 +22156,174 @@
         }
       }
     },
+    "/api/v1/auth/2fa/enable": {
+      "post": {
+        "operationId": "Auth_enableTwoFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "maxLength": 6,
+                    "minLength": 6,
+                    "pattern": "^\\d+$",
+                    "type": "string"
+                  },
+                  "enrolmentToken": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "enrolmentToken",
+                  "code"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [],
+          "public": true,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/auth/2fa/setup": {
+      "post": {
+        "operationId": "Auth_setUpTwoFactor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "format": "email",
+                    "minLength": 1,
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                    "type": "string"
+                  },
+                  "password": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SignInEnrolment"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [],
+        "tags": [
+          "Auth"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [],
+          "public": true,
+          "roles": []
+        }
+      }
+    },
     "/api/v1/auth/admin-invitations": {
       "post": {
         "operationId": "AdminInvitation_create",
@@ -21272,7 +22343,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "maxItems": 22,
+                    "maxItems": 23,
                     "type": "array"
                   },
                   "role": {
@@ -21391,6 +22462,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -21462,6 +22553,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21541,6 +22652,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21643,6 +22774,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21756,6 +22907,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -21804,6 +22975,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -21883,6 +23074,26 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -22125,6 +23336,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -22178,6 +23409,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -22308,6 +23559,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -22356,6 +23627,26 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -22484,6 +23775,18 @@
       },
       "post": {
         "operationId": "Conversation_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -22760,6 +24063,16 @@
             "name": "conversationId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -23781,6 +25094,27 @@
     "/api/v1/dashboard/doctor/critical-alerts": {
       "get": {
         "operationId": "DoctorDashboard_alerts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 80,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -23789,23 +25123,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "alerts": {
-                          "items": {
-                            "$ref": "#/components/schemas/CriticalAlertView"
-                          },
-                          "type": "array"
-                        },
-                        "generatedAt": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "alerts",
-                        "generatedAt"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/CriticalAlertsView"
                     }
                   },
                   "required": [
@@ -26445,6 +27763,18 @@
       },
       "post": {
         "operationId": "HospitalAdmin_createHospital",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -30633,6 +31963,18 @@
       },
       "post": {
         "operationId": "LabOrder_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -31230,7 +32572,10 @@
                   },
                   "specimen": {
                     "properties": {
-                      "collectedAt": {},
+                      "collectedAt": {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       "collectedBy": {
                         "maxLength": 120,
                         "minLength": 1,
@@ -31256,7 +32601,10 @@
                         "minLength": 1,
                         "type": "string"
                       },
-                      "receivedAt": {},
+                      "receivedAt": {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       "type": {
                         "enum": [
                           "Serum",
@@ -32043,6 +33391,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `two_factor_reenroll` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `two_factor_reenroll`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -32679,6 +34067,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai_thread` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_ai_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -32722,6 +34150,46 @@
         "responses": {
           "204": {
             "description": "Success, with no response body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai_thread` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_ai_thread`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -32852,6 +34320,46 @@
         "responses": {
           "201": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_ai` (per signed-in account; always counted in production and staging, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_ai`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33030,6 +34538,18 @@
       },
       "post": {
         "operationId": "PatientBooking_book",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -33197,6 +34717,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_booking_create` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_booking_create`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33574,6 +35134,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_booking_cancel` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_booking_cancel`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -33673,6 +35273,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -33718,6 +35328,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_reschedule_request` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_reschedule_request`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33935,6 +35585,756 @@
         ],
         "tags": [
           "Availability"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/care-team": {
+      "get": {
+        "operationId": "PatientConversation_careTeam",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/CareTeamMemberView"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/conversations": {
+      "get": {
+        "operationId": "PatientConversation_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PatientConversationPage"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      },
+      "post": {
+        "operationId": "PatientConversation_start",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "doctorId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "topic": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doctorId",
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_message` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_message`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/conversations/{conversationId}/messages": {
+      "get": {
+        "operationId": "PatientConversation_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/PatientMessageView"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      },
+      "post": {
+        "operationId": "PatientConversation_send",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PatientMessageView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_message` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_message`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/conversations/{conversationId}/messages/{messageId}": {
+      "delete": {
+        "operationId": "PatientConversation_refuseDelete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "not": {}
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      },
+      "patch": {
+        "operationId": "PatientConversation_edit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PatientMessageView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/conversations/{conversationId}/read": {
+      "post": {
+        "operationId": "PatientConversation_markRead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "messageId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "messageId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "receipted": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "receipted"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientConversation"
         ],
         "x-medora-authz": {
           "authenticated": true,
@@ -34458,6 +36858,77 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/PatientInsuranceView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientSelfLink"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/me/insurance/reveal": {
+      "post": {
+        "operationId": "PatientSelfLink_revealInsurance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InsuranceNumberView"
                     }
                   },
                   "required": [
@@ -35351,6 +37822,26 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -35721,6 +38212,20 @@
           },
           {
             "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "published",
+                "booked",
+                "withdrawn",
+                "past"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -35792,6 +38297,18 @@
       },
       "post": {
         "operationId": "PublishedSlot_publish",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -35862,6 +38379,116 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorEnvelope"
+                        },
+                        {
+                          "properties": {
+                            "code": {
+                              "const": "slot_conflict"
+                            },
+                            "fieldErrors": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "reason": {
+                                  "items": {
+                                    "enum": [
+                                      "past_midnight",
+                                      "outside_working_hours",
+                                      "time_off",
+                                      "overlaps_appointment",
+                                      "overlaps_slot",
+                                      "overlaps_in_batch"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "slotIndex": {
+                                  "items": {
+                                    "description": "0-based index of the slot in the request; \"0\" for a single-object body.",
+                                    "pattern": "^[0-9]+$",
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "slotIndex"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "fieldErrors"
+                          ],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "One slot cannot be published, and nothing was. `reason` names the rule and `slotIndex` the slot (for `overlaps_in_batch`, the later-starting one of the pair). `detail` is English text for people, not for parsing."
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/ErrorEnvelope"
+                        },
+                        {
+                          "properties": {
+                            "code": {
+                              "const": "employment_ended"
+                            },
+                            "fieldErrors": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "reason": {
+                                  "items": {
+                                    "enum": [
+                                      "employment_ended"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "reason"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "fieldErrors"
+                          ],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "The doctor’s employment ended during the request, and nothing was published. It applies to the whole request, so there is no `slotIndex`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict: `slot_conflict` or `employment_ended`. Any other 409 is the plain error envelope."
           },
           "default": {
             "content": {
@@ -35986,6 +38613,46 @@
               }
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_reschedule_withdraw` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_reschedule_withdraw`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -37393,6 +40060,18 @@
       },
       "post": {
         "operationId": "Record_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -37466,7 +40145,10 @@
                     "maxItems": 20,
                     "type": "array"
                   },
-                  "followUpDate": {},
+                  "followUpDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "historyOfPresentIllness": {
                     "maxLength": 20000,
                     "minLength": 1,
@@ -37543,7 +40225,10 @@
                     "maxItems": 50,
                     "type": "array"
                   },
-                  "visitDate": {},
+                  "visitDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "visitType": {
                     "maxLength": 40,
                     "minLength": 1,
@@ -37773,7 +40458,10 @@
                   },
                   "followUpDate": {
                     "anyOf": [
-                      {},
+                      {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       {
                         "type": "null"
                       }
@@ -37854,7 +40542,10 @@
                     "maxItems": 50,
                     "type": "array"
                   },
-                  "visitDate": {},
+                  "visitDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "visitType": {
                     "maxLength": 40,
                     "minLength": 1,
@@ -38163,6 +40854,16 @@
             "name": "recordId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -38528,6 +41229,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -38538,10 +41259,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/RecordVersionView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/RecordVersionView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedRecordVersions"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -39910,9 +42638,22 @@
           },
           {
             "in": "query",
+            "name": "hospitalDepartmentId",
+            "required": false,
+            "schema": {
+              "description": "A hospital's own department (`departments[].id` of `GET /patient/hospitals/{id}`), not a catalogue department.",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "departmentId",
             "required": false,
             "schema": {
+              "deprecated": true,
+              "description": "Deprecated: the old name of `hospitalDepartmentId`, with the same meaning. On `GET /patient/doctors`, `departmentId` is the catalogue department instead.",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "type": "string"
@@ -40804,6 +43545,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_directory_search` (per signed-in account; only a request with `q` from a role other than doctor; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_directory_search`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -40834,6 +43615,18 @@
       },
       "post": {
         "operationId": "Patient_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -41413,6 +44206,46 @@
             },
             "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `auth` (per client address; counted only while `RATE_LIMIT_ENABLED` is on) and `account_link` (per signed-in account; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `account_link`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "default": {
             "content": {
               "application/json": {
@@ -41453,6 +44286,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -41463,10 +44316,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PatientAlertView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/PatientAlertView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_PatientAlertView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -41514,6 +44374,16 @@
             "name": "patientId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -41708,6 +44578,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -41718,10 +44608,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/PatientAllergyView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/PatientAllergyView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_PatientAllergyView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -42115,6 +45012,113 @@
         }
       }
     },
+    "/api/v1/patients/{patientId}/conversations": {
+      "post": {
+        "operationId": "CareConversation_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "topic": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "CareConversation"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "messages.send"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
     "/api/v1/patients/{patientId}/documents": {
       "get": {
         "operationId": "PatientTabs_documents",
@@ -42384,6 +45388,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -42394,10 +45418,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/EmergencyContactView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/EmergencyContactView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_EmergencyContactView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -42796,6 +45827,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -42973,6 +46014,99 @@
           "authenticated": false,
           "can": [
             "patients.view"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/patients/{patientId}/insurance/reveal": {
+      "post": {
+        "operationId": "PatientInsurance_reveal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "category": {
+                    "enum": [
+                      "clinical-review",
+                      "patient-request",
+                      "safety-investigation",
+                      "billing-dispute",
+                      "legal-request"
+                    ],
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 500,
+                    "minLength": 12,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "category",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InsuranceNumberView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientInsurance"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "patients.insurance.view_full"
           ],
           "public": false,
           "roles": []
@@ -43300,6 +46434,16 @@
             "name": "patientId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -43711,6 +46855,26 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -43721,10 +46885,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/StudyGroupView"
-                      },
-                      "type": "array"
+                      "anyOf": [
+                        {
+                          "items": {
+                            "$ref": "#/components/schemas/StudyGroupView"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "$ref": "#/components/schemas/PaginatedTab_PatientStudyView"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -43759,6 +46930,249 @@
           "authenticated": false,
           "can": [
             "patients.view"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/patients/{patientId}/treating-doctors": {
+      "get": {
+        "operationId": "TreatingDoctor_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/TreatingDoctorView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "TreatingDoctor"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "patients.manageAccounts"
+          ],
+          "public": false,
+          "roles": []
+        }
+      },
+      "post": {
+        "operationId": "TreatingDoctor_assign",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "doctorId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 500,
+                    "minLength": 12,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doctorId",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TreatingDoctorView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "TreatingDoctor"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "patients.manageAccounts"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/patients/{patientId}/treating-doctors/{assignmentId}/end": {
+      "post": {
+        "operationId": "TreatingDoctor_end",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "maxLength": 500,
+                    "minLength": 12,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TreatingDoctorEndedView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "TreatingDoctor"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "patients.manageAccounts"
           ],
           "public": false,
           "roles": []
@@ -43856,6 +47270,16 @@
             "name": "patientId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -44158,6 +47582,46 @@
         "responses": {
           "200": {
             "description": "Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too many requests: code `rate_limited`. Limited by `patient_directory_search` (per signed-in account; only a request with `q` from a role other than doctor; always counted in production, elsewhere only while `RATE_LIMIT_ENABLED` is on). Any other limit of the route (such as the sign-in lockout) answers with the same status, code and header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Code `rate_limit_unavailable`, `Retry-After: 5`: the request could not be counted against `patient_directory_search`, so it was refused and nothing was done. Sent when no counter can answer, or, with `RATE_LIMIT_PROTECTED_FALLBACK=refuse`, whenever the shared counter cannot. A 503 for another reason (such as maintenance mode) carries its own code and may omit the header.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -44797,6 +48261,18 @@
                           "createdAt": {
                             "type": "string"
                           },
+                          "expiresAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "hospitalId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "id": {
                             "type": "string"
                           },
@@ -44809,20 +48285,84 @@
                               "null"
                             ]
                           },
+                          "ownerId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "prefix": {
                             "type": "string"
                           },
                           "revoked": {
                             "type": "boolean"
+                          },
+                          "rotatedFrom": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "prefix": {
+                                "type": "string"
+                              },
+                              "revoked": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "prefix",
+                              "revoked"
+                            ],
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "rotatedTo": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "prefix": {
+                                "type": "string"
+                              },
+                              "revoked": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "prefix",
+                              "revoked"
+                            ],
+                            "type": [
+                              "object",
+                              "null"
+                            ]
+                          },
+                          "scopes": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           }
                         },
                         "required": [
                           "createdAt",
+                          "expiresAt",
+                          "hospitalId",
                           "id",
                           "label",
                           "lastUsedAt",
+                          "ownerId",
                           "prefix",
-                          "revoked"
+                          "revoked",
+                          "rotatedFrom",
+                          "rotatedTo",
+                          "scopes"
                         ],
                         "type": "object"
                       },
@@ -44873,10 +48413,35 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "expiresAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "type": "string"
+                  },
+                  "hospitalId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
                   "label": {
                     "maxLength": 120,
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "ownerId": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scopes": {
+                    "items": {
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+$",
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
                   }
                 },
                 "required": [
@@ -44901,6 +48466,18 @@
                         "createdAt": {
                           "type": "string"
                         },
+                        "expiresAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hospitalId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -44911,23 +48488,90 @@
                           "type": "string"
                         },
                         "lastUsedAt": {
-                          "type": "null"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ownerId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "prefix": {
                           "type": "string"
                         },
                         "revoked": {
                           "type": "boolean"
+                        },
+                        "rotatedFrom": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "rotatedTo": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "scopes": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
                         "createdAt",
+                        "expiresAt",
+                        "hospitalId",
                         "id",
                         "key",
                         "label",
                         "lastUsedAt",
+                        "ownerId",
                         "prefix",
-                        "revoked"
+                        "revoked",
+                        "rotatedFrom",
+                        "rotatedTo",
+                        "scopes"
                       ],
                       "type": "object"
                     }
@@ -44996,6 +48640,18 @@
                         "createdAt": {
                           "type": "string"
                         },
+                        "expiresAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hospitalId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -45008,20 +48664,394 @@
                             "null"
                           ]
                         },
+                        "ownerId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "prefix": {
                           "type": "string"
                         },
                         "revoked": {
                           "type": "boolean"
+                        },
+                        "rotatedFrom": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "rotatedTo": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "scopes": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
                         "createdAt",
+                        "expiresAt",
+                        "hospitalId",
                         "id",
                         "label",
                         "lastUsedAt",
+                        "ownerId",
                         "prefix",
-                        "revoked"
+                        "revoked",
+                        "rotatedFrom",
+                        "rotatedTo",
+                        "scopes"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PlatformSettings"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "settings.manageSystem"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/platform-settings/api-keys/{id}/rotate": {
+      "post": {
+        "operationId": "PlatformSettings_rotateApiKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expiresAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "type": "string"
+                  },
+                  "overlapMinutes": {
+                    "default": 60,
+                    "maximum": 1440,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "hospitalId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "lastUsedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ownerId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "prefix": {
+                          "type": "string"
+                        },
+                        "replaced": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "hospitalId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "lastUsedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "ownerId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            },
+                            "rotatedFrom": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "revoked": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "prefix",
+                                "revoked"
+                              ],
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
+                            "rotatedTo": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "prefix": {
+                                  "type": "string"
+                                },
+                                "revoked": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "prefix",
+                                "revoked"
+                              ],
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
+                            "scopes": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "createdAt",
+                            "expiresAt",
+                            "hospitalId",
+                            "id",
+                            "label",
+                            "lastUsedAt",
+                            "ownerId",
+                            "prefix",
+                            "revoked",
+                            "rotatedFrom",
+                            "rotatedTo",
+                            "scopes"
+                          ],
+                          "type": "object"
+                        },
+                        "revoked": {
+                          "type": "boolean"
+                        },
+                        "rotatedFrom": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "rotatedTo": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "revoked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "prefix",
+                            "revoked"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "scopes": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "createdAt",
+                        "expiresAt",
+                        "hospitalId",
+                        "id",
+                        "key",
+                        "label",
+                        "lastUsedAt",
+                        "ownerId",
+                        "prefix",
+                        "replaced",
+                        "revoked",
+                        "rotatedFrom",
+                        "rotatedTo",
+                        "scopes"
                       ],
                       "type": "object"
                     }
@@ -46044,6 +50074,18 @@
       },
       "post": {
         "operationId": "Prescription_create",
+        "parameters": [
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -46095,7 +50137,10 @@
                     "minimum": 0,
                     "type": "integer"
                   },
-                  "startDate": {},
+                  "startDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "strength": {
                     "maxLength": 30,
                     "minLength": 1,
@@ -46578,6 +50623,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -46605,7 +50660,10 @@
                     "minimum": 0,
                     "type": "integer"
                   },
-                  "startDate": {}
+                  "startDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  }
                 },
                 "type": "object"
               }
@@ -46680,6 +50738,16 @@
             "name": "If-Match",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-014. A key of the client's choice, one per action, kept for 24 hours. Sending the same request again with it returns the first result (`Idempotency-Replayed: true`) and does nothing twice; 409 `idempotency_request_in_progress` while the first one runs, 422 `idempotency_key_reused` for a different request.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x7e]{1,128}$",
               "type": "string"
             }
           }
@@ -47303,6 +51371,17 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "ageBand": {
+                    "default": "all",
+                    "enum": [
+                      "all",
+                      "0-17",
+                      "18-39",
+                      "40-64",
+                      "65+"
+                    ],
+                    "type": "string"
+                  },
                   "category": {
                     "enum": [
                       "overview",
@@ -47327,6 +51406,15 @@
                   },
                   "from": {
                     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
+                  },
+                  "gender": {
+                    "default": "all",
+                    "enum": [
+                      "all",
+                      "female",
+                      "male"
+                    ],
                     "type": "string"
                   },
                   "range": {
@@ -48666,35 +52754,35 @@
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "doctor": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "laboratory": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "pharmacy": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "reception": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       }
                     },
@@ -48787,35 +52875,35 @@
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "doctor": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "laboratory": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "pharmacy": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       },
                       "reception": {
                         "items": {
                           "type": "string"
                         },
-                        "maxItems": 22,
+                        "maxItems": 23,
                         "type": "array"
                       }
                     },
@@ -49055,7 +53143,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "maxItems": 22,
+                    "maxItems": 23,
                     "type": "array"
                   },
                   "revoked": {
@@ -49063,7 +53151,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "maxItems": 22,
+                    "maxItems": 23,
                     "type": "array"
                   }
                 },
@@ -49129,14 +53217,14 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 389,
-    "withAnyRequestSchema": 234,
-    "withoutRequestSchema": 155,
-    "withQuery": 73,
-    "withQuerySchema": 70,
-    "withQueryWithoutSchema": 3,
-    "withRequestBody": 164,
-    "withRequestBodySchema": 164,
+    "operations": 406,
+    "withAnyRequestSchema": 254,
+    "withoutRequestSchema": 152,
+    "withQuery": 80,
+    "withQuerySchema": 78,
+    "withQueryWithoutSchema": 2,
+    "withRequestBody": 176,
+    "withRequestBodySchema": 176,
     "withRequestBodyWithoutSchema": 0
   }
 }

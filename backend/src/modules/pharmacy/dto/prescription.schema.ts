@@ -10,6 +10,8 @@
 
 import { z } from 'zod';
 
+import { bodyDate } from '../../../common/validation/calendar-date';
+
 import {
   PRESCRIPTION_STATUS_VALUES,
   REFILL_STATUS_VALUES,
@@ -83,7 +85,7 @@ export const createPrescriptionSchema = z.object({
    * Defaults to today in the service rather than here, because "today"
    * is a clinic-timezone question and this file has no clock.
    */
-  startDate: z.coerce.date().optional(),
+  startDate: bodyDate.optional(),
 });
 
 export type CreatePrescriptionInput = z.infer<typeof createPrescriptionSchema>;
@@ -123,7 +125,7 @@ export const renewPrescriptionSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(1_000).optional(),
   refillsAllowed: z.coerce.number().int().min(0).max(11).optional(),
   instructions: z.string().trim().min(1).max(2_000).optional(),
-  startDate: z.coerce.date().optional(),
+  startDate: bodyDate.optional(),
 });
 
 export type RenewPrescriptionInput = z.infer<typeof renewPrescriptionSchema>;

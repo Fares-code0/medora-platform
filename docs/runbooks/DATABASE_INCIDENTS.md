@@ -6,7 +6,8 @@
 > is for the operating team to fill in; no name, channel, host or production value is chosen here.
 
 **Scope.** The database part of #150: seven runbooks for a PostgreSQL problem that the application can
-observe. Service-outage, queue, AI-provider and backup-failure runbooks are separate work.
+observe. Service-outage, queue, AI-provider and backup-failure runbooks are in
+[`SERVICE_INCIDENTS.md`](SERVICE_INCIDENTS.md).
 
 **Verified on PostgreSQL 19.0, 2026-12-09** (disposable database `r5_150`, runtime role `r5_150_rt`, built from
 this tree's migrations). Every `sql` block below was executed there and ran without error; each block says
@@ -49,12 +50,12 @@ verified" at the end). Nothing was run against any shared or production database
 |---|---|
 | `GET /api/v1/health` (liveness, always 200) and `GET /api/v1/ready` (503 `service_unavailable` when a dependency is down; the body's `detail` names the keys). Body `services`: `db`, `redis`, `storage`, `mail`, `ai`, each `up` / `down` / `unconfigured`; `status` `ok` / `degraded`. Each indicator is cut off after 3 s. | `db: down` = `SELECT 1` through the application's pool failed **or did not return in 3 s**. It does not distinguish an unreachable server from an exhausted pool (runbook 2). |
 | `GET /api/v1/metrics` (Prometheus text; **404 unless `METRICS_TOKEN` is set**, 401 on a wrong bearer token). Per application instance. | `medora_db_pool_max`, `medora_db_pool_connections`, `medora_db_pool_idle_connections`, `medora_db_pool_active_connections`, `medora_db_pool_waiting_requests`; `medora_http_requests_total{method,route,status_class}`; `medora_http_request_duration_seconds` (histogram); `medora_job_runs_total{job,result}` with `result` = `started`, `succeeded`, `failed_attempt`, `dead_lettered`; `medora_job_last_duration_seconds{job}`; `medora_process_*`. There is **no** metric of database server health, lock waits or replication: those come from PostgreSQL itself (queries below). |
-| Log messages (structured; each request's lines carry `req.id`, the same value as the `ref` in every 5xx body and the `X-Correlation-Id` response header) | `Database connected`, `Database health check failed`, `Health indicator threw`, `Database busy: answering 503 (pool, lock wait or transaction timeout)`, `Database busy AFTER a committed write: not answering a retryable 503`, `Unhandled exception` (error level; has `correlationId`, `path`, `method`), `Job attempt failed`, `Job exhausted its retry policy and was dead-lettered`, `Signed tenant context enforced (key <id>)`, `Staging boot checks passed`. |
+| Log messages (structured; each request's lines carry `req.id`, the same value as the `ref` in every 5xx body and the `X-Correlation-Id` response header) | `Database connected`, `Database health check failed`, `Health indicator threw`, `Database busy: answering 503 (pool, lock wait or transaction timeout)`, `Database busy in a guard: answering 503` (the same, before the handler ran), `Database busy AFTER a committed write: not answering a retryable 503`, `Unhandled exception` (error level; has `correlationId`, `path`, `method`), `Job attempt failed`, `Job exhausted its retry policy and was dead-lettered`, `Signed tenant context enforced (key <id>)`, `Staging boot checks passed`. |
 | The 503 body | A busy database is `503` with body `code: "service_unavailable"`, `detail: "The service is busy. Try again."`, header `Retry-After: 2` (`DatabaseBusyInterceptor`). **The code is `service_unavailable`, not `database_busy`.** A booking-specific variant is `schedule_busy`. A busy error after a write already committed stays a 500. |
 | Preflight (`backend/prisma/ops/preflight.sql`) | The go/no-go gate after a deploy, restore or failover. |
 
-**Alerting is not configured in this repository** (#150, #114). The thresholds in `BACKUP_RESTORE_RUNBOOK.md` §9 are
-proposals. Until a monitoring backend exists, detection is `/ready`, a scrape of `/api/v1/metrics`, and the log.
+**No alert reaches a person yet** (#150, #114). Proposed checks and rules with their limits are in [`ALERTS.md`](ALERTS.md);
+`backend/prisma/ops/health-check.sql` can be run by hand at any time. Until a monitoring backend exists, detection is `/ready`, a scrape of `/api/v1/metrics`, and the log.
 
 ### Queries used by several runbooks (owner role; read-only)
 
@@ -76,7 +77,7 @@ SELECT (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backe
 ```
 
 Who holds the connections (the API labels its sessions `medora-api`, overridable by `DATABASE_APPLICATION_NAME`; the CLIs
-`medora-audit-retention`, `medora-bootstrap-admin`, `medora-reencrypt`; seeds `medora-seed`; backfill `medora-backfill`):
+`medora-audit-retention`, `medora-bootstrap-admin`, `medora-reencrypt`, `medora-encrypt-insurance`; seeds `medora-seed`; backfill `medora-backfill`):
 
 ```sql
 SELECT application_name, usename, state, count(*) AS sessions,
@@ -132,12 +133,13 @@ query in runbook 7.
 
 ## 2. Connection-pool exhaustion / 503 storm
 
-**Detection.** The warning `Database busy: answering 503 (pool, lock wait or transaction timeout)`; 503s with
+**Detection.** The warnings `Database busy: answering 503 (pool, lock wait or transaction timeout)` and, on signed-in routes,
+`Database busy in a guard: answering 503`; 503s with
 `service_unavailable` and `Retry-After: 2`; `/ready` flapping with `db: down` while `psql` as the owner works;
 `medora_db_pool_waiting_requests` above 0 for more than a few seconds with `medora_db_pool_active_connections` equal to
 `medora_db_pool_max`. The pool wait is bounded by `DATABASE_CONNECTION_TIMEOUT_MS` (default 5000); the driver's message is
 `timeout exceeded when trying to connect`. Also possible: `FATAL: sorry, too many clients already` from the server (the sum of
-all pools exceeded `max_connections`).
+all pools exceeded `max_connections`) or `too many connections for role "…"` (it exceeded the role's `CONNECTION LIMIT`).
 
 **Triage.** The pool is a symptom; find what holds the connections.
 1. Per instance: `medora_db_pool_connections` against `medora_db_pool_max`. One instance full and the others idle: a stuck
@@ -266,7 +268,7 @@ SELECT l.pid, a.application_name, a.usename, l.granted, now() - a.backend_start 
 Identify the blocker before touching it:
 - `application_name` = `medora-api`: an application request or in-process job. Find the request in the log (`req.id`).
 - `medora-audit-retention`: the audit partition job; it takes brief DDL locks (runbook 7).
-- `medora-reencrypt` / `medora-reencrypt-lock...`: the re-encryption CLI. Its lock session is a **session advisory lock** by
+- `medora-reencrypt` / `medora-reencrypt-lock...`: the re-encryption CLI (`medora-encrypt-insurance` takes the same lock). Its lock session is a **session advisory lock** by
   design. Do not kill it without the CLI's owner.
 - Prisma Migrate or `psql` as the owner role, or the session holding the advisory lock above: a **migration**. Read step 4
   below and runbook 4. **Do not cancel or terminate it mid-DDL on your own.**
@@ -441,6 +443,14 @@ SELECT count(*)::int AS owned_tables
 -- Is signed tenant context installed, and is an unretired key installed? (owner: the key table has no runtime access)
 SELECT to_regprocedure('app_rls.context_ok()') IS NOT NULL AS installed,
        (SELECT count(*) FROM app_rls_private.context_key WHERE retired_at IS NULL) AS active_keys;
+```
+
+```sql
+-- Does the signature check still have its three length rules? (expected since 20261231090100: true, true, true)
+SELECT position('octet_length(v_parts[2]) <> 16' in prosrc) > 0 AS key_id_16,
+       position('octet_length(v_parts[3]) > 12' in prosrc) > 0 AS expiry_12,
+       position('octet_length(v_parts[4]) <> 64' in prosrc) > 0 AS mac_64
+  FROM pg_proc WHERE oid = to_regprocedure('app_rls.context_ok()');
 ```
 
 ```sql

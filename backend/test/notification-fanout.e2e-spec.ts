@@ -237,7 +237,7 @@ describe('RM M19.2 verify — a critical lab result creates a pinned critical no
     expect(notification?.body).not.toContain('7.2');
   });
 
-  it('addresses the ordering doctor, taken from the order rather than the payload', async () => {
+  it('addresses the doctor treating the patient, taken from the order rather than the payload', async () => {
     const order = await enterCriticalPanel();
     await dispatch.drain();
 

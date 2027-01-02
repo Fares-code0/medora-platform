@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { m } from 'framer-motion';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -29,7 +30,14 @@ import { useRouteTitle } from './useRouteTitle';
  * exclusively:  xl+ expanded sidebar (user-collapsible, persisted) ·
  * lg icon rail · md overlay drawer · <md bottom tab bar.
  */
-export function AppShell({ config }: { config: NavigationConfig }) {
+export function AppShell({
+  config,
+  notice,
+}: {
+  config: NavigationConfig;
+  /** Something to tell the account on every page, above the page itself. */
+  notice?: ReactNode;
+}) {
   useInternalLinkNavigation();
   /*
    * One read of the route's name, used twice: it names the browser tab and
@@ -122,6 +130,7 @@ export function AppShell({ config }: { config: NavigationConfig }) {
           )}
           onScroll={(event) => setElevated(event.currentTarget.scrollTop > 0)}
         >
+          {notice}
           {/* Route transition per UX §4.1: incoming content fades + rises
               8px over 200ms; MotionProvider disables it under reduced
               motion. The shell around this never re-animates, and neither

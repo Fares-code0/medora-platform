@@ -1,9 +1,4 @@
-import {
-  LAB_DEPARTMENTS,
-  type LabPriority,
-  type LabTest,
-  type TestSpec,
-} from '@/features/shared-domain/lab-studies';
+import type { LabPriority, LabTest, TestSpec } from '@/features/shared-domain/lab-studies';
 import type { Patient } from '@/features/shared-domain/patient-identity';
 import type { MessageKey } from '@/i18n';
 
@@ -44,6 +39,7 @@ export interface LabOrderDraft {
   readonly patient: Patient | null;
   readonly testCodes: readonly string[];
   readonly priority: LabPriority;
+  /** Empty until the doctor picks one: the order is then the doctor's own department's. */
   readonly department: string;
   readonly clinicalIndication: string;
 }
@@ -52,7 +48,7 @@ export const EMPTY_LAB_ORDER: LabOrderDraft = {
   patient: null,
   testCodes: [],
   priority: 'routine',
-  department: LAB_DEPARTMENTS[0] ?? 'General Medicine',
+  department: '',
   clinicalIndication: '',
 };
 
@@ -174,7 +170,8 @@ export function labOrderBody(request: OrderableLabRequest, spec: TestSpec) {
     testCode: spec.code,
     priority: request.priority,
     clinicalIndication: request.clinicalIndication,
-    department: request.department,
+    // Absent, the server files the order under the ordering doctor's department.
+    ...(request.department === '' ? {} : { department: request.department }),
   };
 }
 

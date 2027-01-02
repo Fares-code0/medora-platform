@@ -1,4 +1,5 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
+import { discardRefusedUpload } from '@/api/discard-upload';
 import { asRecord, readData, readString } from '@/api/http';
 import { writeOutcomeUnknown } from '@/api/write-refusal';
 import { isApiError } from '@/types/api';
@@ -17,8 +18,10 @@ import { toRecord } from './http-record-service';
  * `{ fileId, kind }`, which answers the updated record.
  *
  * The type and size rules are the server's (`file-policy.ts`), so its 422
- * words are passed on and nothing is pre-checked here. A file stored but not
- * filed is left for the server's orphan sweep (M25.5).
+ * words are passed on and nothing is pre-checked here. A file stored but refused
+ * by the record is discarded, because the server's orphan sweep (M25.5) collects
+ * only files already deleted. When it is not known whether it was filed, it
+ * stays: it may be on the record.
  */
 
 function refused(reason: AttachmentUploadRefusal, detail?: string): AttachmentUploadOutcome {
@@ -64,6 +67,7 @@ export const httpAttachmentUploadService: AttachmentUploadService = {
       );
       return { kind: 'stored', record: toRecord(readData(body, 'medical record')) };
     } catch (error) {
+      await discardRefusedUpload(stored, error);
       if (!isApiError(error)) throw error;
       if (error.code === 'record_not_editable') return refused('not-editable');
       if (error.kind === 'not_found') return refused('not-found');

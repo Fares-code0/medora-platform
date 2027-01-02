@@ -66,7 +66,7 @@ let receptionRevoked: Session;
 let adminA: Session;
 let records: PatientRecord[];
 let nextRecord = 0;
-let day = 70;
+let day = 10;
 
 interface Session {
   readonly token: string;

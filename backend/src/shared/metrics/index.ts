@@ -15,7 +15,6 @@ export { MetricsKernelModule } from './metrics.module';
 export {
   LATENCY_BUCKETS,
   MetricsRegistry,
-  UNMATCHED_ROUTE,
   renderCacheMetrics,
   renderJobMetrics,
   renderPoolMetrics,

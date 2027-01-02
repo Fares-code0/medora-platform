@@ -76,7 +76,7 @@ async function bookedNotice(): Promise<string> {
   const record = records[used]!;
   used += 1;
   const patient = await bookingPatient(harness, `nqh-p${String(used)}`, record.id);
-  const slotId = await publishOne(doctor, futureAt(220 + used, '09:00'));
+  const slotId = await publishOne(doctor, futureAt(20 + used, '09:00'));
   const response = await bookSlot(patient, { slotId, reason: 'Check-up' });
   expect(response.status, JSON.stringify(response.body)).toBe(201);
   const reference = dataOf<{ id: string }>(response).id;
@@ -88,6 +88,23 @@ async function bookedNotice(): Promise<string> {
     select: { id: true },
   });
   return notice.id;
+}
+
+/** A held email, written directly: these tests are about its release only. */
+async function heldNotice(): Promise<string> {
+  const { id } = await harness.prisma.notification.create({
+    data: {
+      recipientId: doctorUserId,
+      title: 'Held probe',
+      body: 'Reference APT-1',
+      category: 'APPOINTMENTS',
+      kind: 'UPDATE',
+      sender: 'Medora',
+      deliveries: { create: { channel: 'EMAIL', status: 'pending', error: 'quiet-hours' } },
+    },
+    select: { id: true },
+  });
+  return id;
 }
 
 const emailOf = (notificationId: string) =>
@@ -168,6 +185,24 @@ describe('an ordinary notice raised in the hospital’s quiet hours', () => {
     await deliver();
     expect(await emailOf(id)).toEqual({ status: 'skipped', error: 'category-off', attempts: 0 });
     expect(inbox()).toEqual([]);
+  });
+
+  it.each([
+    ['ACTIVE', { status: 'pending', error: null }],
+    ['LOCKED', { status: 'pending', error: null }],
+    ['SUSPENDED', { status: 'skipped', error: 'account-inactive' }],
+    ['INACTIVE', { status: 'skipped', error: 'account-inactive' }],
+  ] as const)('held for an account that is now %s', async (status, expected) => {
+    // No quiet hours any more, so the email is due.
+    const id = await heldNotice();
+    await harness.prisma.user.update({ where: { id: doctorUserId }, data: { status } });
+    try {
+      await worker().releaseAfterQuietHours();
+      expect(await emailOf(id)).toMatchObject(expected);
+    } finally {
+      await harness.prisma.user.update({ where: { id: doctorUserId }, data: { status: 'ACTIVE' } });
+      await harness.prisma.notification.delete({ where: { id } });
+    }
   });
 
   it('is released when the person switches quiet hours off', async () => {

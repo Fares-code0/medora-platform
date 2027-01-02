@@ -20,6 +20,7 @@ import {
   seedPatient,
   toProcessing,
 } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * RM M41.2 — "payload-size audit of list DTOs" (master guide §15.4:
@@ -174,7 +175,7 @@ async function adminToken(): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post(`${PREFIX}/auth/otp/verify`)
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 

@@ -17,6 +17,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { AppException } from '../../../common/errors/app.exception';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
@@ -333,14 +334,6 @@ export class HospitalStaffingRepository {
     });
   }
 
-  async departmentBelongs(departmentId: string, hospitalId: string): Promise<boolean> {
-    const row = await this.prisma.db.hospitalDepartment.findFirst({
-      where: { id: departmentId, hospitalId, deletedAt: null },
-      select: { id: true },
-    });
-    return row !== null;
-  }
-
   async doctor(doctorId: string): Promise<DoctorRow | null> {
     const row = await this.prisma.db.doctor.findUnique({
       where: { id: doctorId },
@@ -415,6 +408,7 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
   }): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.hospitalId);
       const created = await tx.doctorEmployment.create({
         data: {
           doctorId: input.doctorId,
@@ -440,18 +434,18 @@ export class HospitalStaffingRepository {
     employment: EmploymentRow,
     actorId: string,
     audit: RevocationAudit,
-  ): Promise<{ sessionsRevoked: number; revoked: RevokedControlledAccess }> {
+  ): Promise<{ sessionsRevoked: number; assignmentsEnded: number; revoked: RevokedControlledAccess }> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: now } });
+      await closeEmployment(tx, employment.id, now);
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceDoctorEmploymentId: employment.id, revokedAt: null },
         data: { revokedAt: now },
       });
-      await endCareAt(tx, employment, now);
+      const assignmentsEnded = await endCareAt(tx, employment, now);
       const revoked = await revokeControlledAccess(tx, employment.userId, actorId, now, audit);
       await bump(tx, employment.userId);
-      return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), revoked };
+      return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), assignmentsEnded, revoked };
     });
   }
 
@@ -462,15 +456,21 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
     actorId: string;
     audit: RevocationAudit;
-  }): Promise<{ employmentId: string; sessionsRevoked: number; revoked: RevokedControlledAccess }> {
+  }): Promise<{
+    employmentId: string;
+    sessionsRevoked: number;
+    assignmentsEnded: number;
+    revoked: RevokedControlledAccess;
+  }> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.toHospitalId);
       const now = new Date();
-      await tx.doctorEmployment.update({ where: { id: input.from.id }, data: { endedAt: now } });
+      await closeEmployment(tx, input.from.id, now);
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceDoctorEmploymentId: input.from.id, revokedAt: null },
         data: { revokedAt: now },
       });
-      await endCareAt(tx, input.from, now);
+      const assignmentsEnded = await endCareAt(tx, input.from, now);
       // Access approved for the care at the hospital being left does not
       // follow the doctor to the new one (OD-12, A3; audit XH-03).
       const revoked = await revokeControlledAccess(tx, input.from.userId, input.actorId, now, input.audit);
@@ -484,7 +484,7 @@ export class HospitalStaffingRepository {
       });
       await bump(tx, input.from.userId);
       const sessionsRevoked = await revokeSessions(tx, input.from.userId, now);
-      return { employmentId: created.id, sessionsRevoked, revoked };
+      return { employmentId: created.id, sessionsRevoked, assignmentsEnded, revoked };
     });
   }
 
@@ -532,6 +532,7 @@ export class HospitalStaffingRepository {
     departmentId: string | undefined;
   }): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
+      await requireActiveDepartment(tx, input.departmentId, input.hospitalId);
       const created = await tx.hospitalStaffAffiliation.create({
         data: {
           staffId: input.staffId,
@@ -548,15 +549,17 @@ export class HospitalStaffingRepository {
   async endAffiliation(affiliation: AffiliationRow): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.hospitalStaffAffiliation.update({
-        where: { id: affiliation.id },
+      const { count } = await tx.hospitalStaffAffiliation.updateMany({
+        where: { id: affiliation.id, endedAt: null },
         data: { endedAt: now },
       });
+      if (count === 0) throw AppException.conflict('The affiliation has already ended');
       await tx.hospitalRoleAssignment.updateMany({
         where: { sourceStaffAffiliationId: affiliation.id, revokedAt: null },
         data: { revokedAt: now },
       });
       if (affiliation.userId === null) return 0;
+      await clearUnreadAt(tx, affiliation.userId, affiliation.hospitalId);
       await bump(tx, affiliation.userId);
       return revokeSessions(tx, affiliation.userId, now);
     });
@@ -628,13 +631,19 @@ export class HospitalStaffingRepository {
     });
   }
 
-  async revokeHospitalAdmin(assignmentId: string, userId: string): Promise<number> {
+  async revokeHospitalAdmin(
+    { id: assignmentId, hospitalId }: { readonly id: string; readonly hospitalId: string },
+    userId: string,
+  ): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      await tx.hospitalRoleAssignment.update({
-        where: { id: assignmentId },
+      const { count } = await tx.hospitalRoleAssignment.updateMany({
+        where: { id: assignmentId, revokedAt: null },
         data: { revokedAt: now },
       });
+      // Another request revoked it first: the answer a later request would get.
+      if (count === 0) throw AppException.notFound('Hospital Admin assignment not found');
+      await clearUnreadAt(tx, userId, hospitalId);
       await bump(tx, userId);
       return revokeSessions(tx, userId, now);
     });
@@ -675,26 +684,78 @@ function withoutDoctor<T extends { doctor: unknown }>(row: T): Omit<T, 'doctor'>
 }
 
 /**
+ * Ends an employment that is still active.
+ *
+ * The service checked `endedAt` before this transaction; of two overlapping
+ * requests (an end and a transfer, or two ends) only one may pass here, or
+ * the later one would move the recorded end and act on a closed employment.
+ */
+async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise<void> {
+  const { count } = await tx.doctorEmployment.updateMany({
+    where: { id: employmentId, endedAt: null },
+    data: { endedAt: now },
+  });
+  if (count === 0) throw AppException.conflict('The employment has already ended');
+}
+
+/**
  * Ends the doctor's care assignments at the hospital they are leaving (audit
  * F-01): those made under the ending employment, and any other live one at
  * that hospital. An assignment is a care relationship *at a hospital*; it
  * must not outlive the doctor's employment there and keep the former
  * hospital's patients on their list. Access itself never depended on it
  * (DR-05 keys on the employment), so this closes the list, not a gate.
+ *
+ * `system`: a Platform Admin moves a doctor too, and Row-Level Security shows
+ * them no assignment, so in their own scope this ended none. The doctor could
+ * then not be given the care of the same patient at the next hospital, whose
+ * critical results would have missed them (ADR-065).
+ *
+ * Answers how many assignments ended.
  */
 async function endCareAt(
   tx: Tx,
-  employment: { readonly id: string; readonly doctorId: string; readonly hospitalId: string },
+  employment: {
+    readonly id: string;
+    readonly doctorId: string;
+    readonly userId: string;
+    readonly hospitalId: string;
+  },
   now: Date,
-): Promise<void> {
-  await tx.patientDoctorAssignment.updateMany({
-    where: {
-      doctorId: employment.doctorId,
-      revokedAt: null,
-      OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
-    },
-    data: { revokedAt: now },
-  });
+): Promise<number> {
+  const { count } = await runAsSystemWithin(tx, () =>
+    tx.patientDoctorAssignment.updateMany({
+      where: {
+        doctorId: employment.doctorId,
+        revokedAt: null,
+        OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
+      },
+      data: { revokedAt: now },
+    }),
+  );
+  await clearUnreadAt(tx, employment.userId, employment.hospitalId);
+  return count;
+}
+
+/**
+ * Someone who stops working at a hospital can no longer open its
+ * conversations, neither those with patients (#203) nor those with colleagues
+ * (OD-12), so what was unread there must not stay on their badge. `system`:
+ * the staffing caller is a party to none of them.
+ */
+async function clearUnreadAt(tx: Tx, userId: string, hospitalId: string): Promise<void> {
+  await runAsSystemWithin(tx, () =>
+    tx.conversationParticipant.updateMany({
+      where: {
+        userId,
+        unreadCount: { gt: 0 },
+        conversation: {
+          is: { OR: [{ withPatient: true, hospitalId }, { withPatient: false, staffHospitalId: hospitalId }] },
+        },
+      },
+      data: { unreadCount: 0 },
+    }),
+  );
 }
 
 /**
@@ -749,6 +810,30 @@ async function revokeControlledAccess(
 
     return revoked;
   });
+}
+
+/**
+ * The department named by a new employment, transfer or affiliation: one of the
+ * hospital's own, live and ACTIVE (#265 P4), or 422. Read on the writing
+ * transaction with `FOR SHARE`, so a deactivation in progress is waited for and
+ * seen, and one that starts later waits for this assignment. Whoever is already
+ * in a department that is deactivated afterwards stays in it.
+ */
+async function requireActiveDepartment(
+  tx: Tx,
+  departmentId: string | undefined,
+  hospitalId: string,
+): Promise<void> {
+  if (departmentId === undefined) return;
+  const [row] = await tx.$queryRaw<{ active: boolean }[]>`
+    SELECT status = 'active' AS active
+      FROM hospital_departments
+     WHERE id = ${departmentId}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+       FOR SHARE`;
+  if (row === undefined) {
+    throw AppException.validation({ departmentId: ['The department is not part of this hospital'] });
+  }
+  if (!row.active) throw AppException.validation({ departmentId: ['The department is not active'] });
 }
 
 async function bump(tx: Tx, userId: string): Promise<void> {

@@ -10,11 +10,14 @@ import {
   createAuthHarness,
   dataOf,
   errorBody,
+  fixtureHospital,
   markVerified,
   registrationBody,
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import { cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The audit ledger — API §14, RM M28.
@@ -129,7 +132,7 @@ async function signUpAdmin(local: string): Promise<{ token: string; userId: stri
   const token = dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   const user = await harness.prisma.user.findUniqueOrThrow({
@@ -241,6 +244,7 @@ afterAll(async () => {
   // the owner: this suite's own marker is what scopes the cleanup.
   await harness.prisma.auditEvent.deleteMany({ where: { incidentRef: INCIDENT } });
 
+  await cleanupAdmins(harness);
   await harness.reset();
   await harness.close();
 });
@@ -490,6 +494,46 @@ describe('M28.3 — the investigation surface', () => {
     expect(detail.correlated.map((event) => event.id)).not.toContain(anchor);
   });
 
+  it('withholds the text a clinician typed, and says that there was one', async () => {
+    const hospitalId = await fixtureHospital(harness.prisma);
+    const hospitalAdmin = await seedAdminToken(harness, 'audit-hospital-admin', { hospitalId });
+    const text = 'Developed hives after two doses';
+    const events = [
+      ['prescription.discontinue', { act: 'discontinue', reason: text }, { act: 'discontinue', reasonGiven: true }],
+      ['prescription.cancel', { act: 'cancel', reason: text }, { act: 'cancel', reasonGiven: true }],
+      [
+        'lab_order.review',
+        { bulk: false, hadCritical: true, acknowledgmentNote: text },
+        { bulk: false, hadCritical: true, acknowledgmentGiven: true },
+      ],
+    ] as const;
+
+    for (const [eventType, stored, shown] of events) {
+      const { id } = await harness.prisma.auditEvent.create({
+        data: {
+          category: 'USER_ACTION',
+          severity: 'INFO',
+          eventType,
+          summary: 'Withheld text',
+          incidentRef: INCIDENT,
+          hospitalId,
+          payload: stored,
+        },
+        select: { id: true },
+      });
+
+      for (const token of [adminToken, hospitalAdmin.token]) {
+        const response = await request(harness.server).get(`${EVENTS}/${id}`).set(as(token));
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        expect(dataOf<{ payload: unknown }>(response).payload, eventType).toEqual(shown);
+        expect(JSON.stringify(response.body), eventType).not.toContain(text);
+      }
+      // The ledger itself is as it was written.
+      const row = await harness.prisma.auditEvent.findFirstOrThrow({ where: { id }, select: { payload: true } });
+      expect(row.payload).toEqual(stored);
+    }
+  });
+
   it('answers 404 for an event that is not there', async () => {
     expect(
       (
@@ -517,6 +561,15 @@ describe('M28.3 — the investigation surface', () => {
 });
 
 describe('M28.4 — export, and the event it writes about itself', () => {
+  async function lastExportPayload(): Promise<Record<string, unknown>> {
+    const row = await harness.prisma.auditEvent.findFirstOrThrow({
+      where: { eventType: 'admin.audit_export', actorId: adminUserId },
+      orderBy: { occurredAt: 'desc' },
+    });
+
+    return row.payload as Record<string, unknown>;
+  }
+
   it('produces filter-respecting CSV and an admin_activity row', async () => {
     const response = await request(harness.server)
       .post(`${EVENTS}/export?incidentRef=${INCIDENT}&format=csv&limit=50`)
@@ -544,6 +597,64 @@ describe('M28.4 — export, and the event it writes about itself', () => {
     expect(payload['rowCount']).toBeGreaterThan(0);
     expect(payload['format']).toBe('csv');
     expect(JSON.stringify(payload)).not.toContain('Zenith');
+  });
+
+  it('records every filter that narrowed the file', async () => {
+    const from = '2026-01-01T00:00:00.000Z';
+    const to = '2099-01-01T00:00:00.000Z';
+    const filters = new URLSearchParams({
+      q: 'Zenith',
+      actorRole: 'admin',
+      actorId: adminUserId,
+      category: 'security',
+      severity: 'warning',
+      from,
+      to,
+      ip: '203.0.113.77',
+      incidentRef: INCIDENT,
+      format: 'json',
+      limit: '7',
+    });
+    await request(harness.server)
+      .post(`${EVENTS}/export?${filters.toString()}`)
+      .set(as(adminToken))
+      .expect(200);
+
+    expect(await lastExportPayload()).toEqual({
+      format: 'json',
+      rowCount: 0,
+      limit: 7,
+      filters: 'actorId,actorRole,category,from,incidentRef,ip,q,severity,to',
+      category: 'security',
+      severity: 'warning',
+      actorRole: 'admin',
+      actorFilter: adminUserId,
+      from,
+      to,
+    });
+  });
+
+  it('names the typed-text filters and never keeps what was typed', async () => {
+    const typed = { q: 'Sentinel Patient', incidentRef: 'MRN-SENTINEL-778', ip: '203.0.113.78' };
+    await request(harness.server)
+      .post(`${EVENTS}/export?${new URLSearchParams(typed).toString()}`)
+      .set(as(adminToken))
+      .expect(200);
+
+    const payload = await lastExportPayload();
+    expect(payload['filters']).toBe('incidentRef,ip,q');
+    for (const value of Object.values(typed)) {
+      expect(JSON.stringify(payload)).not.toContain(value);
+    }
+  });
+
+  it('records an unfiltered export as unfiltered, with the row limit it ran under', async () => {
+    await request(harness.server).post(`${EVENTS}/export`).set(as(adminToken)).expect(200);
+
+    const payload = await lastExportPayload();
+    expect(payload['filters']).toBe('');
+    expect(payload['actorRole']).toBeNull();
+    expect(payload['limit']).toBe(1_000);
   });
 
   it('quotes every CSV field, so a comma in a summary cannot split a row', async () => {

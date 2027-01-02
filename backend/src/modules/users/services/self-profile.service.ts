@@ -44,6 +44,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
+  checkFileName,
   checkSignature,
   FILE_STORAGE,
   type FileStoragePort,
@@ -51,7 +52,7 @@ import {
 } from '../../../shared/files';
 import { OUTBOX, type OutboxPort, type OutboxTransaction } from '../../../shared/outbox';
 import { isUniqueViolation } from '../../../shared/database';
-import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
+import { genderToWire } from '../dto/clinical-enums';
 import {
   ageOn,
   type DoctorProfileView,
@@ -115,7 +116,7 @@ export class SelfProfileService {
         patch: toPatch(input),
         reopenVerification,
         // D-05: the queue's notifications commit with the reset, or not at all.
-        within: reopenVerification ? await this.notifyAdministratorsWithin(doctorId) : undefined,
+        within: reopenVerification ? this.notifyAdministratorsWithin(doctorId) : undefined,
       });
     } catch (error) {
       // `doctors.license_number` is UNIQUE — a registration number
@@ -203,6 +204,11 @@ export class SelfProfileService {
       throw AppException.validation({ photo: [mismatch.message] }, 'Unsupported image type');
     }
 
+    const tooLong = checkFileName(file.originalname, 'photo');
+    if (tooLong !== null) {
+      throw AppException.validation({ photo: [tooLong.message] }, 'This file cannot be uploaded');
+    }
+
     const stored = await this.storage.put({
       kind: 'profile_photo',
       name: file.originalname,
@@ -263,25 +269,20 @@ export class SelfProfileService {
    *
    * Through the outbox rather than by calling the notifications module,
    * for the reason zone 1 states — and the payload carries identifiers
-   * only (MG §11.6). One message per administrator so M19 can route each
-   * to that person's channel preferences rather than fanning out from a
-   * single message with a list in it.
+   * only (MG §11.6). One event: the dispatcher finds the administrators and
+   * applies each one's channel preferences. An event per administrator was
+   * delivered to all of them each time, so everyone got as many notices as
+   * there are administrators.
    */
-  private async notifyAdministratorsWithin(
-    doctorId: string,
-  ): Promise<(tx: OutboxTransaction) => Promise<void>> {
-    const administrators = await this.profiles.administratorUserIds();
+  private notifyAdministratorsWithin(doctorId: string): (tx: OutboxTransaction) => Promise<void> {
     const minute = String(Math.floor(Date.now() / 60_000));
 
-    return async (tx) => {
-      for (const userId of administrators) {
-        await this.outbox.publishWithin(tx, {
-          topic: 'doctor.verification_reopened',
-          payload: { doctorId, userId },
-          dedupeKey: `doctor.verification_reopened:${doctorId}:${userId}:${minute}`,
-        });
-      }
-    };
+    return (tx) =>
+      this.outbox.publishWithin(tx, {
+        topic: 'doctor.verification_reopened',
+        payload: { doctorId },
+        dedupeKey: `doctor.verification_reopened:${doctorId}:${minute}`,
+      });
   }
 }
 
@@ -363,7 +364,8 @@ function toView(row: SelfProfileRow, now: Date, doctorPhotoUrl: string | null): 
             dateOfBirth: row.patient.dateOfBirth.toISOString().slice(0, 10),
             age: ageOn(row.patient.dateOfBirth, now),
             gender: genderToWire(row.patient.gender),
-            bloodType: bloodTypeToWire(row.patient.bloodType),
+            // Verified only, and nothing records a verification (#79).
+            bloodType: null,
             phone: row.patient.phone,
             email: row.patient.email,
             address: row.patient.address,

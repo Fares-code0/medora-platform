@@ -40,13 +40,17 @@ booking/availability (`isTransactionUnavailable`, `isPoolExhausted`); elsewhere 
   Commit tracking (`commit-tracking.ts`, an outermost adapter proxy + per-request `AsyncLocalStorage` started by the
   interceptor) records a write that succeeded outside a transaction or committed inside one. After a committed write
   (e.g. a password reset that commits, then an audit write starved of a connection) the error is left unchanged (500),
-  so a client is never told to retry something that already happened. Limits: a `SELECT` that calls a writing function
+  so a client is never told to retry something that already happened. Taking and giving back an `Idempotency-Key` is
+  the request's own bookkeeping and does not count (`withoutCountingWrites`, used by `IdempotencyStore`); what the
+  handler commits, the key's own marker included, does. Giving the key back is tried twice; if it still fails, the
+  error is left unchanged (500) as well, because a retry with a key that is still taken is refused. Limits: a `SELECT` that calls a writing function
   is not detected (none exists; a new one must call `noteCommittedWrite()`); writes by an interceptor outside this one
   are not seen. Before any commit all three conditions mean the work was rolled back or never started, so a retry is safe. Any other database error stays a 500. 
 * `PrismaService` now builds the `pg.Pool` itself (passed to the adapter with `disposeExternalPool`) so
   `totalCount/idleCount/waitingCount` can be read (`poolStats()`).
 * `application_name` per process kind: API `medora-api`; CLIs `medora-audit-retention`, `medora-bootstrap-admin`,
-  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`); seeds
+  `medora-reencrypt` (the re-encryption lock session keeps its own `medora-reencrypt-lock[:run:mode]`) and, since #410,
+  `medora-encrypt-insurance`; seeds
   `medora-seed`; ownership backfill `medora-backfill`.
 * Not added (no authority): any change to the existing defaults, any role-level `statement_timeout` /
   `lock_timeout`, booking `lock_timeout` 5 s to 2 s.
@@ -82,6 +86,42 @@ Behind PgBouncer the left term for the API becomes `default_pool_size` (per user
 Size `max_client_conn >= (N+S)*P + CLI clients`. Choose N, S, P, `max_connections`, `default_pool_size` per
 deployment; none is decided here (see Blocked). Local measurement: pool 20 gave no gain over 10 under a hot-doctor
 lock (WS-E), so the failure is lock serialisation, not pool size.
+
+### Working out the budget (#57, 2026-12-28)
+
+No value below is chosen here. Fill in the inputs, then derive the outputs in this order.
+
+| Input | Source |
+|---|---|
+| `max_connections` | the provider and plan: `SHOW max_connections`. It can change with the plan |
+| R | `superuser_reserved_connections` **plus** `reserved_connections` (PostgreSQL 16+), plus any the provider keeps for itself |
+| N, S | instances, and the extra ones alive during a rolling deploy. One process per instance (no cluster mode, no separate worker) |
+| C | CLIs that may run at the same time. **Each has its own pool**, up to its own `DATABASE_POOL_MAX`, not one connection |
+| M, B, A | migrations, backup (`1 + pg_dump -j`), monitoring and administration |
+| H | headroom, an owner decision |
+
+1. **Left for the application:** `L = floor(max_connections / H) - R - M - B - A - (owner and maintenance CLIs)`.
+2. **Pool per process:** `P = floor((L - runtime-role CLIs) / (N + S))`. If that is below what one process needs,
+   change the topology, the plan or add a pooler; do not round up.
+3. **Runtime role:** `ALTER ROLE <runtime> CONNECTION LIMIT <L>`. This is the only one of the three that the
+   database enforces: a wrong N or P then costs the application connections, never migrations or administration.
+4. **Check:** `(N + S) * P + runtime-role CLIs <= L`.
+
+With a transaction pooler, step 3 bounds `default_pool_size + reserve_pool_size` instead (above).
+
+What the code does about it, without choosing a number:
+
+* The staging boot logs `DATABASE_POOL_MAX` next to the most connections the server allows this role. It warns when one
+  pool alone exceeds that, and when the role has no `CONNECTION LIMIT`. Warnings, because a pooler makes the first legitimate.
+* `preflight.sql` prints the role's limit and `max_connections`, and warns when there is no limit.
+* A connection the server refuses (`53300`: role, database or server limit) is the same retryable 503 as an
+  exhausted pool, in a handler and in the two guards that read the database first. Before 2026-12-28 it was a 500 (`test/database-connection-limit.e2e-spec.ts`,
+  `test/guard-policy-read.e2e-spec.ts`).
+* With the hospital-scope shadow on, `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT` must be below `DATABASE_POOL_MAX`, or the
+  application does not start. Command-line tools read the same settings: turn the shadow off for one that runs
+  with a smaller pool.
+
+`DATABASE_POOL_MAX` still defaults to 10 when unset, in production too. That is the former behaviour, not an approved value.
 
 ## PgBouncer: tested settings (PgBouncer 1.26.1, PostgreSQL 19, runtime role NOSUPERUSER NOBYPASSRLS)
 

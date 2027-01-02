@@ -104,9 +104,12 @@ describe('what is counted', () => {
 
     await request(harness.server).get(path).expect(404);
 
+    await request(harness.server).get('/api/v1').expect(404);
+
     const text = (await scrape()).text;
     expect(text).toContain('route="<unmatched>",status_class="4xx"');
     expect(text).not.toContain(path);
+    expect(text).not.toContain('route="/api/v1$"');
   });
 
   it('counts a body the parser refused (413), which no interceptor would see', async () => {

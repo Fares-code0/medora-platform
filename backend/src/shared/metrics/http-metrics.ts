@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
-import { MetricsRegistry, UNMATCHED_ROUTE } from './metrics.registry';
+import { routeOf } from '../../common/http/matched-route';
+
+import { MetricsRegistry } from './metrics.registry';
 
 /**
  * Records every HTTP request in the registry (M38.1).
@@ -25,20 +27,4 @@ export function applyHttpMetrics(app: INestApplication): void {
 
     next();
   });
-}
-
-/**
- * The matched pattern, never the path the client sent (see `metrics.registry.ts`).
- *
- * A wildcard is not an endpoint: Nest mounts module middleware registered
- * `forRoutes('*')` (the correlation id) as a route layer, so a path no
- * controller serves arrives here with `/api/v1/*` as its route. It is
- * counted as unmatched, which is what it is.
- */
-function routeOf(request: Request): string {
-  const route: unknown = request.route;
-  if (typeof route !== 'object' || route === null || !('path' in route)) return UNMATCHED_ROUTE;
-  const path = route.path;
-  if (typeof path !== 'string' || path === '*' || path.endsWith('/*')) return UNMATCHED_ROUTE;
-  return `${request.baseUrl}${path}`;
 }

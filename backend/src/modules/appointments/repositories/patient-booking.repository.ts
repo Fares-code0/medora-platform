@@ -613,13 +613,26 @@ export class PatientBookingRepository {
             await this.assertSlotFree(tx, slot);
             await this.assertNoTimeOff(tx, slot);
 
-            const inserted = await tx.$queryRaw<{ id: string }[]>`
-              INSERT INTO hospital_medical_records (patient_id, hospital_id, updated_at)
+            // The patient's record at this hospital: a new one, or the one
+            // the hospital had removed, opened again (DR-03). A record that is
+            // open is left as it is and comes back from the read below.
+            const opened = await tx.$queryRaw<{ id: string; isNew: boolean }[]>`
+              INSERT INTO hospital_medical_records AS h (patient_id, hospital_id, updated_at)
               VALUES (${input.patientId}::uuid, ${slot.hospitalId}::uuid, now())
-              ON CONFLICT (patient_id, hospital_id) DO NOTHING
-              RETURNING id::text AS id`;
+              ON CONFLICT (patient_id, hospital_id) DO UPDATE SET deleted_at = NULL, updated_at = now()
+                WHERE h.deleted_at IS NOT NULL
+              RETURNING h.id::text AS id, (h.xmax = 0) AS "isNew"`;
+            const hospitalCreated = opened[0]?.isNew === true;
+            if (opened[0]?.isNew === false) {
+              // `DISCHARGED` was the removal's. The hospital's own risk level
+              // stays, and no doctor gets the patient back without an act.
+              await tx.hospitalPatientState.updateMany({
+                where: { patientId: input.patientId, hospitalId: slot.hospitalId, status: 'DISCHARGED' },
+                data: { status: 'ACTIVE' },
+              });
+            }
             const record =
-              inserted[0] ??
+              opened[0] ??
               (await tx.hospitalMedicalRecord.findUniqueOrThrow({
                 where: { patientId_hospitalId: { patientId: input.patientId, hospitalId: slot.hospitalId } },
                 select: { id: true },
@@ -641,7 +654,7 @@ export class PatientBookingRepository {
                 status: 'PENDING',
                 reason: input.reason,
                 notes: input.notes,
-                isNewPatient: inserted.length > 0,
+                isNewPatient: hospitalCreated,
                 hospitalId: slot.hospitalId,
                 hospitalMedicalRecordId: record.id,
                 doctorEmploymentId: slot.doctorEmploymentId,
@@ -663,7 +676,7 @@ export class PatientBookingRepository {
 
             if (within !== undefined) await within(tx, { appointmentId: created.id, publicId: created.publicId });
 
-            return { appointmentId: created.id, publicId: created.publicId, hospitalCreated: inserted.length > 0 };
+            return { appointmentId: created.id, publicId: created.publicId, hospitalCreated };
           },
           { maxWait: 5_000, timeout: 15_000 },
         ),

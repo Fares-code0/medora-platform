@@ -374,6 +374,16 @@ describe('the Prisma CLI (migrations) URL, same policy (#342)', () => {
     expect(prismaCliDatasource({})).toEqual({});
   });
 
+  it('NODE_ENV=production alone counts as production once there is a database URL (#398)', () => {
+    const url = 'postgresql://u:p@db.example/x';
+    for (const urls of [{ DATABASE_URL: url }, { SHADOW_DATABASE_URL: url }]) {
+      expect(() => prismaCliDatasource({ NODE_ENV: 'production', ...urls })).toThrow(/verify-full in production \(NODE_ENV\)/);
+    }
+    // CI runs the image, which sets NODE_ENV, with APP_ENV=test; `npm ci` in it has no URL.
+    expect(prismaCliDatasource({ NODE_ENV: 'production', APP_ENV: 'test', DATABASE_URL: url }).url).toContain(url);
+    expect(prismaCliDatasource({ NODE_ENV: 'production' })).toEqual({});
+  });
+
   it('refuses an unknown DATABASE_SSL_MODE in any environment', () => {
     expect(() => prismaCliDatasource({ DATABASE_URL: 'postgresql://u:p@db/x', DATABASE_SSL_MODE: 'prefer' })).toThrow(
       /must be one of disable, verify-full/,

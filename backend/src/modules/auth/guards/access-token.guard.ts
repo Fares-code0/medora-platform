@@ -7,6 +7,7 @@ import { ALLOW_ENDED_SESSION_KEY } from '../../../common/auth/allow-ended-sessio
 import { ALLOW_IDLE_SESSION_KEY } from '../../../common/auth/allow-idle-session.decorator';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../../common/auth/public.decorator';
+import { retryableWhenBusy } from '../../../shared/database';
 import { AccessTokenService } from '../services/access-token.service';
 import { SessionService } from '../services/session.service';
 
@@ -61,7 +62,11 @@ export class AccessTokenGuard implements CanActivate {
     private readonly sessions: SessionService,
   ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): Promise<boolean> {
+    return retryableWhenBusy(() => this.decide(context));
+  }
+
+  private async decide(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       // Handler first: a public route inside an otherwise guarded
       // controller must win, which `getAllAndOverride` gives in this order.

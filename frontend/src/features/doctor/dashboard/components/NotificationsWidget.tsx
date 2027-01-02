@@ -12,12 +12,15 @@ import type { OverviewNotification } from '../model/mock-data';
  */
 export function NotificationsWidget({
   items,
+  more = 0,
   loading = false,
   error,
   menu,
   className,
 }: {
   items: readonly OverviewNotification[];
+  /** Items waiting beyond the ones listed. */
+  more?: number;
   loading?: boolean;
   error?: { readonly onRetry?: () => void } | undefined;
   /** The widget's ⋯ menu, from the Overview's widget grid. */
@@ -69,6 +72,11 @@ export function NotificationsWidget({
           </li>
         ))}
       </ul>
+      {more > 0 ? (
+        <p className="border-t border-border pt-3 text-caption text-text-secondary">
+          {t('appointments.calendar.more', { count: more })}
+        </p>
+      ) : null}
     </DashboardWidget>
   );
 }

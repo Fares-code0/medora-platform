@@ -108,7 +108,7 @@ Remaining NEEDS VERIFICATION: AZ-09, RLS-07, CLN-02.
 |---|---|---|
 | `exceptional_access_grants` / `information_requests`: source employment (or hospital) column, checked in `app_rls.has_controlled_access` | grants must die with the requesting employment at the DB layer too | XH-03 step 2 |
 | nullable `hospital_medical_record_id` (+ `patient_id`) on both tables, CHECK that ACTIVE/APPROVED requires a record | store an unmatched request as PENDING so the response is uniform | XH-08 |
-| `user_credentials.totp_last_step bigint NULL` | refuse a replayed TOTP time-step | AUTH-07b |
+| `user_credentials.totp_last_step integer NULL` (done: `20261231010000_totp_last_step`, #413) | refuse a replayed TOTP time-step | AUTH-07b |
 | `audit_events.actor_role` → `VARCHAR(30)` | match `roles.code` | AZ-11 |
 | retired refresh-token hash history table (or a new token format) + ADR | detect reuse of tokens ≥2 rotations old | AUTH-09 |
 | `approved_categories` on grants, CHECK `approved_categories <@ categories` | keep requested vs approved on the row | XH-01b |

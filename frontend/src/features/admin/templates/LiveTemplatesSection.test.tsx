@@ -142,6 +142,31 @@ describe('LiveTemplatesSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Template created' });
   });
 
+  it('reads the list again when a template is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      [LIST]: () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', name: 'Sick note' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/document-templates': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', name: 'Sick note' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'New template' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New template' });
+    await userEvent.type(within(drawer).getByLabelText(/Name/), 'Sick note');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Create' }));
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Sick note', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Standard prescription', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally: a name is required and nothing is sent', async () => {
     const api = stubApi({ [LIST]: () => envelope([]) });
     renderSection();
@@ -279,5 +304,71 @@ describe('LiveTemplatesSection', () => {
     await waitFor(() => expect(lists).toBeGreaterThan(1));
     expect(screen.getByText('Standard prescription')).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: 'info' }));
+  });
+});
+
+/** #534: an edit names the version it was made on, and a stale one is refused. */
+describe('LiveTemplatesSection when the template changed after it was opened', () => {
+  it('shows the latest version with the typed change on top, then saves it', async () => {
+    const BEFORE = '2026-12-01T08:00:00.000Z';
+    const LATER = '2026-12-01T09:00:00.000Z';
+    const tag = (iso: string) => `W/"${String(Date.parse(iso))}"`;
+    let current = row({ updatedAt: BEFORE });
+    const api = stubApi({
+      [LIST]: () => envelope([current]),
+      'PATCH /administration/document-templates/t1': ({ headers, body }) => {
+        if (headers['If-Match'] === tag(LATER)) return envelope({ ...current, ...(body as object) });
+        current = row({ kind: 'referral', updatedAt: LATER });
+        return json({ code: 'stale_write' }, 409);
+      },
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }, LOAD));
+    const drawer = await screen.findByRole('dialog', { name: /Edit/ });
+    const name = within(drawer).getByLabelText(/Name|name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'My form');
+    const save = within(drawer).getByRole('button', { name: /Save/ });
+    await userEvent.click(save);
+
+    expect(await within(drawer).findByRole('alert', {}, LOAD)).toHaveTextContent(
+      /Your changes were not saved/,
+    );
+    expect(within(drawer).getByLabelText(/Name|name/)).toHaveValue('My form');
+
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' })),
+    );
+    // The colleague's new kind is not sent back as the old one.
+    expect(
+      api.requests
+        .filter((request) => request.method === 'PATCH')
+        .map(({ headers, body }) => [headers['If-Match'], body]),
+    ).toEqual([
+      [tag(BEFORE), { name: 'My form' }],
+      [tag(LATER), { name: 'My form' }],
+    ]);
+  });
+
+  it('names the version when it archives, and says when that is refused', async () => {
+    const api = stubApi({
+      [LIST]: () => envelope([row({ updatedAt: '2026-12-01T08:00:00.000Z' })]),
+      'PATCH /administration/document-templates/t1': () =>
+        json({ code: 'precondition_failed' }, 412),
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }, LOAD));
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          variant: 'error',
+          description: expect.stringContaining('your change was not saved') as string,
+        }),
+      ),
+    );
+    expect(
+      api.requests.find((request) => request.method === 'PATCH')?.headers['If-Match'],
+    ).toBe(`W/"${String(Date.parse('2026-12-01T08:00:00.000Z'))}"`);
   });
 });

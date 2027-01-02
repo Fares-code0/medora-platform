@@ -52,6 +52,13 @@ export interface PrescriptionWarningView {
   readonly title: string;
   readonly detail: string;
   /**
+   * What the check made at the signature found it against (recorded allergies
+   * or medicines). For a notice this can include an entry added after the check
+   * the doctor saw (#477, decision 8). Empty on a warning stored before
+   * migration 20261231110100, which did not keep it.
+   */
+  readonly against: readonly string[];
+  /**
    * Present when the prescriber acknowledged this warning to sign. The
    * reason is the audit trail UX §2.7 requires, and it is what a later
    * review reads.

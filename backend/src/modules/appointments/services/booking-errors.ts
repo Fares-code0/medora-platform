@@ -2,7 +2,12 @@ import { HttpStatus } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import { Prisma } from '../../../generated/prisma/client';
-import { isLockNotGranted, isPoolExhausted, isUniqueViolation } from '../../../shared/database';
+import {
+  DATABASE_BUSY_RETRY_AFTER_SECONDS,
+  isLockNotGranted,
+  isPoolExhausted,
+  isUniqueViolation,
+} from '../../../shared/database';
 
 /**
  * Recognising a named database guard in a Prisma / driver-adapter error.
@@ -82,5 +87,6 @@ export function scheduleBusy(): AppException {
     message: 'Service unavailable',
     code: 'service_unavailable',
     detail: "The doctor's schedule is being changed by another request. Try again.",
+    retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
   });
 }

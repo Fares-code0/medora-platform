@@ -93,7 +93,7 @@ describe('mockMaskedDirectoryService', () => {
       expect(await found(q)).toContain(patient.id);
     }
     expect(await found(patient.name.slice(0, -1))).toEqual([]);
-    for (const q of [patient.mrn, patient.phone]) {
+    for (const q of [patient.mrn, patient.phone, '٤٤١١-٢٧']) {
       await expect(found(q)).rejects.toMatchObject({ code: 'directory_search_not_allowed' });
     }
   });

@@ -218,27 +218,50 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
    * forward-looking on purpose: it is what makes the boundary hold on
    * the commit that first adds a provider, rather than something written
    * afterwards once the import is already in the wrong place.
+   *
+   * The Google packages are listed because ADR-064 names Gemini as the
+   * candidate to evaluate, through either of its two products. Listing a
+   * package approves nothing: it only fixes where it could be imported.
    */
   const PROVIDER_PACKAGES = [
     '@anthropic-ai/sdk',
     'openai',
+    '@google/genai',
     '@google/generative-ai',
+    '@google-cloud/vertexai',
     '@azure/openai',
     'cohere-ai',
     '@mistralai/mistralai',
     'ollama',
   ] as const;
 
-  const everything = sourceFilesUnder(join(SRC, 'modules')).concat(
-    sourceFilesUnder(join(SRC, 'shared')),
-    sourceFilesUnder(join(SRC, 'common')),
-    sourceFilesUnder(join(SRC, 'config')),
-  );
+  /** Every file that ships, `cli/`, `openapi/` and the entry points included. */
+  const everything = sourceFilesUnder(SRC).filter((file) => !file.path.startsWith('generated/'));
+
+  /** Any way of loading `pkg` or one of its subpaths: static, bare, dynamic or `require`. */
+  function loads(text: string, pkg: string): boolean {
+    return new RegExp(`(?:\\bfrom|\\bimport|\\brequire)\\s*\\(?\\s*['"\`]${pkg}(?:/[^'"\`]*)?['"\`]`).test(text);
+  }
+
+  it('sees every way a package can be loaded, and nothing that only resembles one', () => {
+    for (const text of [
+      "import { GoogleGenAI } from '@google/genai';",
+      'import { GoogleGenAI } from "@google/genai";',
+      "import type { Content } from '@google/genai/node';",
+      "import '@google/genai';",
+      "const sdk = await import('@google/genai');",
+      "const sdk = require('@google/genai');",
+      "export * from '@google/genai';",
+    ]) {
+      expect(loads(text, '@google/genai'), text).toBe(true);
+    }
+    for (const text of ["import x from '@google/genai-helpers';", "const name = '@google/genai';"]) {
+      expect(loads(text, '@google/genai'), text).toBe(false);
+    }
+  });
 
   it.each(PROVIDER_PACKAGES)('only shared/ai may import %s', (pkg) => {
-    const importers = everything.filter((file) =>
-      new RegExp(`from '${pkg.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}'`).test(file.text),
-    );
+    const importers = everything.filter((file) => loads(file.text, pkg));
 
     for (const file of importers) {
       expect(file.path.startsWith('shared/ai/')).toBe(true);
@@ -257,6 +280,56 @@ describe('M16.1 — exactly one place may talk to a provider', () => {
     );
 
     expect(offenders.map((file) => file.path)).toEqual([]);
+  });
+
+  /**
+   * A provider can also be called without any SDK. This matches the ways to
+   * open an HTTP request or a web socket: `fetch`, Node's own clients and the
+   * usual packages. A type-only import opens nothing, so it is not counted.
+   */
+  function opensHttp(text: string): boolean {
+    const code = text.replace(/\bimport\s+type\b[^;]*;/g, ' ');
+
+    return (
+      /(?:^|[^.\w])(?:globalThis\.)?fetch\s*\(/.test(code) ||
+      /\bnew\s+(?:WebSocket|EventSource)\b/.test(code) ||
+      ['(?:node:)?https?', '(?:node:)?http2', 'undici', 'axios', 'got', 'node-fetch', '@nestjs/axios', 'ws'].some((pkg) =>
+        loads(code, pkg),
+      )
+    );
+  }
+
+  it('sees a raw HTTP call, and not a type import or a method named fetch', () => {
+    for (const text of [
+      "await fetch('https://provider.example/v1');",
+      'return globalThis.fetch(url);',
+      "import { request } from 'node:https';",
+      "import axios from 'axios';",
+      "const { request } = await import('undici');",
+      'const socket = new WebSocket(url);',
+    ]) {
+      expect(opensHttp(text), text).toBe(true);
+    }
+    for (const text of ["import type { IncomingMessage } from 'node:http';", 'await this.rows.fetch(id);', 'prefetch(id);']) {
+      expect(opensHttp(text), text).toBe(false);
+    }
+  });
+
+  it('only the gateway and the admin connection test may open an HTTP request', () => {
+    // The connection test sends a `HEAD` with no body and returns a status and
+    // a duration, so it cannot carry a prompt or an answer.
+    const clients = everything.filter((file) => !file.path.startsWith('shared/ai/') && opensHttp(file.text));
+
+    expect(clients.map((file) => file.path)).toEqual(['modules/platform-settings/services/integration-probe.ts']);
+  });
+
+  it('binds no provider: the only adapter is the one that refuses', () => {
+    // No provider is approved (ADR-064). Whoever binds one changes this line
+    // in the same pull request, with the decisions that allow it.
+    const kernel = everything.find((file) => file.path === 'shared/ai/ai.module.ts');
+
+    expect(kernel?.text).toMatch(/provide: AI_GATEWAY_INNER, useClass: UnconfiguredAiGateway/);
+    expect(everything.filter((file) => file.path.startsWith('shared/ai/') && opensHttp(file.text))).toEqual([]);
   });
 
   it('the AI module never names the gateway’s concrete class', () => {

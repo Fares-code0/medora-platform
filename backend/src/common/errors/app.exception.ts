@@ -22,7 +22,7 @@ export interface AppExceptionOptions {
   readonly detail?: string;
   /** Required on 400/422 — keyed by field path, values are messages. */
   readonly fieldErrors?: Readonly<Record<string, readonly string[]>>;
-  /** Seconds, emitted as the `Retry-After` header on 429. */
+  /** Seconds, emitted as the `Retry-After` header on a 429 or a retryable 503. */
   readonly retryAfterSeconds?: number;
   /**
    * The resource's current entity tag, emitted as the `ETag` header — set on

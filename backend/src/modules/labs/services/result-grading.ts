@@ -87,6 +87,14 @@ export function isQualitative(bounds: AnalyteBounds): boolean {
 }
 
 /**
+ * Whether `lab_results.value_numeric`, a `DECIMAL(12,3)`, can hold the
+ * value: under 1e9 once rounded to the column's three decimals.
+ */
+export function fitsStoredValue(value: number): boolean {
+  return Math.abs(value) < 1e9 - 0.0005;
+}
+
+/**
  * The flag for a numeric value. See the ladder in the file header.
  */
 export function flagForNumeric(value: number, bounds: AnalyteBounds): LabResultFlag {

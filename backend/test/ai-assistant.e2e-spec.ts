@@ -352,6 +352,9 @@ describe('RM M16.2 verify — CRUD round-trip matches the frontend’s types', (
       select: { id: true, deletedAt: true },
     });
     expect(row?.deletedAt).not.toBeNull();
+    expect(
+      await harness.prisma.auditEvent.count({ where: { eventType: 'ai.conversation.delete', target: { contains: thread.id } } }),
+    ).toBe(1);
   });
 
   it('refuses to re-delete, rather than reporting success for nothing', async () => {
@@ -626,6 +629,65 @@ describe('RM M16.4 verify — the answer streams, and ends in one of three state
     // The partial answer is kept: an empty thread after a failed send is
     // indistinguishable from a send that never happened.
     expect(answer?.content).toContain('chunk-0');
+  });
+
+  it('shows a fixed sentence, never what the provider threw, on the wire and in the thread', async () => {
+    const thread = await generalThread(doctorToken);
+    script = { kind: 'fail', after: 1 };
+
+    const { frames } = await send(doctorToken, thread.id);
+    const stored = await conversation(doctorToken, `/${thread.id}`).expect(200);
+
+    expect(frames.at(-1)?.data.error).toBe('The assistant could not answer. Try again.');
+    expect(JSON.stringify(frames)).not.toContain('provider exploded');
+    expect(stored.text).not.toContain('provider exploded');
+  });
+
+  it('stores an answer with no text as an error, not as a finished answer', async () => {
+    const thread = await generalThread(doctorToken);
+    script = { kind: 'stream', deltas: [' '] };
+
+    const { frames } = await send(doctorToken, thread.id);
+    expect(frames.at(-1)?.data).toMatchObject({
+      status: 'error',
+      error: 'The assistant could not answer. Try again.',
+    });
+
+    const detail = dataOf<ConversationView>(await conversation(doctorToken, `/${thread.id}`).expect(200));
+    expect(detail.messages?.at(-1)).toMatchObject({ role: 'assistant', status: 'error' });
+  });
+
+  it('sends the model at most the last 20 rows, starting with a question', async () => {
+    const thread = await generalThread(doctorToken);
+    script = { kind: 'stream', deltas: ['An answer.'] };
+    for (let index = 1; index <= 12; index += 1) {
+      await send(doctorToken, thread.id, `Question ${String(index)}`);
+    }
+
+    // 12 questions and 11 answers are stored when the last one is asked. The
+    // newest 20 begin with an answer, which is not sent without its question.
+    const { turns } = gatewaySaw();
+    expect(turns).toHaveLength(19);
+    expect(turns[0]).toEqual({ role: 'user', content: 'Question 3' });
+    expect(turns.at(-1)).toEqual({ role: 'user', content: 'Question 12' });
+  });
+
+  it('leaves a failed or empty turn out of what the model sees next', async () => {
+    const thread = await generalThread(doctorToken);
+    script = { kind: 'stream', deltas: ['A good answer.'] };
+    await send(doctorToken, thread.id, 'First question');
+    script = { kind: 'fail', after: 1 };
+    await send(doctorToken, thread.id, 'Failed question');
+    script = { kind: 'stream', deltas: [] };
+    await send(doctorToken, thread.id, 'Empty question');
+    script = { kind: 'stream', deltas: ['Another.'] };
+    await send(doctorToken, thread.id, 'Next question');
+
+    expect(gatewaySaw().turns).toEqual([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'A good answer.' },
+      { role: 'user', content: 'Next question' },
+    ]);
   });
 
   it('names the thread after its first question', async () => {

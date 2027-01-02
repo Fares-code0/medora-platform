@@ -37,7 +37,7 @@ let doctorUserId = '';
 let doctorRowId = '';
 
 type WriteArgs = [unknown, unknown, { id: string }, unknown];
-type Write = (...args: WriteArgs) => Promise<void>;
+type Write = (...args: WriteArgs) => Promise<boolean>;
 type Transaction = (work: unknown, options?: unknown) => Promise<unknown>;
 
 beforeAll(async () => {
@@ -64,7 +64,9 @@ beforeAll(async () => {
   doctorRowId = (
     await harness.prisma.doctor.findFirstOrThrow({ where: { userId: doctorUserId }, select: { id: true } })
   ).id;
-}, 60_000);
+  // Other files' backlog first (#257), so that the case below only has its own 5 s of work.
+  while ((await dispatch.drain()).claimed > 0);
+}, 90_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
@@ -102,7 +104,7 @@ describe('a fan-out whose COMMIT acknowledgement is lost (#270)', () => {
     const write = writer.write.bind(raw);
     vi.spyOn(writer, 'write').mockImplementation(async (...args: WriteArgs) => {
       current = args[2].id;
-      await write(...args);
+      return write(...args);
     });
 
     const prisma = (raw as unknown as { prisma: { $transaction: Transaction } }).prisma;

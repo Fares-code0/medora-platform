@@ -324,6 +324,26 @@ describe('AuthProvider — idle auto-lock (A-11)', () => {
     expect(result.current.status).toBe('locked');
   });
 
+  it('restarts the countdown when the warning is answered', async () => {
+    const { result } = await signedOut();
+    await settle(() => result.current.login(SEEDED_DOCTOR, PASSWORD));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(sessionPolicy.idleLockMs - 10_000);
+    });
+    expect(result.current.lockingSoon).toBe(true);
+
+    act(() => result.current.keepWorking());
+    expect(result.current.lockingSoon).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.status).toBe('authenticated');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(sessionPolicy.idleLockMs);
+    });
+    expect(result.current.status).toBe('locked');
+  });
+
   it('does not arm the timer while unauthenticated', async () => {
     const { result } = await signedOut();
 

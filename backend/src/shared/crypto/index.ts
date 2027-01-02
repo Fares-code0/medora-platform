@@ -7,6 +7,15 @@
 export { CryptoKernelModule } from './crypto.module';
 export { sessionRefreshSuccessorAad } from './envelope-context';
 export {
+  openPolicyNumber,
+  POLICY_NUMBER_MAX_LENGTH,
+  policyNumberDigests,
+  PolicyNumberUnreadableError,
+  sealPolicyNumber,
+  type PolicyNumberOwner,
+  type SealedPolicyNumber,
+} from './insurance-policy-number';
+export {
   ENVELOPE_FORMATS,
   EnvelopeDecryptError,
   EnvelopeService,
@@ -18,6 +27,7 @@ export {
   INTEGRATION_DB_LABEL,
   REENCRYPTION_ACTIONS,
   ReencryptionAuditUnavailableError,
+  ReencryptionBlindError,
   ReencryptionFailedError,
   ReencryptionInterruptedError,
   summarizeRuns,

@@ -76,6 +76,8 @@ interface SessionUserDto {
   readonly name: string;
   readonly email: string;
   readonly role: string;
+  /** The staff role a custom role derives from, else null. Not used yet (#128). */
+  readonly baseRole?: string | null;
   readonly permissions: readonly string[];
 }
 
@@ -101,13 +103,14 @@ function isOtpChallenge(body: LoginResponseDto): body is OtpChallengeDto {
 
 /**
  * The full `Permission` union (`types/auth`). Kept as a Set so an unknown
- * permission is *dropped* rather than fatal: the backend seeds 22 and the
- * frontend names 21, and a capability the UI cannot render is a feature
+ * permission is *dropped* rather than fatal: the backend seeds 23 and the
+ * frontend may name fewer, and a capability the UI cannot render is a feature
  * that has not shipped yet, not a reason to refuse the sign-in.
  */
 const PERMISSIONS: ReadonlySet<string> = new Set<Permission>([
   'patients.view',
   'patients.revealIdentity',
+  'patients.insurance.view_full',
   'records.view',
   'records.edit',
   'prescriptions.create',
@@ -269,6 +272,15 @@ function sessionClient(accessToken: string): ApiClient {
  */
 let ending: { readonly userId: string | null; readonly client: ApiClient } | null = null;
 
+/**
+ * Whether a refused refresh means that the session is over: a 401, or the 403
+ * a staff account gets once its time to set up two-factor has run out (#404),
+ * which ends its session on the server. Any other failure says nothing.
+ */
+function sessionOver(error: unknown): boolean {
+  return isApiError(error) && (error.kind === 'auth' || error.code === 'two_factor_required');
+}
+
 /** `null` is the server saying that this token no longer opens anything. */
 async function postLogout(client: ApiClient): Promise<'ended' | 'unconfirmed' | null> {
   try {
@@ -299,7 +311,7 @@ async function endCookieSession(
       }),
     );
   } catch (error) {
-    if (!isApiError(error) || error.kind !== 'auth') return 'unconfirmed';
+    if (!sessionOver(error)) return 'unconfirmed';
     if (ending === null || ending.userId !== userId) return 'ended';
     if (!wanted()) return 'superseded';
     return (await postLogout(ending.client)) ?? 'ended';
@@ -390,7 +402,7 @@ async function runRestore(signal: AbortSignal): Promise<AuthSession | null> {
     // transient — the refresh cookie may still be valid — so it rejects and
     // the caller decides: boot shows the sign-in screen (a reload recovers),
     // the 401 handler keeps the session (Phase 3 QA H2).
-    if (isApiError(error) && error.kind === 'auth') return null;
+    if (sessionOver(error)) return null;
     throw error;
   }
 }

@@ -169,6 +169,20 @@ describe('renew', () => {
     expect(renewal.dosage.durationDays).toBe(source.durationDays);
   });
 
+  it('leaves the strength and frequency empty when they are not listed ones', async () => {
+    const [seeded] = await mockPrescriptionService.listPrescriptions();
+    if (!seeded) throw new Error('seed dataset is empty');
+    const source = await mockPrescriptionService.getPrescription(seeded.id);
+    const { dosage, frequency } = source;
+    Object.assign(source, { dosage: '1 tablet', frequency: 'as before' });
+
+    const renewal = await mockPrescriptionService.renew(source.id);
+    expect(renewal.medication?.strength).toBe('');
+    expect(renewal.dosage.frequency).toBeNull();
+    expect(renewal.previous).toMatchObject({ dosage: '1 tablet', frequency: 'as before' });
+    Object.assign(source, { dosage, frequency });
+  });
+
   it('lands the renewal in the draft list so the flow can resume it', async () => {
     const [source] = await mockPrescriptionService.listPrescriptions();
     if (!source) throw new Error('seed dataset is empty');

@@ -10,6 +10,7 @@ import { createKeyFactory } from '@/api/query-keys';
 import { selectService } from '@/api/seam';
 import { MOCK_PATIENTS } from '@/features/shared-domain/patient-identity';
 import type { ApiError } from '@/types/api';
+import { asciiDigits } from '@/utils/digits';
 import { maskDateOfBirth, maskMrn, maskName, maskPhone } from '@/utils/phi-mask';
 
 /**
@@ -97,7 +98,7 @@ const MOCK_LATENCY_MS = 300;
 export const mockMaskedDirectoryService: MaskedDirectoryService = {
   async list({ q, page }) {
     await new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
-    const needle = q.trim().toLowerCase();
+    const needle = asciiDigits(q.trim()).toLowerCase();
     if (/^\d+-\d+$/.test(needle) || /^\+?[\d\s()-]{7,}$/.test(needle)) {
       const error: ApiError = {
         kind: 'validation',

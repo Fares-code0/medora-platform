@@ -10,6 +10,8 @@
 
 import { z } from 'zod';
 
+import { calendarDate } from '../../../common/validation/calendar-date';
+
 /** API §12.1's nine categories, verbatim from `ReportCategory`. */
 export const REPORT_CATEGORY_VALUES = [
   'overview',
@@ -36,10 +38,7 @@ export const AGE_BAND_VALUES = ['all', '0-17', '18-39', '40-64', '65+'] as const
  * Exported for `exportSchema`, which takes the same `from`/`to` into the
  * same snapshot and so needs the same rule.
  */
-export const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Not a real date');
+export const isoDate = calendarDate;
 
 /**
  * The longest custom range, in days, counting both picked dates (#273): a
@@ -77,33 +76,41 @@ const analyticsFilters = z.object({
   ageBand: z.enum(AGE_BAND_VALUES).default('all'),
 });
 
+interface RangeFilters {
+  readonly range: (typeof REPORT_RANGE_VALUES)[number];
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+}
+
+/**
+ * A custom range without bounds would silently become "this month", which is
+ * a different report than the one the user asked for.
+ */
+const customRangeHasBounds = (value: RangeFilters): boolean =>
+  value.range !== 'custom' || (value.from !== undefined && value.to !== undefined);
+const CUSTOM_RANGE_BOUNDS_ISSUE = {
+  message: 'A custom range requires both `from` and `to`',
+  path: ['from'],
+};
+
+const rangeInOrder = (value: RangeFilters): boolean =>
+  value.from === undefined || value.to === undefined || value.from <= value.to;
+const RANGE_ORDER_ISSUE = { message: '`from` must not be after `to`', path: ['from'] };
+
 export const analyticsQuerySchema = analyticsFilters
-  // A custom range without bounds would silently become "this month",
-  // which is a different report than the one the user asked for.
-  .refine(
-    (value) => value.range !== 'custom' || (value.from !== undefined && value.to !== undefined),
-    {
-      message: 'A custom range requires both `from` and `to`',
-      path: ['from'],
-    },
-  )
-  .refine((value) => value.from === undefined || value.to === undefined || value.from <= value.to, {
-    message: '`from` must not be after `to`',
-    path: ['from'],
-  })
+  .refine(customRangeHasBounds, CUSTOM_RANGE_BOUNDS_ISSUE)
+  .refine(rangeInOrder, RANGE_ORDER_ISSUE)
   .refine(customRangeWithinCap, CUSTOM_RANGE_CAP_ISSUE);
 
 export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>;
 
 /**
- * `GET /reports/insights` — the same filters with `category` optional and
- * **without** the two range refinements, which is what the route has
- * always accepted (it does carry the span cap, #273: it resolves `from` and
- * `to` into the same kind of window): it was `analyticsQuerySchema.innerType().innerType()`
- * under Zod 3, where each `.refine` wrapped the object in a `ZodEffects`.
- * Zod 4 keeps refinements on the object itself, so the unrefined base is
- * named here instead of being dug out of the refined one.
+ * `GET /reports/insights` — the same filters with `category` optional, and
+ * the same range rules: it resolves `from` and `to` into the same kind of
+ * window, and `resolveRange` throws on a custom range without them.
  */
 export const insightsQuerySchema = analyticsFilters
   .partial({ category: true })
+  .refine(customRangeHasBounds, CUSTOM_RANGE_BOUNDS_ISSUE)
+  .refine(rangeInOrder, RANGE_ORDER_ISSUE)
   .refine(customRangeWithinCap, CUSTOM_RANGE_CAP_ISSUE);

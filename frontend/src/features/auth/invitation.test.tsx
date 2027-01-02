@@ -150,6 +150,12 @@ describe('step 2 — enrolling a second factor', () => {
     // Twice — the card heading and the success alert, as
     // `ResetPasswordPage` does it.
     expect(await screen.findAllByText('Your account is active')).not.toHaveLength(0);
+    // The code just proved is used up (#413), and the app may still show it.
+    expect(
+      screen.getByText(
+        'Wait for the next code in your authenticator app, then sign in with your email, your new password and that code. Each code works only once.',
+      ),
+    ).toBeInTheDocument();
 
     // Still no session: the invitee signs in through /login like every
     // other principal.

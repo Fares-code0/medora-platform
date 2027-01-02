@@ -223,6 +223,39 @@ describe('error log patient-identifier masking (#55, ADR-061 §3 item 11)', () =
     expectNoClearIdentifiers(captured.join('\n'), [publicId], [email]);
   });
 
+  it('names the route of a failed request, and nothing a client typed into the path', async () => {
+    const { token } = await seedDoctor('errlogtyped');
+    vi.spyOn(PatientService.prototype, 'profile').mockRejectedValue(
+      new Error('Profile bundle failed'),
+    );
+    const captured = captureLogs();
+
+    const response = await request(harness.server)
+      .get(`${PATIENTS}/Zqname%20Xavier/profile?q=Zqquery`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(response.status).toBe(500);
+    expect(captured.join('\n')).not.toMatch(/Zqname|Xavier|Zqquery/);
+
+    // Written while the request ran: it carries the request's own fields too.
+    const line = filterLine(captured);
+    expect(line).toMatchObject({
+      path: `${PATIENTS}/:patientId/profile`,
+      method: 'GET',
+      correlationId: response.headers['x-correlation-id'],
+    });
+    expect(line.req).toEqual({ id: response.headers['x-correlation-id'], method: 'GET' });
+    // The access line of the same request says where it failed as well.
+    const access = captured
+      .flatMap((chunk) => chunk.split('\n'))
+      .filter((entry) => entry.includes('"responseTime"'));
+    expect(access).toHaveLength(1);
+    expect(JSON.parse(access[0]!)).toMatchObject({
+      level: 50,
+      path: `${PATIENTS}/:patientId/profile`,
+      res: { statusCode: 500 },
+    });
+  });
+
   it('masks a 5xx AppException’s logged message without changing its response body', async () => {
     const { token } = await seedDoctor('errlogapp');
     const publicId = await createPatient(token);

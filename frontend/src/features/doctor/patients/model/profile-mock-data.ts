@@ -526,6 +526,7 @@ export function buildPatientProfile(
     vitals: buildVitals(patient, random),
     allergies: buildAllergies(patient, random),
     medications,
+    activeMedicationCount: medications.filter((row) => row.status === 'active').length,
     history: buildHistory(patient, random),
     imaging: buildStudies(patient, random, 'img', IMAGING_CATALOGUE),
     appointments: buildAppointments(patient, random),

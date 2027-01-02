@@ -1,11 +1,12 @@
 /**
  * Phase 22 — hospital-aware patient scope, **shadow mode only**.
  *
- * `PatientScopeService` still answers every real access question with the
- * legacy care-relationship rule (ADR-022). This evaluator computes what the
- * hospital-aware rule *would* answer and compares the two, so divergence can
- * be observed before any enforcement is switched on. Its result is never
- * returned to a caller, never throws into one, and never changes a decision.
+ * `PatientScopeService` decides every real access question with the DR-05
+ * reach rule, which has replaced the legacy care-assignment rule (ADR-047).
+ * This evaluator computes what the Phase 22 rule, which also needs a care
+ * assignment, would answer, and compares the two. Its result is never returned
+ * to a caller, never throws into one, and never changes a decision. In the
+ * names below, "legacy" means the enforced decision.
  *
  * The shadow rule fails closed. A doctor reaches a patient only when all of
  * these hold, and any missing, ambiguous, conflicting or unmapped piece is
@@ -197,10 +198,9 @@ export class HospitalPatientScopeShadow {
   /**
    * Computes and records the comparison. The fields this method logs are the
    * role, outcome and reason only — it passes no patient identifier, hospital
-   * name, token or session id. The request logger (nestjs-pino) still adds
-   * its own `req` fields to every line written inside a request, including
-   * the URL path, which can contain a public patient id such as `PT-1001`
-   * (`common/logging/logger.config.ts`; only query strings are dropped).
+   * name, token or session id. The request logger (nestjs-pino) adds its own
+   * `req` fields to every line written inside a request: the correlation id
+   * and the method, and no address (`common/logging/logger.config.ts`).
    */
   async compare(
     principal: Principal,

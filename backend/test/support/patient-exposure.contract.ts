@@ -248,8 +248,9 @@ export const COLUMN_RULES: Readonly<Record<string, Readonly<Record<string, Colum
     hasCriticalResult: W,
     reviewedAt: W,
     reviewedBy: W,
-    id: W,
-    patientId: W,
+    // In the patient's view (#236) to find a row, never in a response.
+    id: J,
+    patientId: J,
     testId: W,
     departmentId: W,
     orderedBy: W,

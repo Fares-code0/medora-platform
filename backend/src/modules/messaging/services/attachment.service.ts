@@ -46,26 +46,28 @@ import {
   FILE_STORAGE,
   type FileStoragePort,
 } from '../../../shared/files';
+import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { MessageRepository } from '../repositories/message.repository';
 
+import { ConversationService } from './conversation.service';
 
 @Injectable()
 export class AttachmentService {
   constructor(
     private readonly messages: MessageRepository,
+    private readonly conversations: ConversationService,
     @Inject(FILE_STORAGE) private readonly storage: FileStoragePort,
   ) {}
 
-  async downloadUrl(userId: string, attachmentId: string): Promise<{ url: string }> {
+  async downloadUrl(user: AuthenticatedUser, attachmentId: string): Promise<{ url: string }> {
     const attachment = await this.messages.attachment(attachmentId);
 
     if (attachment === null) throw AppException.notFound('Attachment not found');
 
-    const participants = attachment.message.conversation.participants;
-
     // Membership first: the gate's refusal names a real attachment, so
-    // it must not be reachable by someone who cannot see the thread.
-    if (!participants.some((participant) => participant.userId === userId)) {
+    // it must not be reachable by someone who cannot see the thread — the
+    // thread's own rule, so a former colleague is refused here too.
+    if (!(await this.conversations.mayOpen(user, attachment.message.conversationId))) {
       throw AppException.notFound('Attachment not found');
     }
 

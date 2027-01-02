@@ -45,6 +45,14 @@ export {
   nextRunAfter,
 } from './job-schedule';
 
+/**
+ * ADR-065: looks for critical results that today's treating doctors were not
+ * told about. Named here because two modules need it and may not import each
+ * other: `notifications` registers it, and `patients` runs it at once when a
+ * care team changes.
+ */
+export const CRITICAL_LAB_RERAISE_JOB = 'notifications.critical-lab-reraise';
+
 export { DEFAULT_RETRY, FREQUENT_RETRY, backoffDelayMs } from './retry-policy';
 
 export {
@@ -84,6 +92,6 @@ export {
   type ScheduleLeaseOptions,
 } from './schedule-lease';
 export { DEAD_LETTER_ERROR_MAX_CHARS, classifyFailure, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
-export { JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
+export { JobLeaseLostError, JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
 export { InlineJobQueue } from './inline-job-queue';
 export { JobsKernelModule } from './jobs-kernel.module';

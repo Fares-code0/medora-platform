@@ -14,7 +14,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { apiClient } from '@/api/client';
 import { normalizeCancellationError } from '@/api/errors';
-import { clearPhiCache } from '@/api/query-client';
+import { clearPhiCache, resetPhiCache } from '@/api/query-client';
 import { clearRecentDoctors } from '@/features/doctors/recent';
 import { isApiError } from '@/types/api';
 import { logger } from '@/utils/logger';
@@ -148,7 +148,12 @@ interface SessionContextValue {
   /** Non-null only while a step-up is outstanding. */
   readonly pendingOtpToken: string | null;
   adoptSession: (result: SignInResult) => Promise<void>;
-  logout: () => Promise<void>;
+  /**
+   * `skipRefresh` when the server is known to have ended this session
+   * already: the 401 its sign-out is answered with must not start a refresh
+   * that ends the session as `session-expired` first.
+   */
+  logout: (options?: { readonly skipRefresh?: boolean }) => Promise<void>;
   /**
    * C-11: the eligibility probe (`GET /me/patient-link`) answered
    * `403 patient_only`. Revokes the session server-side and ends it as
@@ -889,6 +894,9 @@ export function SessionProvider({
         if (status === 'unconfirmed' || status === 'booting') recordGuard({ s: 'fg' });
         return;
       }
+      // D-15, layered on top of the action rather than replacing any of it.
+      // `shouldLockOnForeground` decides; this only carries it out.
+      const locks = shouldLockOnForeground(action, isBiometricUnlockEnabled());
       switch (action) {
         case 'reauthenticate':
           markEnding();
@@ -896,16 +904,17 @@ export function SessionProvider({
           void endSession('locked');
           return;
         case 'sweep-phi':
-          clearPhiCache(queryClient);
+          // The lock replaces the navigator, so nothing is left showing a
+          // removed query. Without it the screens stay, and must re-read.
+          if (locks) clearPhiCache(queryClient);
+          else resetPhiCache(queryClient);
           logger.info('Cleared cached clinical data after a background timeout');
           break;
         case 'none':
           break;
       }
 
-      // D-15, layered on top of the above rather than replacing any of
-      // it. `shouldLockOnForeground` decides; this only carries it out.
-      if (shouldLockOnForeground(action, isBiometricUnlockEnabled())) {
+      if (locks) {
         logger.info('Biometric unlock required after a background timeout');
         setLocked(true);
       }
@@ -1015,27 +1024,30 @@ export function SessionProvider({
     await authService.resendOtp(pendingOtpToken);
   }, [authService, pendingOtpToken]);
 
-  const logout = useCallback(async () => {
-    // `POST /auth/logout` revokes the session the ACCESS token names
-    // (`@Authenticated()`); there is no route that revokes by refresh
-    // token. With no access token — the `unconfirmed` state — there is
-    // nothing the server could act on, so it is not asked, and the screen
-    // says the sign-out is this phone's only.
-    if (apiClient.hasAccessToken()) {
-      try {
-        await authService.logout();
-      } catch {
-        // The local sweep happens regardless. A network failure must never
-        // leave a refresh token on the device.
-        logger.warn('Server-side logout did not complete; clearing locally anyway');
+  const logout = useCallback(
+    async (options?: { readonly skipRefresh?: boolean }) => {
+      // `POST /auth/logout` revokes the session the ACCESS token names
+      // (`@Authenticated()`); there is no route that revokes by refresh
+      // token. With no access token — the `unconfirmed` state — there is
+      // nothing the server could act on, so it is not asked, and the screen
+      // says the sign-out is this phone's only.
+      if (apiClient.hasAccessToken()) {
+        try {
+          await authService.logout(options);
+        } catch {
+          // The local sweep happens regardless. A network failure must never
+          // leave a refresh token on the device.
+          logger.warn('Server-side logout did not complete; clearing locally anyway');
+        }
+      } else {
+        logger.info('Signed out on this device only; the server could not be told');
       }
-    } else {
-      logger.info('Signed out on this device only; the server could not be told');
-    }
-    // Moves the epoch on, so a retry or refresh still in flight cannot
-    // bring this session back when it lands (audit M5).
-    await endSession('signed-out');
-  }, [authService, endSession]);
+      // Moves the epoch on, so a retry or refresh still in flight cannot
+      // bring this session back when it lands (audit M5).
+      await endSession('signed-out');
+    },
+    [authService, endSession],
+  );
 
   const endIneligibleSession = useCallback(async () => {
     if (statusRef.current !== 'authenticated') return;

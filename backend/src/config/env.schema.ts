@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { normalizeAppVersion } from './app-version';
 import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
 import { nodeTlsVerificationProblem, redisUrlTlsProblem, s3EndpointTlsProblem } from './service-tls';
 import { parseTrustProxy } from './trust-proxy';
@@ -113,8 +114,10 @@ export const envSchema = z.object({
   /**
    * OPS-03 — connection pool and session bounds for the `pg` pool behind
    * Prisma. All optional with safe defaults (no new required variable).
-   * `DATABASE_POOL_MAX` stays above `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT`'s cap
-   * of 8 so the shadow cannot hold the whole pool. The two server timeouts are
+   * With the shadow on, `DATABASE_POOL_MAX` must exceed
+   * `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT` (`crossRules`), so the shadow cannot
+   * hold the whole pool. The default of 10 is not a production value: the
+   * budget is ADR-057's formula, its inputs the owner's (#57). The two server timeouts are
    * pool-wide session defaults sent as startup parameters; `0` disables one.
    * A transaction-local `set_config('statement_timeout', …, true)` (shadow
    * queries) overrides the session value for that transaction only.
@@ -204,8 +207,9 @@ export const envSchema = z.object({
   /**
    * The envelope key for application-layer encryption at rest (M6.4).
    *
-   * Today it protects the TOTP secret and the recovery codes on
-   * `user_credentials`, which DB §10 classes "never in API responses".
+   * It protects the TOTP secret and the recovery codes on
+   * `user_credentials`, which DB §10 classes "never in API responses", and
+   * the insurance number (#410).
    * Separate from `JWT_SECRET` on purpose: signing keys get rotated on a
    * schedule, and rotating a key that also encrypts stored ciphertext
    * would make every stored second factor undecryptable.
@@ -386,6 +390,20 @@ export const envSchema = z.object({
   // backend that defaults differently would silently change the policy
   // an administrator already sees in the panel.
   SECURITY_TWO_FACTOR_REQUIRED: booleanish.default(false),
+  /**
+   * The announced date two-factor becomes mandatory for staff (OD-004, #404).
+   * A full instant with its offset, so it cannot mean different days in
+   * different places. Unset (or empty) means not announced: nothing changes.
+   * Anything else refuses to boot rather than silently not enforcing.
+   */
+  SECURITY_STAFF_TWO_FACTOR_START: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .datetime({ offset: true, message: 'Expected a date and time with an offset, e.g. 2030-01-31T00:00:00Z' })
+      .transform((value) => new Date(value))
+      .optional(),
+  ),
   SECURITY_PASSWORD_EXPIRY_DAYS: positiveInt.default(180),
   SECURITY_SESSION_TIMEOUT_MINUTES: positiveInt.default(60),
   SECURITY_LOGIN_ATTEMPT_LIMIT: positiveInt.default(5),
@@ -417,6 +435,32 @@ export const envSchema = z.object({
   MAINTENANCE_MODE: booleanish.default(false),
   MAINTENANCE_MESSAGE: z.string().max(300).default(''),
 
+  // ── Patient app version floor (#500) ─────────────────────────────────
+  /**
+   * The oldest patient-app version still allowed to run, sent to the
+   * mobile client as `X-Minimum-App-Version`. Unset or empty, no header is
+   * sent. The accepted grammar is the app's own (`app-version.ts`):
+   * the app ignores a value it cannot read, so a typo has to stop the boot
+   * here or the block would silently not happen.
+   */
+  PATIENT_APP_MINIMUM_VERSION: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .transform((value, ctx) => {
+        const version = normalizeAppVersion(value);
+        if (version === null) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'must be a version such as 1.4.0 (major.minor.patch), or empty to send no minimum',
+          });
+          return z.NEVER;
+        }
+        return version;
+      })
+      .optional(),
+  ),
+
   // ── Background jobs (M30.1) ────────────────────────────────────────
   /**
    * Whether this instance *fires* the schedules.
@@ -444,8 +488,8 @@ export const envSchema = z.object({
    * The operator's attestation that **exactly one process** runs with
    * `JOBS_ENABLED=true` while `JOBS_DRIVER=inline` (#138).
    *
-   * Inline timers are process-local, so every replica with jobs enabled
-   * fires every schedule. In `APP_ENV=production` an inline, enabled
+   * Inline timers are process-local; since ADR-052 a slot lease in PostgreSQL
+   * lets one replica run each tick. In `APP_ENV=production` an inline, enabled
    * configuration is refused at boot (`productionRules`) unless this is
    * `true`. Setting it does not make anything safe by itself — it only
    * records that a person decided the topology; nothing in the process can
@@ -464,6 +508,13 @@ export const envSchema = z.object({
    * bound (30 s window + this interval + latency) true.
    */
   REFRESH_SUCCESSOR_SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(60).default(30),
+
+  /**
+   * Sends verification, password-reset, invitation and recovery-code mails from
+   * the `auth.mail-run` job instead of inside the request (#537). Off until
+   * Security approves it. Needs an instance with JOBS_ENABLED=true.
+   */
+  AUTH_MAIL_QUEUE_ENABLED: booleanish.default(false),
 
   // ── Client address and rate limiting (M37.2) ───────────────────────
   /**
@@ -491,6 +542,10 @@ export const envSchema = z.object({
    * The per-account controls (login lockout, OTP attempts, mail cooldowns)
    * do not depend on it and are always on.
    *
+   * Production and staging refuse to start without it once an AI provider is
+   * named (#269, `productionRules`). The assistants' own per-account limits do
+   * not wait for it: they are always counted there.
+   *
    * The numbers are guardrails, not product rules — the same footing as
    * the upload limits (`file-policy.ts`): no source states them.
    */
@@ -500,7 +555,7 @@ export const envSchema = z.object({
 
   /**
    * Per-**user** limits (#78), counted while `RATE_LIMIT_ENABLED` is on and,
-   * for these two buckets, **always in `APP_ENV=production`** (D2): the flag
+   * for these buckets, **always in `APP_ENV=production`** (D2): the flag
    * cannot leave booking and account-link unthrottled in production. Redis
    * is the primary counter; if it is down a per-instance in-memory counter
    * with the same max/window takes over, and when neither can count the
@@ -532,20 +587,30 @@ export const envSchema = z.object({
   RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
   RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
   /**
-   * Per-**user** limit on the doctor assistant's send route (`ai_doctor`,
-   * M-8): every send can reach a paid provider, so one clinician account
-   * cannot fan out unbounded generations. Counted while `RATE_LIMIT_ENABLED`
-   * is on (not forced in production — it is not a protected bucket: when no
-   * counter can answer it fails open, like `patient_ai`).
+   * Per-**user** limits on the assistants' send routes (#269): `ai_doctor`
+   * (M-8) and `patient_ai`. Every send can reach a paid provider, so one
+   * account cannot fan out unbounded generations. Protected: always counted
+   * in `APP_ENV=production` and `staging`, 503 `rate_limit_unavailable` when
+   * no counter can answer. The values are guardrails (the numbers both routes
+   * had before), **pending Security/owner confirmation** (ADR-064 D16).
    */
+  RATE_LIMIT_PATIENT_AI_MAX: positiveInt.default(20),
+  RATE_LIMIT_PATIENT_AI_WINDOW_SECONDS: positiveInt.default(60),
   RATE_LIMIT_AI_DOCTOR_MAX: positiveInt.default(20),
   RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Per-**user** limit on the clinician assistant's thread create and delete
+   * (`ai_doctor_thread`, #269). Protected like the sends. The values are
+   * **pending Security/owner confirmation**.
+   */
+  RATE_LIMIT_AI_DOCTOR_THREAD_MAX: positiveInt.default(20),
+  RATE_LIMIT_AI_DOCTOR_THREAD_WINDOW_SECONDS: positiveInt.default(60),
   /**
    * Per-**user** limit on the patient assistant's thread create and delete
    * (`patient_ai_thread`, #269), a bucket of its own so creating threads does
    * not spend the send allowance. Protected like the patient booking buckets: counted
-   * always in `APP_ENV=production`, 503 `rate_limit_unavailable` when no
-   * counter can answer. An engineering guardrail, **pending Security/owner
+   * always in `APP_ENV=production` and `staging`, 503 `rate_limit_unavailable`
+   * when no counter can answer. An engineering guardrail, **pending Security/owner
    * confirmation** of the values.
    */
   RATE_LIMIT_PATIENT_AI_THREAD_MAX: positiveInt.default(10),
@@ -558,6 +623,14 @@ export const envSchema = z.object({
    */
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: positiveInt.default(100),
   RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: positiveInt.default(3600),
+  /**
+   * Per-**user** limit on a patient's messages to their care team
+   * (`patient_message`, #203): starting a conversation and sending share one
+   * allowance. Protected like the buckets above. An engineering guardrail,
+   * **pending Security confirmation** of the values.
+   */
+  RATE_LIMIT_PATIENT_MESSAGE_MAX: positiveInt.default(20),
+  RATE_LIMIT_PATIENT_MESSAGE_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -588,8 +661,8 @@ export const envSchema = z.object({
   // ── Phase 22 hospital scope, shadow mode ────────────────────────────
   /**
    * Whether `PatientScopeService` also computes the hospital-aware shadow
-   * decision and logs divergence from the legacy decision. Observation
-   * only: on or off, the legacy rule alone grants or refuses access. On
+   * decision and logs divergence from the enforced decision. Observation
+   * only: on or off, the DR-05 rule alone grants or refuses access. On
    * costs at most one hospital-context query per request and one
    * assignment-scope query per comparison (not memoized since F6, #25),
    * bounded by the in-flight cap below; off costs
@@ -638,8 +711,9 @@ export const envSchema = z.object({
   /**
    * C1 — at most this many shadow comparisons in flight per process. At the
    * cap a comparison is **skipped** (never queued): the authorization
-   * decision is already made and never waits for the shadow. Capped below
-   * the `pg` pool's default of 10 so the shadow can never hold the whole pool.
+   * decision is already made and never waits for the shadow. Must stay below
+   * `DATABASE_POOL_MAX` while the comparison is on (`crossRules`), so the
+   * shadow can never hold the whole pool.
    */
   HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT: positiveInt.max(8).default(4),
   /**
@@ -729,14 +803,14 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
   // messages differs; production's text is unchanged.
   const where: string = env.APP_ENV;
 
-  // #138: inline timers fire on every replica. Refuse the combination that
-  // silently multiplies every sweep unless the operator has declared it.
+  // #138: inline timers fire on every replica; the slot lease (ADR-052) then
+  // lets one run each tick. The operator must still declare the topology.
   if (env.JOBS_ENABLED && env.JOBS_DRIVER === 'inline' && !env.JOBS_INLINE_SINGLE_INSTANCE) {
     ctx.addIssue({
       code: 'custom',
       path: ['JOBS_DRIVER'],
       message:
-        'is `inline` with JOBS_ENABLED=true in ' + where + ', which fires every schedule on every replica. ' +
+        'is `inline` with JOBS_ENABLED=true in ' + where + ' without a declared scheduler topology. ' +
         'Choose one supported topology: (a) JOBS_DRIVER=bullmq on every replica; ' +
         '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
         'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +
@@ -826,6 +900,22 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     });
   }
 
+  // #269 (owner decision): a deployment that names an AI provider runs with the
+  // whole limiter on. The assistants' own buckets are counted here whatever the
+  // flag says (`rate-limit.guard.ts`); this rule keeps the sign-in routes in
+  // front of them limited too. The provider's name alone decides: some providers
+  // sign in without an API key. With no provider nothing is asked, so a
+  // deployment whose proxy is not verified yet still starts.
+  if ((env.AI_PROVIDER ?? '').trim().length > 0 && !env.RATE_LIMIT_ENABLED) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RATE_LIMIT_ENABLED'],
+      message:
+        'must be true in ' + where + ' when an AI provider is configured — the rate limiter is required with one. ' +
+        'Verify TRUST_PROXY first (docs/RATE_LIMITING.md)',
+    });
+  }
+
   if (isPlaceholder(env.JWT_SECRET)) {
     ctx.addIssue({
       code: 'custom',
@@ -899,6 +989,14 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       path: ['SMTP_USER'],
       message:
         'is required in ' + where + ' — an unauthenticated SMTP relay is a development-only setup',
+    });
+  } else if ((env.SMTP_PASSWORD ?? '').trim() === '') {
+    // #491: without it the mailer sends no credentials at all, and every email
+    // fails at the relay long after the boot that could have said so.
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SMTP_PASSWORD'],
+      message: 'is required in ' + where + ' when SMTP_USER is set — the mail relay would refuse every email without it',
     });
   }
 }
@@ -1047,8 +1145,12 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
     'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_AI_DOCTOR_MAX',
+    'RATE_LIMIT_AI_DOCTOR_THREAD_MAX',
     'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
+    'RATE_LIMIT_PATIENT_MESSAGE_MAX',
   ] as const) {
     if (instances > env[variable]) {
       ctx.addIssue({
@@ -1057,6 +1159,15 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
         message: `${String(instances)} exceeds ${variable} (${String(env[variable])}): the per-instance fallback budget floor(max / instances) would be 0 and the global bound would not hold — lower RATE_LIMIT_MAX_INSTANCES or raise ${variable}`,
       });
     }
+  }
+
+  // #57: the static cap of 8 only keeps the shadow below the DEFAULT pool of 10.
+  if (env.HOSPITAL_SCOPE_SHADOW_COMPARISON && env.HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT >= env.DATABASE_POOL_MAX) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT'],
+      message: `${String(env.HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT)} is not below DATABASE_POOL_MAX (${String(env.DATABASE_POOL_MAX)}): the shadow comparison could hold every pooled connection`,
+    });
   }
 
   if (env.AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS > env.AI_GATEWAY_DEADLINE_MS) {

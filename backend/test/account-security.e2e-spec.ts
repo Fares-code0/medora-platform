@@ -20,6 +20,7 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * `GET /auth/session`, `/me/sessions`, `/me/devices`, `/me/login-history`
@@ -179,6 +180,7 @@ describe('GET /auth/session (M8.1)', () => {
     expect(Object.keys(user).sort()).toEqual([
       'activeHospital',
       'adminScope',
+      'baseRole',
       'email',
       'id',
       'name',
@@ -995,7 +997,7 @@ describe('a role change after token issuance (F3, ADR-046)', () => {
     const login = await request(harness.server).post(LOGIN).send({ email, password: PASSWORD, rememberMe: false });
     const verified = await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: totp(secret) });
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
     expect(verified.status, JSON.stringify(verified.body)).toBe(200);
     return { email, accessToken: dataOf<SessionPayload>(verified).accessToken, refreshToken: refreshTokenOf(verified) };
   }

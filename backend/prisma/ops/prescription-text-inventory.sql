@@ -40,7 +40,7 @@ SELECT :'hospital' = 'none' OR EXISTS (SELECT 1 FROM public.hospitals WHERE publ
 \echo 'Hospital:' :hospital
 WITH rx AS (
   SELECT CASE WHEN p.status = 'draft' THEN 'draft'
-              WHEN p.status IN ('active', 'pending-approval') THEN 'in use'
+              WHEN p.status IN ('active', 'pending-approval', 'dispensed') THEN 'in use'
               ELSE 'ended' END AS state,
          p.dosage IS DISTINCT FROM p.strength AS dose_refused,
          lower(regexp_replace(p.dosage, '\s', '', 'g')) = lower(regexp_replace(p.strength, '\s', '', 'g')) AS same_apart_from_spelling,

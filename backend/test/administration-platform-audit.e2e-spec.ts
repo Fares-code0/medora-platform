@@ -4,7 +4,8 @@
  * and `GET /administration/shifts`, are audited like the rooms and resources
  * lists: exactly one `hospital.operations_view` row per request, metadata
  * only (`resource`, `scope`), no hospital on the row, and the response body
- * is the same as before the audit existed.
+ * carries its documented keys and nothing about the audit. The overview has no
+ * figure to give today (#536); its request is authorized and audited the same.
  */
 
 import request from 'supertest';
@@ -67,7 +68,7 @@ describe('OD-07 — platform-tier aggregate reads are audited', () => {
     ]);
   });
 
-  it('leaves the response bodies unchanged: the documented keys, no audit field', async () => {
+  it('answers the documented keys and no audit field', async () => {
     const overview = dataOf<Record<string, unknown>>(await request(harness.server).get(`${ADMIN}/overview`).set(as(platform)).expect(200));
     expect(Object.keys(overview).sort()).toEqual(
       [
@@ -81,6 +82,8 @@ describe('OD-07 — platform-tier aggregate reads are audited', () => {
         'range',
         'todaysAppointments',
         'todaysPatients',
+        'unavailable',
+        'unavailableReason',
         'waiting',
       ].sort(),
     );

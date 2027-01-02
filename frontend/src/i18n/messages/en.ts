@@ -51,6 +51,26 @@ export const en = {
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',
+  'login.twoFactor.required':
+    'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
+  'login.twoFactor.notNeeded':
+    'Two-factor authentication does not need to be set up here. Sign in with your password.',
+  'login.twoFactor.notHere':
+    'This account cannot set up two-factor authentication here. Try to sign in again. If that is refused, contact your administrator.',
+  'login.twoFactor.expired':
+    'This setup is no longer valid. Enter your password and sign in to start again.',
+  'login.twoFactor.unconfirmed':
+    'The server did not confirm this code. Try again, or sign in to check whether two-factor authentication is on.',
+  'login.twoFactor.done':
+    'Wait for the next code in your authenticator app, then sign in with your password and that code. Each code works only once.',
+  'twoFactorDeadline.title': {
+    one: '{count} day left to set up two-factor authentication',
+    other: '{count} days left to set up two-factor authentication',
+  },
+  'twoFactorDeadline.over': 'The time to set up two-factor authentication is over',
+  'twoFactorDeadline.body':
+    'From {date} you cannot sign in until it is set up. You need an authenticator app.',
+  'twoFactorDeadline.action': 'Set it up now',
   'login.error.rateLimited': 'Too many sign-in attempts. Wait a few minutes, then try again.',
   'login.error.unsupportedRole':
     "This account's role has no workspace in the Medora web app yet. Ask your administrator to assign a supported role.",
@@ -137,7 +157,8 @@ export const en = {
   'otp.resendIn': 'Ask again in',
   'otp.resent':
     'Your authenticator app shows a new code every 30 seconds. This sign-in ends 10 minutes after it began.',
-  'otp.error.invalid': 'That code is incorrect. Please try again.',
+  'otp.error.invalid':
+    'That code is incorrect or was already used. Wait for the next code in your app, then try again.',
   'otp.error.generic': 'We could not verify the code. Please try again.',
   'otp.error.expired': 'This sign-in has expired. Go back and sign in again.',
   'otp.useRecoveryCode': 'Use a recovery code instead',
@@ -150,6 +171,10 @@ export const en = {
   'otp.recovery.error.generic': 'We could not verify the recovery code. Please try again.',
 
   // Lock screen
+  'lock.soon.title': 'This session is about to lock',
+  'lock.soon.body':
+    'You have not used Medora for almost an hour. Select “Keep working” to continue.',
+  'lock.soon.keep': 'Keep working',
   'lock.title': 'Session locked',
   'lock.subtitle': 'Enter your password to continue where you left off.',
   'lock.unlock': 'Unlock',
@@ -322,7 +347,7 @@ export const en = {
   'invitation.submitCode': 'Activate account',
   'invitation.successTitle': 'Your account is active',
   'invitation.successBody':
-    'Sign in with your email, your new password and your authenticator code.',
+    'Wait for the next code in your authenticator app, then sign in with your email, your new password and that code. Each code works only once.',
   'invitation.successCta': 'Go to sign in',
   'invitation.error.token':
     'This invitation link is no longer valid. Ask an administrator for a new one.',
@@ -650,7 +675,7 @@ export const en = {
   'admin.operations.unavailable.appointments':
     'The appointment book belongs to a single hospital, and the API refuses a Platform Admin here (hospital_scope_required), so there is no platform-wide book to show. Reception and each hospital’s administrator see it in their workspace.',
   'admin.operations.unavailable.clinic':
-    'This snapshot is counted from a hospital’s appointments, queue and waiting room. The database hides those rows from platform scope, so every figure would read as zero. It needs a hospital-scoped session, or a platform-wide summary from the API.',
+    'This snapshot is counted from a hospital’s appointments, queue and waiting room, and the API gives no figures across hospitals. It needs a hospital-scoped session, or an approved platform-wide summary from the API.',
   'admin.operations.now': 'Just now',
   'admin.board.updatedAt': 'Updated at {time}',
   'admin.board.refresh': 'Refresh',
@@ -737,9 +762,9 @@ export const en = {
   'admin.overviewLive.row.verifications': 'Doctor verifications pending',
   'admin.overviewLive.row.licence': 'Licences expiring soon',
   'admin.overviewLive.row.flags': 'Open safety flags in conversations',
-  'admin.overviewLive.hospital.title': 'Not shown at platform level',
+  'admin.overviewLive.hospital.title': 'Not available at platform level',
   'admin.overviewLive.hospital.body':
-    'Today’s patients, appointments, queue and waiting room belong to a single hospital, and the database hides them from platform scope, so they would read as zero. They appear in each hospital’s own workspace.',
+    'Today’s patients, appointments, queue and waiting room belong to a single hospital, and the API gives no figures across hospitals. They appear in each hospital’s own workspace.',
   'admin.overviewLive.appointments.body':
     'Appointments waiting on a doctor are not counted: the appointment book is a hospital function, and the API refuses it to a Platform Admin. Each hospital’s administrator sees them in their own workspace.',
   'admin.overviewLive.patients.body':
@@ -1310,7 +1335,7 @@ export const en = {
   'admin.hospitals.form.name': 'Hospital name',
   'admin.hospitals.form.optional': 'Optional',
   'admin.hospitals.form.timezoneHelp': 'An IANA time zone name, such as Africa/Cairo.',
-  'admin.hospitals.form.timezoneHelpNew': 'An IANA time zone name, such as Africa/Cairo. Leave blank to use the platform default.',
+  'admin.hospitals.form.timezoneHelpNew': 'An IANA time zone name, such as Africa/Cairo. Leave blank for UTC.',
   'admin.hospitals.form.unchanged': 'Nothing has changed yet.',
   'admin.hospitals.form.error.nameShort': 'Enter at least 2 characters.',
   'admin.hospitals.form.error.tooLong': 'Use {max} characters or fewer.',
@@ -1954,8 +1979,7 @@ export const en = {
 
   // Settings → Notifications (shares the notifications vocabulary above)
   'settings.notifications.channels.description': 'Where Medora reaches you. Changes apply immediately.',
-  'settings.notifications.quietHours.description': 'Hold non-critical notifications during this window.',
-  'settings.notifications.quietHours.enableHint': 'Critical patient and security alerts always come through.',
+  'settings.notifications.quietHours.enableHint': 'Quiet hours never hold back a critical alert.',
   'settings.notifications.categories.title': 'Alert categories',
   'settings.notifications.categories.description': 'Choose which kinds of alerts you receive.',
   'settings.notifications.securityAlwaysOn': 'Always on for account safety.',
@@ -2167,6 +2191,7 @@ export const en = {
       'These settings describe {count} slots; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
   },
   'publishedSlots.issue.date': 'Choose a date.',
+  'publishedSlots.issue.beyondHorizon': 'A slot can be published at most 90 days ahead.',
   'publishedSlots.issue.time': 'Enter a time.',
   'publishedSlots.issue.duration': 'Enter a whole number of minutes between 5 and 480.',
   'publishedSlots.issue.count': 'Enter a whole number of at least 1.',
@@ -2356,6 +2381,12 @@ export const en = {
   'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',
   'admin.refusal.loadForbidden': 'Your account does not hold the permission this section needs.',
   'admin.refusal.refused': 'The platform refused that change. Nothing was altered.',
+  'admin.refusal.stale':
+    'This was changed after you opened it, so your change was not saved. Check the latest version, then try again.',
+  'admin.stale.title': 'This was changed after you opened it',
+  'admin.stale.body':
+    'Your changes were not saved. This form now shows the latest version with your changes added. Check it, then save again.',
+  'admin.stale.savedValue': '“{field}” was changed in both places. The saved value is now:',
   'errorPage.forbidden.title': "You don't have access to this page",
   'errorPage.forbidden.description':
     "Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator.",
@@ -2551,6 +2582,35 @@ export const en = {
   'hospitalAdmin.staffing.employment.endTitle': 'End this employment?',
   'hospitalAdmin.staffing.employment.endBody': 'The doctor is signed out at once and loses clinical access at this hospital. This cannot be undone; a new employment would have to be started.',
   'hospitalAdmin.staffing.employment.ended': 'Employment ended',
+  'hospitalAdmin.treating.title': 'Treating doctors',
+  'hospitalAdmin.treating.description': 'They are told about this patient’s critical lab results at once, and can exchange messages with a patient who uses the app. Every doctor employed here can open the chart, treating or not.',
+  'hospitalAdmin.treating.loadFailed': 'The treating doctors could not be loaded',
+  'hospitalAdmin.treating.nobody.title': 'No treating doctor is available',
+  'hospitalAdmin.treating.nobody.body': 'Critical lab results of this patient reach no available doctor. Assign a doctor.',
+  'hospitalAdmin.treating.since': 'since {time}',
+  'hospitalAdmin.treating.primary': 'Primary doctor',
+  'hospitalAdmin.treating.onVacation': 'On vacation',
+  'hospitalAdmin.treating.unavailable': 'Cannot treat now',
+  'hospitalAdmin.treating.assign.open': 'Assign a doctor',
+  'hospitalAdmin.treating.assign.title': 'Assign a treating doctor',
+  'hospitalAdmin.treating.assign.doctor': 'Doctor',
+  'hospitalAdmin.treating.assign.choose': 'Choose a doctor',
+  'hospitalAdmin.treating.assign.doctorHelp': 'Doctors employed at this hospital who do not treat this patient yet. Search by name if the doctor is not listed.',
+  'hospitalAdmin.treating.assign.more': 'More doctors work here than are listed. Search by name to find the others.',
+  'hospitalAdmin.treating.assign.noneFound': 'No other doctor of this hospital was found.',
+  'hospitalAdmin.treating.assign.submit': 'Assign doctor',
+  'hospitalAdmin.treating.assign.failed': 'The doctor was not assigned',
+  'hospitalAdmin.treating.assign.needsStaffing': 'Assigning a doctor needs the permission to manage doctors, which your account does not have.',
+  'hospitalAdmin.treating.assign.done': 'Doctor assigned',
+  'hospitalAdmin.treating.end.open': 'End',
+  'hospitalAdmin.treating.end.label': 'End the assignment of {name}',
+  'hospitalAdmin.treating.end.title': 'End this doctor’s assignment?',
+  'hospitalAdmin.treating.end.body': 'The doctor is no longer told about this patient’s critical lab results and can no longer message the patient. They can still open the chart for as long as they work at this hospital.',
+  'hospitalAdmin.treating.end.confirm': 'End assignment',
+  'hospitalAdmin.treating.end.failed': 'The assignment was not ended',
+  'hospitalAdmin.treating.end.done': 'Assignment ended',
+  'hospitalAdmin.error.doctorNotEligible': 'This doctor cannot treat patients at your hospital today. Choose another doctor.',
+  'hospitalAdmin.error.alreadyAssigned': 'This doctor treats the patient already.',
   // Administrator scope and the Hospital Admin workspace (#120)
   'adminScope.loading': 'Checking your administrator access…',
   'adminScope.error.title': 'Your administrator access could not be checked',
@@ -2740,7 +2800,7 @@ export const en = {
   // Hospital Admin: patient account linking (#125)
   'hospitalAdmin.nav.accountLinking': 'Account Linking',
   'hospitalAdmin.accountLinking.title': 'Patient account linking',
-  'hospitalAdmin.accountLinking.caption': 'Link a patient\'s Medora app account to their record at this hospital, with the code the patient shows at the desk.',
+  'hospitalAdmin.accountLinking.caption': 'Link a patient\'s Medora app account to their record at this hospital, with the code the patient shows at the desk. Select a patient to see and choose their treating doctors as well.',
   'hospitalAdmin.accountLinking.drawerTitle': 'Link patient account',
   'hospitalAdmin.accountLinking.checkTitle': 'Confirm the person, not the screen',
   'hospitalAdmin.accountLinking.checkBody': 'Identifiers are masked. Check the patient against an identity document in person, and make sure this is their record before linking. Only a patient your hospital has a clinical relationship with can be linked; a booking alone is not enough.',
@@ -3448,6 +3508,8 @@ export const en = {
     other: '{count} documented',
   },
   'patients.overview.noChronic': 'No documented chronic conditions.',
+  'patients.overview.chronicUnavailable':
+    'Chronic conditions could not be loaded for this chart. This does not mean there are none.',
   'patients.overview.recentVisits': 'Recent visits',
   'patients.overview.recentVisitsHint': 'Latest completed appointments',
   'patients.overview.noVisits': 'No completed visits yet.',
@@ -4375,6 +4437,8 @@ export const en = {
   'pharmacy.renew.started': 'Renewing {id}',
   'pharmacy.renew.startedBody':
     'A draft was pre-filled from it. The safety screen runs again before you can sign.',
+  'pharmacy.renew.previousTitle': 'What prescription {id} says',
+  'pharmacy.renew.previous': '{name}. Strength: {strength}. Dose: {dosage}. Frequency: {frequency}.',
   'pharmacy.renew.failed': 'Could not start the renewal',
   'pharmacy.renew.notInFormulary': 'That medication is no longer in the formulary.',
   // Detail page.
@@ -4647,7 +4711,7 @@ export const en = {
   'settings.posture.good': 'Your account is in good shape — one improvement available.',
   'settings.posture.atRisk': 'Your account needs attention.',
   'settings.twoFactor.error.codeMismatch':
-    'That code did not match. Use the newest code from the app.',
+    'That code did not match or was already used. Wait for the next code in the app, then try again.',
   'settings.twoFactor.error.password': 'That password is not correct.',
   'settings.twoFactor.error.cannotDisable':
     'Two-factor authentication cannot be turned off for this account.',
@@ -4658,7 +4722,8 @@ export const en = {
   'settings.twoFactor.error.lockedOut':
     'Too many incorrect passwords. Your account is temporarily locked and this session has been signed out.',
   'settings.twoFactor.error.stillOn': 'Two-factor authentication is still on.',
-  'settings.twoFactor.error.currentCode': 'That code did not match your current authenticator app.',
+  'settings.twoFactor.error.currentCode':
+    'That code did not match your current authenticator app or was already used. Wait for the next code, then try again.',
   'settings.twoFactor.error.notVerified': 'Your authenticator could not be verified.',
   'settings.twoFactor.error.expired':
     'This replacement expired before it was confirmed. Start again.',
@@ -5272,6 +5337,8 @@ export const en = {
   'messaging.list.noMatchBody': 'No conversation or message matches this search.',
   'messaging.list.emptyBody': 'Conversations will appear here as your care team writes to you.',
   'messaging.list.label': '{folder} conversations',
+  'messaging.withPatient.label': 'With a patient',
+  'messaging.withPatient.notice': 'The patient reads this conversation. Files can’t be sent here.',
   'messaging.list.pinned': 'Pinned',
   'messaging.list.starred': 'Starred',
   'messaging.list.matches': { one: '{count} match', other: '{count} matches' },
@@ -5802,12 +5869,14 @@ export const en = {
     'Letters, digits, underscore and hyphen. Stored in lower case; it cannot be changed later.',
   'adminx.roles.create.base': 'Base role',
   'adminx.roles.create.chooseBase': 'Choose a base role',
+  'adminx.roles.create.hospital': 'Name the hospital this role belongs to',
   'adminx.roles.create.notUsable': 'Not usable in this web app yet',
   'adminx.roles.create.notUsableBody':
     'Accounts given a custom role keep its permissions on the Medora API, but cannot sign in to this web app: the app opens a workspace by role, and the session does not yet say which base role a custom role came from. The role has no column in the matrix above.',
   'adminx.roles.error.codeShort': 'Use at least 2 characters',
   'adminx.roles.error.codeLong': 'Keep it under 30 characters',
   'adminx.roles.error.codePattern': 'Letters, digits, underscore and hyphen; start with a letter',
+  'adminx.roles.error.codeReserved': 'This code is reserved; choose another',
   'adminx.roles.error.codeTaken': 'A role with the code "{code}" already exists',
   'adminx.roles.error.labelShort': 'Name the role',
   'adminx.roles.error.labelLong': 'Keep it under 60 characters',
@@ -5967,6 +6036,11 @@ export const en = {
   'adminx.capability.patients.revealIdentity': 'Reveal patient identity',
   'adminx.capability.patients.revealIdentity.description':
     'Unmask a patient name or MRN. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full': 'Reveal full insurance number',
+  'adminx.capability.patients.insurance.view_full.description':
+    'See a patient’s full insurance number. Every reveal is audit-logged.',
+  'adminx.capability.patients.insurance.view_full.lock':
+    'Which roles may see the full insurance number is not decided yet.',
   'adminx.capability.records.view': 'View medical records',
   'adminx.capability.records.view.description':
     'Open record bodies, diagnoses, and attached clinical documents.',
@@ -6320,6 +6394,7 @@ export const en = {
   'reports.filter.categories': 'Report category',
   'reports.filter.title': 'Advanced filters',
   'reports.filter.limited': 'The Medora server filters these reports by age band and gender only.',
+  'reports.filter.notByPatient': 'Age band and gender do not apply to this report.',
   'reports.filter.anyStatus': 'Any status',
   'reports.filter.medication': 'Medication class',
   'reports.filter.allMedications': 'All medications',
@@ -6704,7 +6779,7 @@ export const en = {
   'admin.rooms.department.unlinkedHelp':
     'A department must be linked to a catalogue department before it can have rooms. Link it on the Departments page.',
   'admin.rooms.department.noneYet':
-    'This hospital has no active departments yet. Add one on the Departments page first.',
+    'This hospital has no active departments yet. Activate one on the Departments page first, or add it there if it is not listed.',
   'admin.rooms.platformReadOnly': 'Read-only. Rooms belong to a hospital, and only that hospital’s administrator can change them. Rooms do not show their hospital; filter by hospital to see one hospital’s rooms.',
   'admin.rooms.new': 'Add room',
   'admin.rooms.search.placeholder': 'Search rooms…',

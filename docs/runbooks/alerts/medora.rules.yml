@@ -1,0 +1,86 @@
+# Alert rules for the metrics of GET /api/v1/metrics (#150, #114).
+#
+# PROPOSED, and not loaded anywhere: Medora has no monitoring backend yet. The
+# meaning of each alert, its limit and what to do are in ../ALERTS.md.
+# Every rule is about a state that is wrong at any size. Limits that depend on
+# real traffic (error rate, latency) are left out until they are agreed.
+#
+# Scrape every API instance itself, not the load balancer, as job "medora-api":
+# every number is that one process's own.
+#
+# Check:  promtool check rules medora.rules.yml
+# Test:   promtool test rules medora.rules.test.yml
+groups:
+  - name: medora-api
+    rules:
+      - alert: MedoraApiDown
+        expr: up{job="medora-api"} == 0
+        for: 2m
+        labels: { level: urgent }
+        annotations:
+          summary: "API instance {{ $labels.instance }} does not answer /metrics"
+          runbook: "docs/runbooks/SERVICE_INCIDENTS.md#1-api-or-service-outage"
+      - alert: MedoraApiMissing
+        expr: absent(up{job="medora-api"})
+        for: 5m
+        labels: { level: urgent }
+        annotations:
+          summary: "No API instance is being scraped, so no other alert here can fire"
+          runbook: "docs/runbooks/SERVICE_INCIDENTS.md#1-api-or-service-outage"
+      - alert: MedoraApiRestarting
+        expr: resets(medora_process_uptime_seconds{job="medora-api"}[15m]) >= 3
+        labels: { level: urgent }
+        annotations:
+          summary: "API instance {{ $labels.instance }} restarted three times or more in 15 minutes"
+          runbook: "docs/runbooks/SERVICE_INCIDENTS.md#1-api-or-service-outage"
+
+  - name: medora-database-pool
+    rules:
+      - alert: MedoraDatabasePoolExhausted
+        expr: medora_db_pool_waiting_requests{job="medora-api"} > 0 and medora_db_pool_idle_connections{job="medora-api"} == 0
+        for: 2m
+        labels: { level: urgent }
+        annotations:
+          summary: "Requests on {{ $labels.instance }} have been waiting for a database connection for 2 minutes"
+          runbook: "docs/runbooks/DATABASE_INCIDENTS.md#2-connection-pool-exhaustion--503-storm"
+
+  - name: medora-jobs
+    rules:
+      # The series of a job appears with its first dead letter, and increase()
+      # does not see a counter's first value, hence the second half.
+      - alert: MedoraJobDeadLettered
+        expr: |
+          increase(medora_job_runs_total{job="medora-api",result="dead_lettered"}[15m]) > 0
+            or (medora_job_runs_total{job="medora-api",result="dead_lettered"} > 0
+                unless medora_job_runs_total{job="medora-api",result="dead_lettered"} offset 15m)
+        labels: { level: check }
+        annotations:
+          summary: "Job {{ $labels.exported_job }} used up its retries on {{ $labels.instance }}"
+          runbook: "docs/runbooks/SERVICE_INCIDENTS.md#2-queue-backlog-and-dead-letters"
+
+  - name: medora-rate-limit
+    rules:
+      - alert: MedoraRateLimitFallback
+        expr: medora_rate_limit_backend{job="medora-api",state="memory"} == 1
+        for: 5m
+        labels: { level: check }
+        annotations:
+          summary: "{{ $labels.instance }} has counted rate limits in memory for 5 minutes: it cannot reach Redis"
+          runbook: "backend/docs/RATE_LIMITING_RUNBOOK.md#5-metrics-and-alert-checks"
+      - alert: MedoraRateLimitUnavailable
+        expr: medora_rate_limit_backend{job="medora-api",state="unavailable"} == 1
+        labels: { level: urgent }
+        annotations:
+          summary: "{{ $labels.instance }} cannot count rate limits at all: protected routes answer 503"
+          runbook: "backend/docs/RATE_LIMITING_RUNBOOK.md#5-metrics-and-alert-checks"
+
+  - name: medora-ai
+    rules:
+      # Silent while no AI provider is connected: the breaker is then never used.
+      - alert: MedoraAiCircuitOpen
+        expr: medora_ai_gateway_circuit_state{job="medora-api",state="open"} == 1
+        for: 5m
+        labels: { level: check }
+        annotations:
+          summary: "AI requests on {{ $labels.instance }} have been failing fast for 5 minutes"
+          runbook: "docs/runbooks/SERVICE_INCIDENTS.md#3-ai-provider-outage"

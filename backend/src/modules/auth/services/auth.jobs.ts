@@ -25,6 +25,7 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 
 import { everyMinutes, FREQUENT_RETRY, JobRegistry } from '../../../shared/jobs';
 
+import { AUTH_MAIL_JOB_TIMEOUT_MS, AuthMailQueueService } from './auth-mail-queue.service';
 import { SessionService } from './session.service';
 
 @Injectable()
@@ -32,6 +33,7 @@ export class AuthJobs implements OnModuleInit {
   constructor(
     private readonly registry: JobRegistry,
     private readonly sessions: SessionService,
+    private readonly mailQueue: AuthMailQueueService,
   ) {}
 
   onModuleInit(): void {
@@ -44,6 +46,16 @@ export class AuthJobs implements OnModuleInit {
       // The job's `now` is deliberately unused: the predicate is evaluated
       // on the database clock, the one the grace check itself uses.
       handler: async () => ({ cleared: await this.sessions.clearLapsedSuccessors() }),
+    });
+
+    this.registry.register({
+      name: 'auth.mail-run',
+      summary: 'Sends the account mails that requests queued (#537).',
+      schedule: everyMinutes(1),
+      // The next minute's run takes whatever is still waiting; a request is never sent twice.
+      retry: { attempts: 1, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 },
+      timeoutMs: AUTH_MAIL_JOB_TIMEOUT_MS,
+      handler: async ({ signal }) => ({ ...(await this.mailQueue.run(signal)) }),
     });
   }
 }

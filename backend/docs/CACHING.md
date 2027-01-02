@@ -8,7 +8,7 @@ invalidation has not been audited. The specs live in one place in code,
 
 | Cache (metric `cache=`) | What it holds | Scope | TTL | Invalidated by | Code |
 |---|---|---|---|---|---|
-| `badge-counts` | `GET /notifications/badge-counts` → `{ notifications, messages }` | one per recipient (user id) | **60 s** | every writer of the two counted columns, after its commit — the nine below | `NotificationService.badgeCounts` |
+| `badge-counts` | `GET /notifications/badge-counts` → `{ notifications, messages }` | one per recipient (user id) | **60 s** | every writer of the two counted columns, after its commit — the ten below | `NotificationService.badgeCounts` |
 | `reference-data` | The formulary list (`GET /medications`), monographs (`GET /medications/{id}/monograph`), the lab catalogue (`GET /lab-tests/catalogue`), ICD-10 code → id lookups on record writes | one for all of it (`all`) | **1 h** | `db:seed` and `db:seed:production`, on exit — the only writers of these tables | `MedicationService`, `LabTestService`, `RecordRepository.icdCodeIdsByCode` |
 | `doctor-dashboard` | Nothing is stored. `GET /dashboard/doctor` is **coalesced**: concurrent requests for one authorization scope share one computation | user id + role + capabilities, hashed | — | — (nothing outlives the request) | `DashboardService.overview` |
 | Permission cache | A user's effective capabilities | one per user | 5 min | the roles-matrix and override writes (M7.4) | `shared/authz/redis-permission-cache.ts` (M7.1) |
@@ -31,7 +31,12 @@ Not cached, on purpose:
 ## Badge writers — the complete list
 
 The badge is computed from two columns, and every write to either bumps the affected badges
-after it commits. Each is a repository method, so no caller can skip it.
+after it commits. Each but the last is a repository method, so no caller can skip it.
+
+On a miss, `app_rls.my_badge_counts` gives both numbers in one call (#576;
+[RLS_DESIGN](../../docs/multi-hospital/RLS_DESIGN.md)). The cache key is the user id alone: a person has at most one
+current hospital, and leaving it or moving to another bumps the badge. A start at a hospital and a change of the role do not: the
+number can then be old for up to the TTL.
 
 | # | Writer | Changes | Badges bumped |
 |---|---|---|---|
@@ -44,6 +49,7 @@ after it commits. Each is a repository method, so no caller can skip it.
 | 7 | `ConversationRepository.patchState` (archive and the folder flags) | `archived` | the participant |
 | 8 | `MessageRepository.send` | others' `unread_count` | every other participant, read in the send's transaction |
 | 9 | `MessageRepository.markRead` | own `unread_count` | the reader |
+| 10 | `PatientService.deactivate` | `unread_count` of the patient's care threads | every participant of them |
 
 A write that matched no row bumps nothing. The only other way these rows change is the
 `ON DELETE CASCADE` from `users`, which removes the badge's owner with it. **A write made outside

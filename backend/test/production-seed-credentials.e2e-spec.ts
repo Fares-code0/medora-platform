@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
@@ -131,5 +132,22 @@ describe('RM M38.4 — no demo credential reaches a real environment', () => {
     expect(
       FORBIDDEN[2]?.pattern.test('hashes carry their parameters in the `$argon2id$…` string'),
     ).toBe(false);
+  });
+});
+
+describe('what a failed production seed prints', () => {
+  it('describes a database error by class and code, without its text (#301)', () => {
+    // It connects, and then the first query finds no tables: a real driver error.
+    const url = new URL(process.env['DATABASE_URL'] ?? '');
+    url.pathname = '/postgres';
+    const run = spawnSync(process.execPath, [join(BACKEND, 'node_modules/tsx/dist/cli.mjs'), PRODUCTION_SEED_ENTRY], {
+      cwd: BACKEND,
+      env: { ...process.env, DATABASE_URL: url.toString() },
+      encoding: 'utf8',
+    });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/Production seed failed: PrismaClientKnownRequestError \[P\d+\]: message withheld/);
+    expect(run.stderr).not.toMatch(/invocation|does not exist/);
   });
 });

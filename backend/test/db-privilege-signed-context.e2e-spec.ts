@@ -380,6 +380,101 @@ describe('signed tenant context (D-01, F-01)', () => {
   });
 });
 
+/**
+ * Every SECURITY DEFINER function the runtime role may execute (#111), and
+ * nothing else. Each one runs with the owner's rights, so an addition here
+ * needs the same review as a new grant.
+ */
+const RUNTIME_DEFINER_FUNCTIONS: readonly string[] = [
+  // provision-runtime-role.sql grants these one by one.
+  'audit_partition_drop_days()',
+  'audit_retention_hold_active()',
+  'create_audit_events_partition(date)',
+  'place_legal_hold(text,text,uuid,uuid,text)',
+  'place_platform_legal_hold(text,text,uuid,text)',
+  'release_legal_hold(uuid,text)',
+  'retention_assert_action_permitted(text,uuid,uuid,uuid)',
+  'retention_dry_run(text,text,timestamp with time zone)',
+  'retention_dry_run_rows(text,timestamp with time zone)',
+  'retention_is_platform_admin(uuid)',
+  // ... and app_rls, the context helpers, as a whole.
+  'app_rls.audit_actor_role(uuid)',
+  'app_rls.audit_attribution_allowed(uuid)',
+  'app_rls.audit_attribution_allowed_v2(uuid)',
+  'app_rls.audit_attribution_allowed_v2_ctx(text,uuid,uuid,uuid,uuid)',
+  'app_rls.audit_session_of(uuid,uuid)',
+  'app_rls.break_glass_requester_standing(uuid)',
+  // Conversations between a patient and their care team (#203). They read
+  // assignments, employments and accounts that neither party may read itself.
+  'app_rls.care_thread_admits(uuid,uuid)', // trigger: who may be added to such a thread
+  'app_rls.care_thread_open(uuid)', // policy: may a message still be added
+  'app_rls.consume_patient_link_code(uuid,timestamp with time zone)',
+  'app_rls.context_ok()',
+  'app_rls.context_signing_enforced()',
+  'app_rls.controlled_access_actor_ctx(text,uuid,uuid)',
+  'app_rls.conversation_has_no_participants(uuid)',
+  'app_rls.current_staff_of_hospital_ctx(uuid,uuid)',
+  'app_rls.custom_role_base_violation(uuid)',
+  'app_rls.file_denied_to_patient(uuid,text)',
+  'app_rls.file_denied_to_patient_ctx(text,uuid,uuid,text)',
+  'app_rls.file_in_my_conversation(uuid)',
+  'app_rls.file_in_my_conversation_ctx(text,uuid,uuid,uuid,uuid)',
+  'app_rls.file_of_current_patient(uuid)',
+  'app_rls.has_content_grant(uuid)',
+  'app_rls.has_content_grant_ctx(uuid,uuid)',
+  'app_rls.has_controlled_access(uuid,uuid)',
+  'app_rls.has_controlled_access_ctx(uuid,uuid,uuid)',
+  'app_rls.has_controlled_category_access_ctx(uuid,uuid,uuid,text)',
+  'app_rls.holds_permission_ctx(uuid,uuid,text)',
+  'app_rls.hospital_timezone(uuid)',
+  'app_rls.identity_custom_role_of_current_hospital(uuid)',
+  'app_rls.identity_custom_role_of_current_hospital_ctx(text,uuid,uuid)',
+  'app_rls.identity_staff_of_hospital(uuid,uuid)',
+  'app_rls.identity_user_manageable(uuid)',
+  'app_rls.identity_user_manageable_ctx(text,uuid,uuid,uuid)',
+  'app_rls.identity_user_visible(uuid)',
+  'app_rls.identity_user_visible_ctx(text,uuid,uuid,uuid,uuid)',
+  'app_rls.is_active_hospital_admin(uuid,uuid)',
+  'app_rls.is_care_thread(uuid)', // policies and column guards (#203): do the rules of such a thread apply
+  'app_rls.is_conversation_participant(uuid)',
+  'app_rls.is_conversation_participant_ctx(uuid,uuid)',
+  'app_rls.is_iana_timezone(text)',
+  'app_rls.is_notification_recipient(uuid)',
+  'app_rls.is_notification_recipient_ctx(uuid,uuid)',
+  'app_rls.lab_actor_ctx(text,uuid)', // policies: may this account's staff category handle lab orders (#236)
+  'app_rls.lock_patient_link_code(text)',
+  'app_rls.may_open_care_thread(uuid,uuid)', // trigger: may the caller start such a thread
+  'app_rls.message_conversation_participant(uuid)',
+  'app_rls.message_in_care_thread(uuid)', // policy (#203): platform administration sees no flag of such a thread
+  // Files sent in a conversation and conversations between colleagues (OD-12):
+  // they read messages and participants that a former colleague may not read.
+  'app_rls.message_file_open_ctx(text,uuid,uuid,uuid,uuid)',
+  'app_rls.message_file_sent(uuid)',
+  'app_rls.my_badge_counts(uuid)', // the caller's own two unread counts (#576); the argument is only compared with the signed account
+  'app_rls.my_threads_ctx(text,uuid,uuid,uuid)', // policies: the account's own conversations that it may open here
+  'app_rls.non_clinical_actor_ctx(text,uuid)',
+  'app_rls.notification_exists(uuid)',
+  'app_rls.own_appointment_has_cancel_event(uuid)',
+  'app_rls.own_appointment_has_cancel_event_ctx(uuid,uuid)',
+  'app_rls.own_doctor_ctx(uuid,uuid)',
+  'app_rls.owner_actor_ctx(text,uuid,uuid,uuid,text)',
+  'app_rls.platform_admin_ctx(uuid)',
+  'app_rls.platform_operator_ctx(text,uuid)',
+  'app_rls.readable_threads_ctx(text,uuid,uuid,uuid,uuid[])', // policies (#203): which of these threads may the account read in this context
+  'app_rls.release_push_token(text)',
+  'app_rls.role_grant_violation(uuid,uuid)',
+  'app_rls.scheduled_report_owner(uuid)',
+  'app_rls.staff_thread_here_ctx(text,uuid,uuid,uuid)', // policy: is this a conversation of a hospital where the account works now
+  'app_rls.user_holds_permission(uuid,text)',
+];
+
+/** SECURITY DEFINER functions of every application schema; an extension's own are not ours. */
+const APPLICATION_DEFINERS = `
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE p.prosecdef AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+                      AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e')`;
+
 describe('privileged capabilities are out of the runtime role\'s reach (D-01, F-11)', () => {
   it('cannot SET ROLE to the owner, the maintenance group or a superuser', async () => {
     const ownerRole = (await owner.query<{ r: string }>('SELECT current_user AS r')).rows[0]?.r ?? '';
@@ -405,9 +500,7 @@ describe('privileged capabilities are out of the runtime role\'s reach (D-01, F-
 
   it('executes exactly the intended SECURITY DEFINER functions, none of them maintenance', async () => {
     const executable = await owner.query<{ f: string }>(
-      `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-          AND has_function_privilege($1, p.oid, 'EXECUTE') ORDER BY 1`,
+      `SELECT p.oid::regprocedure::text AS f ${APPLICATION_DEFINERS} AND has_function_privilege($1, p.oid, 'EXECUTE')`,
       [ROLE],
     );
     const names = executable.rows.map((row) => row.f);
@@ -422,8 +515,7 @@ describe('privileged capabilities are out of the runtime role\'s reach (D-01, F-
       expect(names).not.toContain(forbidden);
     }
     expect(names.filter((name) => name.startsWith('app_rls_private.'))).toEqual([]);
-    expect(names).toContain('create_audit_events_partition(date)');
-    expect(names).toContain('app_rls.context_ok()');
+    expect([...names].sort()).toEqual([...RUNTIME_DEFINER_FUNCTIONS].sort());
     // Every definer function pins search_path.
     const unpinned = await owner.query<{ f: string }>(
       `SELECT p.oid::regprocedure::text AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -439,6 +531,26 @@ describe('privileged capabilities are out of the runtime role\'s reach (D-01, F-
           AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
     );
     expect(publicExec.rows).toEqual([]);
+  });
+
+  it('leaves every SECURITY DEFINER function with the migration owner, and none to PUBLIC (#111)', async () => {
+    const migrationOwner = (
+      await owner.query<{ r: string }>(
+        "SELECT pg_get_userbyid(relowner) AS r FROM pg_class WHERE oid = 'public._prisma_migrations'::regclass",
+      )
+    ).rows[0]?.r;
+    const definers = await owner.query<{ f: string; owner: string; public: boolean }>(
+      `SELECT p.oid::regprocedure::text AS f, pg_get_userbyid(p.proowner) AS owner,
+              EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                       WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public
+         ${APPLICATION_DEFINERS} ORDER BY 1`,
+    );
+    expect(migrationOwner).toBeDefined();
+    expect(migrationOwner).not.toBe(ROLE);
+    // The catalogue query really sees them: the reviewed list is a part of it.
+    expect(definers.rows.map((row) => row.f)).toEqual(expect.arrayContaining([...RUNTIME_DEFINER_FUNCTIONS]));
+    expect(definers.rows.filter((row) => row.owner !== migrationOwner)).toEqual([]);
+    expect(definers.rows.filter((row) => row.public)).toEqual([]);
   });
 
   it('cannot create in public, and PUBLIC holds no CREATE there', async () => {
@@ -491,8 +603,25 @@ describe('clinical roots and their history are never hard-deleted (H2)', () => {
         'prescriptions', 'record_timeline_events', 'record_versions',
         // #278 (20261213100000): replaced diagnoses and plan lines are soft-deleted, never removed.
         'record_diagnoses', 'record_treatment_plan_items',
+        // 20261231110400: clinical rows that the application only retires.
+        'hospital_medical_record_conditions', 'lab_attachments', 'patient_allergies', 'patient_clinical_alerts',
+        'patient_documents', 'patient_medical_history', 'patient_medications', 'patient_notes', 'patient_studies',
+        'patient_vital_signs', 'prescription_notes', 'record_allergies', 'record_attachments', 'record_medications',
+        'record_notes',
       ].sort(),
     );
+  });
+
+  it('lets nobody change an entry of the history', async () => {
+    const guarded = await owner.query<{ t: string }>(
+      `SELECT c.relname AS t FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+        WHERE p.polname = c.relname || '_no_update' AND NOT p.polpermissive AND p.polcmd = 'w' AND p.polroles = '{0}'
+          AND pg_get_expr(p.polqual, p.polrelid) = 'false' ORDER BY 1`,
+    );
+    expect(guarded.rows.map((row) => row.t)).toEqual([
+      'appointment_events', 'lab_timeline_events', 'prescription_history_entries', 'prescription_timeline_events',
+      'record_timeline_events', 'record_versions',
+    ]);
   });
 
   it('still soft-deletes', async () => {

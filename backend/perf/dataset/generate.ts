@@ -4,6 +4,10 @@
  *   PERF_PASSWORD=… DATABASE_URL=postgresql://…/medora_perf_… \
  *     npx tsx perf/dataset/generate.ts --scale small|medium|large [--hospitals N]
  *
+ * `--hospitals` (default 1) spreads the same doctors and patients over N
+ * hospitals (#119). With 1 every count and its spread over the doctors is
+ * what it was before the option existed (`compare/fingerprint.sql`).
+ *
  * ## It refuses every database that is not a disposable benchmark one
  *
  * Three guards, all before the first write:
@@ -400,7 +404,7 @@ async function generate(
           h === 1
             ? { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' }
             : {
-                publicId: `hsp_perf_${String(h).padStart(3, '0')}`,
+                publicId: `hsp_perf_${String(h)}`,
                 name: `Perf Synthetic Hospital ${String(h)}`,
               },
         select: { id: true },
@@ -433,11 +437,9 @@ async function generate(
     })),
   });
   const employmentOf = new Map(
-    (
-      await prisma.doctorEmployment.findMany({
-        select: { id: true, doctorId: true },
-      })
-    ).map((employment) => [employment.doctorId, employment.id]),
+    (await prisma.doctorEmployment.findMany({ select: { id: true, doctorId: true } })).map(
+      (employment) => [employment.doctorId, employment.id],
+    ),
   );
 
   // ── Patients and their care relationships ──────────────────────────
@@ -508,63 +510,53 @@ async function generate(
       : (primaryOf[index] as { id: string; userId: string });
   };
 
-  // One Hospital Medical Record per hospital the patient is known at.
-  const hospitalRecords = patients.flatMap((patient, index) =>
-    [primaryOf[index], secondOf[index]]
-      .filter((doctor) => doctor !== undefined)
-      .map((doctor) => ({
-        patientId: patient.id,
-        hospitalId: hospitalOf.get(doctor.id) as string,
-      })),
+  const care: { patientId: string; doctorId: string; role?: string }[] = [];
+  patients.forEach((patient, index) => {
+    const primary = primaryOf[index] as { id: string };
+    care.push({ patientId: patient.id, doctorId: primary.id, role: 'primary' });
+    if (random() < 0.15) {
+      const other = pick(colleaguesOf(primary.id));
+      if (other.id !== primary.id) care.push({ patientId: patient.id, doctorId: other.id });
+    }
+    const second = secondOf[index];
+    if (second !== undefined)
+      care.push({ patientId: patient.id, doctorId: second.id, role: 'primary' });
+  });
+  // One record per patient and hospital. A shared patient's second primary
+  // doctor gives them a second record, which is what the hospital policies
+  // have to keep apart.
+  const recordKey = (patientId: string, hospitalId: string) => `${patientId}|${hospitalId}`;
+  const records = new Map(
+    care.map(({ patientId, doctorId }) => {
+      const hospitalId = hospitalOf.get(doctorId) as string;
+      return [recordKey(patientId, hospitalId), { patientId, hospitalId }];
+    }),
   );
+  const hospitalRecords = [...records.values()];
   for (let i = 0; i < hospitalRecords.length; i += BATCH) {
     await prisma.hospitalMedicalRecord.createMany({ data: hospitalRecords.slice(i, i + BATCH) });
   }
-  if (hospitals.length > 1) log('shared patients', hospitalRecords.length - patients.length);
+  log('hospital records', hospitalRecords.length);
   const recordOf = new Map(
     (
       await prisma.hospitalMedicalRecord.findMany({
         select: { id: true, patientId: true, hospitalId: true },
       })
-    ).map((record) => [`${record.patientId}|${record.hospitalId}`, record.id]),
+    ).map((record) => [recordKey(record.patientId, record.hospitalId), record.id]),
   );
-  /** The hospital columns of a clinical row: the patient's record at the doctor's hospital, the doctor's employment. */
+  /** The hospital columns of a clinical row: the patient's record there, the doctor's employment. */
   const at = (patientId: string, doctorId: string) => {
     const hospitalId = hospitalOf.get(doctorId) as string;
     return {
       hospitalId,
-      hospitalMedicalRecordId: recordOf.get(`${patientId}|${hospitalId}`) as string,
+      hospitalMedicalRecordId: recordOf.get(recordKey(patientId, hospitalId)) as string,
       doctorEmploymentId: employmentOf.get(doctorId) as string,
     };
   };
-
-  const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = [];
-  patients.forEach((patient, index) => {
-    const primary = primaryOf[index] as { id: string };
-    assignments.push({
-      patientId: patient.id,
-      doctorId: primary.id,
-      role: 'primary',
-      ...at(patient.id, primary.id),
-    });
-    if (random() < 0.15) {
-      const other = pick(colleaguesOf(primary.id));
-      if (other.id !== primary.id)
-        assignments.push({
-          patientId: patient.id,
-          doctorId: other.id,
-          ...at(patient.id, other.id),
-        });
-    }
-    const second = secondOf[index];
-    if (second !== undefined)
-      assignments.push({
-        patientId: patient.id,
-        doctorId: second.id,
-        role: 'primary',
-        ...at(patient.id, second.id),
-      });
-  });
+  const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = care.map((row) => ({
+    ...row,
+    ...at(row.patientId, row.doctorId),
+  }));
   for (let i = 0; i < assignments.length; i += BATCH) {
     await prisma.patientDoctorAssignment.createMany({ data: assignments.slice(i, i + BATCH) });
   }
@@ -776,32 +768,33 @@ async function generate(
   }
   log('notifications', notificationCount);
 
-  // ── Conversations between doctors of one hospital ──────────────────
-  const conversationIds: string[] = [];
-  for (let i = 0; i < v.conversations; i += 1) {
-    const created = await prisma.conversation.create({
-      data: {
-        kind: 'DIRECT',
-        topic: `Case review ${String(i)}`,
-        lastActivityAt: new Date(now - Math.floor(random() * 90) * DAY),
-      },
-      select: { id: true },
-    });
-    conversationIds.push(created.id);
-  }
+  // ── Conversations between doctors ──────────────────────────────────
+  // Staff talk within one hospital: both doctors work there and the thread
+  // names it, or nobody can open it (migration 20261231100100). The random
+  // numbers keep their order, so with one hospital the data is the same as
+  // the one an older version's generator writes (`compare/`).
+  const lastActivity = Array.from(
+    { length: v.conversations },
+    () => new Date(now - Math.floor(random() * 90) * DAY),
+  );
   const participants: Prisma.ConversationParticipantCreateManyInput[] = [];
-  const pairs = conversationIds.map((conversationId) => {
+  const pairs: { conversationId: string; authors: string[] }[] = [];
+  for (const [i, lastActivityAt] of lastActivity.entries()) {
     const a = doctors[skewed(doctors.length)] as (typeof doctors)[number];
+    const staffHospitalId = hospitalOf.get(a.id) as string;
     const colleagues = colleaguesOf(a.id);
     let b = pick(colleagues);
     if (b.userId === a.userId)
       b = colleagues[(colleagues.indexOf(b) + 1) % colleagues.length] as typeof b;
-    participants.push(
-      { conversationId, userId: a.userId, unreadCount: Math.floor(random() * 3) },
-      { conversationId, userId: b.userId, unreadCount: Math.floor(random() * 3) },
-    );
-    return { conversationId, authors: [a.userId, b.userId] };
-  });
+    const { id: conversationId } = await prisma.conversation.create({
+      data: { kind: 'DIRECT', topic: `Case review ${String(i)}`, lastActivityAt, staffHospitalId },
+      select: { id: true },
+    });
+    const authors = [a.userId, b.userId];
+    for (const userId of authors)
+      participants.push({ conversationId, userId, unreadCount: Math.floor(random() * 3) });
+    pairs.push({ conversationId, authors });
+  }
   await prisma.conversationParticipant.createMany({ data: participants });
   const messages: Prisma.MessageCreateManyInput[] = [];
   for (const { conversationId, authors } of pairs) {
@@ -818,7 +811,7 @@ async function generate(
   for (let i = 0; i < messages.length; i += BATCH) {
     await prisma.message.createMany({ data: messages.slice(i, i + BATCH) });
   }
-  log('conversations', conversationIds.length);
+  log('conversations', pairs.length);
   log('messages', messages.length);
 
   // ── Audit events: the last sixty days ──────────────────────────────

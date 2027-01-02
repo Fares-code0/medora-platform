@@ -45,6 +45,9 @@ model Hospital {
   ownershipAssignments OwnershipAssignment[]
   announcements Announcement[]
   policies Policy[]
+  apiKeys ApiKey[]
+  staffConversations Conversation[] @relation("ConversationStaffHospital")
+  notifications Notification[]
 
   @@map("hospitals")
 }

@@ -25,6 +25,8 @@ import {
   sharedLinks,
 } from '../model/selectors';
 
+import { WithPatientBadge } from './WithPatientBadge';
+
 /**
  * Conversation details — participants (role, department, presence, last
  * active), shared files / media / links extracted from the thread, and
@@ -85,6 +87,7 @@ export function ConversationDetailsDrawer({
     >
       <div className="flex flex-col">
         <SectionLabel>{t('admin.oversight.conversations.col.participants')}</SectionLabel>
+        {conversation.withPatient === true ? <WithPatientBadge className="self-start" /> : null}
         <div className="flex flex-col gap-2">
           {contacts.map((contact) => (
             <div key={contact.id} className="flex items-center gap-2.5">

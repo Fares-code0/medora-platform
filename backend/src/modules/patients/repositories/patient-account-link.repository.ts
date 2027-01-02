@@ -13,9 +13,11 @@
  * `SessionService.revokeAllFor` and the hospital-staffing repository do.
  */
 
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
+import { AppException } from '../../../common/errors/app.exception';
+import { EnvelopeService, openPolicyNumber, PolicyNumberUnreadableError } from '../../../shared/crypto';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface LinkTarget {
@@ -52,6 +54,14 @@ export type UnlinkOutcome =
 
 const PATIENT_ROLE = 'patient';
 
+/** What `openPolicyNumber` needs of a `patient_insurance` row. */
+const STORED_POLICY_NUMBER = {
+  id: true,
+  patientId: true,
+  policyNumber: true,
+  policyNumberEnc: true,
+} as const satisfies Prisma.PatientInsuranceSelect;
+
 /** Rows deleted per statement by the link-code purge (#87). */
 export const LINK_CODE_PURGE_BATCH = 500;
 /** Statements per kind per run; a backlog beyond batch × this waits for the next run. */
@@ -72,8 +82,10 @@ export const LINK_CODE_EXPIRED_GRACE_HOURS = 1;
  * Record, because a patient's own booking creates one. The relationship
  * exists when the patient has at that hospital ANY of:
  *
- * - a doctor assignment (written at staff registration; a booking never
- *   writes one; revoked or not — it was a real relationship),
+ * - a **primary** doctor assignment (written at staff registration; a booking
+ *   never writes one; revoked or not — it was a real relationship). Not an
+ *   additional doctor's: the Hospital Admin who links accounts makes those, for
+ *   any patient with a record (ADR-065), and cannot vouch for their own act,
  * - a COMPLETED appointment (a pending or confirmed booking is not enough),
  * - an encounter (`medical_records`), a lab order or a prescription.
  *
@@ -83,7 +95,8 @@ export const LINK_CODE_EXPIRED_GRACE_HOURS = 1;
 export function clinicalRelationshipAt(patientColumn: Prisma.Sql, hospitalId: string): Prisma.Sql {
   return Prisma.sql`(
     EXISTS (SELECT 1 FROM public.patient_doctor_assignments r
-             WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid)
+             WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+               AND r.role = 'primary')
     OR EXISTS (SELECT 1 FROM public.appointments r
                 WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
                   AND r.status = 'completed'::public.appointment_status AND r.deleted_at IS NULL)
@@ -101,7 +114,12 @@ export function clinicalRelationshipAt(patientColumn: Prisma.Sql, hospitalId: st
 
 @Injectable()
 export class PatientAccountLinkRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(PatientAccountLinkRepository.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly envelope: EnvelopeService,
+  ) {}
 
   /** The caller's own linked record, or `null`. Deactivated records do not count. */
   ownRecord(userId: string): Promise<{ publicId: string; fullName: string } | null> {
@@ -184,7 +202,7 @@ export class PatientAccountLinkRepository {
 
   /**
    * A record by its handle, provided `hospitalId` holds it (a Hospital
-   * Medical Record, visible under the caller's own scope) **and** has a
+   * Medical Record it has not removed, visible under the caller's own scope) **and** has a
    * genuine clinical relationship with the patient (D4,
    * `clinicalRelationshipAt`). A booking alone is not one.
    *
@@ -196,7 +214,7 @@ export class PatientAccountLinkRepository {
    */
   async findAtHospital(publicId: string, hospitalId: string): Promise<LinkTarget | null> {
     const patient = await this.prisma.db.patient.findFirst({
-      where: { publicId, hospitalMedicalRecords: { some: { hospitalId } } },
+      where: { publicId, hospitalMedicalRecords: { some: { hospitalId, deletedAt: null } } },
       select: { id: true, publicId: true, userId: true },
     });
     if (patient === null) return null;
@@ -301,7 +319,8 @@ export class PatientAccountLinkRepository {
           await this.prisma.$queryRaw<{ related: boolean }[]>`
             SELECT EXISTS (SELECT 1 FROM public.hospital_medical_records m
                             WHERE m.patient_id = ${input.patientId}::uuid
-                              AND m.hospital_id = ${input.hospitalId}::uuid)
+                              AND m.hospital_id = ${input.hospitalId}::uuid
+                              AND m.deleted_at IS NULL)
                    AND ${clinicalRelationshipAt(Prisma.sql`${input.patientId}::uuid`, input.hospitalId)} AS related`,
       );
       if (related[0]?.related !== true) {
@@ -380,7 +399,8 @@ export class PatientAccountLinkRepository {
         SELECT p.user_id FROM public.patients p
          WHERE p.id = ${input.patientId}::uuid AND p.deleted_at IS NULL
            AND EXISTS (SELECT 1 FROM public.hospital_medical_records m
-                        WHERE m.patient_id = p.id AND m.hospital_id = ${input.hospitalId}::uuid)
+                        WHERE m.patient_id = p.id AND m.hospital_id = ${input.hospitalId}::uuid
+                          AND m.deleted_at IS NULL)
            AND ${clinicalRelationshipAt(Prisma.sql`p.id`, input.hospitalId)}
          FOR UPDATE OF p`;
       const patient = patients[0];
@@ -409,6 +429,13 @@ export class PatientAccountLinkRepository {
       // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal and unified AI threads, removed ones included, by design (R-04)
       const purged = await tx.aiConversation.deleteMany({ where: personal });
 
+      // Care threads stay as part of the record's history, but this account no
+      // longer opens them (#203); clear what they left on its badge.
+      await tx.conversationParticipant.updateMany({
+        where: { userId, unreadCount: { gt: 0 }, conversation: { is: { withPatient: true } } },
+        data: { unreadCount: 0 },
+      });
+
       await input.audit(tx, { personalAiThreadsDeleted: purged.count });
 
       return {
@@ -420,24 +447,76 @@ export class PatientAccountLinkRepository {
     });
   }
 
+  /**
+   * The whole policy number of the insurance `insuranceOf` shows, with `record`
+   * writing the audit row in the same transaction (#410). `record` throwing
+   * rolls back, so the number is never returned unrecorded. `null` when there
+   * is none on file, and then nothing is recorded. The number is opened first:
+   * one that cannot be opened is not disclosed, so no reveal is recorded.
+   */
+  revealInsuranceWithin(
+    patientId: string,
+    record: (tx: Prisma.TransactionClient, patientPublicId: string) => Promise<void>,
+  ): Promise<string | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.patientInsurance.findFirst({
+        where: { patientId, deletedAt: null, patient: { is: { deletedAt: null } } },
+        orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
+        select: { ...STORED_POLICY_NUMBER, patient: { select: { publicId: true } } },
+      });
+      if (row === null) return null;
+
+      const policyNumber = this.policyNumberOf(row);
+      await record(tx, row.patient.publicId);
+
+      return policyNumber;
+    });
+  }
+
   /** The caller's insurance on file: the active policy, else the latest one. */
-  insuranceOf(patientId: string): Promise<{
+  async insuranceOf(patientId: string): Promise<{
     policyNumber: string;
     plan: string | null;
     validUntil: Date | null;
     isActive: boolean;
     provider: { name: string };
   } | null> {
-    return this.prisma.db.patientInsurance.findFirst({
+    const row = await this.prisma.db.patientInsurance.findFirst({
       where: { patientId, deletedAt: null },
       orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
       select: {
-        policyNumber: true,
+        ...STORED_POLICY_NUMBER,
         plan: true,
         validUntil: true,
         isActive: true,
         provider: { select: { name: true } },
       },
     });
+    if (row === null) return null;
+
+    return {
+      policyNumber: this.policyNumberOf(row),
+      plan: row.plan,
+      validUntil: row.validUntil,
+      isActive: row.isActive,
+      provider: row.provider,
+    };
+  }
+
+  /**
+   * The stored number, or a 500 that says it cannot be read. The log names the
+   * row, so an operator can find it. Neither carries any part of the number.
+   */
+  private policyNumberOf(row: Parameters<typeof openPolicyNumber>[1]): string {
+    try {
+      return openPolicyNumber(this.envelope, row);
+    } catch (error) {
+      if (!(error instanceof PolicyNumberUnreadableError)) throw error;
+      this.logger.error(error.message);
+      throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, {
+        message: 'The insurance number on file cannot be read',
+        code: 'internal_error',
+      });
+    }
   }
 }

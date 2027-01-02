@@ -40,6 +40,8 @@
  * Pure and synchronous, so it can be unit-tested exhaustively.
  */
 
+import { API_KEY } from '../../common/logging/redaction';
+
 export const DEAD_LETTER_ERROR_MAX_CHARS = 1000;
 
 const FALLBACK = 'The job failed without a message.';
@@ -80,6 +82,8 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`\b((?:set-)?cookie${SEP})[^\r\n]*`, 'gi'), '$1[redacted]'],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[redacted-token]'],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '[redacted-token]'],
+  // A platform API key (#411): the prefix is displayable, the rest is not.
+  [API_KEY, '$1.[redacted]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
   [/\bBasic\s+[A-Za-z0-9+/]{2,}={0,2}/g, 'Basic [redacted]'],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[redacted-token]'],

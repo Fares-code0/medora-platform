@@ -112,7 +112,7 @@ export class PatientDoctorRepository {
           this.prisma.db.doctor.findMany({
             where,
             select: { ...SUMMARY_SELECT, employments: employmentSelect(criteria.hospitalId) },
-            orderBy: orderFor(criteria.sort),
+            orderBy: [orderFor(criteria.sort), { id: 'asc' }],
             skip: (criteria.page - 1) * criteria.pageSize,
             take: criteria.pageSize,
           }),

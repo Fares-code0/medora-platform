@@ -13,7 +13,7 @@
  * a stronger reason. `PLATFORM_ROLES` is a transcription of
  * `frontend/src/features/admin/permissions.ts`, bound by a parity spec
  * that CI runs on frontend changes, so a sixth column cannot be added
- * from this tree; and the 22 capabilities are clinician capabilities an
+ * from this tree; and the 23 capabilities are clinician capabilities an
  * administrator grants to staff, so a `patient` column would put every
  * patient into that editor as a grantable principal.
  *

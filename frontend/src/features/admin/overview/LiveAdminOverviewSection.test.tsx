@@ -114,8 +114,8 @@ describe('LiveAdminOverviewSection', () => {
     renderSection();
     await verifications();
 
-    expect(screen.getByText('Not shown at platform level')).toBeInTheDocument();
-    expect(screen.getByText(/the database hides them from platform scope/)).toBeInTheDocument();
+    expect(screen.getByText('Not available at platform level')).toBeInTheDocument();
+    expect(screen.getByText(/the API gives no figures across hospitals/)).toBeInTheDocument();
     expect(screen.getByText(/the platform has no patient roster/)).toBeInTheDocument();
     expect(
       screen.getByText(/Appointments waiting on a doctor are not counted/),

@@ -104,11 +104,17 @@ limiting is recommended (AF-20).
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/patient/discovery/search?q&specialtyId&departmentId&hospitalId&clinicId&locationId&near=lat,lng&sort=distance\|rating\|nextAvailable&page` | Comparison rows: `{ hospital, clinic?, location, doctor, specialty, department?, distanceKm?, rating: {average, count} \| null, nextAvailableSlot?, insurance: { covered: boolean } \| null }` |
+| GET | `/patient/discovery/search?q&specialtyId&hospitalDepartmentId&hospitalId&clinicId&locationId&near=lat,lng&sort=distance\|rating\|nextAvailable&page` | Comparison rows: `{ hospital, clinic?, location, doctor, specialty, department?, distanceKm?, rating: {average, count} \| null, nextAvailableSlot?, insurance: { covered: boolean } \| null }` |
 | GET | `/patient/hospitals`, `/patient/hospitals/:id` | Hospital profile: clinics, locations (address, coordinates for distance), departments, specialties, accepted insurance |
 | GET | `/patient/doctors`, `/patient/doctors/:id` | Extends today's routes; one active hospital per doctor; ratings/reviews (non-clinical) |
 | GET | `/patient/specialties` | Unchanged |
 | GET | `/patient/doctors/:id/reviews` | Public-to-patients review text, moderated, with no clinical content (OD-10) |
+
+Department (#328): `hospitalDepartmentId` is the **hospital's own** department
+(`/patient/hospitals/:id` → `departments[].id`) on `/patient/discovery/search` and on `/patient/doctors`.
+The search also takes `departmentId`, its first name for the same filter: deprecated, kept for one
+release after clients can send the new name, then removed. On `/patient/doctors`, `departmentId` is the
+catalogue department. A catalogue id sent to the search matches nothing: 200 with an empty page.
 
 Distance: `near` is supplied by the client per request and **not stored**. `distanceKm` is present only
 when the location has coordinates (TECHNICAL RECOMMENDATION).
@@ -125,7 +131,7 @@ Insurance (OD-14):
 |---|---|---|---|
 | POST | `/me/published-slots` | Doctor | `{ startsAt, durationMin, locationId?, clinicId? }[]` at the active hospital; capacity always 1 |
 | DELETE | `/me/published-slots/:id` | Doctor | Withdraw an unbooked slot |
-| GET | `/me/published-slots?from&to` | Doctor | Own slots with status |
+| GET | `/me/published-slots?from&to&status` | Doctor | Own slots with status |
 | GET | `/patient/doctors/:id/slots?from&to` | Patient | **Only** `PUBLISHED`, unbooked, future slots |
 | POST | `/me/appointments` | Patient | `{ slotId, reason, visitTypeId?, notes? }` + `Idempotency-Key` (ADR-014). Hospital, doctor and time derive from the slot. `409 slot_taken`. Insured patients: coverage validated (`422 insurance_not_covered` with `detail`); uninsured patients: no insurance check. On the patient's first interaction with that hospital the Medical Record is created (OD-09) |
 | GET | `/me/appointments`, `/me/appointments/:id` | Patient | Each carries hospital, clinic, location |
@@ -363,7 +369,7 @@ Existing codes keep their meaning (ADR-012). New codes are **proposed** and beco
 | `service_unavailable` | 503 | Yes | Provider or dependency down | Say the action did not happen |
 | `invalid_status_transition` | 409 | Yes | The appointment's status does not allow the action | Re-read the appointment and explain |
 | `stale_write` | 409 | Yes (doctor-side appointments) | Lost a concurrent update | Re-read; do not retry blindly |
-| `precondition_failed` | 412 | Yes (staff writes, ADR-055) | `If-Match` is not the resource's current ETag; the response `ETag` is the current one | Re-read; re-apply the edit; do not retry blindly |
+| `precondition_failed` | 412 | Yes (staff writes, ADR-055, and since #534 hospital policies, announcements and document templates) | `If-Match` is not the resource's current ETag; the response `ETag` is the current one | Re-read; re-apply the edit; do not retry blindly |
 | `invalid_if_match` | 400 | Yes (ADR-055) | `If-Match` is neither `*` nor a list of entity tags | Fix the header |
 | `precondition_required` | 428 | Reserved (ADR-055; no route requires `If-Match` yet) | `If-Match` required and absent | Send the ETag last read |
 | `slot_taken` | 409 | Proposed (§6) | Slot booked, withdrawn or past (`detail.reason`) | Offer to fetch fresh slots |

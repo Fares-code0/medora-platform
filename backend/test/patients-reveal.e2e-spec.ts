@@ -20,6 +20,7 @@ import {
   grantPlatformAdmin,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * `POST /patients/{id}/reveal` — API §4.9, RM M7.3.
@@ -137,7 +138,7 @@ async function signUpAdmin(
   const token = dataOf<{ accessToken: string }>(
     await request(h.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   return { token, userId: await userIdOf(email, h) };

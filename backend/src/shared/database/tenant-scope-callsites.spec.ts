@@ -13,7 +13,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
+import type { PrismaService } from './prisma.service';
 
 const SRC = resolve(__dirname, '../..');
 
@@ -38,8 +40,22 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/auth/services/refresh.service.ts': 'pre-authentication: refresh-token rotation',
   'modules/auth/services/registration.service.ts': 'pre-authentication: self-registration',
   'modules/auth/services/session.service.ts': 'session rows of the token holder',
+  'modules/auth/services/sign-in-enrolment.service.ts':
+    'pre-authentication: staff two-factor enrolment after the password check (#404)',
+  'modules/auth/services/staff-two-factor.policy.ts':
+    'audit row at start-up naming the configured start date; no request and no PHI (#404)',
   'modules/auth/services/step-up.service.ts': 'pre-authentication: second factor',
   'shared/jobs/job-runner.service.ts': 'platform maintenance jobs (no request, no caller input)',
+  'shared/crypto/envelope-reencryption.service.ts':
+    'key rotation, operator command only (`npm run crypto:reencrypt`; no route, no caller input beyond a mode and a page size): it must read every envelope of every hospital and account, or it would report a rotation finished that is not; it writes back the same values under another key',
+  'shared/crypto/reencryption.lock.ts':
+    'the write connection of that command, one dedicated session outside the Prisma pool: takes the same signed `system` context inside the transaction of each write, after checking the backend, so it ends with that write',
+  'shared/crypto/index.ts': 'exports that lock to the two operator commands above and below; calls nothing',
+  'shared/crypto/crypto.module.ts': 'provides that lock to them; calls nothing',
+  'shared/database/patient-lab-order-status.ts':
+    "#236: reads of the patient's lab-order view; the context `withContextOr` sets when DATABASE_TENANT_CONTEXT is off is one patient's, resolved from the session, and its type admits no other scope",
+  'modules/patients/services/insurance-encryption.service.ts':
+    '#410, operator command only (`npm run insurance:encrypt`; no route, no caller input beyond two flags and a page size): encrypts the insurance number of every row; returns counts and row ids, never a number',
   'cli/retention-dry-run.command.ts':
     "D-07 / ADR-058 retention DRY RUN, CLI only (`npm run retention:dry-run`; no HTTP route, no request, no caller input beyond a category name and run key): runs the SECURITY DEFINER `retention_dry_run` / `retention_dry_run_rows` under an explicit signed system scope so every hospital is counted. It reads only counts, timestamps and policy state (never a row's content), modifies no source or business row, has no execute mode (`retention_evaluations.mode` CHECK = 'dry_run'), and its only write is one append-only evaluation record; `--preview` writes nothing at all",
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
@@ -85,8 +101,14 @@ const REVIEWED: Readonly<Record<string, string>> = {
     "authenticated patient discovery across hospitals: public columns only, and a published slot's occupancy as existence only (DSC-01)",
   'modules/messaging/repositories/conversation.repository.ts':
     "the caller's own staff affiliation, deciding which hospital a new thread belongs to (MSG-01)",
+  'modules/messaging/repositories/care-team.repository.ts':
+    'the live care team of a patient the caller was already resolved to or reached, and whether a care thread still has both parties; ids and public profile names only (#203)',
   'modules/hospitals/repositories/hospital-staffing.repository.ts':
-    "revoking a departing user's own grants and requests inside the authorized staffing transaction; narrows access only (XH-03)",
+    "revoking a departing user's own grants and requests inside the authorized staffing transaction, ending their care assignments at the hospital they leave, and clearing their unread counts; narrows access only (XH-03, #203, ADR-065)",
+  'modules/patients/repositories/patient.repository.ts':
+    'ending the care assignments, and clearing the unread counts of the care threads, of a patient removed in the same authorized transaction; returns only the ids of the participants (#203, ADR-065)',
+  'modules/patients/repositories/treating-doctor.repository.ts':
+    "for one patient at the caller's hospital: whether a critical laboratory result was ever there, which is not answered to the caller; ending an assignment that a past employment left behind, in the transaction that makes the doctor's new one as the caller; and clearing one doctor's unread counts of the care threads, in the transaction that ended the assignment as the caller; returns nothing else (ADR-065)",
 };
 
 function sources(directory: string): string[] {
@@ -120,7 +142,7 @@ const DEFINITIONS = new Set([
  * the call syntax `runAsSystem(`.
  */
 const SCOPE_CHOOSERS =
-  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement)\b/;
+  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement|systemTransactionStatement|withContextOr|ReencryptionLock)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -153,6 +175,9 @@ describe('RLS scope selection (F-15, F-12)', () => {
       'runWithTenantContext(ctx, work)',
       'setTenantContext(ctx)',
       'withSystemScopeStatement(tx, () => x)',
+      'systemTransactionStatement(env)',
+      'prisma.withContextOr(context, work)',
+      'constructor(private readonly lock: ReencryptionLock) {}',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",
@@ -171,6 +196,12 @@ describe('RLS scope selection (F-15, F-12)', () => {
       .sort();
 
     expect(found).toEqual(Object.keys(REVIEWED).sort());
+  });
+
+  // Checked by `npm run typecheck`: a wider type makes this file fail to compile.
+  it('lets withContextOr be given one patient and no other scope (#236)', () => {
+    type Given = Awaited<ReturnType<Parameters<PrismaService['withContextOr']>[0]>>;
+    expectTypeOf<Given>().toEqualTypeOf<{ readonly scope: 'patient'; readonly patientId: string } | undefined>();
   });
 
   it('names a tenant context setting only where the context is defined (F-12)', () => {

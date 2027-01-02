@@ -136,7 +136,7 @@ describe('reference data and enums (RM M5.1)', () => {
   });
 
   describe('the permission vocabulary (DB §A2)', () => {
-    it('holds exactly the 22 codes of the Permission union', async () => {
+    it('holds exactly the 23 codes of the Permission union', async () => {
       // permission-version.e2e-spec.ts commits a `pv.spec.<tag>` permission
       // for the length of each of its cases; that namespace is the only row
       // not judged here (#257). Every other code must be in the union.
@@ -148,7 +148,7 @@ describe('reference data and enums (RM M5.1)', () => {
       expect(stored.map((row) => row.code).sort()).toEqual(
         PERMISSIONS.map((permission) => permission.code).sort(),
       );
-      expect(stored).toHaveLength(22);
+      expect(stored).toHaveLength(23);
     });
 
     it('groups every permission into one of the six UX §3.9 domains', async () => {

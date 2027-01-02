@@ -33,7 +33,7 @@ import {
 } from '../repositories/patient-appointment.repository';
 import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
-import { bookOpen, patientAvailableActions } from './patient-appointment.policy';
+import { bookOpen, patientAvailableActions, patientReasonCode } from './patient-appointment.policy';
 import { toPatientRequestView } from './reschedule-request.projection';
 
 /** What the projection needs beyond the row. */
@@ -47,8 +47,8 @@ export interface Enrichment {
   /**
    * The requesting patient's own account (#79). Free text is projected only
    * when this account wrote it: the reason and notes of an appointment it
-   * created, the reason of a cancellation it made, the reason of an event it
-   * caused. Everything else is staff-authored and returned as `null`.
+   * created. The reason of a cancellation or an event it caused comes back as
+   * the closed code alone. Everything else is returned as `null`.
    */
   readonly viewerUserId: string;
 }
@@ -229,7 +229,8 @@ export function toDetail(
   return {
     ...toSummary(row, context),
     notes: row.createdBy === context.viewerUserId ? row.notes : null,
-    cancelledReason: row.cancelledBy === context.viewerUserId ? row.cancelledReason : null,
+    cancelledReason:
+      row.cancelledBy === context.viewerUserId ? patientReasonCode(row.cancelledReason) : null,
     events: row.events.map((event) => toEvent(event, context.viewerUserId)),
   };
 }
@@ -252,8 +253,8 @@ function toEvent(event: DetailRow['events'][number], viewerUserId: string): Pati
     toStatus: event.toStatus === null ? null : appointmentStatusToWire(event.toStatus as never),
     occurredAt: event.occurredAt.toISOString(),
     actor: event.actorId === null ? 'system' : role === 'patient' ? 'patient' : 'clinic',
-    // Staff-typed free text is never returned (#79): only the reason the
-    // patient gave for an event they caused.
-    reason: event.actorId === viewerUserId ? event.reason : null,
+    // Free text is never returned (#79): only the closed code the patient
+    // chose for an event they caused.
+    reason: event.actorId === viewerUserId ? patientReasonCode(event.reason) : null,
   };
 }

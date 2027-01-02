@@ -236,10 +236,11 @@ export interface AuthService {
   /** Exchanges a stored refresh token for a new pair. */
   refresh(refreshToken: string): Promise<SignInResult>;
   /**
-   * `POST /auth/logout`. `skipRefresh` is set by the eligibility gate
-   * alone: it revokes a session it is about to discard, sometimes from
-   * inside the transport's own refresh, and a 401 there must not start a
-   * second refresh that waits on the first (`ApiClient` `skipRefresh`).
+   * `POST /auth/logout`. `skipRefresh` is set by the eligibility gate:
+   * it revokes a session it is about to discard, sometimes from inside the
+   * transport's own refresh, and a 401 there must not start a second
+   * refresh that waits on the first (`ApiClient` `skipRefresh`). Turning
+   * two-factor off sets it too, having ended the session it signs out of.
    */
   logout(options?: { readonly skipRefresh?: boolean }): Promise<void>;
   /**

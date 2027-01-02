@@ -33,7 +33,7 @@ import {
   previousBookingStep,
   toAppointmentPatient,
 } from '../model/booking';
-import { DEPARTMENTS, VISIT_TYPES } from '../model/types';
+import { VISIT_TYPES } from '../model/types';
 
 /**
  * New appointment — a page of its own (`/doctor/appointments/new`), replacing
@@ -73,9 +73,7 @@ export function NewAppointmentPage() {
   const doctorName = profile.fullName || t('doctorDashboard.doctorFallback');
 
   const flow = useAppointmentBooking({
-    defaultDepartment: DEPARTMENTS.includes(profile.department)
-      ? profile.department
-      : (DEPARTMENTS[0] ?? 'General Medicine'),
+    defaultDepartment: profile.department,
     defaultVisitType: VISIT_TYPES[0] ?? 'Consultation',
   });
   const { draft, step } = flow;
@@ -94,6 +92,12 @@ export function NewAppointmentPage() {
     const patient = directory.data.find((candidate) => candidate.id === initialPatientId);
     if (patient !== undefined) presetPatient(toAppointmentPatient(patient));
   }, [initialPatientId, directory.data, presetPatient]);
+
+  /* A live profile answers after the first render; its department is still the default. */
+  const { presetDepartment } = flow;
+  useEffect(() => {
+    if (profile.department !== '') presetDepartment(profile.department);
+  }, [profile.department, presetDepartment]);
 
   /* The doctor's own slot length is the default duration, when it is one on offer. */
   const durationPreset = useRef(false);
@@ -258,6 +262,7 @@ export function NewAppointmentPage() {
                   selectedPatientId={draft.patient?.id ?? null}
                   onSelectPatient={flow.setPatient}
                   department={draft.department}
+                  ownDepartment={profile.department}
                   onDepartmentChange={flow.setDepartment}
                   doctorName={doctorName}
                   doctorSpecialty={profile.specialty}

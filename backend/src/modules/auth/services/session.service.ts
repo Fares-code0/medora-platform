@@ -509,16 +509,18 @@ export class SessionService {
    * A revoked row is never rotated again, so a successor left on it would
    * be a live-looking token at rest for the rest of the row's retention.
    * The `sessions_clear_revoked_successor` trigger enforces the same for
-   * every other writer; clearing here keeps the intent visible.
+   * every other writer; clearing here keeps the intent visible. `true` only
+   * when this call ended it — `false` when it had already ended.
    */
-  async revoke(sessionId: string): Promise<void> {
+  async revoke(sessionId: string): Promise<boolean> {
     // D-02: ending a session only ever removes access, and callers name it
     // from a verified token or a locked row, so it runs under `system`
     // whatever context the caller is in (a sign-in flow has none yet).
-    await runAsSystem(async () => await this.prisma.db.session.updateMany({
+    const { count } = await runAsSystem(async () => await this.prisma.db.session.updateMany({
       where: { id: sessionId, revokedAt: null },
       data: { revokedAt: new Date(), rotatedAt: null, successorTokenCt: null },
     }));
+    return count === 1;
   }
 
   /**

@@ -1,6 +1,8 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { MessageRepository } from '../src/modules/messaging/repositories/message.repository';
+import { CacheService } from '../src/shared/cache';
 import { IdempotencyStore } from '../src/shared/idempotency';
 import {
   asJob,
@@ -358,6 +360,101 @@ describe('failures, concurrency and expiry', () => {
       })
     ).map((row) => row.key);
     expect(keys).toEqual([live]);
+  });
+});
+
+describe('a busy database, with and without a key (ADR-057)', () => {
+  /** What the pool answers when no connection comes free in time. */
+  const busy = () => new Error('timeout exceeded when trying to connect');
+  let conversationId = '';
+
+  beforeAll(async () => {
+    const thread = await request(harness.server)
+      .post(CONVERSATIONS)
+      .set('Authorization', `Bearer ${doctor.token}`)
+      .send({ participantIds: [colleague.userId], topic: 'Busy database' });
+    expect(thread.status).toBe(201);
+    conversationId = dataOf<{ id: string }>(thread).id;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const send = (key?: string) => {
+    const call = request(harness.server)
+      .post(`${CONVERSATIONS}/${conversationId}/messages`)
+      .set('Authorization', `Bearer ${doctor.token}`);
+    return (key === undefined ? call : call.set('Idempotency-Key', key)).send({ body: 'Is the ward round at nine?' });
+  };
+  const messages = () => harness.prisma.message.count({ where: { conversationId } });
+  const keys = (key: string) => harness.prisma.idempotencyRecord.count({ where: { userId: doctor.userId, key } });
+
+  it.each([
+    ['with a key', () => uniqueKey('busy')],
+    ['without a key', () => undefined],
+  ])('answers a retryable 503 %s when the message was not saved, and the retry sends it once', async (_case, makeKey) => {
+    const key = makeKey();
+    const before = await messages();
+    vi.spyOn(MessageRepository.prototype, 'send').mockRejectedValueOnce(busy());
+
+    const refused = await send(key);
+    expect(refused.status).toBe(503);
+    expect(refused.headers['retry-after']).toBe('2');
+    expect(errorBody(refused).code).toBe('service_unavailable');
+    expect(await messages()).toBe(before);
+    if (key !== undefined) expect(await keys(key)).toBe(0);
+
+    const retried = await send(key);
+    expect(retried.status).toBe(201);
+    expect(retried.headers['idempotency-replayed']).toBeUndefined();
+    expect(await messages()).toBe(before + 1);
+  });
+
+  it('gives the key back at a second attempt, so the retry sends the message once', async () => {
+    const key = uniqueKey('busy-release');
+    const before = await messages();
+    vi.spyOn(MessageRepository.prototype, 'send').mockRejectedValueOnce(busy());
+    vi.spyOn(IdempotencyStore.prototype, 'release').mockRejectedValueOnce(busy());
+
+    expect((await send(key)).status).toBe(503);
+    expect(await keys(key)).toBe(0);
+
+    expect((await send(key)).status).toBe(201);
+    expect(await messages()).toBe(before + 1);
+  });
+
+  it('does not ask for a retry when the key could not be given back', async () => {
+    const key = uniqueKey('busy-held');
+    const before = await messages();
+    vi.spyOn(MessageRepository.prototype, 'send').mockRejectedValueOnce(busy());
+    vi.spyOn(IdempotencyStore.prototype, 'release').mockRejectedValue(busy());
+
+    const failed = await send(key);
+    expect(failed.status).toBe(500);
+    expect(failed.headers['retry-after']).toBeUndefined();
+
+    // Nothing was sent, and a new key sends it.
+    expect(errorBody(await send(key)).code).toBe('idempotency_request_in_progress');
+    expect(await messages()).toBe(before);
+    expect((await send(uniqueKey('busy-held-new'))).status).toBe(201);
+    expect(await messages()).toBe(before + 1);
+  });
+
+  it('does not ask for a retry when the message was saved, and a retry does not send it again', async () => {
+    const key = uniqueKey('busy-after');
+    const before = await messages();
+    vi.spyOn(CacheService.prototype, 'invalidate').mockRejectedValueOnce(busy());
+
+    const failed = await send(key);
+    expect(failed.status).toBe(500);
+    expect(failed.headers['retry-after']).toBeUndefined();
+    expect(await messages()).toBe(before + 1);
+
+    const retried = await send(key);
+    expect(retried.status).toBe(409);
+    expect(errorBody(retried).code).toBe('idempotency_request_committed');
+    expect(await messages()).toBe(before + 1);
   });
 });
 

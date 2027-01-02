@@ -83,11 +83,13 @@ export function LiveHolidaysSection(props: OwnedSectionProps) {
 
   const create = useMutation({
     mutationFn: (draft: NewHoliday) => service.create(draft),
-    onSuccess: (row) =>
-      queryClient.setQueryData<readonly LiveHoliday[]>(listKey, (current) => [
-        ...(current ?? []),
-        row,
-      ]),
+    onSuccess: (row) => {
+      const rows = queryClient.setQueryData<readonly LiveHoliday[]>(listKey, (current) =>
+        current === undefined ? undefined : [...current, row],
+      );
+      // The list never loaded: read it, rather than show this row as all of it.
+      if (rows === undefined) void queryClient.invalidateQueries({ queryKey: listKey });
+    },
   });
   const remove = useMutation({
     mutationFn: (id: string) => service.remove(id),

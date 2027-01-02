@@ -286,12 +286,16 @@ export interface PatientProfile {
   readonly allergies: readonly AllergyRecord[];
   /** Current medications for the summary cards; the full list is a tab. */
   readonly medications: readonly MedicationRecord[];
+  /** How many are active in all: `medications` can be a shortened list. */
+  readonly activeMedicationCount: number;
   readonly appointments: readonly AppointmentRecord[];
   /** The primary contact, or null when none is on file. */
   readonly emergencyContacts: readonly EmergencyContact[];
   /** Null when no insurance is on file — or the source records none at all. */
   readonly insurance: InsuranceInfo | null;
   readonly alerts: readonly ClinicalAlert[];
+  /** The chronic conditions could not be read; an empty list then says nothing. */
+  readonly conditionsUnavailable?: boolean;
 }
 
 /** The record behind each lazily loaded tab — see `PatientProfile`. */

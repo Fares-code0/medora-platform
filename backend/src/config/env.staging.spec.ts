@@ -78,6 +78,11 @@ describe('APP_ENV=staging (ADR-056)', () => {
     expect(loadEnv().APP_ENV).toBe('staging');
   });
 
+  it.each(['staging', 'production'])('accepts NODE_ENV=production with APP_ENV=%s (#398)', (appEnv) => {
+    setEnv({ NODE_ENV: 'production', APP_ENV: appEnv });
+    expect(loadEnv().APP_ENV).toBe(appEnv);
+  });
+
   it.each([
     ['JWT_SECRET', { JWT_SECRET: 'replace-me-with-a-generated-secret' }],
     ['DATABASE_TENANT_CONTEXT', { DATABASE_TENANT_CONTEXT: 'false' }],
@@ -109,6 +114,8 @@ describe('APP_ENV=staging (ADR-056)', () => {
     ['S3_ENDPOINT', { S3_ENDPOINT: 'https://127.0.0.1:9000' }, 'loopback'],
     ['AI_PROVIDER', { AI_PROVIDER: 'mock', AI_API_KEY: 'k' }, 'mock provider'],
     ['AI_API_KEY', { AI_PROVIDER: 'openai-compatible' }, 'required'],
+    ['RATE_LIMIT_ENABLED', { AI_PROVIDER: 'some-provider', AI_API_KEY: 'k' }, 'must be true in staging'],
+    ['RATE_LIMIT_ENABLED', { AI_PROVIDER: 'some-provider' }, 'must be true in staging'],
     ['SMS_PROVIDER', { SMS_PROVIDER: 'fake' }, 'mock provider'],
     ['DATABASE_URL', { DATABASE_URL: 'postgresql://medora:medora-dev-secret@db:5432/medora' }, 'placeholder'],
   ])('refuses a staging-only unsafe %s (%#)', (variable, overrides, fragment) => {
@@ -149,6 +156,8 @@ describe('APP_ENV=staging (ADR-056)', () => {
       APP_PUBLIC_URL: 'http://app.medora.health',
       CORS_ORIGINS: 'http://app.medora.health',
       AI_PROVIDER: 'mock',
+      // Asked in production too, of any provider (#269).
+      RATE_LIMIT_ENABLED: 'true',
     });
     expect(loadEnv().APP_ENV).toBe('production');
   });
@@ -200,6 +209,24 @@ describe('verified TLS to Redis and object storage (#341)', () => {
   it.each(['development', 'test'])('APP_ENV=%s keeps cleartext Redis and MinIO', (appEnv) => {
     setEnv({ APP_ENV: appEnv, REDIS_URL: 'redis://localhost:6379', S3_ENDPOINT: 'http://localhost:9000' });
     expect(loadEnv().APP_ENV).toBe(appEnv);
+  });
+});
+
+describe('mail credentials (#491)', () => {
+  describe.each(['staging', 'production'])('APP_ENV=%s', (appEnv) => {
+    it.each([undefined, '', '  '])('refuses SMTP_USER with SMTP_PASSWORD=%j, naming only the setting', (password) => {
+      setEnv({ APP_ENV: appEnv, SMTP_USER: 'relay-login-5521', SMTP_PASSWORD: password });
+      const error = refusal();
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['SMTP_PASSWORD']);
+      expect(error.message).toContain(`is required in ${appEnv} when SMTP_USER is set`);
+      expect(error.message).not.toContain('relay-login-5521');
+      expect(error.message).not.toContain('medora.health');
+    });
+
+    it.each(['465', '587'])('accepts both together on port %s', (port) => {
+      setEnv({ APP_ENV: appEnv, SMTP_PORT: port });
+      expect(loadEnv().SMTP_PASSWORD).toBe('smtp-secret-value');
+    });
   });
 });
 

@@ -14,6 +14,7 @@ import {
   clinicalStampFor,
   recordPatientAt,
 } from './support/auth-app';
+import { FUTURE_MONDAY } from './support/future-dates';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 /**
@@ -637,6 +638,52 @@ describe('/me/time-off (§3.9)', () => {
     expect(after.startsAt.toISOString()).toBe('2026-12-03T10:00:00.000Z');
 
     await harness.prisma.appointment.delete({ where: { id: appointment.id } });
+  });
+
+  it('counts a moved appointment, so that confirming the block is possible', async () => {
+    const token = await seedDoctor('impact-moved');
+    const doctor = await harness.prisma.doctor.findFirstOrThrow({
+      where: { user: { email: testEmail('impact-moved') } },
+      select: { id: true },
+    });
+    const [patient] = await createPatientRecords(harness.prisma, 'avi', 1);
+    if (patient === undefined) throw new Error('fixture patient missing');
+    await recordPatientAt(harness.prisma, patient.id);
+    const clinical = await clinicalStampFor(harness.prisma, doctor.id, patient.id);
+    const visitType = await harness.prisma.visitType.findFirstOrThrow({ select: { id: true } });
+
+    await harness.prisma.appointment.createMany({
+      data: (['CONFIRMED', 'RESCHEDULED'] as const).map((status, index) => ({
+        ...clinical,
+        publicId: `APT-IMV-${String(index)}${Date.now().toString(36)}`,
+        patientId: patient.id,
+        doctorId: doctor.id,
+        visitTypeId: visitType.id,
+        startsAt: new Date(`${FUTURE_MONDAY}T1${String(index)}:00:00.000Z`),
+        durationMin: 30,
+        status,
+        reason: 'Follow-up',
+      })),
+    });
+
+    const created = await request(harness.server)
+      .post(TIME_OFF)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        from: `${FUTURE_MONDAY}T00:00:00.000Z`,
+        to: `${FUTURE_MONDAY}T23:59:00.000Z`,
+        kind: 'emergency-block',
+        mode: 'block-new',
+      });
+    const result = dataOf<TimeOffResult>(created);
+    expect(result.impacted.map((row) => row.status).sort()).toEqual(['confirmed', 'rescheduled']);
+
+    // The number the doctor was shown is the number the server counts again.
+    const resolved = await request(harness.server)
+      .post(`${TIME_OFF}/${result.timeOff.id}/resolve`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ action: 'cancel-apology', confirmedCount: result.impacted.length });
+    expect(resolved.status, JSON.stringify(resolved.body)).toBeLessThan(300);
   });
 
   it('carries no patient name in the impact list', async () => {

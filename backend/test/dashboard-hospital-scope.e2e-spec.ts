@@ -18,6 +18,10 @@
  * satisfaction survey, and a consultation note left unsigned. The doctor is
  * then transferred to B. A peer at B with no rows of their own sees nothing
  * from A at any point.
+ *
+ * The critical-alert banner (API §16.3) has one hospital filter per source and
+ * two on the clinical alerts: the alert's hospital and the hospital of today's
+ * visit. Each filter has a row here that only it hides.
  */
 
 import request from 'supertest';
@@ -33,10 +37,12 @@ import {
   fixtureHospital,
   makeClinicalDoctor,
   markVerified,
+  recordPatientAt,
   registrationBody,
   testEmail,
 } from './support/auth-app';
 import { destroyLabFixtures } from './support/lab-fixture';
+import { createPatientRecords } from './support/patient-fixture';
 
 const PASSWORD = 'Medora123!';
 const DASH = '/api/v1/dashboard/doctor';
@@ -50,6 +56,8 @@ let userId = '';
 let patientPublicId = '';
 let patientId = '';
 let recordPublicId = '';
+let secondPatient = { id: '', publicId: '' };
+let visitTypeId = '';
 const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
 const YESTERDAY = yesterday.toISOString().slice(0, 10);
 
@@ -72,6 +80,47 @@ async function doctor(local: string, hospitalId: string): Promise<void> {
   await markVerified(harness.prisma, email);
   await makeClinicalDoctor(harness.prisma, email, hospitalId);
   await login(local);
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+const noon = new Date();
+noon.setUTCHours(12, 0, 0, 0);
+type Stamp = Awaited<ReturnType<typeof clinicalStampFor>>;
+
+/** A visit today and one tomorrow, so a run that crosses midnight still has one "today". */
+async function visitsToday(id: string, hour: number, stamp: Stamp, patient: string): Promise<void> {
+  await harness.prisma.appointment.createMany({
+    data: [0, 1].map((days) => ({
+      ...stamp,
+      publicId: `APT-T${TAG}${id}${String(days)}`,
+      patientId: patient,
+      doctorId,
+      visitTypeId,
+      startsAt: new Date(noon.getTime() + (hour - 12) * 3_600_000 + days * DAY),
+      reason: 'Synthetic',
+      status: 'CONFIRMED' as const,
+    })),
+  });
+}
+
+async function criticalAlert(at: { hospitalId: string; hospitalMedicalRecordId: string }, patient: string, message: string) {
+  await harness.prisma.patientClinicalAlert.create({
+    data: { ...at, patientId: patient, severity: 'CRITICAL', message, active: true },
+  });
+}
+
+/** What the banner shows, in the form the banner polls and in the paged form. */
+async function banner(who: string): Promise<string[]> {
+  const shown: string[][] = [];
+  for (const query of ['', '?pageSize=50']) {
+    const response = await get(`/critical-alerts${query}`, who);
+    expect(response.status, response.text).toBe(200);
+    const body = dataOf<{ alerts: { kind: string; message: string }[]; totalItems: number }>(response);
+    expect(body.totalItems, query).toBe(body.alerts.length);
+    shown.push(body.alerts.map((alert) => (alert.kind === 'allergy-conflict' ? alert.message : alert.kind)));
+  }
+  expect(shown[1]).toEqual(shown[0]);
+  return shown[0] ?? [];
 }
 
 interface Trend {
@@ -181,6 +230,50 @@ beforeAll(async () => {
   await harness.prisma.satisfactionSurvey.create({
     data: { appointmentId: appointment.id, patientId, doctorId, rating: 4 },
   });
+
+  // One row per source of the critical-alert banner, all of hospital A.
+  visitTypeId = visitType.id;
+  const test = await harness.prisma.labTestCatalogue.findFirstOrThrow({ select: { id: true } });
+  await harness.prisma.labOrder.create({
+    data: {
+      ...stamp,
+      publicId: `LAB-T${TAG}1`,
+      patientId,
+      testId: test.id,
+      orderedBy: doctorId,
+      clinicalIndication: 'Synthetic',
+      status: 'COMPLETED',
+      hasCriticalResult: true,
+    },
+  });
+  await harness.prisma.appointment.create({
+    data: {
+      ...stamp,
+      publicId: `APT-T${TAG}moved`,
+      patientId,
+      doctorId,
+      visitTypeId,
+      startsAt: new Date(noon.getTime() + 3 * DAY),
+      reason: 'Synthetic',
+      status: 'RESCHEDULED',
+      priority: 'URGENT',
+    },
+  });
+  const atA = { hospitalId: stamp.hospitalId, hospitalMedicalRecordId: stamp.hospitalMedicalRecordId };
+  await criticalAlert(atA, patientId, 'alert of hospital A');
+  await visitsToday('a', 12, stamp, patientId);
+
+  // A second patient, seen by the doctor today at A, whose alert is hospital B's.
+  const [second] = await createPatientRecords(harness.prisma, TAG, 1);
+  if (second === undefined) throw new Error('fixture: no second patient');
+  secondPatient = second;
+  await recordPatientAt(harness.prisma, second.id, hospitalA);
+  await visitsToday('s', 14, await clinicalStampFor(harness.prisma, doctorId, second.id), second.id);
+  await criticalAlert(
+    { hospitalId: hospitalB, hospitalMedicalRecordId: await recordPatientAt(harness.prisma, second.id, hospitalB) },
+    second.id,
+    'alert of hospital B, visit at A',
+  );
 }, 180_000);
 
 afterAll(async () => {
@@ -188,7 +281,8 @@ afterAll(async () => {
   await harness.prisma.satisfactionSurvey.deleteMany({ where: { doctorId } }).catch(() => undefined);
   await harness.prisma.recordNote.deleteMany({ where: { authorId: userId } }).catch(() => undefined);
   await harness.prisma.appointment.deleteMany({ where: { publicId: { startsWith: `APT-T${TAG}` } } });
-  await destroyLabFixtures(harness, patientPublicId === '' ? [] : [patientPublicId]);
+  await harness.prisma.patientClinicalAlert.deleteMany({ where: { patientId: { in: [patientId, secondPatient.id].filter(Boolean) } } });
+  await destroyLabFixtures(harness, [patientPublicId, secondPatient.publicId].filter(Boolean));
   await harness.reset();
   await harness.close();
 });
@@ -200,6 +294,7 @@ describe('the doctor dashboard is the current hospital’s (#56, F-01)', () => {
     expect(seen.surveys).toBe(1);
     expect(seen.unsignedNotes).toEqual([recordPublicId]);
     expect(seen.queueNamesPatient).toBe(true);
+    expect(await banner('dhs-doc')).toEqual(['unreviewed-critical-lab', 'alert of hospital A', 'urgent-reschedule']);
   });
 
   it('a peer at hospital B sees none of it', async () => {
@@ -212,6 +307,10 @@ describe('the doctor dashboard is the current hospital’s (#56, F-01)', () => {
       compositeNamesPatient: false,
       queueNamesPatient: false,
     });
+  });
+
+  it('a peer at hospital B has no critical alert from A', async () => {
+    expect(await banner('dhs-peer')).toEqual([]);
   });
 
   it('after a transfer to B, nothing of hospital A remains: trends, satisfaction, unsigned notes', async () => {
@@ -239,5 +338,23 @@ describe('the doctor dashboard is the current hospital’s (#56, F-01)', () => {
       compositeNamesPatient: false,
       queueNamesPatient: false,
     });
+  });
+
+  it('after the transfer the critical-alert banner is hospital B’s only, source by source', async () => {
+    // Every row of hospital A is still there, and the second patient's alert
+    // (hospital B) stays hidden: the doctor's visit with them is at A.
+    expect(await banner('dhs-doc')).toEqual([]);
+
+    // The first patient is now seen at B too: B's alert shows, A's does not.
+    await recordPatientAt(harness.prisma, patientId, hospitalB);
+    const stamp = await clinicalStampFor(harness.prisma, doctorId, patientId);
+    expect(stamp.hospitalId).toBe(hospitalB);
+    await criticalAlert(
+      { hospitalId: hospitalB, hospitalMedicalRecordId: stamp.hospitalMedicalRecordId },
+      patientId,
+      'alert of hospital B',
+    );
+    await visitsToday('b', 16, stamp, patientId);
+    expect(await banner('dhs-doc')).toEqual(['alert of hospital B']);
   });
 });

@@ -73,6 +73,7 @@ interface Snapshot extends Record<string, unknown> {
   readonly trend: readonly Series[];
   readonly weekday: Series;
   readonly pharmacy: Series;
+  readonly records: Series;
   readonly departments: readonly unknown[];
   readonly labStatus: readonly unknown[];
   readonly heatmap: { readonly rows: readonly string[] };
@@ -143,6 +144,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (harness === undefined) return;
   await harness.prisma.db.appointment.deleteMany({ where: { publicId: { startsWith: 'APT-R' } } });
+  await harness.prisma.prescription.deleteMany({ where: { patient: { publicId: { in: charts } } } });
   await destroyLabFixtures(harness, charts);
   await harness.reset();
   await harness.close();
@@ -355,6 +357,91 @@ describe('range, comparison and filters', () => {
     expect(male.kpis.find((k) => k.id === 'appointments')?.value).toBe(0);
   });
 
+  it('applies both filters to the medication and the records chart, and to the export', async () => {
+    const token = await seedDoctor(harness, 'reports-groups');
+    // The route reads the real clock, so the age is given and not the date.
+    const born = `${String(new Date().getUTCFullYear() - 30)}-01-01`;
+    const patient = await seedPatient(harness, token, { dateOfBirth: born, gender: 'female' });
+    charts.push(patient.id);
+    const ids = {
+      patientId: (await harness.prisma.patient.findUniqueOrThrow({ where: { publicId: patient.id }, select: { id: true } })).id,
+      doctorId: (
+        await harness.prisma.doctor.findFirstOrThrow({
+          where: { user: { email: testEmail('reports-groups') } },
+          select: { id: true },
+        })
+      ).id,
+    };
+    const stamp = await clinicalStampFor(harness.prisma, ids.doctorId, ids.patientId);
+    const medication = await harness.prisma.medication.findFirstOrThrow({ select: { id: true, name: true } });
+    const suffix = String(Math.floor(Math.random() * 1_000_000));
+    await harness.prisma.medicalRecord.create({
+      data: {
+        ...stamp,
+        ...ids,
+        publicId: `MR-R${suffix}`,
+        visitDate: new Date(),
+        visitType: 'Consultation',
+        chiefComplaint: 'Filter test',
+        historyOfPresentIllness: 'n/a',
+        physicalExamination: 'n/a',
+      },
+    });
+    await harness.prisma.prescription.create({
+      data: {
+        ...stamp,
+        publicId: `RX-R${suffix}`,
+        patientId: ids.patientId,
+        prescribingDoctorId: ids.doctorId,
+        medicationId: medication.id,
+        strength: '500 mg',
+        dosage: '1 tablet',
+        frequency: 'twice daily',
+        route: 'ORAL',
+        durationDays: 7,
+        quantity: 14,
+        instructions: 'After food.',
+        startDate: new Date(),
+        endDate: new Date(),
+      },
+    });
+
+    const snapshot = async (category: string, filter: string) =>
+      dataOf<Snapshot>(await get(token, `${ANALYTICS}?category=${category}&range=week${filter}`).expect(200));
+    const medicine = [{ label: medication.name, value: 1 }];
+    const visit = [{ label: 'Consultation', value: 1 }];
+
+    // The adult woman fits: both charts show her.
+    for (const filter of ['', '&gender=female', '&ageBand=18-39']) {
+      expect((await snapshot('pharmacy', filter)).pharmacy.points, filter).toEqual(medicine);
+      expect((await snapshot('overview', filter)).pharmacy.points, filter).toEqual(medicine);
+      expect((await snapshot('records', filter)).records.points, filter).toEqual(visit);
+    }
+    // A child's and a man's report show neither.
+    for (const filter of ['&ageBand=0-17', '&gender=male', '&ageBand=0-17&gender=male']) {
+      expect((await snapshot('pharmacy', filter)).pharmacy.points, filter).toEqual([]);
+      expect((await snapshot('overview', filter)).pharmacy.points, filter).toEqual([]);
+      expect((await snapshot('records', filter)).records.points, filter).toEqual([]);
+    }
+
+    // The export is the same report, so it is filtered alike.
+    const exported = async (filters: Record<string, string>) => {
+      const response = await request(harness.server)
+        .post(EXPORT)
+        .set(as(token))
+        .send({ category: 'pharmacy', format: 'csv', range: 'week', ...filters });
+      expect(response.status).toBe(200);
+      return response.text;
+    };
+    const row = `Pharmacy\r\nLabel,Value\r\n${medication.name},1\r\n`;
+    for (const filters of [{}, { gender: 'all', ageBand: 'all' }, { gender: 'female', ageBand: '18-39' }]) {
+      expect(await exported(filters), JSON.stringify(filters)).toContain(row);
+    }
+    for (const filters of [{ ageBand: '0-17' }, { gender: 'male' }]) {
+      expect(await exported(filters), JSON.stringify(filters)).not.toContain(medication.name);
+    }
+  });
+
   it('refuses an age band outside the contract’s five', async () => {
     await get(busyToken, `${ANALYTICS}?category=appointments&ageBand=90%2B`).expect(422);
   });
@@ -385,6 +472,11 @@ describe('M21.2 — insights', () => {
     // A revenue insight reading "0" is indistinguishable from a quiet
     // month on a clinic that bills.
     expect(insights.find((i) => i.kind === 'revenue')?.detail).toContain('not enabled');
+  });
+
+  it('refuses a custom range without its dates, with 422 rather than 500', async () => {
+    const response = await get(busyToken, `${INSIGHTS}?range=custom`).expect(422);
+    expect(errorBody(response).fieldErrors).toHaveProperty(['from']);
   });
 
   it('is scoped to the caller', async () => {
@@ -641,6 +733,18 @@ describe('M21.5 — export', () => {
 
       expect(response.status).toBe(422);
       expect(errorBody(response).fieldErrors).toHaveProperty(['from']);
+    }
+  });
+
+  it('refuses a gender or an age band outside the contract, as the analytics do', async () => {
+    for (const filters of [{ gender: 'x' }, { ageBand: '90+' }]) {
+      const response = await request(harness.server)
+        .post(EXPORT)
+        .set(as(busyToken))
+        .send({ category: 'appointments', format: 'csv', ...filters });
+
+      expect(response.status).toBe(422);
+      expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual(Object.keys(filters));
     }
   });
 

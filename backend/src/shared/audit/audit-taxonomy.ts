@@ -52,6 +52,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   // Unmasking a patient's identity (M7.3) is reaching past the masking
   // boundary — the same kind of act as reading message content.
   patient_identity: 'security',
+  // #410 (OD-001): the full insurance number, by staff or by the patient.
+  patient_insurance: 'security',
   // AZ-06 / checklist B5: a refused patient reach — another hospital's
   // chart, no care relationship, or an unknown id — is a boundary event.
   patient_scope: 'security',
@@ -106,6 +108,8 @@ const CATEGORY_BY_ENTITY: Readonly<Record<string, AuditCategory>> = {
   lab_attachment: 'user_action',
   prescription: 'user_action',
   file: 'user_action',
+  // #203: a patient and a care team doctor starting to write to each other.
+  conversation: 'user_action',
 };
 
 /**
@@ -143,6 +147,11 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'communication_access.view': 'warning',
   'communication_access.revoke': 'warning',
   'patient_identity.reveal': 'warning',
+  'patient_insurance.reveal': 'warning',
+  // Rewriting every stored insurance number, and removing the plain ones.
+  'patient_insurance.encrypt_started': 'warning',
+  'patient_insurance.encrypted': 'warning',
+  'patient_insurance.encrypt_failed': 'warning',
   'patient_scope.denied': 'warning',
   'roles.user_overrides': 'warning',
   'roles.create': 'warning',
@@ -169,6 +178,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'auth.recovery_code_used': 'warning',
   'auth.two_factor_reenrolled': 'warning',
   'auth.password_reset': 'warning',
+  // The staff two-factor start date this process runs with (OD-004): it
+  // decides who may sign in, and no request ever changes it.
+  'auth.staff_two_factor_configured': 'warning',
   // A failed lock-screen unlock is a guess against a live session.
   'auth.reauthenticate_failed': 'warning',
   // An operator re-encrypting every stored envelope (M37 key rotation):
@@ -184,6 +196,7 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   'platform_settings.retention_updated': 'warning',
   'platform_settings.api_key_issued': 'warning',
   'platform_settings.api_key_revoked': 'warning',
+  'platform_settings.api_key_rotated': 'warning',
 
   // Off-schedule platform work (M30.1). `warning` rather than `info`
   // because the registry includes the retention sweep, whose day job is
@@ -203,6 +216,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
 
   // Clinical acts whose reversal is expensive or whose subject is gone.
   'patient.deactivate': 'warning',
+  // Who treats a patient changes, and with it who is told and can write (ADR-065).
+  'patient.treating_doctor_assigned': 'warning',
+  'patient.treating_doctor_ended': 'warning',
   // Staff-mediated account linking (ADR-048): who an account *is* changes.
   'patient.account.link': 'warning',
   'patient.account.unlink': 'warning',
@@ -231,8 +247,11 @@ const PARTICIPLES: Readonly<Record<string, string>> = {
   emergency_override: 'used as an Emergency Override',
   cancel_administratively: 'cancelled by an administrator',
   propose_slots: 'slots proposed',
+  start_with_care_team: 'started with the care team',
+  start_with_patient: 'started with a patient',
   report_issue: 'issue reported',
   two_factor_setup: 'two-factor set up',
+  refresh_refused_two_factor: 'refresh refused: two-factor not set up',
 
   investigate: 'taken for investigation',
   link: 'linked',

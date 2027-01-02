@@ -31,6 +31,17 @@ export function trackCommittedWrites<T>(work: () => T): T {
   return storage.run({ committed: false }, work);
 }
 
+/**
+ * Runs the request's own bookkeeping (taking and giving back an
+ * `Idempotency-Key`) under a flag of its own: its commit is not work the
+ * client asked for, so a retry after it repeats nothing. Only for writes
+ * like that. `work` is awaited inside, because Prisma starts a query when
+ * it is awaited and not when it is built.
+ */
+export function withoutCountingWrites<T>(work: () => Promise<T>): Promise<T> {
+  return storage.run({ committed: false }, async () => await work());
+}
+
 export function noteCommittedWrite(): void {
   const state = storage.getStore();
   if (state !== undefined) state.committed = true;

@@ -44,6 +44,7 @@ export { Input, type InputProps } from './Input';
 export type { ButtonSize, ButtonVariant, FieldSize, IconButtonVariant } from './internal/styles';
 // The floating layer every dropdown uses: portal + open up or down by available space.
 export { useFloating, type FloatingPlacement } from './internal/floating';
+export { useTopDialog } from './internal/useModalDialog';
 export { LinkButton, type LinkButtonProps } from './LinkButton';
 export { Modal, type ModalProps } from './Modal';
 export { Pagination, type PaginationProps } from './Pagination';

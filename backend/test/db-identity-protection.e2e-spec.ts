@@ -299,6 +299,17 @@ describe('secrets are the account’s own', () => {
     expect(await rows(hospitalA(), `UPDATE user_credentials SET password_hash = 'x' WHERE user_id = $1`, [ids.docUserA2])).toBe(0);
   });
 
+  it('nobody else reads or moves the last used authenticator step (#413)', async () => {
+    const move = 'UPDATE user_credentials SET totp_last_step = NULL WHERE user_id = $1';
+    const read = 'SELECT totp_last_step FROM user_credentials WHERE user_id = $1';
+    for (const [name, other] of Object.entries({ hospitalA: hospitalA(), patient: patient(), platform: platform(), self: self(), none: none() })) {
+      expect(await rows(other, read, [ids.docUserB]), name).toBe(0);
+      expect(await rows(other, move, [ids.docUserB]), name).toBe(0);
+    }
+    expect(await rows(hospitalB(), move, [ids.docUserB])).toBe(1);
+    expect(await rows(system(), move, [ids.docUserB])).toBe(1);
+  });
+
   it('platform administration does not read password hashes, tokens or codes', async () => {
     expect(await rows(platform(), 'SELECT 1 FROM user_credentials WHERE user_id = $1', [ids.docUserB])).toBe(0);
     expect(await rows(platform(), 'SELECT 1 FROM verification_tokens WHERE user_id = $1', [ids.docUserB])).toBe(0);

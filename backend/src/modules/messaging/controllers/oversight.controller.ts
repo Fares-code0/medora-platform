@@ -40,8 +40,11 @@ export class OversightController {
   @Can('communications.viewMetadata')
   @NotPhi('conversation metadata only; identities masked, no message text')
   @Get('conversations')
-  list(@Query(zodQuery(oversightQuerySchema)) query: OversightQuery) {
-    return this.oversight.listConversations(query);
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(oversightQuerySchema)) query: OversightQuery,
+  ) {
+    return this.oversight.listConversations(user, query);
   }
 
   // Multi-hospital §2.1: an administrator holds no standing PHI capability,

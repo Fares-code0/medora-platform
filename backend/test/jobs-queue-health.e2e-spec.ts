@@ -5,6 +5,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_RETRY,
+  DeadLetterStore,
+  everyMinutes,
   InMemoryDeadLetterStore,
   JOB_QUEUE,
   JobMetricsService,
@@ -35,12 +38,23 @@ const JOBS = '/api/v1/administration/jobs';
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 const QUEUE = `medora-jobs-e2e-health-${randomUUID().slice(0, 8)}`;
 
+/** The driver knows one job of the application's, so a run of it gets as far as the queue. */
+const registry = new JobRegistry();
+registry.register({
+  name: 'files.orphan-sweep',
+  summary: 'a sweep',
+  schedule: everyMinutes(5),
+  retry: DEFAULT_RETRY,
+  timeoutMs: 5_000,
+  handler: () => Promise.resolve({}),
+});
+
 const bullmq = (redisUrl: string) =>
   new BullmqJobQueue(
-    new JobRegistry(),
+    registry,
     new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
     redisUrl,
-    {},
+    { startWaitMs: 300, stopWaitMs: 300 },
     QUEUE,
   );
 
@@ -169,4 +183,50 @@ describe('GET /administration/jobs — queue health (#137)', () => {
       await down.prisma.hospital.delete({ where: { id: hospitalId } }).catch(() => undefined);
     }
   });
+});
+
+describe('running a job the queue cannot take (#138)', () => {
+  beforeAll(async () => {
+    await down.app.get<BullmqJobQueue>(JOB_QUEUE).start();
+  });
+
+  // `JOBS_ENABLED=false` with the BullMQ driver, and a started queue whose Redis is down.
+  const cases = [
+    { state: 'was never started', harness: () => up },
+    { state: 'has lost its broker', harness: () => down },
+  ];
+
+  it.each(cases)('refuses a manual run with 503 when the queue $state', async ({ harness }) => {
+    const response = await request(harness().server)
+      .post(`${JOBS}/files.orphan-sweep/run`)
+      .set(as(adminToken));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'service_unavailable' });
+  }, 10_000);
+
+  it.each(cases)('refuses a replay and leaves it replayable when the queue $state', async ({ harness }) => {
+    const { app, prisma, server } = harness();
+    const store = app.get(DeadLetterStore);
+    const { id } = await store.record({
+      job: 'files.orphan-sweep',
+      failedAt: new Date(),
+      attempts: 3,
+      error: new Error('planted'),
+      correlationId: 'c-e2e-no-queue',
+      trigger: 'schedule',
+    });
+
+    try {
+      const response = await request(server)
+        .post(`${JOBS}/dead-letters/${id}/replay`)
+        .set(as(adminToken));
+
+      expect(response.status).toBe(503);
+      expect(response.body).toMatchObject({ code: 'service_unavailable' });
+      expect(await store.find(id)).toMatchObject({ replayedAt: null, replayedBy: null });
+    } finally {
+      await prisma.jobDeadLetter.deleteMany({ where: { id } });
+    }
+  }, 10_000);
 });

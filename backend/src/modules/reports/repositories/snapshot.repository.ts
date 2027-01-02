@@ -54,7 +54,7 @@ export interface LabelledCount {
 }
 
 /** Inclusive-of-band birth-date window, or null for "all". */
-function birthWindow(band: Demographics['ageBand'], now: Date): { gte?: Date; lte?: Date } | null {
+function birthWindow(band: Demographics['ageBand'], now: Date): { gt?: Date; lte?: Date } | null {
   if (band === 'all') return null;
 
   const atAge = (years: number): Date =>
@@ -62,19 +62,20 @@ function birthWindow(band: Demographics['ageBand'], now: Date): { gte?: Date; lt
 
   switch (band) {
     // Someone aged 0–17 was born after their 18th birthday would have
-    // been; the bound is exclusive at the older end for that reason.
+    // been; the bound is exclusive at the older end for that reason, so a
+    // birthday today counts in the older band only.
     case '0-17':
-      return { gte: atAge(18) };
+      return { gt: atAge(18) };
     case '18-39':
-      return { gte: atAge(40), lte: atAge(18) };
+      return { gt: atAge(40), lte: atAge(18) };
     case '40-64':
-      return { gte: atAge(65), lte: atAge(40) };
+      return { gt: atAge(65), lte: atAge(40) };
     case '65+':
       return { lte: atAge(65) };
   }
 }
 
-function patientWhere(demographics: Demographics, now: Date): Prisma.PatientWhereInput | undefined {
+export function patientWhere(demographics: Demographics, now: Date): Prisma.PatientWhereInput | undefined {
   const birth = birthWindow(demographics.ageBand, now);
   const gender =
     demographics.gender === 'all' ? undefined : (demographics.gender.toUpperCase() as Gender);
@@ -109,7 +110,7 @@ function appointmentFilterSql(
       ? Prisma.empty
       : Prisma.sql`AND EXISTS (SELECT 1 FROM patients p WHERE p.id = a.patient_id
           ${gender === undefined ? Prisma.empty : Prisma.sql`AND p.gender = ${gender}::gender`}
-          ${birth?.gte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth >= ${day(birth.gte)}::date`}
+          ${birth?.gt === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth > ${day(birth.gt)}::date`}
           ${birth?.lte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth <= ${day(birth.lte)}::date`})`;
   return Prisma.sql`a.doctor_id = ${doctor.doctorId}::uuid
     AND a.hospital_id = ${doctor.hospitalId}::uuid
@@ -380,9 +381,8 @@ export class SnapshotRepository {
     now: Date,
   ): Promise<readonly LabelledCount[]> {
     // Distinct patients in the window, by the age they are at `now`: whole
-    // years of 365.25 days from their date of birth (midnight UTC). A removed
-    // (soft-deleted) patient is not counted, as the extension-filtered read
-    // this replaces did not count one.
+    // years of 365.25 days from their date of birth (midnight UTC). A patient
+    // whom the doctor's hospital removed is not counted.
     const rows = await this.prisma.db.$queryRaw<{ band: string; n: number }[]>`
       SELECT CASE WHEN age < 18 THEN '0-17' WHEN age < 40 THEN '18-39' WHEN age < 65 THEN '40-64' ELSE '65+' END AS band,
              count(*)::int AS n
@@ -390,6 +390,9 @@ export class SnapshotRepository {
                            / (365.25 * 86400)) AS age
                 FROM patients p
                WHERE p.deleted_at IS NULL
+                 AND EXISTS (SELECT 1 FROM hospital_medical_records h
+                              WHERE h.patient_id = p.id AND h.hospital_id = ${doctor.hospitalId}::uuid
+                                AND h.deleted_at IS NULL)
                  AND p.id IN (SELECT a.patient_id FROM appointments a
                                WHERE ${appointmentFilterSql(doctor, window, demographics, now)})) ages
        GROUP BY 1`;
@@ -401,7 +404,11 @@ export class SnapshotRepository {
   async recordsByType(
     doctor: ClinicalEmployment,
     window: Window,
+    demographics: Demographics,
+    now: Date,
   ): Promise<readonly LabelledCount[]> {
+    const patient = patientWhere(demographics, now);
+
     const grouped = await this.prisma.db.medicalRecord.groupBy({
       by: ['visitType'],
       where: {
@@ -409,6 +416,7 @@ export class SnapshotRepository {
         hospitalId: doctor.hospitalId,
         deletedAt: null,
         createdAt: { gte: window.from, lt: window.to },
+        ...(patient === undefined ? {} : { patient }),
       },
       _count: { _all: true },
     });
@@ -428,8 +436,12 @@ export class SnapshotRepository {
   async prescriptionsByMedication(
     doctor: ClinicalEmployment,
     window: Window,
+    demographics: Demographics,
+    now: Date,
     limit: number,
   ): Promise<readonly LabelledCount[]> {
+    const patient = patientWhere(demographics, now);
+
     const grouped = await this.prisma.db.prescription.groupBy({
       by: ['medicationId'],
       where: {
@@ -437,6 +449,7 @@ export class SnapshotRepository {
         hospitalId: doctor.hospitalId,
         deletedAt: null,
         createdAt: { gte: window.from, lt: window.to },
+        ...(patient === undefined ? {} : { patient }),
       },
       _count: { _all: true },
       orderBy: { _count: { medicationId: 'desc' } },
@@ -457,13 +470,19 @@ export class SnapshotRepository {
     }));
   }
 
-  /** Messages this user sent, per weekday. */
-  async messagesByWeekday(userId: string, window: Window): Promise<readonly number[]> {
+  /** Messages this user sent at the hospital where they practise now, per weekday. */
+  async messagesByWeekday(
+    userId: string,
+    { hospitalId }: ClinicalEmployment,
+    window: Window,
+  ): Promise<readonly number[]> {
     // `messages_author_id_sent_at_idx` (#273, 20261212120000); removed
     // messages excluded, as the extension-filtered read this replaces did.
     const rows = await this.prisma.db.$queryRaw<{ day: number; n: number }[]>`
       SELECT extract(isodow FROM m.sent_at AT TIME ZONE 'UTC')::int - 1 AS day, count(*)::int AS n
         FROM messages m
+        JOIN conversations c ON c.id = m.conversation_id
+         AND CASE WHEN c.with_patient THEN c.hospital_id ELSE c.staff_hospital_id END = ${hospitalId}::uuid
        WHERE m.author_id = ${userId}::uuid AND m.deleted_at IS NULL
          AND m.sent_at >= ${window.from} AND m.sent_at < ${window.to}
        GROUP BY 1`;

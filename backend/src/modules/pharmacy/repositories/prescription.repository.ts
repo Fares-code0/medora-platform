@@ -427,6 +427,7 @@ export class PrescriptionRepository {
           severity: warning.severity,
           title: warning.title,
           detail: warning.detail,
+          against: [...warning.against],
           ...(acknowledged
             ? {
                 acknowledgedBy: input.actorId,
@@ -458,7 +459,7 @@ export class PrescriptionRepository {
       this.prisma.db.prescription.findMany({
         where,
         select: DETAIL_SELECT,
-        orderBy: { createdAt: criteria.sort === 'createdAt:asc' ? 'asc' : 'desc' },
+        orderBy: [{ createdAt: criteria.sort === 'createdAt:asc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),
@@ -937,6 +938,7 @@ export interface PersistableWarning {
   readonly severity: SafetyWarningSeverity;
   readonly title: string;
   readonly detail: string;
+  readonly against: readonly string[];
 }
 
 /** Everything §7.4's full document projects. */
@@ -1006,6 +1008,7 @@ const DETAIL_SELECT = {
       severity: true,
       title: true,
       detail: true,
+      against: true,
       acknowledgedReason: true,
       acknowledgedAt: true,
     },
@@ -1051,12 +1054,16 @@ function toDateOnly(value: Date): Date {
  * Resource-level DR-05 for a prescriber's own prescriptions (audit F-01):
  * written at a hospital where the doctor practises now. Authorship alone no
  * longer reaches a prescription left behind at a former hospital, and an
- * unstamped legacy row is outside every hospital's scope, as under RLS.
+ * unstamped legacy row is outside every hospital's scope, as under RLS. Nor
+ * one of a patient whom that hospital has removed: with the chart gone, its
+ * prescriptions answer 404 and are not listed (DR-03), until a booking opens
+ * the record again. The expiry and refill jobs do not ask this.
  */
 function atPractisingHospital(doctorId: string): Prisma.PrescriptionWhereInput {
   return {
     hospitalMedicalRecord: {
       is: {
+        deletedAt: null,
         hospital: {
           is: { status: 'ACTIVE', deletedAt: null, doctorEmployments: { some: { doctorId, endedAt: null } } },
         },

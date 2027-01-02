@@ -5,9 +5,9 @@
  * it: the reply finishes on the server and is there when the patient
  * comes back. That means a turn can outlive the screen that started it,
  * so something outside the screen has to be able to end it — and the one
- * moment that must is the end of the session. `clearPhiCache` (the single
- * sign-out / session-loss / background-timeout sweep) calls
- * `abortAllAiTurns()`, so no assistant stream keeps reading, and nothing
+ * moment that must is the end of the session. `clearPhiCache` and
+ * `resetPhiCache` (the sign-out / session-loss / background-timeout sweeps)
+ * call `abortAllAiTurns()`, so no assistant stream keeps reading, and nothing
  * keeps feeding a cache that was just emptied, after the patient has
  * signed out.
  *

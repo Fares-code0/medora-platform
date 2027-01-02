@@ -42,10 +42,10 @@ $fn$;
 -- DB-1 / F4: the one hospital a doctor may act for — an active employment, a
 -- doctor profile that is not soft-deleted and whose practice is not
 -- suspended, at an ACTIVE, non-deleted hospital. Allow-list on
--- practice_status ('active', 'vacation'); whether VACATION or an unverified
--- doctor should yield clinical context is an open policy question
--- (RLS_DESIGN.md §6). History is untouched: ended employments simply do not
--- match.
+-- practice_status ('active', 'vacation'). Decided since (#18, RLS_DESIGN.md §6
+-- B7): VACATION yields clinical context and an unverified doctor does not. The
+-- Backend enforces the second; this historical proposal does not. History is
+-- untouched: ended employments simply do not match.
 CREATE OR REPLACE FUNCTION app_rls.effective_doctor_hospital(p_user_id uuid) RETURNS uuid
 LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
   SELECT e.hospital_id

@@ -21,6 +21,7 @@ import type { AiMessageView, AiModelView, AiPromptView, AiSettingsView } from '.
 import type { MessageFeedbackInput, UpdateAiSettingsInput } from '../dto/ai.schema';
 import { AiConversationRepository } from '../repositories/ai-conversation.repository';
 import { AiSettingsRepository, type SettingsRow } from '../repositories/ai-settings.repository';
+import { AiContextService } from './ai-context.service';
 import { toMessageView } from './ai-projection';
 
 /**
@@ -54,6 +55,7 @@ export class AiSettingsService {
   constructor(
     private readonly settings: AiSettingsRepository,
     private readonly conversations: AiConversationRepository,
+    private readonly context: AiContextService,
     @Inject(AI_GATEWAY) private readonly gateway: AiGatewayPort,
   ) {}
 
@@ -162,16 +164,17 @@ export class AiSettingsService {
     // `-1` / `+1`, which is what DB §H2's `feedback` smallint holds and
     // what its comment calls the thumbs.
     const row = await this.conversations.rateMessage(
-      user.id,
+      await this.context.readerOf(user),
       messageId,
       input.rating === 'up' ? 1 : -1,
     );
 
     if (row === null) {
-      // Covers three cases with one answer, deliberately: the message
-      // does not exist, it belongs to someone else's thread, or it is
-      // the doctor's own question rather than an answer. Distinguishing
-      // them would confirm which messages exist.
+      // Covers four cases with one answer, deliberately: the message
+      // does not exist, it belongs to someone else's thread, its thread is
+      // about a patient at another hospital, or it is the doctor's own
+      // question rather than an answer. Distinguishing them would confirm
+      // which messages exist.
       throw AppException.notFound('Message not found');
     }
 

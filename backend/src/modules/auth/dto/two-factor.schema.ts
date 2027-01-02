@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { loginSchema } from './login.schema';
+
 /**
  * `POST /me/2fa/enable` and `/me/2fa/disable` (RM M6.4, API §2.9).
  *
@@ -58,3 +60,14 @@ export const confirmReenrollmentSchema = z.object({
 });
 
 export type ConfirmReenrollmentInput = z.infer<typeof confirmReenrollmentSchema>;
+
+/**
+ * `POST /auth/2fa/setup` (OD-004): enrolment for a staff account that is past
+ * its grace period and so has no session. The sign-in credentials.
+ */
+export const signInEnrolmentSetupSchema = loginSchema.pick({ email: true, password: true });
+
+export type SignInEnrolmentSetupInput = z.infer<typeof signInEnrolmentSetupSchema>;
+
+/** `POST /auth/2fa/enable`: the token from `setup` and a code from the new secret. */
+export const signInEnrolmentEnableSchema = confirmReenrollmentSchema;

@@ -15,6 +15,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, HospitalScope, NotPhi, PlatformScope } from '../../../shared/authz';
+import { Idempotent } from '../../../shared/idempotency';
 import {
   createClinicSchema,
   createDepartmentSchema,
@@ -99,9 +100,17 @@ export class HospitalAdminController {
     return this.admin.getHospital(actor, hospitalId);
   }
 
+  /**
+   * Creates a hospital together with its standard departments: one INACTIVE
+   * department per active entry of the central catalogue, in the same
+   * transaction. The hospital's own Hospital Admin activates them. Send an
+   * `Idempotency-Key`, so that a retry returns the same hospital instead of
+   * creating a second one.
+   */
   @Can('settings.manageSystem')
   @PlatformScope()
   @NotPhi(NOT_PHI)
+  @Idempotent()
   @Post('hospitals')
   createHospital(
     @CurrentUser() actor: AuthenticatedUser,

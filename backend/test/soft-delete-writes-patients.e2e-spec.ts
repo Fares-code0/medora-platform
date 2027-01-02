@@ -1,5 +1,7 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { PatientRepository } from '../src/modules/patients/repositories/patient.repository';
 
 import {
   type AuthHarness,
@@ -12,6 +14,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { createGate, waitUntil } from './support/barrier';
 
 /**
  * #280 — a removed patient-chart row answers 404 to an edit or a second
@@ -97,6 +100,10 @@ afterAll(async () => {
 beforeEach(async () => {
   await clearCharts();
   await harness.reset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -253,5 +260,110 @@ describe('clinical note (PATCH …/notes/:noteId and POST …/notes/:noteId/sign
     const row = await harness.prisma.patientNote.findUniqueOrThrow({ where: { id: removedId } });
     expect(row.body).toBe('Body');
     expect(row.signed).toBe(false);
+  });
+});
+
+describe('the chart itself (PATCH and DELETE /patients/:id)', () => {
+  const chartRow = (publicId: string) =>
+    harness.prisma.patient.findUniqueOrThrow({ where: { publicId } });
+  const auditRows = (publicId: string, action: string) =>
+    harness.prisma.auditEvent.count({ where: { target: { contains: publicId }, eventType: action } });
+
+  /** Removes the chart after the request's reach check, just before its write. */
+  function removeBeforeWrite(method: 'update' | 'deactivate', publicId: string) {
+    const repository = harness.app.get(PatientRepository);
+    const write = repository[method].bind(repository) as (...args: unknown[]) => Promise<unknown>;
+    const removed: { row?: Awaited<ReturnType<typeof chartRow>> } = {};
+    vi.spyOn(repository, method).mockImplementation((async (...args: unknown[]) => {
+      removed.row = await harness.prisma.patient.update({
+        where: { publicId },
+        data: { deletedAt: new Date('2026-01-01T00:00:00Z') },
+      });
+      return write(...args);
+    }) as never);
+    return removed;
+  }
+
+  it('answers 404 to an edit of a chart removed after the reach check, and writes nothing', async () => {
+    const token = await seedDoctor('chart-edit');
+    const patientId = await createPatient(token);
+    const url = `${PATIENTS}/${patientId}`;
+
+    const live = await request(harness.server).patch(url).set(auth(token)).send({ phone: '+20 100 000 1111' });
+    expect(live.status).toBe(200);
+    expect(await auditRows(patientId, 'patient.update')).toBe(1);
+
+    const removed = removeBeforeWrite('update', patientId);
+    const response = await request(harness.server)
+      .patch(url)
+      .set(auth(token))
+      .send({ phone: '+20 100 000 2222', riskLevel: 'medium' });
+
+    expect(response.status).toBe(404);
+    expect(removed.row).toBeDefined();
+    expect(await chartRow(patientId)).toEqual(removed.row);
+    expect(await auditRows(patientId, 'patient.update')).toBe(1);
+  });
+
+  it('still answers 412 to the same edit when it carries If-Match', async () => {
+    const token = await seedDoctor('chart-if-match');
+    const patientId = await createPatient(token);
+
+    const removed = removeBeforeWrite('update', patientId);
+    const response = await request(harness.server)
+      .patch(`${PATIENTS}/${patientId}`)
+      .set(auth(token))
+      .set('If-Match', '*')
+      .send({ phone: '+20 100 000 2222' });
+
+    expect(response.status).toBe(412);
+    expect(removed.row).toBeDefined();
+    expect(await chartRow(patientId)).toEqual(removed.row);
+    expect(await auditRows(patientId, 'patient.update')).toBe(0);
+  });
+
+  it('answers 404 to a removal of a chart removed after the reach check, and writes nothing', async () => {
+    const token = await seedDoctor('chart-remove');
+    const patientId = await createPatient(token);
+
+    const removed = removeBeforeWrite('deactivate', patientId);
+    const response = await request(harness.server).delete(`${PATIENTS}/${patientId}`).set(auth(token));
+
+    expect(response.status).toBe(404);
+    expect(removed.row).toBeDefined();
+    expect(await chartRow(patientId)).toEqual(removed.row);
+    expect(await auditRows(patientId, 'patient.deactivate')).toBe(0);
+  });
+
+  it('lets one of two concurrent removals win, and audits only that one', async () => {
+    const token = await seedDoctor('chart-race');
+    const patientId = await createPatient(token);
+
+    // Both requests have passed the reach check before either writes.
+    const repository = harness.app.get(PatientRepository);
+    const deactivate = repository.deactivate.bind(repository);
+    const gate = createGate();
+    vi.spyOn(repository, 'deactivate').mockImplementation(async (...args) => {
+      await gate.arrive();
+      return deactivate(...args);
+    });
+    const remove = () =>
+      request(harness.server)
+        .delete(`${PATIENTS}/${patientId}`)
+        .set(auth(token))
+        .then((response) => response.status);
+
+    const inFlight = [remove(), remove()];
+    await waitUntil(() => (gate.arrivals() >= 2 ? true : undefined), 'both removals to reach the write');
+    gate.open();
+
+    expect((await Promise.all(inFlight)).sort()).toEqual([204, 404]);
+    const records = await harness.prisma.hospitalMedicalRecord.findMany({
+      where: { patient: { is: { publicId: patientId } } },
+      select: { deletedAt: true },
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]?.deletedAt).not.toBeNull();
+    expect(await auditRows(patientId, 'patient.deactivate')).toBe(1);
   });
 });

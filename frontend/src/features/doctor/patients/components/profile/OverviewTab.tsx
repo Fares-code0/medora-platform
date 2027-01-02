@@ -155,11 +155,15 @@ export function OverviewTab({
         <Card
           padding="compact"
           title={t('patients.overview.chronic')}
-          subtitle={t('patients.overview.chronicCount', {
-            count: patient.chronicConditions.length,
-          })}
+          subtitle={
+            profile.conditionsUnavailable === true
+              ? undefined
+              : t('patients.overview.chronicCount', { count: patient.chronicConditions.length })
+          }
         >
-          {patient.chronicConditions.length === 0 ? (
+          {profile.conditionsUnavailable === true ? (
+            <Alert variant="warning" title={t('patients.overview.chronicUnavailable')} />
+          ) : patient.chronicConditions.length === 0 ? (
             <p className="text-body-sm text-text-secondary">{t('patients.overview.noChronic')}</p>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -173,7 +177,11 @@ export function OverviewTab({
         </Card>
 
         <AllergiesCard allergies={profile.allergies} />
-        <CurrentMedicationsCard medications={profile.medications} onViewAll={onViewMedications} />
+        <CurrentMedicationsCard
+          medications={profile.medications}
+          activeCount={profile.activeMedicationCount}
+          onViewAll={onViewMedications}
+        />
         <EmergencyContactsCard
           contacts={profile.emergencyContacts}
           onAdd={onAddContact}

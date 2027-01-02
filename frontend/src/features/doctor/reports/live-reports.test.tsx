@@ -217,6 +217,37 @@ describe('Reports over the API', () => {
     expect(within(drawer).getByText('Gender')).toBeInTheDocument();
   });
 
+  it.each(['messages', 'ai'])(
+    'offers no age band or gender for %s, and keeps the choice for the other reports',
+    async (category) => {
+      stubApi(routes());
+      const user = userEvent.setup();
+      renderPage(
+        `/doctor/reports?category=${category}&gender=female&age=18-39&range=custom&from=2026-10-01&to=2026-10-31`,
+      );
+
+      await screen.findByText('Monthly overview', undefined, LOAD);
+      expect(screen.queryByText('Gender: female')).not.toBeInTheDocument();
+      expect(screen.queryByText('Age: 18-39')).not.toBeInTheDocument();
+
+      // No count of active filters on the button either.
+      await user.click(screen.getByRole('button', { name: 'Filters' }));
+      const drawer = screen.getByRole('dialog', { name: 'Advanced filters' });
+      expect(
+        within(drawer).getByText('Age band and gender do not apply to this report.'),
+      ).toBeVisible();
+      expect(within(drawer).queryByRole('combobox', { name: 'Age band' })).not.toBeInTheDocument();
+      expect(within(drawer).queryByRole('combobox', { name: 'Gender' })).not.toBeInTheDocument();
+      // The dates do apply.
+      expect(within(drawer).getByLabelText('From')).toHaveValue('2026-10-01');
+      await user.click(within(drawer).getByRole('button', { name: 'Done' }));
+
+      await user.click(screen.getByRole('tab', { name: 'Appointments' }));
+      expect(await screen.findByText('Gender: female', undefined, LOAD)).toBeInTheDocument();
+      expect(screen.getByText('Age: 18-39')).toBeInTheDocument();
+    },
+  );
+
   it('shows revenue without billing as the server’s top visit types, with its notice', async () => {
     stubApi(routes({ 'GET /reports/analytics': () => REVENUE_ALTERNATE }));
     renderPage('/doctor/reports?category=revenue');

@@ -48,7 +48,7 @@ describe('LoginPage refusals', () => {
     ['account_inactive', 'This account is not active. Contact your administrator.'],
     [
       'two_factor_required',
-      'This account requires two-factor authentication. Contact your administrator.',
+      'This account requires two-factor authentication. Set it up to sign in. You need an authenticator app.',
     ],
     ['rate_limited', 'Too many sign-in attempts. Wait a few minutes, then try again.'],
     ['invalid_credentials', 'Incorrect email or password. Please try again.'],

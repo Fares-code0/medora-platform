@@ -60,6 +60,11 @@ export class ConfigService {
     return { host, port: this.env.CLAMAV_PORT, timeoutMs: this.env.CLAMAV_TIMEOUT_MS };
   }
 
+  /** When two-factor became mandatory for staff (OD-004), or `null`: not yet. */
+  get staffTwoFactorStart(): Date | null {
+    return this.env.SECURITY_STAFF_TWO_FACTOR_START ?? null;
+  }
+
   /** The broker's address. Read only by the job kernel's driver. */
   get redisUrl(): string {
     return this.env.REDIS_URL;
@@ -150,6 +155,11 @@ export class ConfigService {
    */
   get linkCodeSpentRetentionDays(): number | null {
     return this.env.LINK_CODE_SPENT_RETENTION_DAYS ?? null;
+  }
+
+  /** The oldest patient-app version allowed to run, or `undefined` for no minimum (#500). */
+  get patientAppMinimumVersion(): string | undefined {
+    return this.env.PATIENT_APP_MINIMUM_VERSION;
   }
 
   /** `inline` timers or the BullMQ broker (M30.1). */

@@ -40,7 +40,13 @@ let userEmail = '';
 const SEEDED_AT = new Date('2000-01-01T00:00:00.000Z');
 
 async function seedEmail(
-  data: { status?: string; attempts?: number; lastAttemptAt?: Date | null } = {},
+  data: {
+    status?: string;
+    attempts?: number;
+    lastAttemptAt?: Date | null;
+    priority?: 'NORMAL' | 'CRITICAL';
+    createdAt?: Date;
+  } = {},
 ): Promise<string> {
   const notification = await harness.prisma.db.notification.create({
     data: {
@@ -50,6 +56,7 @@ async function seedEmail(
       category: 'SYSTEM',
       kind: 'UPDATE',
       sender: 'Medora',
+      priority: data.priority ?? 'NORMAL',
     },
     select: { id: true },
   });
@@ -60,7 +67,7 @@ async function seedEmail(
       status: data.status ?? 'pending',
       attempts: data.attempts ?? 0,
       lastAttemptAt: data.lastAttemptAt ?? null,
-      createdAt: SEEDED_AT,
+      createdAt: data.createdAt ?? SEEDED_AT,
     },
     select: { id: true },
   });
@@ -162,11 +169,18 @@ describe('NOT-01 stale claim recovery', () => {
       attempts: DELIVERY_MAX_ATTEMPTS,
       lastAttemptAt: ago(DELIVERY_LEASE_SECONDS + 60),
     });
+    const { logger } = delivery as unknown as { logger: { warn: (...line: unknown[]) => void } };
+    const warn = vi.spyOn(logger, 'warn');
 
     await delivery.run();
 
     expect(mine()).toHaveLength(0);
     expect(await row(id)).toMatchObject({ status: 'failed', error: 'lease-expired' });
+    expect(warn.mock.calls.map(([line]) => line)).toContainEqual({
+      deliveryId: id,
+      critical: false,
+      alert: 'notification-email-given-up',
+    });
   });
 
   it('does not double-deliver a stale row when two workers run concurrently', async () => {
@@ -180,6 +194,22 @@ describe('NOT-01 stale claim recovery', () => {
 
     expect(mine()).toHaveLength(1);
     expect((await row(id)).attempts).toBe(2);
+  });
+});
+
+describe('which email goes first', () => {
+  it('a critical one before older ordinary ones, then the oldest', async () => {
+    const old = await seedEmail();
+    const newer = await seedEmail({ createdAt: new Date('2000-01-02T00:00:00.000Z') });
+    const critical = await seedEmail({ priority: 'CRITICAL', createdAt: new Date() });
+
+    await delivery.run(1);
+    expect(await row(critical)).toMatchObject({ status: 'sent' });
+    expect(await row(old)).toMatchObject({ status: 'pending' });
+
+    await delivery.run(1);
+    expect(await row(old)).toMatchObject({ status: 'sent' });
+    expect(await row(newer)).toMatchObject({ status: 'pending' });
   });
 });
 

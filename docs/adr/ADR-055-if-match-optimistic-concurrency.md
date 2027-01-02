@@ -134,3 +134,16 @@ Malformed `If-Match` (unquoted, empty, unterminated quote, garbage in a list, `*
 ## Production rollout pending
 
 Nothing here is deployed. Rollout order: (1) deploy the server change (safe: optional header, no schema change, no migration); (2) ship the `frontend/` and `patient-app/` changes described in "Follow-up"; (3) only then populate `IF_MATCH_REQUIRED` operation by operation and re-run the concurrency suite. Monitor 412 and 400 `invalid_if_match` rates after step 2.
+
+## Owner decision, 2026-12-30: outstanding decision 3
+
+Approved for three resources: hospital policies, announcements and document templates (#534). The header stays optional, with the
+rules of this ADR: an old version answers 412 with the current `ETag`, and a request without the header behaves as before.
+These resources have no single-item GET, so the client builds its first tag from `updatedAt` in the list; announcement and
+template lists must therefore return `updatedAt`. No schema change is needed.
+
+**Implemented** in the same change (`administration-if-match.e2e-spec.ts`), on `PATCH /administration/{policies,announcements,document-templates}/:id`.
+Two edits through these routes never share a tag; a write made directly in the database still can.
+
+Still open: decisions 1, 2 and 4, and every other route under "Outside the initial rollout". The web forms are protected only
+once they send the header and handle 412 (Frontend). Record: [DECISIONS.md](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30).

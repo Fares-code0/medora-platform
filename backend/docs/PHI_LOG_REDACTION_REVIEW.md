@@ -4,7 +4,7 @@
 | --- | --- |
 | Issue | #55 (PHI withholding), item 4 "Request logging" |
 | Decision | ADR-061 §3 item 11 — **B. Mask identifiers in logs (example: `PT-****45`); the exact redaction policy and tests require security review.** |
-| Prior work | PR #255 (merged): `maskPatientIds` + `loggableUrl` for logged request paths |
+| Prior work | PR #255 (merged): `maskPatientIds` + `loggableUrl` for logged request paths (since 2027-01-01 `loggablePath`, §1.2) |
 | This change | branch `claude/backend-phi-log-redaction-55` (free-text masking, key additions, error-log e2e) |
 | Status | **Awaiting security review. Not approved.** |
 | Prepared | 2026-12-10, from `main` at `b836aa0` |
@@ -34,14 +34,34 @@ All code is in `backend/src/common/logging/redaction.ts`.
 - A body of 3 characters or fewer is masked whole: `PT-12` → `PT-****`.
 - The prefix is always written as `PT-`, whatever case or encoding came in.
 
-### 1.2 Logged URLs — `loggableUrl` (PR #255)
+### 1.2 Logged paths — `loggablePath` (2027-01-01; replaces `loggableUrl`, PR #255)
 
-1. The query string is dropped entirely.
-2. The path is `decodeURIComponent`-decoded. If the escape is malformed, the
-   raw path is used.
-3. `maskPatientIds` runs on the result.
+A line is built from the **route that answered the request**, never from the
+path that was sent. The route comes from `common/http/matched-route.ts`, which
+the metrics labels use as well.
 
-This applies on **every** route, not only clinical ones.
+1. The query string is never part of it.
+2. A route parameter is replaced by its value only when the **whole** value is
+   an identifier of the platform's own making:
+   - a uuid;
+   - `APT-`, `MR-`, `LAB-` or `RX-` and a sequence number;
+   - a `PT-…` handle, written as §1.1 masks it;
+   - a platform API key, of which only the prefix is written (§1.3).
+3. Every other value (a name, an email address, a phone or record number, text
+   beside an identifier) is not written. The parameter stays as the route names
+   it: `/api/v1/patients/:patientId`.
+4. Without a route there is a fixed mark and nothing else: `<unmatched>` for a
+   404, as in the metrics, and `<before routing>` for any other status (a
+   middleware answered, or the client left first).
+
+Express decodes the parameters, so an encoded value is judged as the router
+sees it. This applies on **every** route, not only clinical ones.
+
+**Where it stands.** One field, `path`, on two lines: the access line, which is
+written when the response is finished, and the exception filter's line. A line
+written while a request runs carries `req.id` and `req.method` and no address;
+`req.url` no longer exists. To find a request, search `req.id`; to find the
+requests of a route, search `path`.
 
 ### 1.3 Free text — `maskLoggedText` (this change)
 
@@ -51,6 +71,11 @@ This applies on **every** route, not only clinical ones.
    as an address.
 2. `maskPatientIds` then runs. Emails are masked first, so a local part
    shaped like a handle (`pt-1@…`) cannot leave its domain behind.
+
+Since #411 (2026-12-31), `maskLoggedText` first cuts the secret
+off a platform API key, and so does `loggablePath`: `mdra_live_0a1b2c.<secret>` → `mdra_live_0a1b2c.[redacted]`
+(`maskApiKeys`). The prefix is shown in the key list and stays. The dot may be
+percent-encoded, also more than once.
 
 `maskLoggedText` does **not** mask:
 - phone numbers;
@@ -73,6 +98,7 @@ See §6.
   `relationship`, `insurance`, `ipAddress`, `pushToken`, `chronicConditions`,
   `medicalNotes`, `allergen`, `reaction`, `condition`, `dosage`, `prompt`,
   `completion`.
+- #411 added `keyHash`, `key_hash` and `req.headers["x-api-key"]`.
 - `message`, `content` and `title` were deliberately **not** added.
   `*.message` would censor `err.message`, the same collision that
   `error-description.ts` documents for `name` and `code`.
@@ -131,8 +157,8 @@ Nest's `Logger` writes through nestjs-pino in production (`main.ts:34`,
 ### 1.7 What never reaches a log
 
 Request and response bodies are never serialised. The `req` serialiser
-emits only `id`, `method` and `url` (the `loggableUrl` form). The `res`
-serialiser emits only `statusCode`.
+emits only `id` and `method`. The `res` serialiser emits only `statusCode`.
+The address a client sent is not written in any form; `path` is §1.2's.
 
 ---
 
@@ -140,7 +166,7 @@ serialiser emits only `statusCode`.
 
 | Sink | Where | Carries | PHI handling |
 | --- | --- | --- | --- |
-| Access log (pino-http, one line per request) | `logger.config.ts` serialisers | request id, method, URL, status, response time | URL per §1.2; no body, no query; hook §1.6 |
+| Access log (pino-http, one line per request) | `logger.config.ts` serialisers | request id, method, `path`, status, response time | `path` per §1.2; no body, no query; hook §1.6 |
 | Exception filter, 5xx only | `common/http/all-exceptions.filter.ts:80` | `err` (`describeError`), correlationId, path, method | §1.5 for `err`; path per §1.2; 4xx are not logged by the filter |
 | Application loggers (`new Logger(...)` across `src/`) | see §3 | per call site | `{ err }` per §1.5; strings and top-level fields per §1.6; keys per §1.4 |
 | Audit-write failure lines | `shared/audit/prisma-audit.writer.ts:86`, `transactional-audit.writer.ts:61` | `err`, action, entityId | `entityId` now `maskPatientIds`-masked (it is the `PT-…` handle for patient events, e.g. `patient.service.ts:317`) |
@@ -166,11 +192,11 @@ Status values:
 
 | # | Site | What could leak | Status |
 | --- | --- | --- | --- |
-| 1 | pino-http `req.url` (`logger.config.ts` `req` serialiser) | `PT-…` in path; names in `?q=` | **masked** (#255): path masked, query dropped |
-| 2 | Exception filter `path` (`all-exceptions.filter.ts:85`) | same | **masked** (#255) |
+| 1 | pino-http access line, `path` (`logger.config.ts` `customSuccessObject`, `customErrorObject`) | `PT-…` in path; names, addresses and numbers in the path or in `?q=` | **masked** (#255; since 2027-01-01 by §1.2): the route, with known identifiers only |
+| 2 | Exception filter `path` (`all-exceptions.filter.ts`) | same | **masked** (same function) |
 | 3 | Exception filter `err.message` / `err.stack` for a 5xx non-Prisma error or `AppException` | a message interpolating a handle or email | **masked** (this change, §1.5). No `AppException`/`new Error` in `src/` currently interpolates a patient id. Checked by grepping `new AppException…\${` and `new Error(\`` |
 | 4 | Exception filter for a Prisma error (P2002 unique / FK / CHECK) | `meta.driverAdapterError.cause.detail` = Postgres `DETAIL` (`Key (public_id)=(PT-…)`, `Failing row contains (…)`) | **masked** (pre-existing): message withheld, frames only, enumerables dropped. Now also proven against a real P2002 in e2e |
-| 5 | Exception filter for a 4xx | — | **not logged** by the filter (by design). The access line carries status and masked path only |
+| 5 | Exception filter for a 4xx | — | **not logged** by the filter (by design). The access line carries status and the `path` of §1.2 only |
 | 6 | Response bodies | — | **unchanged** by this work. Asserted in e2e: an `AppException`'s client message is returned verbatim |
 
 ### 3.2 Error objects logged by services (`{ err: error }`, through the serialiser — §1.5)
@@ -238,12 +264,12 @@ All of the following were run locally on this branch against PostgreSQL
 
 | Spec | What it proves |
 | --- | --- |
-| `src/common/logging/redaction-url.spec.ts` (#255) | the URL mask, including the case, encoding, `APT-` exemption, malformed escape and query-drop cases |
+| `src/common/logging/redaction-url.spec.ts` (#255, 2027-01-01) | the logged path behind a real router: handles in every case and encoding, the identifiers that stay, names, addresses, phone and record numbers that do not, text beside an identifier, a malformed escape, no route, a request answered before routing, the query string |
 | `src/common/logging/redaction-text.spec.ts` (new) | `maskLoggedText` cases (handle, email, handle-shaped local part, `APT-`/`MR-`/`LAB-` untouched, versioned stack path untouched); `maskLogArguments` (one level only, no mutation, `Error` left to its serialiser, never throws); `describeError` masks the message and stack; a string `err` is masked; the production logger masks `err`, the message string, a top-level field and format arguments; the new keys are censored; `err.message` is **not** censored |
 | `src/common/logging/error-description.spec.ts` (pre-existing) | the Prisma message and `meta` are dropped; enumerable extras are dropped; `type`/`errorCode` escape key redaction |
 | `src/common/http/all-exceptions.filter.spec.ts` (pre-existing) | 5xx logged with cause; Prisma message withheld; 4xx not logged; path drops the query |
-| `test/request-log-patient-id-masking.e2e-spec.ts` (#255) | clinical routes (chart, profile, notes, vitals, allergies, lower-case, `%2D`, 404) write only `PT-****xx` to the access log |
-| `test/error-log-phi-masking.e2e-spec.ts` (new) | With the production nestjs-pino logger installed and capture taken at pino's destination, a 5xx on `GET /patients/:id/profile` writes no clear handle or email. Three cases: (a) an `Error` whose message carries a handle and an email (the requesting doctor's, i.e. staff: the patient fixture has no email; the mask is shape-based, so this proves the mechanism); (b) a 503 `AppException` interpolating the handle, whose **response body stays verbatim**; (c) a **real** Prisma P2002 on `patients.public_id` carrying another chart's handle. Class, `errorCode`, frames, the masked path and the method remain. The spec also asserts that the patient's name and phone are absent, but those values are never injected into an error, so that is an **incidental-leak check only, not masking evidence**: name and phone are not masked in free text (R1, Q5) |
+| `test/request-log-patient-id-masking.e2e-spec.ts` (#255) | clinical routes (chart, profile, notes, vitals, allergies, lower-case, `%2D`, 404) write only `PT-****xx` to the access log. Since 2027-01-01 also: names, an email address, a phone number and record numbers in the path of existing and missing routes leave one line per request with the route. None of the typed text is in any line, whatever the answer (400, 413 and 415 as well) |
+| `test/error-log-phi-masking.e2e-spec.ts` (new) | With the production nestjs-pino logger installed and capture taken at pino's destination, a 5xx on `GET /patients/:id/profile` writes no clear handle or email. Three cases: (a) an `Error` whose message carries a handle and an email (the requesting doctor's, i.e. staff: the patient fixture has no email; the mask is shape-based, so this proves the mechanism); (b) a 503 `AppException` interpolating the handle, whose **response body stays verbatim**; (c) a **real** Prisma P2002 on `patients.public_id` carrying another chart's handle. Class, `errorCode`, frames, the masked path and the method remain. Since 2027-01-01 also: a 5xx for a path with a typed name leaves the route on both lines and the name on none. The spec also asserts that the patient's name and phone are absent, but those values are never injected into an error, so that is an **incidental-leak check only, not masking evidence**: name and phone are not masked in free text (R1, Q5) |
 | `src/shared/jobs/job-runner-phi.spec.ts` (new, G1) | `messageOf` keeps no handle (plain, lower-case, `PT%2D`) or email; a job that throws an `Error` carrying `PT-7K2M9Q45` and an email leaves a metrics `lastError` (what the admin jobs API returns) with neither |
 | `test/outbox-last-error-masking.e2e-spec.ts` (new, G2; no database) | `DomainEventRepository.recordFailure` writes a `lastError` with no handle, encoded handle, email, name or phone (the last two only inside a `Failing row contains` driver line); clean text is kept readable |
 
@@ -355,8 +381,8 @@ existing specs named.
 | Real Prisma errors: P2002 (filter), P2010 raw query quoting the value, `PrismaClientValidationError` rendering the call's arguments (handle, name, email), P2025 | message withheld, frames only, class and `errorCode` kept | `error-description.ts:67,77`; `error-log-phi-masking.e2e-spec.ts` (P2002); `phi-log-prisma-errors.e2e-spec.ts` (the other three) |
 | `Map`, `Set` | written as `{}` | test "writes a Map or a Set as `{}`" |
 | Object format arguments (`%j`, `%o`) | masked: pino formats after the hook has masked the string values | test "masks a format argument that is an object" |
-| Headers (`Authorization`, `Cookie`), request body, query string | never written: the `req` serialiser emits `id`, `method`, `url` only, and `url` drops the query | `logger.config.ts:72-81`, `redaction.ts:186-189`; test "writes id, method, masked path and status — no header, cookie, query or body" |
-| Encoded handles in the path (`%2D`, `%50T-`, lower case) | masked after one `decodeURIComponent` | `redaction.ts:186-206`; `redaction-url.spec.ts` |
+| Headers (`Authorization`, `Cookie`), request body, query string | never written: the `req` serialiser emits `id` and `method` only, and `path` has no query (§1.2) | `logger.config.ts`, `redaction.ts` `loggablePath`; test "writes id, method, masked path and status — no header, cookie, query or body" |
+| Encoded handles in the path (`%2D`, `%50T-`, lower case) | masked: the router has decoded the parameter | `redaction.ts` `loggablePath`; `redaction-url.spec.ts` |
 | Circular references | no throw; pino writes `[Circular]` | probe (the hook's walk is depth-bounded, `redaction.ts:270-290`) |
 | The fast path (`redaction.ts:241`) | cannot skip a maskable string: both patterns need `@` or `pt` (case-insensitive), which is exactly what the fast path tests | reading `redaction.ts:148,212,215,241`; it also cannot skip anything the patterns would not match anyway |
 | `console.*` in `src/` | only `main.ts:103` (env validation text at boot) and `src/cli/*` (operator terminal) | `grep -rn "console\." src` |
@@ -366,8 +392,9 @@ existing specs named.
 id, method, masked path, status and `responseTime` (asserted in the access
 test above). The exception filter's line carries `correlationId`, the
 masked path, method, and `err.type` / `err.errorCode` / frames
-(`all-exceptions.filter.ts:80-89`). The route **template** is not in any
-log line; it is in the metrics labels only (`metrics.registry.ts:24`). The
+(`all-exceptions.filter.ts:80-89`). Since 2027-01-01 the masked path is the
+route template with the known identifiers filled in (§1.2), so a log line and
+a metrics label can be matched. The
 filter line does not carry the status; the access line for the same id
 does.
 
@@ -390,9 +417,9 @@ decision**: engineering can only state the behaviour.
 | Q | Engineering finding | Evidence | Status |
 | --- | --- | --- | --- |
 | 1. Characters kept | Code matches the owner's example: last 2 kept when the body is ≥4 characters, whole body masked at ≤3, prefix normalised to `PT-`, mask idempotent (`PT-****45` does not re-match). **New fact for the reviewer:** handles are `PT-<sequence>` and `patient_identity_seq` starts at **2000**, so today every handle has a 4-digit body: `PT-2417` logs as `PT-****17`, i.e. half its digits, and the leading digits are guessable from the sequence's current range. R4's "1 in 100" therefore overstates the protection while the sequence is below 10000. No keyed-hash option is implemented. | `redaction.ts:164-169`; `patient.service.ts:420-421`; `prisma/migrations/20260911100000_m10_patient_identity_sequence/migration.sql:45-47` (`START WITH 2000`); `redaction-url.spec.ts` | Verified (behaviour) · **Needs Security-DPO decision** (policy) |
-| 2. Scope | Handles are masked on **every** route and in every log string the hook reaches, not only clinical routes. The logger cannot know the route at the time it serialises `req` (before routing). | `redaction.ts:186-189`; `logger.config.ts:62-68`; `request-log-patient-id-masking.e2e-spec.ts` | Verified · **Needs Security-DPO decision** |
+| 2. Scope | Handles are masked on **every** route and in every log string the hook reaches, not only clinical routes. The path is written when the route is known (§1.2). | `redaction.ts` `loggablePath`; `logger.config.ts`; `request-log-patient-id-masking.e2e-spec.ts` | Verified · **Needs Security-DPO decision** |
 | 3. Record handles | `MR-`, `LAB-`, `RX-`, `APT-` are **not** masked in logs; `MR-PT-…` is masked (hyphen before `PT` allowed). The dead-letter/outbox redactor removes `APT-` handles whole (R7), so the two surfaces differ. | `redaction.ts:148`; `redaction-text.spec.ts` ("APT-123456 confirmed", "MR-100429 and LAB-100429"); `dead-letter-redaction.ts:89` | Verified · **Needs Security-DPO decision** |
-| 4. Email | Free text: replaced whole with `[email]`; the TLD must be letters. **Not** masked: an address in a **URL path** (`loggableUrl` applies only the handle mask; no route takes an email path parameter today), a percent-encoded `%40` address in free text, and IDN domains. Key `email` is censored by `redact`. | `redaction.ts:212,237-243,186-189`; `grep -rnE "@(Get|Post|…)\([^)]*:email" src` → none | Verified · **Needs Security-DPO decision** |
+| 4. Email | Free text: replaced whole with `[email]`; the TLD must be letters. An address in a URL path is not written (§1.2, since 2027-01-01). **Not** masked: a percent-encoded `%40` address in free text, and IDN domains. Key `email` is censored by `redact`. | `redaction.ts` `maskLoggedText`, `loggablePath`; `redaction-url.spec.ts` | Verified · **Needs Security-DPO decision** |
 | 5. Phone, name, DOB | Not pattern-masked anywhere in free text. Names do not leak through Prisma errors (message withheld; validation errors render argument values and are withheld too — proven against Postgres). Key censoring is **exact-match**: `full_name`, `FullName`, `date_of_birth` pass (see Q12). | `redaction.ts:237-243`; `phi-log-prisma-errors.e2e-spec.ts` ("PrismaClientValidationError …"); `redaction-bypass.spec.ts` "Q12: key censoring is exact-match" | Verified · **Needs Security-DPO decision** |
 | 6. Internal UUIDs | Logged as-is (e.g. `userId` at `permission-resolver.service.ts:188,197,206`; `fileId`, `conversationId`). They are never masked (uuids are hex and never contain `pt`). | as cited | **Needs Security-DPO decision** (DPO) |
 | 7. Audit-loss line | Both writers log `entityId: maskPatientIds(event.entityId)` with `describeError(error)` and the action; `metadata` is not logged. The lost row is not reconstructible from the log alone (R6). | `prisma-audit.writer.ts:86-89`; `transactional-audit.writer.ts:61-64` | Verified · **Needs Security-DPO decision** |
@@ -502,11 +529,18 @@ An engineering record, not a decision. Nothing here answers a question in
 
 ### N.3 Still outside this change
 
-- `audit-retention` (`src/cli/audit-retention.ts` final `catch`,
-  `audit-retention.command.ts` `openAuditRetention` and the
-  "retention window could not be read" line): the same O1/O2 exposure.
-  Left for after PR #325, which edits those files; the change is
-  `finishCli(...)` / `createCliContext(...)` / `describeCliFailure(error)`.
+- `audit-retention`: **closed 2026-12-30 (#301).** It had the same O1/O2
+  exposure and was left until PR #325 merged. Its final `catch` is now
+  `finishCli`, `openAuditRetention` uses `createCliContext`, and the
+  "retention window could not be read" line uses `describeCliFailure`. The
+  usage error keeps its wording and is masked. Exit codes are unchanged
+  (0, 1, 2, 3, 4). Nest's warnings now go to stderr as masked JSON lines,
+  as in the other commands, so stdout carries only the result; a warning
+  logged fields-first keeps its text and its fields are withheld
+  (`cliBootLogger`). Test: `test/cli-failure.e2e-spec.ts`, the real entry
+  point in child processes.
+- `openapi-generate` does not use the helper: a build tool that boots no
+  application and reads no database or environment. No change.
 - `audit-retention.ts` and `retention-dry-run.ts` call `loadEnv()` at module
   top level, so an invalid environment there goes to the crash handler
   (redacted, exit 1) rather than the variable list — safe, less helpful.

@@ -11,11 +11,11 @@
  *
  * ## What is selected is the whole policy
  *
- * Every `select` below is explicit and never spread. The forbidden lab
- * fields — `clinicalIndication`, `interpretation`, results, flags,
- * `hasCriticalResult`, the reviewer, the ordering doctor's notes — are not
- * selected, so they cannot reach the prompt by any later edit to the
- * renderer. Appointment `reason` and `notes` are not selected either:
+ * Every `select` below is explicit and never spread. Lab orders come from the
+ * view a patient may read (#236): the forbidden fields — `clinicalIndication`,
+ * `interpretation`, results, flags, `hasCriticalResult`, the reviewer, the
+ * ordering doctor's notes — are not in it, so they cannot reach the prompt by
+ * any later edit to the renderer. Appointment `reason` and `notes` are not selected either:
  * they may be text the patient typed, and patient-supplied text never
  * enters the data block (prompt-injection hardening).
  *
@@ -30,7 +30,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../../../shared/database';
+import { patientLabOrders, PrismaService } from '../../../shared/database';
 
 /** How many of each kind the block carries. A bound, not a page. */
 export const PERSONAL_CONTEXT_LIMIT = 20;
@@ -102,21 +102,7 @@ export class PatientAiContextRepository {
   }
 
   async labOrders(patientPublicId: string): Promise<readonly LabOrderFact[]> {
-    const rows = await this.prisma.db.labOrder.findMany({
-      // #17: a row with no hospital is not part of the patient-facing layer.
-      where: { patient: { publicId: patientPublicId }, hospitalId: { not: null }, deletedAt: null },
-      select: {
-        publicId: true,
-        status: true,
-        requestedAt: true,
-        collectedAt: true,
-        completedAt: true,
-        hospitalId: true,
-        test: { select: { name: true, category: true, specimenType: true } },
-      },
-      orderBy: { requestedAt: 'desc' },
-      take: PERSONAL_CONTEXT_LIMIT,
-    });
+    const rows = await patientLabOrders(this.prisma, patientPublicId, { skip: 0, take: PERSONAL_CONTEXT_LIMIT });
 
     return rows.map((row) => ({
       id: row.publicId,

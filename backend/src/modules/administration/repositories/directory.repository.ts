@@ -79,7 +79,7 @@ export class DirectoryRepository {
     return Promise.all([
       this.prisma.db.staffMember.findMany({
         select: STAFF_SELECT,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -275,14 +275,31 @@ export class DirectoryRepository {
     return this.prisma.db.resource.create({ data, select: RESOURCE_SELECT });
   }
 
-  async updateResource(id: string, hospitalId: string, data: Prisma.ResourceUncheckedUpdateInput) {
-    if (!UUID.test(id)) return null;
+  /** Updates the row from its own locked state, so `change` never works from a stale count. */
+  updateResource(
+    id: string,
+    hospitalId: string,
+    change: (current: ResourceRow) => Prisma.ResourceUncheckedUpdateInput,
+  ): Promise<ResourceRow | null> {
+    if (!UUID.test(id)) return Promise.resolve(null);
 
-    const moved = await this.prisma.db.resource.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM resources
+         WHERE id = ${id}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+           FOR NO KEY UPDATE`;
+      const current = await tx.resource.findFirst({
+        where: { id, hospitalId, deletedAt: null },
+        select: RESOURCE_SELECT,
+      });
+      if (current === null) return null;
 
-    return moved.count === 0
-      ? null
-      : this.prisma.db.resource.findFirst({ where: { id, hospitalId }, select: RESOURCE_SELECT });
+      await tx.resource.updateMany({
+        where: { id, hospitalId, deletedAt: null },
+        data: change(current),
+      });
+      return tx.resource.findFirst({ where: { id, hospitalId, deletedAt: null }, select: RESOURCE_SELECT });
+    });
   }
 
   async softDeleteResource(id: string, hospitalId: string): Promise<number> {
@@ -294,12 +311,6 @@ export class DirectoryRepository {
     });
 
     return result.count;
-  }
-
-  resourceById(id: string, hospitalId: string) {
-    if (!UUID.test(id)) return Promise.resolve(null);
-
-    return this.prisma.db.resource.findFirst({ where: { id, hospitalId }, select: RESOURCE_SELECT });
   }
 }
 

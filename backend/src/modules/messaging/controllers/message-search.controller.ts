@@ -33,6 +33,6 @@ export class MessageSearchController {
     @CurrentUser() user: AuthenticatedUser,
     @Query(zodQuery(messageSearchSchema)) query: MessageSearchQuery,
   ): Promise<PaginatedSearch> {
-    return this.messages.search(user.id, query);
+    return this.messages.search(user, query);
   }
 }

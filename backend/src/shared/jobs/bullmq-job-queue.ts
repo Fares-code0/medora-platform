@@ -32,15 +32,15 @@
  *
  * A final failure writes to the kernel's `DeadLetterStore`, so the
  * administration screen reads one list whichever driver is bound, and
- * BullMQ keeps its own failed job beside it as the durable record.
- * RA-M30.1 records the gap that remains: the kernel's list is
- * process-local, so on a multi-replica deployment the screen shows the
- * failures this instance saw, and the broker's set is the complete one.
+ * BullMQ keeps its own failed job beside it. Both are durable and shared
+ * by every replica: the kernel's list is a PostgreSQL table (ADR-051).
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Queue, Worker, type Job, type MinimalJob, type WorkerOptions } from 'bullmq';
 import { Redis } from 'ioredis';
+
+import { AppException } from '../../common/errors/app.exception';
 
 import { JobRegistry } from './job-registry.service';
 import { JobRunner, messageOf } from './job-runner.service';
@@ -77,6 +77,15 @@ interface JobData {
 export const BROKER_START_WAIT_MS = 10_000;
 
 /**
+ * How often `stop()`, while BullMQ is closing, checks whether the broker still
+ * answers (#138). With Redis down `Worker.close()` never settles (its `QUIT`
+ * waits in ioredis's offline queue), which held the shutdown until the platform
+ * killed the process. Two checks in a row must fail, each bounded by
+ * `QUEUE_PROBE_TIMEOUT_MS`: at most 7 s, inside Docker's default 10 s grace.
+ */
+export const BROKER_STOP_WAIT_MS = 2_000;
+
+/**
  * The most time kept between computing an `every` scheduler's `startDate`
  * and the slot it names. Covers the few awaits between this computation and
  * the moment BullMQ reads its own clock (and an event-loop stall under load):
@@ -103,10 +112,11 @@ export function scheduleStartDate(schedule: JobSchedule, now: number): Date {
   return nextRunAfter(schedule, new Date(now + scheduleStartLeadMs(schedule)));
 }
 
-/** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */
+/** Test seams only; production uses BullMQ's defaults and the `BROKER_*_WAIT_MS` bounds. */
 export interface BullmqTuning {
   readonly worker?: Pick<WorkerOptions, 'lockDuration' | 'stalledInterval' | 'maxStalledCount'>;
   readonly startWaitMs?: number;
+  readonly stopWaitMs?: number;
 }
 
 @Injectable()
@@ -156,8 +166,10 @@ export class BullmqJobQueue implements JobQueuePort {
       const definition = this.registry.findRunnable(job.name);
 
       // Only the *final* failure is a dead letter; the intermediate ones
-      // are retries the broker is about to make.
-      if (definition === null || job.attemptsMade < definition.retry.attempts) return;
+      // are retries the broker is about to make. BullMQ stamps `finishedOn`
+      // when it moves the job to its failed set, which for a job that stalled
+      // too often happens with attempts left (#138).
+      if (definition === null || job.finishedOn === undefined) return;
 
       void this.runner.deadLetter({
         job: job.name,
@@ -227,9 +239,35 @@ export class BullmqJobQueue implements JobQueuePort {
     }
   }
 
+  /**
+   * Waits for the running job for as long as the broker answers. When it fails
+   * to twice in a row (one slow probe is not an outage), the close is left pending (it completes if Redis returns) and the
+   * shutdown goes on: the outcome of a job still running could not be recorded
+   * anyway, and the broker re-delivers it once its lock expires.
+   */
   async stop(): Promise<void> {
-    await this.worker?.close();
-    await this.queue?.close();
+    const { worker, queue } = this;
+    const waitMs = this.tuning.stopWaitMs ?? BROKER_STOP_WAIT_MS;
+    const closed = (async () => {
+      await worker?.close();
+      await queue?.close();
+
+      return true;
+    })();
+
+    let unanswered = 0;
+
+    while (!(await withDeadline(closed, waitMs, false))) {
+      unanswered = (await this.health()).brokerReachable === true ? 0 : unanswered + 1;
+      if (unanswered < 2) continue;
+
+      this.logger.error(
+        { waitMs },
+        'The job broker did not answer at shutdown; stopping without closing its connections',
+      );
+      break;
+    }
+
     this.worker = null;
     this.queue = null;
   }
@@ -251,13 +289,29 @@ export class BullmqJobQueue implements JobQueuePort {
   async enqueue(name: string, trigger: JobTrigger): Promise<void> {
     const job = this.registry.findRunnable(name);
 
-    if (job === null || this.queue === null) {
+    if (job === null) {
       this.logger.warn({ job: name }, 'Ignored an enqueue for a job that is not runnable');
 
       return;
     }
 
-    await this.queue.add(name, { trigger }, optionsFor(job));
+    const answers = this.queue !== null && (await this.health()).brokerReachable === true;
+    // Read after the check: a shutdown may have closed the queue meanwhile.
+    const queue = this.queue;
+
+    if (!answers || queue === null) {
+      // `JOBS_ENABLED=false`, shut down, or Redis is down. Only a manual run or
+      // a replay gets here (the broker fires the schedules), and its caller must
+      // not report it accepted: a replay releases its claim on this error
+      // (ADR-051). Asked before `add`, which waits for Redis without a bound; a
+      // timeout on `add` itself could refuse a job that is then queued anyway.
+      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+        message: 'The background job queue is unavailable on this instance',
+        code: 'service_unavailable',
+      });
+    }
+
+    await queue.add(name, { trigger }, optionsFor(job));
   }
 
   /**

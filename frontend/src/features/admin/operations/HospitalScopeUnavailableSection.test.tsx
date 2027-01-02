@@ -9,7 +9,7 @@ import { HospitalScopeUnavailableSection } from './HospitalScopeUnavailableSecti
 /**
  * A hospital function on the platform tier says it is unavailable and names
  * why, and never calls the endpoint (which would refuse, or, for the overview,
- * answer zeros).
+ * answer no figure).
  */
 
 afterEach(() => vi.unstubAllGlobals());
@@ -19,7 +19,7 @@ describe('HospitalScopeUnavailableSection', () => {
     ['queue', 'Queue Management', /no platform-wide queue/],
     ['waiting-room', 'Waiting Room', /no platform-wide waiting room/],
     ['appointments', 'Appointment Oversight', /no platform-wide book/],
-    ['clinic', 'Hospital Overview', /every figure would read as zero/],
+    ['clinic', 'Hospital Overview', /the API gives no figures across hospitals/],
   ] as const)('%s: header, explicit unavailable state, no request', (slug, heading, reason) => {
     const api = stubApi({});
     render(

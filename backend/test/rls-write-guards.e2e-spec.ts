@@ -327,7 +327,9 @@ describe('patient scope never reaches the internal clinical record (P-1, F-05)',
 
   it('keeps what the patient app uses: its own patient row, lab order status, appointments and cancelling one (not the HMR)', async () => {
     expect(await count(patient(), 'SELECT 1 FROM patients WHERE id = $1', [ids.patientA])).toBe(1);
-    expect(await count(patient(), 'SELECT status FROM lab_orders WHERE id = $1', [ids.labOrderA])).toBe(1);
+    // #236: the status comes from the view; the row itself is out of reach.
+    expect(await count(patient(), 'SELECT status FROM patient_lab_order_status WHERE id = $1', [ids.labOrderA])).toBe(1);
+    expect(await count(patient(), 'SELECT 1 FROM lab_orders WHERE id = $1', [ids.labOrderA])).toBe(0);
     // #84 (pending owner confirmation): no patient-scope reader of hospital_medical_records exists, so it is denied.
     expect(await count(patient(), 'SELECT 1 FROM hospital_medical_records WHERE id = $1', [ids.hmrA])).toBe(0);
     expect(await count(patient(), 'SELECT 1 FROM appointments WHERE id = $1', [ids.appointmentA])).toBe(1);

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
+import { createEntryKeys, type EntryKeyFor } from '@/api/entry-keys';
+import { envelope, json, pageOf, stubApi, type StubbedRequest } from '@/test/api-stub';
 
 import { NOT_NOTE_AUTHOR, PATIENT_NOT_FOUND } from '../model/profile-service';
 import { primaryEmergencyContact } from '../model/profile-types';
@@ -187,6 +188,16 @@ describe('httpProfileService.getProfile — what a chart shows on opening', () =
     ]);
   });
 
+  it.each([
+    ['the server’s own count', { activeMedicationCount: 12 }, 12],
+    ['the length of the list, from a server without the count', {}, 0],
+  ])('counts active medications by %s (#538)', async (_label, overrides, count) => {
+    stubApi(routes({ 'GET /patients/PT-1001/profile': () => bundle(overrides) }));
+
+    const { profile } = await httpProfileService.getProfile('PT-1001');
+    expect(profile.activeMedicationCount).toBe(count);
+  });
+
   it('reads no tab it does not show — each tab read is an audited view server-side', async () => {
     const { requests } = stubApi(routes());
 
@@ -259,7 +270,7 @@ describe('httpProfileService.getTab — one tab, one read', () => {
     const history = await httpProfileService.getTab('PT-1001', 'history');
 
     expect(requests.map((request) => request.path)).toEqual(['/patients/PT-1001/history']);
-    expect(history[0]).toMatchObject({ date: '2019-05-14', detail: '' });
+    expect(history[0]).toMatchObject({ date: '2019-05-14T00:00:00', detail: '' });
   });
 
   it('maps notes with the author handle the API sends', async () => {
@@ -290,7 +301,10 @@ describe('httpProfileService.getTab — one tab, one read', () => {
       {
         id: 'chemistry-imaging',
         label: 'Chest',
-        studies: [{ id: 's2', name: 'Chest X-ray', date: '2026-09-02', status: 'pending' }],
+        // A day, read as local midnight so it is the 2nd west of UTC too.
+        studies: [
+          { id: 's2', name: 'Chest X-ray', date: '2026-09-02T00:00:00', status: 'pending' },
+        ],
       },
     ]);
   });
@@ -491,7 +505,8 @@ describe('httpProfileService.addHistoryEvent — API §4.6', () => {
       id: 'hst-1',
       kind: 'surgery',
       title: 'Laparoscopic cholecystectomy',
-      date: '2019-05-14',
+      // A day, read as local midnight so it is the 14th west of UTC too.
+      date: '2019-05-14T00:00:00',
       detail: '',
       facility: 'City Hospital',
     });
@@ -729,5 +744,213 @@ describe('httpProfileService chart notes — DEC-001', () => {
       kind: 'forbidden',
       code: NOT_NOTE_AUTHOR,
     });
+  });
+});
+
+/**
+ * Over 1,000 rows the server refuses the unpaged read with 422
+ * `page_required` (#282) and serves the same rows by page.
+ */
+describe('httpProfileService on a chart with a very long list', () => {
+  const refused = () => json({ code: 'page_required', message: 'Ask for pages' }, 422);
+  /** Serves `rows` as the API does: refused whole, answered by page. */
+  const longList = (rows: readonly unknown[]) => (request: StubbedRequest) => {
+    const page = Number(request.query.get('page'));
+    const pageSize = Number(request.query.get('pageSize'));
+    if (page === 0) return refused();
+    return envelope({
+      items: rows.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      totalItems: rows.length,
+      totalPages: Math.ceil(rows.length / pageSize),
+    });
+  };
+
+  it('reads every page of the studies and groups them as the short answer does', async () => {
+    const studies = Array.from({ length: 1_001 }, (_, index) => ({
+      id: `s${String(index)}`,
+      modality: 'imaging',
+      categoryLabel: index % 2 === 0 ? 'Chest' : 'Spine',
+      name: 'X-ray',
+      performedOn: '2026-09-01',
+      status: 'completed',
+    }));
+    const api = stubApi({ 'GET /patients/PT-1001/studies': longList(studies) });
+
+    const imaging = await httpProfileService.getTab('PT-1001', 'imaging');
+
+    expect(imaging.map((group) => [group.label, group.studies.length])).toEqual([
+      ['Chest', 501],
+      ['Spine', 500],
+    ]);
+    expect(api.requests).toHaveLength(12);
+  });
+
+  it('opens the chart from its parts, and says the conditions could not be read', async () => {
+    const contacts = Array.from({ length: 1_001 }, (_, index) => ({
+      id: `c${String(index)}`,
+      name: `Contact ${String(index)}`,
+      relationship: 'Relative',
+      phone: '+20 1',
+      isPrimary: index === 1_000,
+    }));
+    const medication = {
+      id: 'm1',
+      name: 'Metformin',
+      dosage: '500 mg',
+      frequency: 'Twice daily',
+      status: 'active',
+      startDate: '2019-05-14',
+      endDate: null,
+      prescriptionId: null,
+    };
+    const alert = { id: 'al1', severity: 'critical', message: 'Falls risk', active: true, createdAt: 'x' };
+    const allergy = {
+      id: 'a1',
+      allergen: 'Penicillin',
+      severity: 'severe',
+      reaction: 'Anaphylaxis',
+      notes: null,
+      recordedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const api = stubApi({
+      'GET /patients/PT-1001/profile': refused,
+      'GET /patients/PT-1001': () => envelope({ ...PATIENT, allergies: [allergy] }),
+      'GET /patients/PT-1001/vitals': longList([VITALS, { ...VITALS, heartRate: 60 }]),
+      'GET /patients/PT-1001/medications': longList([
+        ...Array.from({ length: 12 }, (_, index) => ({ ...medication, id: `m${String(index + 1)}` })),
+        { ...medication, id: 'm13', status: 'completed' },
+      ]),
+      'GET /patients/PT-1001/emergency-contacts': longList(contacts),
+      'GET /patients/PT-1001/alerts': longList([alert]),
+      'GET /patients/PT-1001/appointments': () => pageOf([]),
+    });
+
+    const { patient, profile } = await httpProfileService.getProfile('PT-1001');
+
+    expect(api.unmatched).toEqual([]);
+    expect(profile.emergencyContacts).toHaveLength(1_001);
+    expect(primaryEmergencyContact(profile.emergencyContacts)?.name).toBe('Contact 1000');
+    expect(profile.vitals?.heartRateBpm).toBe(76);
+    // Ten at most on the card, and the true number of active ones beside it.
+    expect(profile.medications).toHaveLength(10);
+    expect(profile.activeMedicationCount).toBe(12);
+    expect(profile.alerts.map(({ message }) => message)).toEqual(['Falls risk']);
+    expect(profile.allergies.map(({ allergen }) => allergen)).toEqual(['Penicillin']);
+    // Not "none": no other route carries them.
+    expect(patient.chronicConditions).toEqual([]);
+    expect(profile.conditionsUnavailable).toBe(true);
+  });
+
+  it('does not read pages for any other refusal', async () => {
+    const api = stubApi({
+      'GET /patients/PT-1001/studies': () => json({ code: 'validation' }, 422),
+    });
+    await expect(httpProfileService.getTab('PT-1001', 'imaging')).rejects.toMatchObject({
+      code: 'validation',
+    });
+    expect(api.requests).toHaveLength(1);
+  });
+});
+
+describe('httpProfileService — a chart entry’s idempotency key', () => {
+  const ENTRIES = [
+    {
+      tab: 'vitals',
+      answer: VITALS,
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.recordVitals(
+          'PT-1001',
+          {
+          systolic: 128,
+          diastolic: 82,
+          heartRate: 74 + variant,
+          temperatureC: 36.8,
+          respiratoryRate: 16,
+          oxygenSaturation: 97,
+          weightKg: 81.5,
+          heightCm: 176,
+          },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'alerts',
+      answer: { id: 'alr-1', severity: 'warning', message: 'Falls risk.' },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addAlert(
+          'PT-1001',
+          {
+          severity: 'warning',
+          message: `Falls risk ${String(variant)}`,
+          },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'notes',
+      answer: {
+        id: 'note-1',
+        title: 'Call',
+        body: 'Reviewed.',
+        authoredAt: '2026-10-21T10:00:00.000Z',
+        author: 'usr_doctor_amelia',
+        signed: false,
+        signedAt: null,
+        aiAssisted: false,
+      },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addNote(
+          'PT-1001',
+          { title: 'Call', body: `Reviewed ${String(variant)}` },
+          { id: 'usr_doctor_amelia', name: 'Dr. Amelia' },
+          keyFor,
+        ),
+    },
+    {
+      tab: 'history',
+      answer: {
+        id: 'hst-1',
+        kind: 'surgery',
+        title: 'Appendectomy',
+        occurredOn: '2019-05-14',
+        detail: null,
+        facility: null,
+      },
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addHistoryEvent(
+          'PT-1001',
+          {
+          kind: 'surgery',
+          title: `Appendectomy ${String(variant)}`,
+          occurredOn: '2019-05-14',
+          detail: '',
+          facility: '',
+          },
+          keyFor,
+        ),
+    },
+  ];
+
+  it.each(ENTRIES)('sends a $tab entry under the key its form gives it', async (entry) => {
+    const { requests } = stubApi({
+      [`POST /patients/PT-1001/${entry.tab}`]: () => json(envelope(entry.answer), 201),
+    });
+    const { keyFor } = createEntryKeys();
+
+    await entry.send(0, keyFor);
+    await entry.send(0, keyFor);
+    await entry.send(1, keyFor);
+    await entry.send(0);
+
+    const [first, again, edited, none] = requests.map(
+      (request) => request.headers['Idempotency-Key'],
+    );
+    expect(first).toBeTruthy();
+    expect(again).toBe(first);
+    expect(edited).toBeTruthy();
+    expect(edited).not.toBe(first);
+    expect(none).toBeUndefined();
   });
 });

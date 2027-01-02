@@ -11,3 +11,6 @@ export {
   hospitalAdminReportsRoute,
   hospitalAdminStaffingRoute,
 } from './routes';
+
+/** For the patient's drawer, which the router composes from several features. */
+export { TreatingDoctorsPanel } from './components/TreatingDoctorsPanel';
