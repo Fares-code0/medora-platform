@@ -32,7 +32,7 @@ export interface CriticalLabOrder {
   readonly reviewed: boolean;
   /** The hospital has removed the patient, whom nobody there treats any more. */
   readonly patientRemoved: boolean;
-  /** Still waiting for its first review, by a hospital that has the patient. */
+  /** Still waiting for its first review, which every doctor of the hospital can record. */
   readonly reviewable: boolean;
   /** Its critical notices. */
   readonly notices: readonly CriticalLabNotice[];
@@ -58,6 +58,8 @@ export const ESCALATION_TITLE = 'Critical lab result needs a doctor';
 export const LEFT_HOSPITAL = 'left-hospital';
 /** Why a critical result is not sent to a doctor whose assignment to the patient has ended. */
 export const ASSIGNMENT_ENDED = 'assignment-ended';
+/** Why an appointment's notice is not sent to a doctor who has handed it over. */
+export const APPOINTMENT_REASSIGNED = 'appointment-reassigned';
 /** Why nothing is sent to an account that was closed or suspended before the send. */
 export const ACCOUNT_INACTIVE = 'account-inactive';
 const HELD_BACK: readonly (string | null)[] = [LEFT_HOSPITAL, ASSIGNMENT_ENDED, ACCOUNT_INACTIVE];
@@ -278,7 +280,7 @@ function orderOf(row: Prisma.LabOrderGetPayload<{ select: typeof ORDER }>): Crit
     // Without a critical value any more, it was corrected: nothing to review.
     reviewed: criticalSince === undefined || (row.reviewedAt !== null && row.reviewedAt >= criticalSince),
     patientRemoved: (row.hospitalMedicalRecord?.deletedAt ?? null) !== null,
-    reviewable: row.reviewedAt === null && row.hospitalMedicalRecord?.deletedAt === null,
+    reviewable: row.reviewedAt === null,
     notices: row.notifications.map(({ recipientId, createdAt, title, deliveries }) => ({
       userId: recipientId,
       at: createdAt,

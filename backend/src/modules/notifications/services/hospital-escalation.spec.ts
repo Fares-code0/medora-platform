@@ -175,14 +175,14 @@ describe('the summary', () => {
     expect(await body([{ id: 'a', doctor: true }])).toBe('1 critical lab result at your hospital waits for a doctor’s review.');
     expect(await body([{ id: 'a', doctor: true }, { id: 'b' }, { id: 'c' }, { id: 'd', doctor: true, reviewable: false }])).toBe(
       '4 critical lab results at your hospital wait for a doctor’s review. 2 have no available treating doctor. Assign one now. ' +
-        '1 cannot be marked as reviewed: the patient was removed, or the value came after a review.',
+        '1 cannot be marked as reviewed: the value came after a review.',
     );
   });
 
   it('asks for no doctor where the patient was removed: nobody can be assigned', async () => {
-    expect(await body([{ id: 'a', reviewable: false, patientRemoved: true }])).toBe(
+    expect(await body([{ id: 'a', patientRemoved: true }])).toBe(
       '1 critical lab result at your hospital waits for a doctor’s review. ' +
-        '1 cannot be marked as reviewed: the patient was removed, or the value came after a review.',
+        '1 is of a patient your hospital removed: any doctor at your hospital can review it in the laboratory list.',
     );
     expect(await body([{ id: 'a', reviewable: false }])).toContain('1 has no available treating doctor. Assign one now.');
   });
@@ -212,7 +212,7 @@ describe('the summary', () => {
       entityType: 'hospital',
       entityId: 'hsp_h1',
       hospitalId: 'h1',
-      metadata: { day: '2026-12-31', waiting: 1, withoutDoctor: 1, blocked: 0, recipients: 'first,second' },
+      metadata: { day: '2026-12-31', waiting: 1, withoutDoctor: 1, removed: 0, blocked: 0, recipients: 'first,second' },
     });
   });
 

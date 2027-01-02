@@ -48,6 +48,8 @@ interface OpenResults {
   readonly waiting: number;
   /** Of `waiting`: no treating doctor is available, for a patient the hospital still has. */
   readonly withoutDoctor: number;
+  /** Of `waiting`: the hospital has removed the patient, so nobody treats them; any doctor there can review it. */
+  readonly removed: number;
   /** Of `waiting`: no doctor can record a review today (ADR-065 §5). */
   readonly blocked: number;
 }
@@ -171,7 +173,7 @@ export class HospitalEscalationService {
   }
 
   private async openResults(hospitalId: string): Promise<OpenResults> {
-    let [waiting, withoutDoctor, blocked] = [0, 0, 0];
+    let [waiting, withoutDoctor, removed, blocked] = [0, 0, 0, 0];
     for (let after: string | undefined; ; ) {
       const { orders, next } = await this.results.unreviewed(after, PAGE, hospitalId);
       const open = orders.filter(({ reviewed }) => !reviewed);
@@ -180,8 +182,9 @@ export class HospitalEscalationService {
       withoutDoctor += open.filter(
         ({ id, patientRemoved }) => !patientRemoved && (routes.get(id)?.available ?? []).length === 0,
       ).length;
+      removed += open.filter(({ patientRemoved, reviewable }) => patientRemoved && reviewable).length;
       blocked += open.filter(({ reviewable }) => !reviewable).length;
-      if (next === undefined) return { waiting, withoutDoctor, blocked };
+      if (next === undefined) return { waiting, withoutDoctor, removed, blocked };
       after = next;
     }
   }
@@ -207,14 +210,15 @@ function summaryKey(hospitalId: string, day: string): string {
   return `${SUMMARY_TOPIC}:${hospitalId}:${day}`;
 }
 
-function summaryBody({ waiting, withoutDoctor, blocked }: OpenResults): string {
+function summaryBody({ waiting, withoutDoctor, removed, blocked }: OpenResults): string {
   const of = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
   return [
     `${of(waiting, 'critical lab result at your hospital waits', 'critical lab results at your hospital wait')} for a doctor’s review.`,
     ...(withoutDoctor === 0 ? [] : [`${of(withoutDoctor, 'has', 'have')} no available treating doctor. Assign one now.`]),
-    ...(blocked === 0
+    ...(removed === 0
       ? []
-      : [`${String(blocked)} cannot be marked as reviewed: the patient was removed, or the value came after a review.`]),
+      : [`${of(removed, 'is of a patient', 'are of patients')} your hospital removed: any doctor at your hospital can review it in the laboratory list.`]),
+    ...(blocked === 0 ? [] : [`${String(blocked)} cannot be marked as reviewed: the value came after a review.`]),
   ].join(' ');
 }
 
