@@ -158,8 +158,39 @@ export class HospitalAdminRepository {
     return this.prisma.db.hospital.findFirst({ where: { id, deletedAt: null }, select: HOSPITAL });
   }
 
-  createHospital(data: Prisma.HospitalCreateInput): Promise<HospitalRow> {
-    return this.prisma.db.hospital.create({ data, select: HOSPITAL });
+  /**
+   * Creates the hospital and copies the standard departments into it, in one
+   * transaction (#265 option D). Each active catalogue entry becomes one
+   * INACTIVE department linked to it. It is a copy made once: a later change
+   * of the catalogue changes no hospital. `within` runs last, on the same
+   * transaction, with the number of departments copied.
+   */
+  createHospital(
+    data: Prisma.HospitalCreateInput,
+    within: (tx: Prisma.TransactionClient, row: HospitalRow, departments: number) => Promise<void>,
+  ): Promise<HospitalRow> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await tx.hospital.create({ data, select: HOSPITAL });
+      // A transaction client does not carry the soft-delete filter.
+      const catalogue = await tx.department.findMany({
+        where: { status: 'ACTIVE', deletedAt: null },
+        select: { id: true, name: true, description: true },
+        orderBy: { name: 'asc' },
+      });
+      if (catalogue.length > 0) {
+        await tx.hospitalDepartment.createMany({
+          data: catalogue.map((entry) => ({
+            hospitalId: row.id,
+            name: entry.name,
+            description: entry.description,
+            status: 'INACTIVE' as const,
+            catalogueDepartmentId: entry.id,
+          })),
+        });
+      }
+      await within(tx, row, catalogue.length);
+      return row;
+    });
   }
 
   updateHospital(id: string, data: Prisma.HospitalUpdateInput): Promise<HospitalRow> {

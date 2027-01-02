@@ -158,8 +158,8 @@ export const adminRoutes: readonly RouteObject[] = [
       },
     }),
   },
-  // Hospital figures: `GET /administration/overview` counts rows platform
-  // scope cannot read, so a live build says so instead of drawing zeros.
+  // Hospital figures: `GET /administration/overview` gives a Platform Admin
+  // none (#536), so a live build says so instead of drawing zeros.
   platformUnavailable('clinic', 'admin.section.clinic', async () => {
     const { ClinicOverviewSection } = await import('./sections/ClinicOverviewSection');
     return { Component: ClinicOverviewSection };

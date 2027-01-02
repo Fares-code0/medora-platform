@@ -147,6 +147,28 @@ describe('LiveHolidaysSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Holiday added' });
   });
 
+  it('reads the list again when a holiday is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      'GET /administration/holidays': () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', name: 'Deep clean', date: '2026-03-04' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/holidays': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', name: 'Deep clean', date: '2026-03-04' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await fillAndAdd('Deep clean', '2026-03-04');
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Deep clean', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Founders Day', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally before sending', async () => {
     const api = stubApi({ 'GET /administration/holidays': () => envelope([]) });
     renderSection();

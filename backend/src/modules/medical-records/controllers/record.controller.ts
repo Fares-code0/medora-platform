@@ -20,6 +20,7 @@ import {
   type IfMatch,
   IfMatchHeader,
 } from '../../../common/http/optimistic-concurrency';
+import { optionalPageQuerySchema, type OptionalPageQuery } from '../../../common/http/optional-paging';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -47,7 +48,11 @@ import {
   type ReportIssueInput,
   type UpdateRecordInput,
 } from '../dto/record.schema';
-import { RecordService, type PaginatedRecords } from '../services/record.service';
+import {
+  RecordService,
+  type PaginatedRecords,
+  type PaginatedRecordVersions,
+} from '../services/record.service';
 
 /**
  * The clinical document (RM M12 — API §6).
@@ -138,14 +143,18 @@ export class RecordController {
     sendCsv(response, await this.records.exportOne(user, recordId));
   }
 
-  /** API §6.8 — the before/after trail. */
+  /**
+   * API §6.8 — the before/after trail, newest first. An array, or a page
+   * when `page`/`pageSize` is sent (#282, `optional-paging.ts`).
+   */
   @PhiRead('medical_record_versions')
   @Get(':recordId/versions')
   versions(
     @CurrentUser() user: AuthenticatedUser,
     @Param('recordId') recordId: string,
-  ): Promise<readonly RecordVersionView[]> {
-    return this.records.versions(user, recordId);
+    @Query(zodQuery(optionalPageQuerySchema)) query: OptionalPageQuery,
+  ): Promise<readonly RecordVersionView[] | PaginatedRecordVersions> {
+    return this.records.versions(user, recordId, query);
   }
 
   /** API §6.3 — create a draft, transactionally with its children. */

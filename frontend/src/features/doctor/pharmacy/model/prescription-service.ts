@@ -188,6 +188,13 @@ export const CANCELLATION_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
 
 export const CANCELLATION_REASONS: readonly string[] = Object.keys(CANCELLATION_REASON_KEYS);
 
+/**
+ * The longest details that fit whichever reason is chosen: the API keeps
+ * "reason — details" as one text of at most 300 characters (API §7.9).
+ */
+export const END_DETAILS_MAX =
+  300 - ' — '.length - Math.max(...CANCELLATION_REASONS.map((reason) => reason.length));
+
 /** A stored reason in the reader's language; one outside the list, as it is. */
 export function cancellationReasonLabel(t: TranslateFn, reason: string): string {
   const key = CANCELLATION_REASON_KEYS[reason];

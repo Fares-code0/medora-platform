@@ -72,14 +72,15 @@ export class TotpService {
   }
 
   /**
-   * `true` when the code is valid for the secret right now.
+   * The time step a valid code belongs to, or `null` when it is not valid for
+   * the secret right now.
    *
-   * `otpauth`'s `validate` returns the matching time-step delta or
-   * `null`; the delta is deliberately discarded. Acting on it — logging
-   * "your clock is 30 seconds slow", say — would leak the server's view
-   * of time to an unauthenticated caller.
+   * A match is not yet an acceptance: the caller claims the step for the
+   * account (`totp-claim.ts`), which is what makes a code single-use (#413).
+   * The step is never returned to a client: it would leak the server's view of
+   * time to an unauthenticated caller.
    */
-  verify(secretBase32: string, code: string): boolean {
+  matchStep(secretBase32: string, code: string): number | null {
     let totp: TOTP;
     try {
       totp = new TOTP({ ...TOTP_CONFIG, secret: Secret.fromBase32(secretBase32) });
@@ -88,10 +89,14 @@ export class TotpService {
       // Answered as a failed verification for the same reason
       // `PasswordService` answers false: the endpoint's contract is that
       // every failure looks identical.
-      return false;
+      return null;
     }
 
-    return totp.validate({ token: code, window: VALIDATION_WINDOW }) !== null;
+    // One timestamp for both lines: a step that ended between two readings of
+    // the clock would record the wrong one.
+    const timestamp = Date.now();
+    const delta = totp.validate({ token: code, timestamp, window: VALIDATION_WINDOW });
+    return delta === null ? null : totp.counter({ timestamp }) + delta;
   }
 }
 

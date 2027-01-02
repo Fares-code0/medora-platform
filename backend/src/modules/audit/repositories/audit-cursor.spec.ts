@@ -28,6 +28,8 @@ describe('parseCursor', () => {
   it.each([
     ['no separator', `${at}${id}`],
     ['an instant that is not one', `not-a-date|${id}`],
+    ['a year the database does not take', `-000001-01-01T00:00:00.000Z|${id}`],
+    ['a year of five digits', `+010000-01-01T00:00:00.000Z|${id}`],
     ['an id that is not a uuid', `${at}|garbage`],
     ['an id with SQL in it', `${at}|' OR 1=1 --`],
     ['an empty id', `${at}|`],

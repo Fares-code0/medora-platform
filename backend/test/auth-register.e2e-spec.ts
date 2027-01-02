@@ -246,6 +246,39 @@ describe('registration', () => {
       expect(await harness.prisma.user.count({ where: { email: testEmail('priya') } })).toBe(1);
     });
 
+    // Owner decision of 2026-12-30 (#271): a deleted account keeps its address
+    // and a deleted doctor their registration number. The pre-checks do not see
+    // deleted rows, so the unique index is what answers.
+    it('never frees the address of a deleted account', async () => {
+      await request(harness.server).post(REGISTER).send(registrationBody());
+      await harness.prisma.user.update({ where: { email: testEmail('priya') }, data: { deletedAt: new Date() } });
+
+      const response = await request(harness.server)
+        .post(REGISTER)
+        .send(registrationBody({ professionalRegistrationNumber: 'SCFHS-NEW' }));
+
+      expect(response.status).toBe(409);
+      expect(errorBody(response).code).toBe('email_taken');
+    });
+
+    it('never frees the registration number of a deleted doctor', async () => {
+      const taken = { professionalRegistrationNumber: 'SCFHS-GONE' };
+      await request(harness.server).post(REGISTER).send(registrationBody(taken));
+      const deletedAt = new Date();
+      await harness.prisma.user.update({
+        where: { email: testEmail('priya') },
+        data: { deletedAt, doctor: { update: { deletedAt } } },
+      });
+
+      const response = await request(harness.server)
+        .post(REGISTER)
+        .send(registrationBody({ ...taken, email: testEmail('successor') }));
+
+      expect(response.status).toBe(409);
+      expect(errorBody(response).code).toBe('professional_number_taken');
+      expect(await harness.prisma.user.count({ where: { email: testEmail('successor') } })).toBe(0);
+    });
+
     it('sends no second verification email', async () => {
       await request(harness.server).post(REGISTER).send(registrationBody());
       harness.sink.clear();

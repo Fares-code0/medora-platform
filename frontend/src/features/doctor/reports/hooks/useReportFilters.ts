@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 
 import { useSearchParams } from 'react-router-dom';
 
+import { appliedFilters } from '../model/reports-service';
 import {
   DATE_RANGES,
   REPORT_CATEGORIES,
@@ -156,10 +157,10 @@ export function useReportFilters() {
   );
 
   // Only the filters the source applies count: a department in the URL that
-  // the server ignores is not an active filter (`capabilities.advancedFilters`).
+  // the server ignores is not an active filter (`appliedFilters`).
   const activeAdvancedCount = useMemo(() => {
     let count = 0;
-    reportsService.capabilities.advancedFilters.forEach((key) => {
+    appliedFilters(reportsService.capabilities, filters.category).forEach((key) => {
       if ((filters[key] ?? 'all') !== 'all') count += 1;
     });
     return count;

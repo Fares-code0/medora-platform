@@ -77,3 +77,26 @@ describe('custom range cap (#273)', () => {
     expect(reversed.error?.issues.map((issue) => issue.message)).toEqual(['`from` must not be after `to`']);
   });
 });
+
+describe('insights holds a custom range to the same rules as analytics', () => {
+  const issues = (query: Record<string, string>) =>
+    insightsQuerySchema.safeParse(query).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+
+  it('needs both bounds', () => {
+    const missing = [['from', 'A custom range requires both `from` and `to`']];
+    expect(issues({ range: 'custom' })).toEqual(missing);
+    expect(issues({ range: 'custom', from: '2026-01-01' })).toEqual(missing);
+  });
+
+  it('needs them in order, and on the calendar', () => {
+    expect(issues({ range: 'custom', from: '2026-02-02', to: '2026-02-01' })).toEqual([
+      ['from', '`from` must not be after `to`'],
+    ]);
+    expect(issues({ range: 'custom', from: '2026-02-01', to: '2026-02-30' })).toEqual([['to', 'Not a real date']]);
+  });
+
+  it('still accepts a preset, or no filter at all', () => {
+    expect(issues({})).toBeUndefined();
+    expect(issues({ range: 'quarter' })).toBeUndefined();
+  });
+});

@@ -16,6 +16,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { destroyLabFixtures, orderTest } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * Clinical list exports — API §4.10, §6.10, §7.10, §8.11.
@@ -138,7 +139,7 @@ async function seedAdmin(local: string): Promise<{ token: string; userId: string
     .send({ email, password: PASSWORD, rememberMe: false });
   const verified = await request(harness.server)
     .post('/api/v1/auth/otp/verify')
-    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) });
+    .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: nextCode(secret) });
 
   return { token: dataOf<SessionPayload>(verified).accessToken, userId: await userIdOf(email) };
 }
@@ -600,5 +601,28 @@ describe('GET /lab-orders/export (§8.11)', () => {
     const [row] = await exportRowsBy(doctorUserId, 'lab_order.export');
 
     expect(row?.severity).toBe('WARNING');
+  });
+});
+
+describe('the audit row of a clinical export', () => {
+  const SENTINEL = 'Sentinel';
+
+  it.each([
+    [PATIENTS, 'patient.export', ['condition', 'q']],
+    [RECORDS, 'medical_record.export', ['department', 'diagnosisCode', 'patientId', 'q', 'visitType']],
+    [PRESCRIPTIONS, 'prescription.export', ['department', 'medication', 'q']],
+    [LAB_ORDERS, 'lab_order.export', ['patientId', 'q']],
+  ])('%s names each typed filter and keeps none of the text', async (path, action, names) => {
+    const response = await getFile(
+      doctorToken,
+      `${path}/export`,
+      Object.fromEntries(names.map((name) => [name, SENTINEL])),
+    );
+    expect(response.status).toBe(200);
+
+    const [row] = await exportRowsBy(doctorUserId, action);
+    const payload = row?.payload as Record<string, unknown>;
+    expect(payload['filters']).toBe(names.join(','));
+    expect(JSON.stringify(payload)).not.toContain(SENTINEL);
   });
 });

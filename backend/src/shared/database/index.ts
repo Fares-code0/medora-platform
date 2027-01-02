@@ -7,6 +7,7 @@
  * make it the widest import in the codebase and rebuild half the app on
  * any schema change.
  */
+export { noteCommittedWrite, withoutCountingWrites } from './commit-tracking';
 export { retryableWhenBusy } from './database-busy.interceptor';
 export { DatabaseModule } from './database.module';
 export {
@@ -16,9 +17,13 @@ export {
   isLockNotGranted,
   isDatabaseBusy,
   isPoolExhausted,
+  isRawUniqueViolation,
   isUniqueViolation,
+  isCheckViolation,
+  isUnknownTimezoneRefusal,
 } from './prisma-errors';
 export { PrismaService } from './prisma.service';
+export { DATABASE_BUSY_RETRY_AFTER_SECONDS } from './database-busy.interceptor';
 export {
   applySoftDeleteFilter,
   FILTERED_READ_OPERATIONS,
@@ -37,6 +42,12 @@ export {
   type UpdateAuditColumns,
 } from './audit-columns';
 export { lockHospitalRooms } from './hospital-rooms-lock';
+export {
+  countPatientLabOrders,
+  patientLabOrderPublicIds,
+  patientLabOrders,
+  type PatientLabOrderStatus,
+} from './patient-lab-order-status';
 export { withPatientPrescribingLock } from './patient-prescribing-lock';
 export { hospitalStampFor, type HospitalStamp, type StampClient } from './hospital-stamp';
 export {
@@ -47,6 +58,7 @@ export {
   runInTenantScope,
   runWithTenantContext,
   setTenantContext,
+  systemTransactionStatement,
   type TenantContext,
   type TenantScope,
 } from './tenant-context';

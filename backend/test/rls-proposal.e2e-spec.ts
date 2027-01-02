@@ -76,6 +76,10 @@ const POST_PROPOSAL_TABLES = new Set([
   'retention_evaluation_items',
   // #261 (D-02): hospital-owned by 20261218100000, after the proposal.
   'holidays',
+  // DR-03: created by 20261231100000, after the proposal.
+  'hospital_patient_states',
+  // Created by 20261231110300, after the proposal.
+  'message_revisions',
 ]);
 
 const PROPOSAL = readFileSync(

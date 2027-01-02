@@ -7,6 +7,7 @@ import { TokenKind } from '../../../generated/prisma/enums';
 import type { RegisterInput } from '../dto';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { PasswordService } from './password.service';
 import {
@@ -73,6 +74,7 @@ export class RegistrationService {
     private readonly passwords: PasswordService,
     private readonly tokens: VerificationTokenService,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
@@ -138,6 +140,10 @@ export class RegistrationService {
           : {}),
         passwordHash,
         consentedAt,
+        // Saved with the account, so an account never exists without its mail (#537).
+        ...(this.mailQueue.enabled
+          ? { afterCreate: (tx, created) => this.mailQueue.requestWithin(tx, 'verify_email', created.id) }
+          : {}),
         ...(input.role === 'doctor'
           ? {
               doctorProfile: {
@@ -173,12 +179,14 @@ export class RegistrationService {
       throw error;
     }
 
-    const token = await this.tokens.issue(
-      user.id,
-      TokenKind.EMAIL_VERIFICATION,
-      EMAIL_VERIFICATION_TTL_SECONDS,
-    );
-    await this.mail.sendEmailVerification(email, token.raw, user.displayName);
+    if (!this.mailQueue.enabled) {
+      const token = await this.tokens.issue(
+        user.id,
+        TokenKind.EMAIL_VERIFICATION,
+        EMAIL_VERIFICATION_TTL_SECONDS,
+      );
+      await this.mail.sendEmailVerification(email, token.raw, user.displayName);
+    }
 
     await this.audit.record({
       action: 'user.register',

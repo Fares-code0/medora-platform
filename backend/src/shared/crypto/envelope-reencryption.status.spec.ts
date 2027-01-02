@@ -212,7 +212,8 @@ function scriptedPrisma(value: Uint8Array): PrismaService {
       platformIntegration: { findMany: none, findUnique: () => Promise.resolve(null) },
       userIntegration: { groupBy: none, findMany: none, findUnique: () => Promise.resolve(null) },
     },
-    $transaction: <T>(work: (tx: unknown) => Promise<T>) => work({}),
+    $transaction: <T>(work: (tx: unknown) => Promise<T>) =>
+      work({ $queryRaw: () => Promise.resolve([{ sees: true }]) }),
   } as unknown as PrismaService;
 }
 

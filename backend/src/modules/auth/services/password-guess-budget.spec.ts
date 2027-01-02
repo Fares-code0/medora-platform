@@ -75,8 +75,20 @@ const prisma = {
       return Promise.resolve({});
     }),
   },
-  userCredential: { update: vi.fn(credentialUpdate) },
-  $transaction: vi.fn((steps: Promise<unknown>[]) => Promise.all(steps)),
+  userCredential: {
+    update: vi.fn(credentialUpdate),
+    findUnique: vi.fn(() =>
+      Promise.resolve({
+        totpSecretEnc: row.totpSecretEnc,
+        user: { twoFactorEnabled: row.twoFactorEnabled },
+      }),
+    ),
+  },
+  $queryRaw: vi.fn(() => Promise.resolve([])),
+  $transaction: vi.fn(
+    (steps: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)): Promise<unknown> =>
+      typeof steps === 'function' ? steps(prisma) : Promise.all(steps),
+  ),
 };
 
 const identity = {
@@ -114,7 +126,7 @@ const ENROLMENT = {
   otpauthUrl: 'otpauth://totp/Medora:someone?secret=JBSWY3DPEHPK3PXP',
   recoveryCodes: ['aaaaa-bbbbb'],
 };
-const totp = { enrol: vi.fn(() => ENROLMENT), verify: vi.fn(() => false) };
+const totp = { enrol: vi.fn(() => ENROLMENT), matchStep: vi.fn(() => null) };
 const envelope = { encrypt: vi.fn((plaintext: string) => Buffer.from(plaintext)) };
 const recoveryCodes = { seal: vi.fn(() => Buffer.from('sealed')) };
 
@@ -153,11 +165,13 @@ beforeEach(() => {
     lockScreen,
     lockout,
     {} as never,
+    { isInForceFor: () => false } as never,
     audit,
     activity,
   );
   account = new PasswordRecoveryService(
     identity as never,
+    {} as never,
     {} as never,
     {} as never,
     passwords as never,
@@ -166,6 +180,7 @@ beforeEach(() => {
     prisma as never,
     audit,
     activity,
+    { consumeAllFor: vi.fn() } as never,
   );
 });
 
@@ -383,7 +398,7 @@ describe('re-enrolment is unchanged (Q7 / R4)', () => {
     const answer = await refusal(twoFactor.startReenrollment(principal, WRONG, '123456'));
 
     expect(answer).toMatchObject({ status: 401, code: 'invalid_credentials' });
-    expect(totp.verify).not.toHaveBeenCalled();
+    expect(totp.matchStep).not.toHaveBeenCalled();
     expect(totp.enrol).not.toHaveBeenCalled();
   });
 });

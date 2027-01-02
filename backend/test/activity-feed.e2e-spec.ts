@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { Secret, TOTP } from 'otpauth';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +15,8 @@ import {
   grantPlatformAdmin,
   makeClinicalDoctor,
 } from './support/auth-app';
+import { destroyLabFixtures } from './support/lab-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The per-user activity feed — API §2.8, DB §A12, RM M29.
@@ -51,6 +55,8 @@ let token = '';
 let userPublicId = '';
 let adminToken = '';
 let otherToken = '';
+let otherPublicId = '';
+const charts: string[] = [];
 
 const as = (auth: string) => ({ Authorization: `Bearer ${auth}` });
 
@@ -137,7 +143,7 @@ async function signUpAdmin(local: string): Promise<string> {
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -149,12 +155,13 @@ beforeAll(async () => {
   userPublicId = doctor.publicId;
 
   adminToken = await signUpAdmin('activity-admin');
-  otherToken = (await signUpDoctor('activity-other')).auth;
+  ({ auth: otherToken, publicId: otherPublicId } = await signUpDoctor('activity-other'));
 }, 120_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
 
+  await destroyLabFixtures(harness, charts);
   await harness.reset();
   await harness.close();
 });
@@ -338,7 +345,7 @@ describe('M29.1 — the admin profile view', () => {
   const adminFeed = (publicId: string, auth = adminToken) =>
     request(harness.server).get(`/api/v1/admin/users/${publicId}/activity`).set(as(auth));
 
-  it('shows an administrator exactly what the account owner sees', async () => {
+  it('shows an administrator the entries the account owner sees', async () => {
     const mine = await feed();
     const response = await adminFeed(userPublicId);
 
@@ -378,13 +385,48 @@ describe('M29.1 — the admin profile view', () => {
       .expect(401);
   });
 
-  it('carries no PHI, because the table cannot hold any', async () => {
+  it('leaves the number of a patient to the doctor who did the work', async () => {
+    const created = await request(harness.server)
+      .post('/api/v1/patients')
+      .set(as(otherToken))
+      .send({
+        fullName: 'Activity Patient',
+        dateOfBirth: '1979-02-03',
+        gender: 'female',
+        bloodType: 'O+',
+        phone: '+20 100 555 0101',
+        allergies: [],
+        chronicConditions: [],
+      });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id: patientNumber } = dataOf<{ id: string }>(created);
+    expect(patientNumber).toMatch(/^PT-/);
+    charts.push(patientNumber);
+    const username = `activity.${randomUUID().slice(0, 8)}`;
+    await request(harness.server).patch('/api/v1/me/account').set(as(otherToken)).send({ username }).expect(200);
+
+    const own = await feed(undefined, otherToken);
+    expect(own.items.find((entry) => entry.summary === 'Registered a patient')?.detail).toBe(patientNumber);
+
+    const response = await adminFeed(otherPublicId);
+    const theirs = dataOf<Feed>(response);
+    expect(theirs.items.find((entry) => entry.summary === 'Registered a patient')).toMatchObject({
+      kind: 'profile',
+      detail: null,
+    });
+    expect(JSON.stringify(response.body)).not.toContain('PT-');
+    // What is about the account stays: a new username, the device of a sign-in.
+    expect(theirs.items.find((entry) => entry.summary === 'Username updated')?.detail).toBe(username);
+    expect(theirs.items.filter((entry) => entry.summary !== 'Registered a patient')).toEqual(
+      own.items.filter((entry) => entry.summary !== 'Registered a patient'),
+    );
+  });
+
+  it('carries no value that was changed and no password', async () => {
     const theirs = dataOf<Feed>(await adminFeed(userPublicId));
 
-    // `user_activity_log` holds account events, and `shared/activity`'s
-    // contract forbids values outright. So unlike every admin projection
-    // of a `patients` row (API §4.11), there is nothing here to mask —
-    // and this asserts the property rather than assuming it.
+    // `shared/activity`'s contract forbids values outright, and this
+    // asserts the property rather than assuming it.
     const serialised = JSON.stringify(theirs);
     expect(serialised).not.toContain('999 8888');
     expect(serialised).not.toContain(PASSWORD);

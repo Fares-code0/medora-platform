@@ -53,8 +53,8 @@ export type IfMatch =
 
 /**
  * Operations whose `If-Match` is mandatory (missing → 428). **Empty** in this
- * rollout: neither the web client nor the patient app sends `If-Match` yet,
- * so requiring it would break both. Making an operation required is one line
+ * rollout: only the web's announcement, policy and template forms send it,
+ * so requiring it would break other clients. Making an operation required is one line
  * here plus the client change documented in ADR-055.
  */
 export const IF_MATCH_REQUIRED: ReadonlySet<string> = new Set<string>();

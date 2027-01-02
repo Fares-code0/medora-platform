@@ -109,6 +109,52 @@ describe('OperationsService.shifts audit (OD-07, #283)', () => {
   });
 });
 
+describe('OperationsService.recentAuditEvents', () => {
+  const ROW = {
+    id: 'ev-1',
+    occurredAt: new Date(0),
+    actorId: 'u-2',
+    actorRole: 'doctor',
+    category: 'USER_ACTION',
+    eventType: 'patient.view',
+    severity: 'INFO',
+    summary: 'Patient viewed',
+    target: 'patient:PT-9',
+  };
+
+  function setupFeed(record: ReturnType<typeof vi.fn>) {
+    return new OperationsService(
+      { recentAuditEvents: vi.fn().mockResolvedValue([ROW]) } as unknown as OperationsRepository,
+      {} as unknown as TenantContextResolver,
+      {} as unknown as HospitalOperationalAccess,
+      {} as unknown as AdminScopeService,
+      { record } as unknown as MandatoryAuditWriter,
+    );
+  }
+
+  it('records the read with its size and nothing of its rows', async () => {
+    const record = vi.fn().mockResolvedValue(undefined);
+    expect(await setupFeed(record).recentAuditEvents(actor, 5)).toHaveLength(1);
+    expect(record.mock.calls).toEqual([
+      [
+        {
+          action: 'audit_ledger.read',
+          actor: { userId: 'u-1', role: 'admin', sessionId: 's-1' },
+          entityType: 'audit_ledger',
+          entityId: 'recent',
+          hospitalId: null,
+          metadata: { limit: 5, count: 1 },
+        },
+      ],
+    ]);
+  });
+
+  it('hands out nothing when the read cannot be recorded', async () => {
+    const refused = new AppException(503, { message: 'not recorded', code: 'audit_unavailable' });
+    await expect(setupFeed(vi.fn().mockRejectedValue(refused)).recentAuditEvents(actor, 5)).rejects.toBe(refused);
+  });
+});
+
 /* ── #261, D-261-01 (ADR-062): announcements are hospital-owned ── */
 
 describe('OperationsService announcements are hospital-owned (#261)', () => {
@@ -131,6 +177,7 @@ describe('OperationsService announcements are hospital-owned (#261)', () => {
   function setupAnnouncements(access: { readFilter?: ReturnType<typeof vi.fn>; writeHospital?: ReturnType<typeof vi.fn> }) {
     const repo = {
       announcements: vi.fn().mockResolvedValue([ROW]),
+      announcementById: vi.fn().mockResolvedValue(ROW),
       createAnnouncement: vi.fn().mockResolvedValue(ROW),
       updateAnnouncement: vi.fn().mockResolvedValue(ROW),
       deleteAnnouncement: vi.fn().mockResolvedValue(1),
@@ -172,14 +219,26 @@ describe('OperationsService announcements are hospital-owned (#261)', () => {
   it('confines edit and delete to the caller’s hospital; another hospital’s row is 404', async () => {
     const { service, repo } = setupAnnouncements({});
     await service.updateAnnouncement(actor, 'an-1', { pinned: true });
-    expect(repo.updateAnnouncement).toHaveBeenCalledWith('an-1', HOSPITAL, { pinned: true });
+    expect(repo.announcementById).toHaveBeenCalledWith('an-1', HOSPITAL);
+    expect(repo.updateAnnouncement).toHaveBeenCalledWith(ROW, HOSPITAL, { pinned: true });
     await service.deleteAnnouncement(actor, 'an-1');
     expect(repo.deleteAnnouncement).toHaveBeenCalledWith('an-1', HOSPITAL);
 
-    repo.updateAnnouncement.mockResolvedValue(null);
+    repo.announcementById.mockResolvedValue(null);
     repo.deleteAnnouncement.mockResolvedValue(0);
     expect((await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }))).getStatus()).toBe(404);
     expect((await failureOf(service.deleteAnnouncement(actor, 'an-1'))).getStatus()).toBe(404);
+  });
+
+  it('answers an edit that wrote nothing 409 stale_write, or 404 when the announcement is gone', async () => {
+    const { service, repo } = setupAnnouncements({});
+    repo.updateAnnouncement.mockResolvedValue(null);
+    const stale = await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }));
+    expect(stale.getStatus()).toBe(409);
+    expect(stale.code).toBe('stale_write');
+
+    repo.announcementById.mockResolvedValueOnce(ROW).mockResolvedValueOnce(null);
+    expect((await failureOf(service.updateAnnouncement(actor, 'an-1', { pinned: true }))).getStatus()).toBe(404);
   });
 
   it('refuses a writer without a hospital (Platform Admin) before any write', async () => {
@@ -256,9 +315,20 @@ describe('OperationsService policies are hospital-owned (#261)', () => {
     const { service, repo } = setupPolicies({});
     await service.updatePolicy(actor, 'po-1', { summary: 'x' });
     expect(repo.policyById).toHaveBeenCalledWith('po-1', HOSPITAL);
-    expect(repo.updatePolicy).toHaveBeenCalledWith('po-1', HOSPITAL, { summary: 'x', version: '5' });
+    expect(repo.updatePolicy).toHaveBeenCalledWith(ROW, HOSPITAL, { summary: 'x', version: '5' });
 
     repo.policyById.mockResolvedValue(null);
+    expect((await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }))).getStatus()).toBe(404);
+  });
+
+  it('answers a revision that wrote nothing 409 stale_write, or 404 when the policy is gone', async () => {
+    const { service, repo } = setupPolicies({});
+    repo.updatePolicy.mockResolvedValue(null);
+    const stale = await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }));
+    expect(stale.getStatus()).toBe(409);
+    expect(stale.code).toBe('stale_write');
+
+    repo.policyById.mockResolvedValueOnce(ROW).mockResolvedValueOnce(null);
     expect((await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }))).getStatus()).toBe(404);
   });
 

@@ -396,6 +396,24 @@ describe('RM M13.4 verify — renew copies the source Rx correctly', () => {
     expect(renewal?.detail).toBe(`Renewed as ${renewed.id}`);
   });
 
+  it('refuses a null start date, on a draft and on a renewal', async () => {
+    const token = await seedDoctor('null-start');
+    const patientId = await seedPatient(token);
+
+    const draft = await request(harness.server)
+      .post(PRESCRIPTIONS)
+      .set('Authorization', `Bearer ${token}`)
+      .send(draftBody(patientId, amoxilId, { startDate: null }));
+    // Coerced, null is 1 January 1970: a course that ended decades ago.
+    expect(draft.status).toBe(422);
+    expect(errorBody(draft).fieldErrors?.['startDate']).toBeDefined();
+
+    const source = await createSigned(token, patientId);
+    const renewal = await post(token, `${source.id}/renew`, { startDate: null });
+    expect(renewal.status).toBe(422);
+    expect(errorBody(renewal).fieldErrors?.['startDate']).toBeDefined();
+  });
+
   it('accepts overrides for the course without touching the therapy', async () => {
     const token = await seedDoctor('renew-override');
     const patientId = await seedPatient(token);
@@ -528,6 +546,26 @@ describe('POST /prescriptions/{id}/discontinue and /cancel (§7.9)', () => {
       'discontinue: Adverse reaction reported.',
     );
     expect(cancelled.timeline[0]?.detail).toBe('cancel: Issued to the wrong patient.');
+  });
+
+  it.each([
+    ['discontinue', 'Developed hives after two doses.'],
+    ['cancel', 'Prescribed for the wrong sibling.'],
+  ])('audits that a reason was given for %s, and never its text', async (act, reason) => {
+    const token = await seedDoctor(`stop-audit-${act}`);
+    const signed = await createSigned(token, await seedPatient(token));
+
+    const view = dataOf<PrescriptionView>(await post(token, `${signed.id}/${act}`, { reason }));
+
+    const [row, ...more] = await harness.prisma.auditEvent.findMany({
+      where: { eventType: `prescription.${act}`, target: `prescription:${signed.id}` },
+    });
+    expect(more).toEqual([]);
+    expect(row?.payload).toEqual({ act, reasonGiven: true, previousStatus: 'active' });
+    expect(JSON.stringify(row)).not.toContain(reason);
+    // The chart has it, twice.
+    expect(view.discontinuedReason).toBe(reason);
+    expect(view.timeline[0]?.detail).toBe(`${act}: ${reason}`);
   });
 
   it('stores the P4 reason on the prescription', async () => {

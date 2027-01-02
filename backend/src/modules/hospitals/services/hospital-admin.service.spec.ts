@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import type { AuditDispatcher, AuditEvent } from '../../../shared/audit';
+import type { AuditDispatcher, AuditEvent, MandatoryAuditWriter } from '../../../shared/audit';
 import { HospitalOperationalAccess, type AdminScope, type AdminScopeService } from '../../../shared/authz';
 import type { PrismaService } from '../../../shared/database';
 import type { HospitalAdminRepository } from '../repositories/hospital-admin.repository';
@@ -62,6 +62,7 @@ function setup(scope: AdminScope) {
     scopes as unknown as AdminScopeService,
     new HospitalOperationalAccess(scopes as unknown as AdminScopeService, prisma, audit),
     audit,
+    {} as unknown as MandatoryAuditWriter,
   );
   return { service, repo, events };
 }

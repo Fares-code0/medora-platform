@@ -40,7 +40,8 @@ export type AuthStackParamList = {
   Login: undefined;
   Otp: undefined;
   Register: undefined;
-  VerifyEmail: { email: string };
+  /** `linkJustSent`: registering sent the first link a moment ago. */
+  VerifyEmail: { email: string; linkJustSent?: boolean };
   ForgotPassword: undefined;
   ResetPassword: { token?: string };
   /** The terms and the privacy policy, before agreeing to them (E-05). */

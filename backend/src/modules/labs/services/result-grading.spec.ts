@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  fitsStoredValue,
   flagForNumeric,
   flagForQualitative,
   formatValue,
@@ -57,6 +58,17 @@ const CULTURE: AnalyteBounds = {
   decimals: 0,
   qualitativeOptions: ['No growth', 'Mixed flora', 'Isolated organism'],
 };
+
+describe('fitsStoredValue — what DECIMAL(12,3) can hold', () => {
+  it('accepts every magnitude that rounds under 1e9, and no other', () => {
+    expect(fitsStoredValue(0)).toBe(true);
+    expect(fitsStoredValue(999_999_999.999)).toBe(true);
+    expect(fitsStoredValue(-999_999_999.999)).toBe(true);
+    expect(fitsStoredValue(999_999_999.9996)).toBe(false);
+    expect(fitsStoredValue(1e9)).toBe(false);
+    expect(fitsStoredValue(-1e9)).toBe(false);
+  });
+});
 
 describe('flagForNumeric — the ladder', () => {
   it('grades a value inside the reference interval as normal', () => {

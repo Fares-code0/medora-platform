@@ -18,3 +18,12 @@
 export function sessionRefreshSuccessorAad(sessionId: string): string {
   return `medora:session-refresh-successor:v1:${sessionId}`;
 }
+
+/**
+ * `patient_insurance.policy_number_enc`: the insurance number, bound to its
+ * row and its patient. A copy on another row, or the same row given to another
+ * patient, does not open.
+ */
+export function insurancePolicyNumberAad(insuranceId: string, patientId: string): string {
+  return `medora:patient-insurance-policy-number:v1:${insuranceId}:${patientId}`;
+}

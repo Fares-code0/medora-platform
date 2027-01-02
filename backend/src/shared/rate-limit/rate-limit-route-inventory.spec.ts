@@ -6,7 +6,7 @@ import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
+import { RATE_LIMIT_BUCKET, RATE_LIMIT_REFUSAL_DEFERRED } from './rate-limit.decorator';
 import type { RateLimitBucket } from './rate-limit.types';
 
 /**
@@ -44,6 +44,9 @@ const join2 = (...parts: string[]): string =>
     .filter((part) => part !== '')
     .join('/');
 
+/** Routes whose handler raises the limiter's refusal itself (`@DeferRateLimitRefusal`), filled by `inventory`. */
+const deferring: string[] = [];
+
 async function inventory(): Promise<Map<string, readonly RateLimitBucket[]>> {
   const routes = new Map<string, readonly RateLimitBucket[]>();
   for (const file of controllerFiles(MODULES_DIR)) {
@@ -64,10 +67,9 @@ async function inventory(): Promise<Map<string, readonly RateLimitBucket[]>> {
         const buckets =
           (Reflect.getMetadata(RATE_LIMIT_BUCKET, handler) as RateLimitBucket[] | undefined) ??
           classBuckets;
-        routes.set(
-          `${METHOD_NAMES[method] ?? String(method)} ${join2(controllerPath, routePath)}`,
-          buckets ?? [],
-        );
+        const route = `${METHOD_NAMES[method] ?? String(method)} ${join2(controllerPath, routePath)}`;
+        routes.set(route, buckets ?? []);
+        if (Reflect.getMetadata(RATE_LIMIT_REFUSAL_DEFERRED, handler) === true) deferring.push(route);
       }
     }
   }
@@ -81,6 +83,8 @@ const EXPECTED_LIMITED: Readonly<Record<string, readonly RateLimitBucket[]>> = {
   'POST /auth/otp/verify': ['auth'],
   'POST /auth/otp/recovery': ['auth'],
   'POST /auth/otp/resend': ['auth'],
+  'POST /auth/2fa/setup': ['auth'],
+  'POST /auth/2fa/enable': ['auth'],
   'POST /auth/forgot-password': ['auth'],
   'POST /auth/reset-password': ['auth'],
   'POST /auth/verify-email': ['auth'],
@@ -88,6 +92,7 @@ const EXPECTED_LIMITED: Readonly<Record<string, readonly RateLimitBucket[]>> = {
   'POST /auth/admin-invitations/accept': ['auth'],
   'POST /auth/admin-invitations/activate': ['auth'],
   'POST /me/patient-link/code': ['auth'],
+  'POST /me/2fa/reenroll': ['two_factor_reenroll'],
   'POST /patients/:patientId/account-link': ['auth', 'account_link'],
   'GET /patients': ['patient_directory_search'],
   'GET /patients/export': ['patient_directory_search'],
@@ -95,10 +100,14 @@ const EXPECTED_LIMITED: Readonly<Record<string, readonly RateLimitBucket[]>> = {
   'POST /me/appointments/:appointmentId/cancel': ['patient_booking_cancel'],
   'POST /me/appointments/:appointmentId/reschedule-requests': ['patient_reschedule_request'],
   'POST /me/reschedule-requests/:requestId/withdraw': ['patient_reschedule_withdraw'],
+  'POST /me/conversations': ['patient_message'],
+  'POST /me/conversations/:conversationId/messages': ['patient_message'],
   'POST /me/ai/conversations': ['patient_ai_thread'],
   'DELETE /me/ai/conversations/:conversationId': ['patient_ai_thread'],
   'POST /me/ai/conversations/:conversationId/messages': ['patient_ai'],
   'POST /ai/conversations/:conversationId/messages': ['ai_doctor'],
+  'POST /ai/conversations': ['ai_doctor_thread'],
+  'DELETE /ai/conversations/:conversationId': ['ai_doctor_thread'],
 };
 
 /**
@@ -115,7 +124,6 @@ const EXPECTED_UNLIMITED: readonly string[] = [
   'POST /me/2fa/setup',
   'POST /me/2fa/enable',
   'POST /me/2fa/disable',
-  'POST /me/2fa/reenroll',
   'POST /me/2fa/reenroll/confirm',
   'POST /me/data-export',
   'POST /files',
@@ -128,8 +136,6 @@ const EXPECTED_UNLIMITED: readonly string[] = [
   'GET /lab-orders/export',
   'POST /reports/export',
   'POST /audit-events/export',
-  'POST /ai/conversations',
-  'DELETE /ai/conversations/:conversationId',
   'POST /conversations',
   'POST /conversations/:conversationId/messages',
   'GET /search',
@@ -151,6 +157,10 @@ describe('rate-limit route inventory (operator matrix)', () => {
   it('exactly the documented routes carry a bucket, with the documented buckets', () => {
     const limited = Object.fromEntries([...routes].filter(([, buckets]) => buckets.length > 0));
     expect(limited).toEqual(EXPECTED_LIMITED);
+  });
+
+  it('only the patient assistant\u2019s send raises its refusal itself, after the emergency check (#269)', () => {
+    expect(deferring).toEqual(['POST /me/ai/conversations/:conversationId/messages']);
   });
 
   it.each(EXPECTED_UNLIMITED)('%s exists and carries no bucket', (route) => {

@@ -14,7 +14,10 @@ import { isApiError } from '@/types/api';
  *   the session (see `useRecheckScopeOnForbidden`).
  * - 404: gone, or another hospital's — the server does not say which, and
  *   neither does this.
- * - 409: a duplicate name, or a change that lost a race.
+ * - 409: a duplicate name, or a change that lost a race; `already_assigned`:
+ *   the doctor treats the patient already (ADR-065).
+ * - 422 `doctor_not_eligible`: who it is does not matter, and the server does
+ *   not say why, since that could be about another hospital.
  * - 401 never reaches here as a state to explain: the API client refreshes
  *   or ends the session itself, and the sign-in page says the session ended.
  */
@@ -28,9 +31,13 @@ export function refusalKey(error: unknown): MessageKey {
     case 'not_found':
       return 'hospitalAdmin.error.notFound';
     case 'conflict':
-      return 'hospitalAdmin.error.conflict';
+      return error.code === 'already_assigned'
+        ? 'hospitalAdmin.error.alreadyAssigned'
+        : 'hospitalAdmin.error.conflict';
     case 'validation':
-      return 'hospitalAdmin.error.validation';
+      return error.code === 'doctor_not_eligible'
+        ? 'hospitalAdmin.error.doctorNotEligible'
+        : 'hospitalAdmin.error.validation';
     case 'rate_limited':
       return 'hospitalAdmin.error.rateLimited';
     case 'network':

@@ -253,3 +253,70 @@ describe('the rest of §12 arrived with M21.1', () => {
     expect((await request(harness.server).get(`${ANALYTICS}?category=revenue`)).status).toBe(401);
   });
 });
+
+describe('the chosen age and gender reach the revenue alternate', () => {
+  it('counts only the visits of the patients that fit', async () => {
+    const token = await seedDoctor(harness, 'revenue-groups');
+    const born = (years: number) => `${String(new Date().getUTCFullYear() - years)}-01-01`;
+    const elder = await seedPatient(harness, token, { dateOfBirth: born(75), gender: 'male' });
+    const adult = await seedPatient(harness, token, { dateOfBirth: born(30), gender: 'female' });
+    charts.push(elder.id, adult.id);
+    await bookVisits('revenue-groups', elder.id, 'Follow-up', 1);
+    await bookVisits('revenue-groups', adult.id, 'Consultation', 2);
+
+    const counted = async (filter: string) =>
+      dataOf<RevenueAlternate>(
+        await analytics(token, `?category=revenue${filter}`).expect(200),
+      ).topVisitTypes;
+    const elderOnly = [{ label: 'Follow-up', value: 1 }];
+    const adultOnly = [{ label: 'Consultation', value: 2 }];
+
+    expect(await counted('')).toEqual([...adultOnly, ...elderOnly]);
+    expect(await counted(`&ageBand=${encodeURIComponent('65+')}`)).toEqual(elderOnly);
+    expect(await counted('&ageBand=18-39')).toEqual(adultOnly);
+    expect(await counted('&gender=male')).toEqual(elderOnly);
+    expect(await counted('&gender=female')).toEqual(adultOnly);
+    // Groups nobody is in.
+    expect(await counted('&ageBand=0-17')).toEqual([]);
+    expect(await counted(`&gender=female&ageBand=${encodeURIComponent('65+')}`)).toEqual([]);
+  });
+});
+
+describe('a custom range reaches the revenue alternate', () => {
+  it('reports the picked dates and counts only what lies in them', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+    const past = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-40)}&to=${day(-35)}`).expect(200),
+    );
+    expect(past.range.from).toContain(day(-40));
+    expect(past.topVisitTypes).toEqual([]);
+
+    const around = dataOf<RevenueAlternate>(
+      await analytics(doctorToken, `?category=revenue&range=custom&from=${day(-1)}&to=${day(0)}`).expect(200),
+    );
+    expect(around.topVisitTypes.reduce((sum, row) => sum + row.value, 0)).toBe(4);
+  });
+
+  it('leaves out a visit at the midnight the range ends on', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const [patientId] = charts;
+    await bookVisits('revenue-doctor', patientId ?? '', 'Follow-up', 1);
+    const latest = await harness.prisma.appointment.findFirstOrThrow({
+      where: { patient: { publicId: patientId ?? '' } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    await harness.prisma.appointment.update({
+      where: { id: latest.id },
+      data: { startsAt: new Date(`${day(-20)}T00:00:00Z`) },
+    });
+
+    const counted = async (from: string, to: string) =>
+      dataOf<RevenueAlternate>(
+        await analytics(doctorToken, `?category=revenue&range=custom&from=${from}&to=${to}`).expect(200),
+      ).topVisitTypes;
+    expect(await counted(day(-25), day(-21))).toEqual([]);
+    expect(await counted(day(-20), day(-19))).toEqual([{ label: 'Follow-up', value: 1 }]);
+  });
+});

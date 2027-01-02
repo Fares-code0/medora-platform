@@ -1,6 +1,7 @@
-import { MutationObserver, QueryClient } from '@tanstack/react-query';
+import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 
 import { optimisticUpdate, type OptimisticContext } from './optimistic';
+import { resetPhiCache } from './query-client';
 
 /**
  * The optimistic-update pattern — checklist R-07.
@@ -237,6 +238,25 @@ describe('a rollback that outlives its session', () => {
 
     expect(t.queryClient.getQueryCache().find({ queryKey: KEY, exact: true })).toBeUndefined();
     expect(t.queryClient.getQueryData(KEY)).toBeUndefined();
+  });
+
+  it('does not bring back what the background sweep dropped from a mounted screen', async () => {
+    // The sweep that keeps the session resets the query in place, so it is
+    // still the live instance; the re-read fails here, as it would offline.
+    const t = inFlight();
+    t.queryClient.setQueryData(KEY, UNREAD);
+    const unsubscribe = new QueryObserver(t.queryClient, {
+      queryKey: KEY,
+      queryFn: () => Promise.reject(new Error('offline')),
+      staleTime: Infinity,
+    }).subscribe(() => undefined);
+    const inflight = await t.start();
+
+    resetPhiCache(t.queryClient);
+    await t.fail(inflight);
+
+    expect(t.queryClient.getQueryData(KEY)).toBeUndefined();
+    unsubscribe();
   });
 
   it("leaves the next account's query under the same key untouched", async () => {

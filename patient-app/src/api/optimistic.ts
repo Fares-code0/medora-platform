@@ -112,6 +112,9 @@ export function optimisticUpdate<TVariables, TQueryData, TData = unknown, TError
       queryClient.setQueriesData<TQueryData>({ queryKey }, (current) =>
         current === undefined ? current : apply(current, variables),
       );
+      const updates = new Map(
+        [...snapshot.keys()].map((query) => [query, query.state.dataUpdateCount] as const),
+      );
 
       return {
         restore: () => {
@@ -120,7 +123,12 @@ export function optimisticUpdate<TVariables, TQueryData, TData = unknown, TError
           // TanStack runs `onError` after `clear()`: writing by key would
           // re-create the previous account's data, or overwrite the next
           // account's query that has since taken the same key.
+          //
+          // Nor into one that has been reset since (a count that went back):
+          // the sweep that keeps the session (`resetPhiCache`) empties a
+          // query in place, and what it dropped must not come back.
           for (const query of live.liveQueries()) {
+            if (query.state.dataUpdateCount < (updates.get(query) ?? 0)) continue;
             if (snapshot.has(query)) queryClient.setQueryData(query.queryKey, snapshot.get(query));
           }
           return live.isCurrent();

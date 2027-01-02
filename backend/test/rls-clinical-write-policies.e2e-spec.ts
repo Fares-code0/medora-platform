@@ -23,6 +23,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
 import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import {
+  CANCEL_REASON_CODES,
+  PATIENT_CANCELLABLE,
+  patientCancelledReason,
+} from '../src/modules/appointments/services/patient-appointment.policy';
 import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -517,7 +522,7 @@ const TABLES: readonly Table[] = [
     kind: 'identity',
     key: ['id'],
     row: (_v, p) => ({
-      patient_id: p,
+      ...scoped(p), // the hospital that recorded it (ADR-065)
       name: word(),
       relationship: 'x',
       phone: '+1 555 000 0000',
@@ -547,6 +552,32 @@ const TABLES: readonly Table[] = [
     }),
   },
 ];
+
+/**
+ * Replaced by `hospital_medical_record_conditions` and kept for its history
+ * only (20261231100000): no hospital reads or writes it any more.
+ */
+const RETIRED = new Set(['patient_chronic_conditions']);
+
+/**
+ * Who treats a patient is decided by the Hospital Admin, not by any member of
+ * staff (ADR-065, 20261231100500). What the administrator may write is in
+ * `rls-hospital-isolation.e2e-spec.ts`.
+ */
+const ADMIN_DECIDES = new Set(['patient_doctor_assignments']);
+
+/**
+ * Insert-only history, with the column that says what happened: no scope
+ * changes an entry as the runtime role (20261231110400).
+ */
+const HISTORY: Readonly<Record<string, string>> = {
+  record_versions: 'reason',
+  record_timeline_events: 'detail',
+  lab_timeline_events: 'detail',
+  prescription_history_entries: 'detail',
+  prescription_timeline_events: 'detail',
+  appointment_events: 'reason',
+};
 
 function child(
   name: string,
@@ -1008,7 +1039,7 @@ describe('patient scope (#69): no write to the clinical tree', () => {
 
 describe('patient scope (#69): the cancel transaction still works', () => {
   const apt = (): string => parentId['appointments'] as string;
-  const cancelUpdate = `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'Cancelled by the patient',
+  const cancelUpdate = `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'patient:other',
                                updated_by = $2, updated_at = now() WHERE id = $1 AND status = 'confirmed' AND starts_at > now()`;
   const cancelEvent = (
     actor: string | null,
@@ -1017,7 +1048,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     appointment = apt(),
   ) => ({
     sql: `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
-          VALUES ($1, $2, 'confirmed', $3, $4, 'Patient', 'Cancelled by the patient', '{"by":"patient"}')`,
+          VALUES ($1, $2, 'confirmed', $3, $4, 'Patient', 'patient:other', '{"by":"patient","reasonCode":"other"}')`,
     params: [appointment, action, toStatus, actor],
   });
 
@@ -1128,7 +1159,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       try {
         await query(
           `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
-           SELECT $1, 'cancel', 'confirmed', 'cancelled', $2, 'Patient', 'Cancelled by the patient', '{"by":"patient"}'
+           SELECT $1, 'cancel', 'confirmed', 'cancelled', $2, 'Patient', 'patient:other', '{"by":"patient","reasonCode":"other"}'
              FROM generate_series(1, 2)`,
           [apt(), id.patientUser],
         );
@@ -1148,7 +1179,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       `INSERT INTO appointments (id, public_id, patient_id, doctor_id, visit_type_id, starts_at, reason, status,
                                  cancelled_reason, updated_by, updated_at, hospital_id, hospital_medical_record_id,
                                  doctor_employment_id)
-       VALUES ($1, $2, $3, $4, $5, $6, 'rls race probe', 'cancelled', 'Cancelled by the patient', $7, now(), $8, $9, $10)`,
+       VALUES ($1, $2, $3, $4, $5, $6, 'rls race probe', 'cancelled', 'patient:other', $7, now(), $8, $9, $10)`,
       [
         racedApt,
         `APT-R${TAG}`,
@@ -1245,6 +1276,82 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       ).rows[0];
     });
     expect(outcome).toEqual({ n: 2 });
+  });
+
+  // #174, owner decision L1: the patient's event carries an allowlisted set of fields and values
+  // (migration 20261231030100_patient_cancel_event_shape).
+  describe('the CANCEL event a patient writes has a fixed shape (#174, L1)', () => {
+    const EM_DASH_NOTE = 'patient:other — Travelling\nBack next week';
+
+    /** The patient's own cancel, then its event with one thing changed. */
+    async function cancelWith(
+      change: Partial<Record<'reason' | 'parentReason' | 'detail' | 'from' | 'name' | 'at', string | null>>,
+    ): Promise<string> {
+      const reason = change.reason === undefined ? 'patient:other' : change.reason;
+      return probe(patientCtx, async (query) => {
+        await query(
+          `UPDATE appointments SET status = 'cancelled', cancelled_reason = $2, updated_by = $3, updated_at = now() WHERE id = $1`,
+          [apt(), change.parentReason ?? reason ?? 'patient:other', id.patientUser],
+        );
+        try {
+          await query(
+            `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail, occurred_at)
+             VALUES ($1, 'cancel', $2::appointment_status, 'cancelled', $3, $4, $5, $6::jsonb, now() + $7::interval)`,
+            [
+              apt(),
+              change.from === undefined ? 'confirmed' : change.from,
+              id.patientUser,
+              change.name === undefined ? 'Patient' : change.name,
+              reason,
+              change.detail === undefined ? '{"by":"patient","reasonCode":"other"}' : change.detail,
+              change.at ?? '0',
+            ],
+          );
+          return 'ok';
+        } catch (error) {
+          return (error as { code?: string }).code ?? 'unknown';
+        }
+      });
+    }
+
+    it('accepts every reason code the application knows, with and without a note, and every cancellable status', async () => {
+      for (const code of CANCEL_REASON_CODES) {
+        const detail = JSON.stringify({ by: 'patient', reasonCode: code });
+        for (const note of [undefined, 'My own words']) {
+          expect(await cancelWith({ reason: patientCancelledReason(code, note), detail }), code).toBe('ok');
+        }
+      }
+      expect(await cancelWith({ reason: EM_DASH_NOTE })).toBe('ok');
+      for (const status of PATIENT_CANCELLABLE) {
+        const wire = status.toLowerCase().replaceAll('_', '-');
+        expect(await cancelWith({ from: wire }), wire).toBe('ok');
+      }
+      const name = (
+        await owner.query<{ n: string | null }>('SELECT display_name AS n FROM users WHERE id = $1', [id.patientUser])
+      ).rows[0]?.n;
+      expect(name).toBeTruthy();
+      expect(await cancelWith({ name: name! })).toBe('ok');
+    });
+
+    it.each([
+      ['an extra detail key', { detail: '{"by":"patient","reasonCode":"other","comment":"free text"}' }],
+      ['no reason code', { detail: '{"by":"patient"}' }],
+      ['an unknown reason code', { reason: 'patient:bored', detail: '{"by":"patient","reasonCode":"bored"}' }],
+      ['a code that is not a string', { detail: '{"by":"patient","reasonCode":["other"]}' }],
+      ['a reason with another code', { reason: 'patient:cost' }],
+      ['a reason that is free text', { reason: 'Cancelled by the clinic' }],
+      ['free text glued to the code', { reason: 'patient:other because' }],
+      ['no reason', { reason: null }],
+      ['a reason that differs from the appointment’s', { reason: 'patient:other', parentReason: 'patient:other — x' }],
+      ['a status it cannot be cancelled from', { from: 'completed' }],
+      ['no previous status', { from: null }],
+      ['somebody else’s name', { name: 'Dr X' }],
+      ['no name', { name: null }],
+      ['a time in the past', { at: '-1 day' }],
+      ['a time in the future', { at: '1 day' }],
+    ] as const)('refuses %s', async (_case, change) => {
+      expect(await cancelWith(change)).toBe('42501');
+    });
   });
 
   it('the no-second-event helper is not executable by PUBLIC and answers only for the caller’s own appointment', async () => {
@@ -1492,17 +1599,86 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     'prescription_timeline_events', 'record_timeline_events',
     // #278 (20261213100000): a record edit soft-deletes its diagnoses and plan lines.
     'record_diagnoses', 'record_treatment_plan_items',
+    // 20261231110400: the clinical rows that the application only retires.
+    'patient_notes', 'patient_allergies', 'patient_medications', 'patient_medical_history', 'patient_vital_signs',
+    'patient_clinical_alerts', 'patient_documents', 'patient_studies', 'hospital_medical_record_conditions',
+    'record_notes', 'record_allergies', 'record_medications', 'record_attachments', 'lab_attachments',
+    'prescription_notes',
   ]);
   const expectedWrites = (table: Table): Outcome[] => [
-    ONE_ROW,
+    table.name in HISTORY ? NO_ROWS : ONE_ROW,
     NO_HARD_DELETE.has(table.name) ? NO_ROWS : ONE_ROW,
     ONE_ROW,
   ];
 
-  it.each(TABLES.map((t) => [t.name, t] as const))(
-    '%s: hospital A staff can UPDATE, DELETE and INSERT',
+  it.each(Object.entries(HISTORY))('%s: what an entry says cannot be changed, by staff or by a job', async (name, column) => {
+    const entry = where(byName(name));
+    for (const context of [staffA, system]) {
+      expect(
+        await attempt(context, `UPDATE ${name} SET ${column} = 'rewritten' WHERE ${entry.sql}`, entry.params),
+      ).toEqual(NO_ROWS);
+    }
+  });
+
+  it.each(['patient_notes', 'record_notes'])('%s: edited and signed as before, and deleted at no point', async (name) => {
+    const note = where(byName(name));
+    const statements: [string, number][] = [
+      [`UPDATE ${name} SET body = 'edited' WHERE ${note.sql}`, 1],
+      [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
+      [`UPDATE ${name} SET signed = true, signed_at = now() WHERE ${note.sql}`, 1],
+      [`DELETE FROM ${name} WHERE ${note.sql}`, 0],
+    ];
+    await probe(staffA, async (query) => {
+      for (const [sql, rows] of statements) expect((await query(sql, note.params)).rowCount, sql).toBe(rows);
+    });
+  });
+
+  it('a removed account leaves its entries without its name, as before', async () => {
+    const actor = randomUUID();
+    const entry = where(byName('record_timeline_events'));
+    await seedUser(actor, 'history');
+    try {
+      await owner.query(`UPDATE record_timeline_events SET actor_id = '${actor}' WHERE ${entry.sql}`, entry.params);
+      const left = await probe(system, async (query) => {
+        expect((await query('DELETE FROM users WHERE id = $1', [actor])).rowCount).toBe(1);
+        return (await query(`SELECT actor_id FROM record_timeline_events WHERE ${entry.sql}`, entry.params)).rows;
+      });
+      expect(left).toEqual([{ actor_id: null }]);
+    } finally {
+      await owner.query('DELETE FROM users WHERE id = $1', [actor]);
+    }
+  });
+
+  it.each(
+    TABLES.filter((t) => !RETIRED.has(t.name) && !ADMIN_DECIDES.has(t.name)).map(
+      (t) => [t.name, t] as const,
+    ),
+  )('%s: hospital A staff can UPDATE, DELETE and INSERT', async (_name, table) => {
+    expect(await writes(staffA, table)).toEqual(expectedWrites(table));
+  });
+
+  it.each(TABLES.filter((t) => ADMIN_DECIDES.has(t.name)).map((t) => [t.name, t] as const))(
+    '%s: hospital A staff read it and write nothing',
     async (_name, table) => {
-      expect(await writes(staffA, table)).toEqual(expectedWrites(table));
+      const [read, update, del] = [select(table), touch(table), remove(table)];
+      expect(await attempt(staffA, read.sql, read.params)).toEqual(ONE_ROW);
+      expect(await attempt(staffA, update.sql, update.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, del.sql, del.params)).toEqual(NO_ROWS);
+      const insert = probeInsert(table, staffPatient(table));
+      expect(await attempt(staffA, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
+    },
+  );
+
+  it.each(TABLES.filter((t) => RETIRED.has(t.name)).map((t) => [t.name, t] as const))(
+    '%s is retired: hospital A staff can neither read nor write it',
+    async (_name, table) => {
+      const [read, update, del] = [select(table), touch(table), remove(table)];
+      expect(await attempt(system, read.sql, read.params)).toEqual(ONE_ROW);
+      expect(await attempt(staffA, read.sql, read.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, update.sql, update.params)).toEqual(NO_ROWS);
+      expect(await attempt(staffA, del.sql, del.params)).toEqual(NO_ROWS);
+      const insert = probeInsert(table, staffPatient(table));
+      expect(await attempt(staffA, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
     },
   );
 
@@ -1537,6 +1713,50 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     },
   );
 
+  // Migration 20261231080000: the trigger function runs with the writer's rights, so its row lock and its
+  // UPDATE both have to pass the policies of `lab_orders`.
+  it('two overlapping result writes by hospital A staff leave the critical flag right', async () => {
+    const order = parentId['lab_orders'] as string;
+    const writers = new Pool({ connectionString: runtimeUrl(), max: 2 });
+    const [first, second] = [await writers.connect(), await writers.connect()];
+    const write = (client: typeof first, analyte: string, flag: string) =>
+      client.query(
+        `INSERT INTO lab_results (lab_order_id, analyte, value_text, value_numeric, unit, ref_text, flag, updated_at)
+         VALUES ($1, $2, '7.1', 7.1, 'mmol/L', '3.5-5.1', $3::lab_result_flag, now())`,
+        [order, analyte, flag],
+      );
+    const flag = async () =>
+      (await owner.query<{ f: boolean }>('SELECT has_critical_result AS f FROM lab_orders WHERE id = $1', [order])).rows[0]?.f;
+    try {
+      expect(await flag()).toBe(false);
+      for (const client of [first, second]) {
+        await client.query('BEGIN');
+        await setContext((sql, params) => client.query(sql, params), staffA);
+      }
+      const pid = (await second.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      await write(first, 'Overlap potassium', 'critical-high');
+      const waiting = write(second, 'Overlap sodium', 'normal');
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i += 1) {
+        const wait = await owner.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [pid]);
+        blocked = wait.rowCount !== 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(blocked).toBe(true);
+      await first.query('COMMIT');
+      await waiting;
+      await second.query('COMMIT');
+      expect(await flag()).toBe(true);
+    } finally {
+      for (const client of [first, second]) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+      await writers.end();
+      await owner.query(`DELETE FROM lab_results WHERE lab_order_id = $1 AND analyte LIKE 'Overlap %'`, [order]);
+    }
+  });
+
   it('hospital B, with no grant, neither sees nor writes hospital A’s rows', async () => {
     for (const table of TABLES.filter((t) => t.kind !== 'identity')) {
       expect(await attempt(staffB, select(table).sql, select(table).params), table.name).toEqual(
@@ -1560,7 +1780,7 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
  * ADR-059 (20261206161000): controlled access reaches only the approved data
  * categories. The fixtures below grant every category; a table reads under
  * the grant only if a category names it (children follow their parent, and
- * the patient-identity tables follow `patients`, i.e. `identity`). Every other
+ * the insurance follows `patients`, i.e. `identity`). Every other
  * clinical table is deny-by-default.
  */
 const ALL_CATEGORIES = "ARRAY['identity','records','labs','prescriptions','allergies']";
@@ -1572,6 +1792,9 @@ const CATEGORY_OF: Readonly<Record<string, string>> = {
   patient_allergies: 'allergies',
 };
 function controlledCategory(table: Table): string | null {
+  if (RETIRED.has(table.name)) return null;
+  // Not the contacts: each hospital's are its own, and no grant opens them (ADR-065).
+  if (table.name === 'patient_emergency_contacts') return null;
   if (table.kind === 'identity') return 'identity';
   const root = table.kind === 'child' ? table.name.replace(/_.*$/, '') : table.name;
   if (table.kind === 'child') {
@@ -1662,9 +1885,9 @@ describe.each([
     });
 
     it('A’s own staff still write while the grant is live', async () => {
-      for (const table of TABLES.filter((t) => t.kind !== 'parent')) {
+      for (const table of TABLES.filter((t) => t.kind !== 'parent' && !RETIRED.has(t.name))) {
         expect(await attempt(staffA, touch(table).sql, touch(table).params), table.name).toEqual(
-          ONE_ROW,
+          table.name in HISTORY ? NO_ROWS : ONE_ROW,
         );
       }
     });

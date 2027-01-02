@@ -66,7 +66,7 @@ describe('demo build (#121)', () => {
     expect(demoHospitalsService.writable).toBe(false);
     await expect(demoHospitalsService.list({ page: 1 })).rejects.toSatisfy(isNotConnected);
     await expect(demoHospitalsService.get('h-1')).rejects.toSatisfy(isNotConnected);
-    await expect(demoHospitalsService.create({ name: 'X Hospital' })).rejects.toSatisfy(
+    await expect(demoHospitalsService.create({ name: 'X Hospital' }, 'key')).rejects.toSatisfy(
       isNotConnected,
     );
     await expect(demoHospitalsService.assignAdmin('h-1', 'usr_1', 'a reason long enough')).rejects.toSatisfy(

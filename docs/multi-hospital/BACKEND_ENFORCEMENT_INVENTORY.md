@@ -3,6 +3,13 @@
 **Status:** audit record, 2026-11-23 · **Base:** `main` at `1803ead` (PR #52) · **Owner:** Backend ·
 **Tracks:** #27 (enforcement), #16 (OD-07), #18, #20, #22–#26
 
+> **Historical record; not the current state (note added 2026-12-30).** Everything below describes `main` at
+> `1803ead`, before PR #61, and is kept unchanged. Enforcement has been on since PR #61: `canReach` applies the
+> DR-05 reach rule, not the legacy care-assignment rule, and there is no enforcement flag. Current state:
+> [`IMPLEMENTATION_CONTRACTS.md`](IMPLEMENTATION_CONTRACTS.md),
+> [`SECURITY_AND_DATA_ISOLATION.md`](SECURITY_AND_DATA_ISOLATION.md) §2.1, [`RLS_DESIGN.md`](RLS_DESIGN.md), and
+> ADR-047 in [`DECISIONS.md`](../DECISIONS.md) (still *Proposed*).
+
 This is an evidence-based inventory of where hospital-level isolation must eventually be enforced
 in the Backend. It is **not** an enforcement change. Nothing here activates RLS, adds a blanket
 hospital filter, makes the Phase 22 shadow authoritative, or grants Platform Admin anything.

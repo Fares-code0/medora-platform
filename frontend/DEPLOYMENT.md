@@ -109,7 +109,7 @@ first, and only a branch it permits ever reaches the path check:
 | `frontend/`                     | pass          | pass       | yes     |
 | `frontend/` + `backend/`        | pass          | pass       | yes     |
 | `backend/` only                 | pass          | skip       | no      |
-| `backend/prisma/`, `database/`  | pass          | skip       | no      |
+| `backend/prisma/`               | pass          | skip       | no      |
 | `patient-app/` only             | pass          | skip       | no      |
 | `docs/`, root config only       | pass          | skip       | no      |
 | anything, on a non-`main` branch| **blocked**   | not run    | no      |

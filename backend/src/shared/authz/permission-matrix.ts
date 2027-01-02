@@ -140,8 +140,10 @@ export function normalizeMatrix(input: unknown): PermissionMatrix {
  * rather than accepting it and letting someone discover it later.
  */
 export function orphanedCapabilities(matrix: PermissionMatrix): readonly CapabilityMeta[] {
-  return PERMISSION_CAPABILITIES.filter((capability) =>
-    PLATFORM_ROLES.every((role) => !matrix[role].includes(capability.id)),
+  return PERMISSION_CAPABILITIES.filter(
+    (capability) =>
+      capability.mayBeUnheld !== true &&
+      PLATFORM_ROLES.every((role) => !matrix[role].includes(capability.id)),
   );
 }
 

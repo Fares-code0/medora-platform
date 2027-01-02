@@ -6,7 +6,7 @@ import {
 
 import {
   findMedicationSpec,
-  suggestedInstructions,
+  instructionsAfterChange,
   type PrescriptionDraft,
 } from '../model/authoring';
 import { MEDICATION_CATALOGUE } from '../model/catalogue';
@@ -303,6 +303,7 @@ export const mockPrescriptionService: PrescriptionService = {
       severity: warning.severity,
       title: warning.title,
       detail: warning.detail,
+      against: warning.against,
     }));
 
     const timeline: PrescriptionTimelineEvent[] = [
@@ -381,12 +382,10 @@ export const mockPrescriptionService: PrescriptionService = {
     if (spec === null) throw new Error('Unknown medication');
 
     const now = new Date().toISOString();
-    const strength = spec.strengths.includes(source.dosage)
-      ? source.dosage
-      : (spec.strengths[0] ?? source.dosage);
-    const frequency = spec.frequencies.includes(source.frequency)
-      ? source.frequency
-      : (spec.frequencies[0] ?? null);
+    // As the live adapter: what the formulary does not list is left for the doctor.
+    const consistent = source.medication.strength === source.dosage;
+    const strength = consistent && spec.strengths.includes(source.dosage) ? source.dosage : '';
+    const frequency = spec.frequencies.includes(source.frequency) ? source.frequency : null;
 
     const draft: PrescriptionDraft = {
       id: `draft-renew-${prescriptionId}-${Date.now().toString(36)}`,
@@ -397,13 +396,21 @@ export const mockPrescriptionService: PrescriptionService = {
         durationDays: source.durationDays,
         quantity: source.quantity,
         refillsAllowed: source.refillsAllowed,
-        instructions:
-          source.instructions.trim() === '' && frequency !== null
-            ? suggestedInstructions(spec, strength, frequency)
-            : source.instructions,
+        instructions: instructionsAfterChange(
+          spec,
+          { strength: source.dosage, frequency: source.frequency },
+          { strength, frequency },
+          source.instructions,
+        ),
       },
       origin: 'renewal',
       renewedFrom: prescriptionId,
+      previous: {
+        name: source.medication.name,
+        strength: source.medication.strength,
+        dosage: source.dosage,
+        frequency: source.frequency,
+      },
       createdAt: now,
       updatedAt: now,
     };

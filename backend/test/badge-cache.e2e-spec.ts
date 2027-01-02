@@ -207,17 +207,21 @@ describe('every notification writer invalidates the badge', () => {
       },
     });
     const dispatch = asJob(harness.app.get(NotificationDispatchService));
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    // Critical results are claimed before it, and other files leave some behind:
+    // so a time limit, not a number of passes.
+    const giveUpAt = Date.now() + 20_000;
+    while (Date.now() < giveUpAt) {
       const written = await harness.prisma.db.notification.count({
         where: { recipientId: alice.userId },
       });
       if (written > 0) break;
       // One event per pass: a full batch goes on into the other files' events.
-      await dispatch.drain(1);
+      const { claimed } = await dispatch.drain(1);
+      if (claimed === 0) await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
     expect((await badges(alice)).notifications).toBe(1);
-  });
+  }, 30_000);
 
   it('read and unread', async () => {
     await clearNotifications(alice);

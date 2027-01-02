@@ -43,7 +43,8 @@ const Stack = createNativeStackNavigator();
 
 /**
  * Screens that take navigation props need a navigator around them, and
- * `ProfileScreen`'s Sign out row needs a session to end.
+ * `ProfileScreen`'s Sign out row and `SecurityScreen`'s two-factor section
+ * need a session to end.
  */
 function renderInNavigator(Component: React.ComponentType<never>) {
   return renderWithProviders(
@@ -157,7 +158,7 @@ describe('Security, in Arabic (P-05, P-06, D-16)', () => {
   it('renders its own heading and all three notices from the catalogue', async () => {
     jest.spyOn(profileService, 'listSessions').mockResolvedValue([]);
 
-    renderWithProviders(<SecurityScreen />, { locale: 'ar' });
+    renderInNavigator(SecurityScreen);
     await waitFor(() => expect(screen.getByText(ar['security.title'])).toBeTruthy());
 
     for (const key of [
@@ -175,7 +176,7 @@ describe('Security, in Arabic (P-05, P-06, D-16)', () => {
   it('translates the password form and the two-factor opt-in it embeds', async () => {
     jest.spyOn(profileService, 'listSessions').mockResolvedValue([]);
 
-    renderWithProviders(<SecurityScreen />, { locale: 'ar' });
+    renderInNavigator(SecurityScreen);
     await waitFor(() => expect(screen.getByText(ar['security.title'])).toBeTruthy());
 
     // `ChangePasswordForm` and `TwoFactorSetup` are components rather than

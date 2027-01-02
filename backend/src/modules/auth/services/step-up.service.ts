@@ -6,6 +6,7 @@ import { TransactionalAuditWriter } from '../../../shared/audit';
 import { PrismaService, runAsSystem } from '../../../shared/database';
 import { IdentityRepository } from '../repositories/identity.repository';
 
+import { AuthMailQueueService } from './auth-mail-queue.service';
 import { AuthMailService } from './auth-mail.service';
 import { CredentialLockoutService } from './credential-lockout.service';
 import { LoginService, type LoginSuccess, type RequestContext } from './login.service';
@@ -15,7 +16,6 @@ import {
   OTP_CHALLENGE_TTL_SECONDS,
 } from './otp-challenge.service';
 import { RecoveryCodeService } from './recovery-code.service';
-import { TotpService } from './totp.service';
 import { TwoFactorService } from './two-factor.service';
 
 /**
@@ -49,13 +49,13 @@ export class StepUpService {
   constructor(
     private readonly challenges: OtpChallengeService,
     private readonly twoFactor: TwoFactorService,
-    private readonly totp: TotpService,
     private readonly identity: IdentityRepository,
     private readonly login: LoginService,
     private readonly prisma: PrismaService,
     private readonly recoveryCodes: RecoveryCodeService,
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly mail: AuthMailService,
+    private readonly mailQueue: AuthMailQueueService,
     private readonly lockout: CredentialLockoutService,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
@@ -83,11 +83,11 @@ export class StepUpService {
     // AUTH-07: the guess is reserved from the account's budget before the
     // code is looked at, so a locked account refuses even a correct code
     // and parallel guesses cannot overrun the limit.
-    await this.reserveAttempt(challenge.userId);
+    await this.reserveAttempt(challenge.userId, context);
 
-    const secret = await this.twoFactor.secretFor(challenge.userId);
-    if (secret === null || !this.totp.verify(secret, code)) {
-      await this.refuseWrongCode(challenge.userId, challenge.challengeId);
+    // #413: a code this account has used already is a wrong code.
+    if (!(await this.twoFactor.useCode(challenge.userId, code))) {
+      await this.refuseWrongCode(challenge.userId, challenge.challengeId, context);
     }
 
     // Claimed before the session is created, and the claim decides. Two
@@ -170,7 +170,7 @@ export class StepUpService {
 
     // AUTH-07: a recovery code spends from the same account budget as an
     // authenticator code, reserved the same way.
-    await this.reserveAttempt(user.id);
+    await this.reserveAttempt(user.id, context);
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT user_id FROM user_credentials WHERE user_id = ${user.id}::uuid FOR UPDATE`;
@@ -214,7 +214,7 @@ export class StepUpService {
     });
 
     if (outcome.kind === 'spent') throw otpInvalid();
-    if (outcome.kind === 'no-match') await this.refuseWrongCode(user.id, challenge.challengeId);
+    if (outcome.kind === 'no-match') await this.refuseWrongCode(user.id, challenge.challengeId, context);
 
     await this.lockout.clear(user.id);
 
@@ -227,7 +227,8 @@ export class StepUpService {
     });
 
     try {
-      await this.mail.sendRecoveryCodeUsed(user.email, user.displayName, new Date());
+      if (this.mailQueue.enabled) await this.mailQueue.request('recovery_code_used', user.id);
+      else await this.mail.sendRecoveryCodeUsed(user.email, user.displayName, new Date());
     } catch (error) {
       // The mailer port does not throw; this guard keeps that a property of
       // this method rather than of whichever adapter is bound.
@@ -238,9 +239,17 @@ export class StepUpService {
   }
 
   /** 429 while the account is locked; otherwise one guess is reserved. */
-  private async reserveAttempt(userId: string): Promise<void> {
+  private async reserveAttempt(userId: string, context: RequestContext): Promise<void> {
     const lockedFor = await this.lockout.reserveSecondFactorAttempt(userId);
-    if (lockedFor > 0) throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+    if (lockedFor === 0) return;
+    await this.recordRefusal(userId, 'rate_limited', context);
+    throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+  }
+
+  /** The sign-in history shows a refused code as it shows a refused password. */
+  private async recordRefusal(userId: string, code: 'otp_invalid' | 'rate_limited', context: RequestContext): Promise<void> {
+    const user = await this.identity.findById(userId);
+    if (user !== null) await this.login.fail(user.email, user.id, code, context);
   }
 
   /**
@@ -252,9 +261,10 @@ export class StepUpService {
    * password lockout uses (ADR-025) and is kept: it is now subsumed by the
    * account budget, but it still makes one challenge single-purpose.
    */
-  private async refuseWrongCode(userId: string, challengeId: string): Promise<never> {
+  private async refuseWrongCode(userId: string, challengeId: string, context: RequestContext): Promise<never> {
     const spent = await this.challenges.countFailure(challengeId);
     const lockedFor = await this.lockout.lockedForSeconds(userId);
+    await this.recordRefusal(userId, lockedFor > 0 || spent ? 'rate_limited' : 'otp_invalid', context);
     if (lockedFor > 0) throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
     if (spent) throw AppException.rateLimited(OTP_CHALLENGE_TTL_SECONDS, 'Too many attempts');
     throw otpInvalid();

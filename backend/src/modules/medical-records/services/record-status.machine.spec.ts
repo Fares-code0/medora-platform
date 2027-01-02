@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppException } from '../../../common/errors/app.exception';
 import type { RecordStatus } from '../../../generated/prisma/enums';
 
-import { assertEditable, recordStatusMachine } from './record-status.machine';
+import { assertEditable, assertSignable, recordStatusMachine } from './record-status.machine';
 
 /**
  * The record lifecycle, exhaustively (RM M12.3 — API §6.5).
@@ -107,5 +107,27 @@ describe('editability', () => {
       // client can say which.
       expect(thrown?.code).toBe('record_not_editable');
     }
+  });
+});
+
+describe('signability', () => {
+  it('allows a signature until the record is archived', () => {
+    for (const status of ['DRAFT', 'ACTIVE', 'COMPLETED'] as const) {
+      expect(() => {
+        assertSignable(status);
+      }).not.toThrow();
+    }
+  });
+
+  it('refuses a signature on an archived record', () => {
+    let thrown: AppException | null = null;
+    try {
+      assertSignable('ARCHIVED');
+    } catch (error) {
+      thrown = error as AppException;
+    }
+
+    expect(thrown?.getStatus()).toBe(409);
+    expect(thrown?.code).toBe('record_not_editable');
   });
 });

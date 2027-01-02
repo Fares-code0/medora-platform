@@ -107,11 +107,13 @@ export interface PatientAppointmentEvent {
    * an actor-less row.
    */
   readonly actor: 'patient' | 'clinic' | 'system';
+  /** `patient:<code>` when the patient gave a closed reason; `null` otherwise (#79). */
   readonly reason: string | null;
 }
 
 export interface PatientAppointmentDetail extends PatientAppointmentSummary {
   readonly notes: string | null;
+  /** `patient:<code>` when the patient cancelled; `null` when the clinic did (#79). */
   readonly cancelledReason: string | null;
   readonly events: readonly PatientAppointmentEvent[];
   readonly pendingRescheduleRequest: RescheduleRequestView | null;

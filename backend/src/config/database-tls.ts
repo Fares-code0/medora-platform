@@ -196,6 +196,9 @@ export interface CliTlsEnv {
   readonly DATABASE_SSL_CA_FILE?: string | undefined;
 }
 
+/** `CliTlsEnv` for what an operator may run with NODE_ENV alone. */
+export type ScriptTlsEnv = CliTlsEnv & { readonly NODE_ENV?: string | undefined };
+
 /**
  * The refusal rules every process outside the Nest application shares: the
  * Prisma CLI and the standalone scripts. With `where` set (the environment that
@@ -243,9 +246,19 @@ function requiredTlsMode(
  * application applies it) refuse to migrate unless DATABASE_SSL_MODE is
  * verify-full, a CA file is set and readable, and DATABASE_URL carries no TLS
  * parameter. Elsewhere `disable` (the default) leaves the URLs as they are.
+ *
+ * NODE_ENV=production alone counts as production (#398): the image sets only
+ * that one. A stated APP_ENV decides (CI runs the image with `test`), and a
+ * command with no database URL (`prisma generate` in `npm ci`) connects nowhere.
  */
-export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd()): { url?: string; shadowDatabaseUrl?: string } {
-  const where = env.APP_ENV === 'production' || env.APP_ENV === 'staging' ? env.APP_ENV : undefined;
+export function prismaCliDatasource(env: ScriptTlsEnv, cwd: string = process.cwd()): { url?: string; shadowDatabaseUrl?: string } {
+  const connects = env.DATABASE_URL !== undefined || env.SHADOW_DATABASE_URL !== undefined;
+  const where =
+    env.APP_ENV === 'production' || env.APP_ENV === 'staging'
+      ? env.APP_ENV
+      : env.APP_ENV === undefined && env.NODE_ENV === 'production' && connects
+        ? 'production (NODE_ENV)'
+        : undefined;
   const mode = requiredTlsMode(env, where, 'migrations', [
     ['DATABASE_URL', env.DATABASE_URL],
     ['SHADOW_DATABASE_URL', env.SHADOW_DATABASE_URL],
@@ -280,7 +293,7 @@ export const SCRIPT_APP_ENVS: readonly string[] = ['development', 'test', 'stagi
  * unverified connection. `name` is the variable `url` came from, for the message.
  */
 export function databaseScriptConnection(
-  env: CliTlsEnv & { readonly NODE_ENV?: string | undefined },
+  env: ScriptTlsEnv,
   url: string,
   name = 'DATABASE_URL',
 ): DatabaseConnectionTls {

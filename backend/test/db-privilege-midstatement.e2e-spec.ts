@@ -340,6 +340,13 @@ describe('a context changed mid-statement gains nothing (CRITICAL-1)', () => {
     expect(after.rows[0]?.role_id).toBe(before.rows[0]?.role_id);
   });
 
+  it('the badge count answers the signed account only, whoever app.user_id names later in the statement (#576)', async () => {
+    const asked = `SELECT * FROM app_rls.my_badge_counts(CASE x.g WHEN 1 THEN $1::uuid ELSE $2::uuid END) WHERE $WHERE`;
+    expect(
+      await perRow(patientA, flip('app.user_id', ids.userPatientA, ids.userPatientB), asked, [ids.userPatientA, ids.userPatientB]),
+    ).toEqual({ 1: 1, 2: 0 });
+  });
+
   it('keeps the legitimate paths working', async () => {
     // own account, own session, own patient row, the grant holder's own access
     expect((await perRow(patientA, flip('app.scope', 'patient', 'patient'), 'SELECT id FROM users WHERE $WHERE AND id = $1', [ids.userPatientA]))[2]).toBe(1);
@@ -392,6 +399,8 @@ describe('the catalog (CRITICAL-1)', () => {
         'app_rls.current_hospital_id()',
         'app_rls.current_patient_id()',
         'app_rls.current_user_id()',
+        // Asks `context_ok()` first and reads them for this one call (#576).
+        'app_rls.my_badge_counts(uuid)',
         'app_rls.registering_patient()',
         'app_rls.scope()',
       ].sort(),

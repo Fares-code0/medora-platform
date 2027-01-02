@@ -2,6 +2,7 @@ import type {
   AnalyticsSnapshot,
   ExportFormat,
   Insight,
+  ReportCategory,
   ReportFilters,
   ReportsDocument,
   ScheduleFrequency,
@@ -61,6 +62,11 @@ export interface ReportsCapabilities {
    */
   readonly advancedFilters: readonly AdvancedFilterKey[];
   /**
+   * The categories the source does not filter by age band and gender, because
+   * their figures are not about patients. See `appliedFilters`.
+   */
+  readonly categoriesWithoutPatientFilters: readonly ReportCategory[];
+  /**
    * The departments the department filter offers, where the source applies
    * that filter. The adapter supplies them because only it knows them: the
    * demo's list is part of its seeded dataset, and the server applies no
@@ -79,6 +85,19 @@ export interface ReportsCapabilities {
   readonly scheduleDelivery: boolean;
   /** Whether the figures are the demo's seeded, illustrative corpus. */
   readonly illustrative: boolean;
+}
+
+/**
+ * The advanced filters the source applies to one category. Everything the
+ * page shows about a filter (the control, the chip, the count) follows it.
+ */
+export function appliedFilters(
+  capabilities: ReportsCapabilities,
+  category: ReportCategory,
+): readonly AdvancedFilterKey[] {
+  if (!capabilities.categoriesWithoutPatientFilters.includes(category))
+    return capabilities.advancedFilters;
+  return capabilities.advancedFilters.filter((key) => key !== 'age' && key !== 'gender');
 }
 
 export interface ScheduleInput {

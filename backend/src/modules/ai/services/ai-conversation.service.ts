@@ -4,7 +4,7 @@
  * > ✅ Verify: CRUD round-trip matches `features/doctor/ai/model/types.ts`;
  * > delete is soft (row survives).
  *
- * ## Ownership, not care scope
+ * ## Ownership first, then the current hospital
  *
  * Every read and write below is keyed on `ownerId`. A thread is the
  * doctor's own working notes with an assistant — a colleague who shares
@@ -13,6 +13,11 @@
  * asked an assistant while thinking. A caller reaching for someone
  * else's thread gets 404, the same answer a thread that does not exist
  * produces, for the reason ADR-022 gives everywhere else.
+ *
+ * A thread bound to a patient also belongs to the hospital the patient was
+ * reached at, and follows its owner's current employment (OD-12):
+ * `AiContextService.readerOf` names that hospital on every call, and a
+ * thread of another one answers the same 404.
  *
  * ## The context is resolved at creation and again at every send
  *
@@ -55,7 +60,7 @@ export class AiConversationService {
     user: AuthenticatedUser,
     query: ListConversationsQuery,
   ): Promise<readonly AiConversationView[]> {
-    const rows = await this.conversations.list(user.id, {
+    const rows = await this.conversations.list(await this.context.readerOf(user), {
       q: query.q,
       favorite: query.favorite,
     });
@@ -65,7 +70,7 @@ export class AiConversationService {
 
   /** API §11.2 — `GET /ai/conversations/{id}`. */
   async detail(user: AuthenticatedUser, conversationId: string): Promise<AiConversationDetailView> {
-    const row = await this.conversations.detail(user.id, conversationId);
+    const row = await this.conversations.detail(await this.context.readerOf(user), conversationId);
     if (row === null) throw notFound();
 
     return toConversationDetailView(row);
@@ -115,7 +120,7 @@ export class AiConversationService {
     conversationId: string,
     patch: UpdateConversationInput,
   ): Promise<AiConversationDetailView> {
-    const row = await this.conversations.update(user.id, conversationId, patch);
+    const row = await this.conversations.update(await this.context.readerOf(user), conversationId, patch);
     if (row === null) throw notFound();
 
     return toConversationDetailView(row);
@@ -129,7 +134,7 @@ export class AiConversationService {
    * makes the deletion itself reviewable.
    */
   async remove(user: AuthenticatedUser, conversationId: string): Promise<void> {
-    const removed = await this.conversations.softDelete(user.id, conversationId);
+    const removed = await this.conversations.softDelete(await this.context.readerOf(user), conversationId);
     if (!removed) throw notFound();
 
     await this.audit.record({

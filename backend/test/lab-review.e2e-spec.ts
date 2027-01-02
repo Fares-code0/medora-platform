@@ -1,5 +1,8 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { LabOrderRepository } from '../src/modules/labs/repositories/lab-order.repository';
+import { AUDIT_DISPATCHER, type AuditDispatcher } from '../src/shared/audit';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
 import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
@@ -106,6 +109,10 @@ beforeAll(async () => {
   patientId = patient.id;
   charts.push(patient.id);
 }, 60_000);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 afterAll(async () => {
   if (harness === undefined) return;
@@ -256,6 +263,41 @@ describe('RM M14.5 verify — a failed write returns 5xx, never 200', () => {
     // refused before the write — again, never a partial 200.
     expect(response.status).toBe(422);
     expect(errorBody(response).fieldErrors?.[second.id]?.[0]).toContain('already');
+  });
+
+  it('audits the rows it did review when it loses the race for another', async () => {
+    const won = await releasedOrder('4.2');
+    const lost = await releasedOrder('4.4');
+    const reviewer = await harness.prisma.user.findFirstOrThrow({
+      where: { email: { endsWith: `@${harness.domain}` } },
+      select: { id: true },
+    });
+
+    // The colleague's review lands after this request read both orders as
+    // unreviewed and before it writes: the window the compare-and-set guards.
+    const orders = harness.app.get(LabOrderRepository);
+    const write = orders.markManyReviewed.bind(orders);
+    vi.spyOn(orders, 'markManyReviewed').mockImplementationOnce(async (input) => {
+      await harness.prisma.labOrder.updateMany({
+        where: { publicId: lost.id },
+        data: { reviewedAt: new Date(), reviewedBy: reviewer.id },
+      });
+      return write(input);
+    });
+    const audited = vi.spyOn(harness.app.get<AuditDispatcher>(AUDIT_DISPATCHER), 'record');
+
+    const response = await bulk(doctorToken, { ids: [won.id, lost.id], bulk: true });
+    expect(response.status).toBe(409);
+
+    const after = dataOf<LabOrderView>(await get(harness, doctorToken, `/${won.id}`));
+    expect(after.reviewStatus).toBe('reviewed');
+    // A committed review with no audit row would be one nobody can account for.
+    const entries = audited.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.action === 'lab_order.review_bulk');
+    expect(entries.map((event) => event.metadata)).toEqual([
+      { bulk: true, references: won.id, count: 1, hadCritical: false },
+    ]);
   });
 
   it('never returns a reviewed list shorter than the request', async () => {
@@ -529,6 +571,26 @@ describe('the review status on the order itself', () => {
       await post(harness, doctorToken, `/${order.id}/review`, {}).expect(200),
     );
     expect(reviewed.reviewStatus).toBe('reviewed');
+  });
+
+  it('refuses a review when another value was entered after it was assessed', async () => {
+    const order = await orderTest(harness, doctorToken, patientId);
+    await toProcessing(harness, doctorToken, order.id);
+    const enter = (value: string) =>
+      post(harness, doctorToken, `/${order.id}/results`, { results: [{ analyte: 'Potassium', value }] }).expect(200);
+    await enter('4.2');
+
+    // The critical value lands after this request found nothing to acknowledge
+    // and before it writes.
+    const orders = harness.app.get(LabOrderRepository);
+    const write = orders.markReviewed.bind(orders);
+    vi.spyOn(orders, 'markReviewed').mockImplementationOnce(async (input) => {
+      await enter('7.2');
+      return write(input);
+    });
+
+    await post(harness, doctorToken, `/${order.id}/review`, {}).expect(409);
+    expect(dataOf<LabOrderView>(await get(harness, doctorToken, `/${order.id}`)).review).toBeNull();
   });
 
   it('filters the worklist by review status', async () => {

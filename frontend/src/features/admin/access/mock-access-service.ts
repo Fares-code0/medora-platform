@@ -36,7 +36,7 @@ export function __resetMockCustomRoles(): void {
  * but goes nowhere — there is no inbox behind a demo.
  */
 export const mockAccessService: AccessService = {
-  capabilities: { resetMatrix: true },
+  capabilities: { resetMatrix: true, hospitalRoles: false },
 
   async listUsers({ search, role }) {
     const { users } = await adminSettingsApi.getSettings();

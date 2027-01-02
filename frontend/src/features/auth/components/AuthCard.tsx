@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
 import { Logo } from '@/shared/components/branding';
@@ -22,6 +23,8 @@ export interface AuthCardProps {
   children: ReactNode;
   footer?: ReactNode;
   surface?: 'plain' | 'card';
+  /** Move the focus to the title, for a step that replaces another on one page. */
+  focusTitle?: boolean;
 }
 
 export function AuthCard({
@@ -31,7 +34,12 @@ export function AuthCard({
   children,
   footer,
   surface = 'plain',
+  focusTitle = false,
 }: AuthCardProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusTitle) titleRef.current?.focus();
+  }, [focusTitle]);
   const card = surface === 'card';
   return (
     // Above the decorative backdrop layer the auth screens draw behind it.
@@ -47,7 +55,13 @@ export function AuthCard({
         )}
       >
         <div className="mb-6 text-center sm:text-start">
-          <h1 className="text-h3 font-semibold text-text-primary">{title}</h1>
+          <h1
+            ref={titleRef}
+            tabIndex={focusTitle ? -1 : undefined}
+            className="text-h3 font-semibold text-text-primary focus:outline-none"
+          >
+            {title}
+          </h1>
           {subtitle ? <p className="mt-1.5 text-body-sm text-text-secondary">{subtitle}</p> : null}
         </div>
         {children}

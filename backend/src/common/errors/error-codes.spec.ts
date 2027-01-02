@@ -22,11 +22,14 @@ import { AUTH_ERROR_CODES, defaultCodeForStatus } from './error-codes';
 const FRONTEND_AUTH_ERROR = resolve(__dirname, '../../../../frontend/src/types/auth/auth-error.ts');
 
 function frontendAuthErrorCodes(): string[] {
-  const source = readFileSync(FRONTEND_AUTH_ERROR, 'utf8');
+  // Comments go first: the union documents some members in prose, and a
+  // semicolon in a comment would otherwise end the union early.
+  const source = readFileSync(FRONTEND_AUTH_ERROR, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
   const union = /export type AuthErrorCode =([\s\S]*?);/.exec(source);
   if (union === null) throw new Error('AuthErrorCode union not found in auth-error.ts');
-  // Strip comments first: the union documents some members in prose.
-  const body = (union[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const body = union[1] ?? '';
   return [...body.matchAll(/'([a-z_]+)'/g)].map((match) => match[1] ?? '');
 }
 

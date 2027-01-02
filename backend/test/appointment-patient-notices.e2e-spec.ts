@@ -31,6 +31,7 @@ import {
 } from './support/delivery-worker-lock';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 import { body as mailBody, header } from './support/smtp-sink';
+import { nextCode } from './support/totp';
 
 /**
  * #449: what a patient really receives when staff act on their appointment,
@@ -79,7 +80,7 @@ async function hospitalAdmin(local: string): Promise<string> {
 
   const { otpToken } = dataOf<{ otpToken: string }>(await login());
   return dataOf<{ accessToken: string }>(
-    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken, code: code() }),
+    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -95,7 +96,7 @@ async function pendingRequest(): Promise<Booked> {
   used += 1;
   const local = `${TAG}-p${String(used)}`;
   const patient = await bookingPatient(harness, local, patientId);
-  const slotId = await publishOne(doctor, futureAt(200 + used, '09:00'));
+  const slotId = await publishOne(doctor, futureAt(20 + used, '09:00'));
   const booked = await bookSlot(patient, { slotId, reason: 'Check-up' });
   expect(booked.status, JSON.stringify(booked.body)).toBe(201);
   return { reference: dataOf<{ id: string }>(booked).id, patientId, userId: patient.userId, email: testEmail(local) };

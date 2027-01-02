@@ -1790,6 +1790,182 @@
       ],
       "type": "object"
     },
+    "CareTeamMemberView": {
+      "additionalProperties": false,
+      "properties": {
+        "doctorId": {
+          "type": "string"
+        },
+        "hospital": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "specialty": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "doctorId",
+        "hospital",
+        "name",
+        "role",
+        "specialty",
+        "title"
+      ],
+      "type": "object"
+    },
+    "ClinicOverviewView": {
+      "additionalProperties": false,
+      "properties": {
+        "averageWaitingMinutes": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cancelled": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "clinicOccupancy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "completed": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "doctorUtilization": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hourlyActivity": {
+          "items": {
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "queueLength": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "range": {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        "todaysAppointments": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "todaysPatients": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "items": {
+            "enum": [
+              "averageWaitingMinutes",
+              "cancelled",
+              "clinicOccupancy",
+              "completed",
+              "doctorUtilization",
+              "hourlyActivity",
+              "queueLength",
+              "todaysAppointments",
+              "todaysPatients",
+              "waiting"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unavailableReason": {
+          "enum": [
+            "cross_hospital_figures_not_approved",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waiting": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "averageWaitingMinutes",
+        "cancelled",
+        "clinicOccupancy",
+        "completed",
+        "doctorUtilization",
+        "hourlyActivity",
+        "queueLength",
+        "range",
+        "todaysAppointments",
+        "todaysPatients",
+        "unavailable",
+        "unavailableReason",
+        "waiting"
+      ],
+      "type": "object"
+    },
     "ClinicView": {
       "additionalProperties": false,
       "properties": {
@@ -1826,6 +2002,22 @@
       ],
       "type": "object"
     },
+    "ConversationParticipantView": {
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "boolean"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "self",
+        "userId"
+      ],
+      "type": "object"
+    },
     "ConversationView": {
       "additionalProperties": false,
       "properties": {
@@ -1859,6 +2051,9 @@
             "id": {
               "type": "string"
             },
+            "mine": {
+              "type": "boolean"
+            },
             "sentAt": {
               "type": "string"
             }
@@ -1867,6 +2062,7 @@
             "authorId",
             "body",
             "id",
+            "mine",
             "sentAt"
           ],
           "type": [
@@ -1880,6 +2076,12 @@
         "participantIds": {
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/ConversationParticipantView"
           },
           "type": "array"
         },
@@ -1906,6 +2108,9 @@
         },
         "unreadCount": {
           "type": "number"
+        },
+        "withPatient": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1917,12 +2122,14 @@
         "lastMessage",
         "muted",
         "participantIds",
+        "participants",
         "patientId",
         "pinned",
         "readOnly",
         "starred",
         "topic",
-        "unreadCount"
+        "unreadCount",
+        "withPatient"
       ],
       "type": "object"
     },
@@ -1994,6 +2201,36 @@
         "email",
         "expiresAt",
         "role"
+      ],
+      "type": "object"
+    },
+    "CriticalAlertsView": {
+      "additionalProperties": false,
+      "properties": {
+        "alerts": {
+          "items": {
+            "$ref": "#/components/schemas/CriticalAlertView"
+          },
+          "type": "array"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "totalItems": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "alerts",
+        "generatedAt",
+        "nextCursor",
+        "totalItems"
       ],
       "type": "object"
     },
@@ -2110,6 +2347,12 @@
             }
           ]
         },
+        "baseRole": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "email": {
           "type": "string"
         },
@@ -2132,6 +2375,7 @@
       "required": [
         "activeHospital",
         "adminScope",
+        "baseRole",
         "email",
         "id",
         "name",
@@ -3397,6 +3641,22 @@
       ],
       "type": "object"
     },
+    "InsuranceNumberView": {
+      "additionalProperties": false,
+      "properties": {
+        "policyNumber": {
+          "type": "string"
+        },
+        "revealedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "policyNumber",
+        "revealedAt"
+      ],
+      "type": "object"
+    },
     "JobMetricsView": {
       "additionalProperties": false,
       "properties": {
@@ -3601,10 +3861,10 @@
     "JsonArray": {
       "additionalProperties": false,
       "properties": {
-        "__@unscopables@41": {
+        "__@unscopables@46": {
           "additionalProperties": false,
           "properties": {
-            "__@unscopables@41": {
+            "__@unscopables@46": {
               "type": "boolean"
             },
             "length": {
@@ -3618,7 +3878,7 @@
         }
       },
       "required": [
-        "__@unscopables@41",
+        "__@unscopables@46",
         "length"
       ],
       "type": "object"
@@ -4545,6 +4805,7 @@
             "logs.export",
             "logs.view",
             "messages.send",
+            "patients.insurance.view_full",
             "patients.manageAccounts",
             "patients.revealIdentity",
             "patients.view",
@@ -4625,7 +4886,7 @@
       "additionalProperties": false,
       "properties": {
         "matrix": {
-          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre"
+          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull"
         },
         "revision": {
           "type": "number"
@@ -5084,6 +5345,9 @@
         "kind": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -5099,6 +5363,7 @@
         "editedAt",
         "id",
         "kind",
+        "mine",
         "sentAt",
         "status"
       ],
@@ -6273,6 +6538,37 @@
       ],
       "type": "object"
     },
+    "PaginatedRecordVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RecordVersionView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedSearch": {
       "additionalProperties": false,
       "properties": {
@@ -6304,12 +6600,105 @@
       ],
       "type": "object"
     },
+    "PaginatedTab_EmergencyContactView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/EmergencyContactView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedTab_HistoryEventView": {
       "additionalProperties": false,
       "properties": {
         "items": {
           "items": {
             "$ref": "#/components/schemas/HistoryEventView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_PatientAlertView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientAlertView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_PatientAllergyView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientAllergyView"
           },
           "type": "array"
         },
@@ -6434,6 +6823,37 @@
         "items": {
           "items": {
             "$ref": "#/components/schemas/PatientNoteView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_PatientStudyView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientStudyView"
           },
           "type": "array"
         },
@@ -6947,6 +7367,156 @@
         "scheduledAt",
         "status",
         "visitType"
+      ],
+      "type": "object"
+    },
+    "PatientConversationPage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientConversationView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        },
+        "unreadCount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages",
+        "unreadCount"
+      ],
+      "type": "object"
+    },
+    "PatientConversationView": {
+      "additionalProperties": false,
+      "properties": {
+        "canReply": {
+          "type": "boolean"
+        },
+        "doctor": {
+          "additionalProperties": false,
+          "properties": {
+            "doctorId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "specialty": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "doctorId",
+            "name",
+            "specialty",
+            "title"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "hospital": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastActivityAt": {
+          "type": "string"
+        },
+        "lastMessage": {
+          "additionalProperties": false,
+          "properties": {
+            "author": {
+              "enum": [
+                "care_team",
+                "me",
+                "system"
+              ],
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "sentAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "author",
+            "body",
+            "id",
+            "sentAt"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unreadCount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "canReply",
+        "doctor",
+        "hospital",
+        "id",
+        "lastActivityAt",
+        "lastMessage",
+        "topic",
+        "unreadCount"
       ],
       "type": "object"
     },
@@ -7801,6 +8371,50 @@
       ],
       "type": "object"
     },
+    "PatientMessageView": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "enum": [
+            "care_team",
+            "me",
+            "system"
+          ],
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "conversationId": {
+          "type": "string"
+        },
+        "editedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "sentAt": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "body",
+        "conversationId",
+        "editedAt",
+        "id",
+        "sentAt",
+        "status"
+      ],
+      "type": "object"
+    },
     "PatientNoteView": {
       "additionalProperties": false,
       "properties": {
@@ -7847,6 +8461,9 @@
     "PatientProfileBundle": {
       "additionalProperties": false,
       "properties": {
+        "activeMedicationCount": {
+          "type": "number"
+        },
         "chronicConditions": {
           "items": {
             "type": "string"
@@ -7886,6 +8503,7 @@
         }
       },
       "required": [
+        "activeMedicationCount",
         "chronicConditions",
         "clinicalAlerts",
         "emergencyContacts",
@@ -7908,7 +8526,10 @@
           "type": "number"
         },
         "bloodType": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "dateOfBirth": {
           "type": "string"
@@ -8763,6 +9384,12 @@
             "null"
           ]
         },
+        "against": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "detail": {
           "type": "string"
         },
@@ -8782,6 +9409,7 @@
       "required": [
         "acknowledgedAt",
         "acknowledgedReason",
+        "against",
         "detail",
         "id",
         "kind",
@@ -9083,7 +9711,7 @@
       ],
       "type": "object"
     },
-    "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre": {
+    "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentitypatientsinsuranceviewfull": {
       "additionalProperties": false,
       "properties": {
         "admin": {
@@ -9103,6 +9731,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9133,6 +9762,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9163,6 +9793,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9193,6 +9824,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9223,6 +9855,7 @@
               "logs.export",
               "logs.view",
               "messages.send",
+              "patients.insurance.view_full",
               "patients.manageAccounts",
               "patients.revealIdentity",
               "patients.view",
@@ -9665,6 +10298,9 @@
         "id": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "signed": {
           "type": "boolean"
         },
@@ -9684,6 +10320,7 @@
         "authoredAt",
         "body",
         "id",
+        "mine",
         "signed",
         "signedAt",
         "title"
@@ -10269,6 +10906,9 @@
         "messageId": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -10284,6 +10924,7 @@
         "body",
         "conversationId",
         "messageId",
+        "mine",
         "sentAt",
         "topic"
       ],
@@ -10397,6 +11038,12 @@
     "SessionUserPayload": {
       "additionalProperties": false,
       "properties": {
+        "baseRole": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "email": {
           "type": "string"
         },
@@ -10417,11 +11064,39 @@
         }
       },
       "required": [
+        "baseRole",
         "email",
         "id",
         "name",
         "permissions",
         "role"
+      ],
+      "type": "object"
+    },
+    "SignInEnrolment": {
+      "additionalProperties": false,
+      "properties": {
+        "enrolmentToken": {
+          "type": "string"
+        },
+        "otpauthUrl": {
+          "type": "string"
+        },
+        "recoveryCodes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enrolmentToken",
+        "otpauthUrl",
+        "recoveryCodes",
+        "secret"
       ],
       "type": "object"
     },
@@ -11041,6 +11716,67 @@
       ],
       "type": "object"
     },
+    "TreatingDoctorEndedView": {
+      "additionalProperties": false,
+      "properties": {
+        "endedAt": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endedAt",
+        "id"
+      ],
+      "type": "object"
+    },
+    "TreatingDoctorView": {
+      "additionalProperties": false,
+      "properties": {
+        "assignedAt": {
+          "type": "string"
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "on_vacation",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "doctorId": {
+          "type": "string"
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "consulting",
+            "primary"
+          ],
+          "type": "string"
+        },
+        "specialty": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignedAt",
+        "availability",
+        "doctorId",
+        "fullName",
+        "id",
+        "role",
+        "specialty"
+      ],
+      "type": "object"
+    },
     "TrendPointView": {
       "additionalProperties": false,
       "properties": {
@@ -11100,11 +11836,30 @@
       ],
       "type": "object"
     },
+    "TwoFactorEnrolmentWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "daysRemaining": {
+          "type": "number"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "daysRemaining",
+        "deadline"
+      ],
+      "type": "object"
+    },
     "TwoFactorStatus": {
       "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "enrolment": {
+          "$ref": "#/components/schemas/TwoFactorEnrolmentWindow"
         },
         "recoveryCodesRemaining": {
           "type": "number"
@@ -11606,6 +12361,9 @@
             },
             "title": {
               "type": "string"
+            },
+            "updatedAt": {
+              "type": "string"
             }
           },
           "required": [
@@ -11616,7 +12374,8 @@
             "id",
             "pinned",
             "priority",
-            "title"
+            "title",
+            "updatedAt"
           ],
           "type": "object"
         },
@@ -11802,72 +12561,7 @@
     "Administration_clinicOverview": {
       "kind": "json",
       "schema": {
-        "additionalProperties": false,
-        "properties": {
-          "averageWaitingMinutes": {
-            "type": "number"
-          },
-          "cancelled": {
-            "type": "number"
-          },
-          "clinicOccupancy": {
-            "type": "number"
-          },
-          "completed": {
-            "type": "number"
-          },
-          "doctorUtilization": {
-            "type": "number"
-          },
-          "hourlyActivity": {
-            "items": {
-              "type": "number"
-            },
-            "type": "array"
-          },
-          "queueLength": {
-            "type": "number"
-          },
-          "range": {
-            "additionalProperties": false,
-            "properties": {
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ],
-            "type": "object"
-          },
-          "todaysAppointments": {
-            "type": "number"
-          },
-          "todaysPatients": {
-            "type": "number"
-          },
-          "waiting": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "averageWaitingMinutes",
-          "cancelled",
-          "clinicOccupancy",
-          "completed",
-          "doctorUtilization",
-          "hourlyActivity",
-          "queueLength",
-          "range",
-          "todaysAppointments",
-          "todaysPatients",
-          "waiting"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/ClinicOverviewView"
       }
     },
     "Administration_createAnnouncement": {
@@ -11901,6 +12595,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
           }
         },
         "required": [
@@ -11911,7 +12608,8 @@
           "id",
           "pinned",
           "priority",
-          "title"
+          "title",
+          "updatedAt"
         ],
         "type": "object"
       }
@@ -12219,6 +12917,9 @@
           "name": {
             "type": "string"
           },
+          "updatedAt": {
+            "type": "string"
+          },
           "usageCount": {
             "type": "number"
           }
@@ -12229,6 +12930,7 @@
           "id",
           "kind",
           "name",
+          "updatedAt",
           "usageCount"
         ],
         "type": "object"
@@ -12777,6 +13479,9 @@
             "name": {
               "type": "string"
             },
+            "updatedAt": {
+              "type": "string"
+            },
             "usageCount": {
               "type": "number"
             }
@@ -12787,6 +13492,7 @@
             "id",
             "kind",
             "name",
+            "updatedAt",
             "usageCount"
           ],
           "type": "object"
@@ -12825,6 +13531,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
           }
         },
         "required": [
@@ -12835,7 +13544,8 @@
           "id",
           "pinned",
           "priority",
-          "title"
+          "title",
+          "updatedAt"
         ],
         "type": "object"
       }
@@ -13082,6 +13792,9 @@
           "name": {
             "type": "string"
           },
+          "updatedAt": {
+            "type": "string"
+          },
           "usageCount": {
             "type": "number"
           }
@@ -13092,6 +13805,7 @@
           "id",
           "kind",
           "name",
+          "updatedAt",
           "usageCount"
         ],
         "type": "object"
@@ -13710,6 +14424,9 @@
         "type": "object"
       }
     },
+    "Auth_enableTwoFactor": {
+      "kind": "empty"
+    },
     "Auth_forgotPassword": {
       "kind": "json",
       "schema": {
@@ -13793,6 +14510,12 @@
         "$ref": "#/components/schemas/CurrentSessionUserPayload"
       }
     },
+    "Auth_setUpTwoFactor": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/SignInEnrolment"
+      }
+    },
     "Auth_signIn": {
       "kind": "json",
       "schema": {
@@ -13869,6 +14592,21 @@
           "$ref": "#/components/schemas/TimeOffView"
         },
         "type": "array"
+      }
+    },
+    "CareConversation_start": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
       }
     },
     "ControlledAccess_approve": {
@@ -14052,23 +14790,7 @@
     "DoctorDashboard_alerts": {
       "kind": "json",
       "schema": {
-        "additionalProperties": false,
-        "properties": {
-          "alerts": {
-            "items": {
-              "$ref": "#/components/schemas/CriticalAlertView"
-            },
-            "type": "array"
-          },
-          "generatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "alerts",
-          "generatedAt"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/CriticalAlertsView"
       }
     },
     "DoctorDashboard_composite": {
@@ -16006,19 +16728,33 @@
     "Patient_alerts": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/PatientAlertView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/PatientAlertView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientAlertView"
+          }
+        ]
       }
     },
     "Patient_allergies": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/PatientAllergyView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/PatientAllergyView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientAllergyView"
+          }
+        ]
       }
     },
     "Patient_create": {
@@ -16508,6 +17244,103 @@
         "$ref": "#/components/schemas/RescheduleRequestView"
       }
     },
+    "PatientConversation_careTeam": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CareTeamMemberView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_edit": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientMessageView"
+      }
+    },
+    "PatientConversation_list": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientConversationPage"
+      }
+    },
+    "PatientConversation_markRead": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "receipted": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "receipted"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_refuseDelete": {
+      "kind": "json",
+      "schema": {
+        "not": {}
+      }
+    },
+    "PatientConversation_send": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PatientMessageView"
+      }
+    },
+    "PatientConversation_start": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
+    "PatientConversation_thread": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PatientMessageView"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      }
+    },
     "PatientDepartment_list": {
       "kind": "json",
       "schema": {
@@ -16570,6 +17403,12 @@
         "$ref": "#/components/schemas/PatientHospitalPage"
       }
     },
+    "PatientInsurance_reveal": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/InsuranceNumberView"
+      }
+    },
     "PatientLab_labs": {
       "kind": "json",
       "schema": {
@@ -16592,6 +17431,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/PatientLinkCodeView"
+      }
+    },
+    "PatientSelfLink_revealInsurance": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/InsuranceNumberView"
       }
     },
     "PatientSelfLink_status": {
@@ -16657,10 +17502,17 @@
     "PatientTabs_contacts": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/EmergencyContactView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/EmergencyContactView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_EmergencyContactView"
+          }
+        ]
       }
     },
     "PatientTabs_documents": {
@@ -16721,10 +17573,17 @@
     "PatientTabs_studies": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/StudyGroupView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/StudyGroupView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientStudyView"
+          }
+        ]
       }
     },
     "PatientTabs_updateContact": {
@@ -16865,6 +17724,18 @@
           "createdAt": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -16875,23 +17746,90 @@
             "type": "string"
           },
           "lastUsedAt": {
-            "type": "null"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "prefix": {
             "type": "string"
           },
           "revoked": {
             "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "createdAt",
+          "expiresAt",
+          "hospitalId",
           "id",
           "key",
           "label",
           "lastUsedAt",
+          "ownerId",
           "prefix",
-          "revoked"
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
         ],
         "type": "object"
       }
@@ -16911,6 +17849,18 @@
             "createdAt": {
               "type": "string"
             },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hospitalId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -16923,20 +17873,84 @@
                 "null"
               ]
             },
+            "ownerId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "prefix": {
               "type": "string"
             },
             "revoked": {
               "type": "boolean"
+            },
+            "rotatedFrom": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "revoked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "prefix",
+                "revoked"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "rotatedTo": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "revoked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "prefix",
+                "revoked"
+              ],
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "required": [
             "createdAt",
+            "expiresAt",
+            "hospitalId",
             "id",
             "label",
             "lastUsedAt",
+            "ownerId",
             "prefix",
-            "revoked"
+            "revoked",
+            "rotatedFrom",
+            "rotatedTo",
+            "scopes"
           ],
           "type": "object"
         },
@@ -17399,6 +18413,18 @@
           "createdAt": {
             "type": "string"
           },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -17411,20 +18437,314 @@
               "null"
             ]
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "prefix": {
             "type": "string"
           },
           "revoked": {
             "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "createdAt",
+          "expiresAt",
+          "hospitalId",
           "id",
           "label",
           "lastUsedAt",
+          "ownerId",
           "prefix",
-          "revoked"
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
+        ],
+        "type": "object"
+      }
+    },
+    "PlatformSettings_rotateApiKey": {
+      "kind": "json",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hospitalId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "replaced": {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hospitalId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "lastUsedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ownerId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              },
+              "rotatedFrom": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "revoked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "prefix",
+                  "revoked"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "rotatedTo": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "revoked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "prefix",
+                  "revoked"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "scopes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "createdAt",
+              "expiresAt",
+              "hospitalId",
+              "id",
+              "label",
+              "lastUsedAt",
+              "ownerId",
+              "prefix",
+              "revoked",
+              "rotatedFrom",
+              "rotatedTo",
+              "scopes"
+            ],
+            "type": "object"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "rotatedFrom": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "rotatedTo": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "revoked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "prefix",
+              "revoked"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "createdAt",
+          "expiresAt",
+          "hospitalId",
+          "id",
+          "key",
+          "label",
+          "lastUsedAt",
+          "ownerId",
+          "prefix",
+          "replaced",
+          "revoked",
+          "rotatedFrom",
+          "rotatedTo",
+          "scopes"
         ],
         "type": "object"
       }
@@ -17641,10 +18961,17 @@
     "Record_versions": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/RecordVersionView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/RecordVersionView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedRecordVersions"
+          }
+        ]
       }
     },
     "Reports_createSaved": {
@@ -18697,6 +20024,27 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/TimeOffResolutionResult"
+      }
+    },
+    "TreatingDoctor_assign": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/TreatingDoctorView"
+      }
+    },
+    "TreatingDoctor_end": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/TreatingDoctorEndedView"
+      }
+    },
+    "TreatingDoctor_list": {
+      "kind": "json",
+      "schema": {
+        "items": {
+          "$ref": "#/components/schemas/TreatingDoctorView"
+        },
+        "type": "array"
       }
     },
     "TwoFactor_confirmReenrollment": {

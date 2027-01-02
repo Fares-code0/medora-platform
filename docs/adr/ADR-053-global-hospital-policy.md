@@ -144,7 +144,9 @@ that grant.
 
 1. **Laboratory, pharmacy and nurse at the database.** Which clinical tables may each read/write in `hospital`
    scope (today the API's `PatientScopeService` refuses all non-doctors, the database admits them)? Needed: a
-   per-role × per-table read/write list. Until then they are unchanged.
+   per-role × per-table read/write list. Until then they are unchanged, except lab orders, their children and
+   lab-attachment files: since `20261231090000_lab_order_isolation` only doctor and laboratory accounts reach
+   them, the categories that may hold `labs.review`.
 2. **Hospital-filtered read of `doctors` and `staff_members`.** Should a hospital scope see only doctors/staff
    affiliated with it? Today a Hospital Admin affiliates staff from a shared pool, a patient books any
    hospital's doctor, and nested reads (appointments → doctor) assume the row is visible. Needed: who may see an

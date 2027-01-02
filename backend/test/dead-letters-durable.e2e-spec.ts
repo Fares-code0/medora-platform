@@ -14,6 +14,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 /**
  * Durable dead letters (ADR-051, #137) against PostgreSQL.
@@ -100,7 +101,7 @@ async function signUpAdmin(local: string): Promise<{ token: string; userId: stri
   const token = dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 
   const user = await harness.prisma.user.findUniqueOrThrow({

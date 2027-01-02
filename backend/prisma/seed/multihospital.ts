@@ -1,6 +1,6 @@
 import { Client } from 'pg';
 
-import type { HospitalStaffAffiliation, PrismaClient } from '../../src/generated/prisma/client';
+import type { HospitalStaffAffiliation, Patient, PrismaClient } from '../../src/generated/prisma/client';
 import { DEMO_ACCOUNTS } from './demo-accounts';
 /**
  * Require the named disposable CI database before this development-only seed
@@ -448,7 +448,13 @@ export async function seedMultiHospital(prisma: PrismaClient): Promise<Record<st
         (await prisma.hospitalMedicalRecord.create({
           data: { patientId: patient.id, hospitalId: hospital.id },
         }));
-      if (existing === null) medicalRecordCount += 1;
+      if (existing === null) {
+        medicalRecordCount += 1;
+        // The demo patients are written before there is a hospital. What was
+        // decided about them goes to Northstar's record; Harborview's starts
+        // with the defaults, as any new record does (DR-03).
+        if (hospital.id === northstar.id) await adoptDemoClassification(prisma, patient, medicalRecord);
+      }
       patientRecords.set(`${hospital.id}:${patient.mrn}`, {
         id: medicalRecord.id,
         patientId: patient.id,
@@ -590,4 +596,23 @@ export async function seedMultiHospital(prisma: PrismaClient): Promise<Record<st
     publishedSlots: slotSpecs.length,
     appointments: appointmentCount,
   };
+}
+
+async function adoptDemoClassification(
+  prisma: PrismaClient,
+  patient: Pick<Patient, 'id' | 'status' | 'riskLevel'>,
+  record: { readonly id: string; readonly hospitalId: string },
+): Promise<void> {
+  const owned = { hospitalMedicalRecordId: record.id, hospitalId: record.hospitalId, patientId: patient.id };
+  await prisma.hospitalPatientState.updateMany({
+    where: owned,
+    data: { status: patient.status, riskLevel: patient.riskLevel },
+  });
+  const conditions = await prisma.patientChronicCondition.findMany({
+    where: { patientId: patient.id },
+    select: { conditionId: true },
+  });
+  await prisma.hospitalMedicalRecordCondition.createMany({
+    data: conditions.map(({ conditionId }) => ({ ...owned, conditionId })),
+  });
 }

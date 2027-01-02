@@ -85,16 +85,13 @@ export class PlatformUserController {
    * a `:userId`; it is declared after the detail route for a reader
    * rather than for the router.
    *
-   * The same projection the owner sees — `AccountService.activityFeed`
-   * is reused rather than reimplemented, because two projections of one
-   * feed drift and nobody compares the two screens.
+   * The entries the owner sees — `AccountService.activityFeed` is reused
+   * rather than reimplemented, because two projections of one feed drift
+   * and nobody compares the two screens.
    *
-   * **Not a PHI surface**, and that is a property of the table rather
-   * than of this route: `user_activity_log` holds account events, and
-   * `shared/activity`'s contract forbids values outright — "a summary
-   * names *what changed*, never the value it changed to". So there is no
-   * masking question here, unlike every admin projection of a `patients`
-   * row (API §4.11).
+   * **Not a PHI surface**: a summary names *what was done*, never for whom
+   * and never a value, and the service leaves out the detail where clinical
+   * work names its record.
    */
   @NotPhi('account activity metadata')
   @Get(':userId/activity')

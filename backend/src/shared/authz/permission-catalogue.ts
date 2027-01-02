@@ -56,6 +56,7 @@ export const PERMISSIONS = [
   // Clinical data
   'patients.view',
   'patients.revealIdentity',
+  'patients.insurance.view_full',
   'records.view',
   'records.edit',
   'prescriptions.create',
@@ -104,6 +105,11 @@ export interface CapabilityMeta {
   readonly lockedOff?: readonly PlatformRole[];
   /** Why the cell is fixed — surfaced in the 409 when an edit tries to move it. */
   readonly lockReason?: string;
+  /**
+   * No role is approved to hold it yet, so a matrix in which none does is
+   * valid. An administrator can still grant it.
+   */
+  readonly mayBeUnheld?: true;
 }
 
 const EVERY_ROLE_BUT_ADMIN: readonly PlatformRole[] = [
@@ -127,6 +133,15 @@ export const PERMISSION_CAPABILITIES: readonly CapabilityMeta[] = [
   /* ── Clinical data ──────────────────────────────────────────── */
   { id: 'patients.view', group: 'Clinical data' },
   { id: 'patients.revealIdentity', group: 'Clinical data', phi: true },
+  // #410 (OD-001). In no seeded bundle: which roles hold it is not decided.
+  {
+    id: 'patients.insurance.view_full',
+    group: 'Clinical data',
+    phi: true,
+    lockedOff: ['admin', 'reception', 'laboratory', 'pharmacy'],
+    lockReason: 'Which roles may see the full insurance number is not decided yet.',
+    mayBeUnheld: true,
+  },
   { id: 'records.view', group: 'Clinical data', phi: true },
   {
     id: 'records.edit',

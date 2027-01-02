@@ -12,7 +12,7 @@ import { AppException } from '../errors/app.exception';
 import { defaultCodeForStatus, type ErrorCode } from '../errors/error-codes';
 import { CORRELATION_ID_HEADER, getCorrelationId } from '../logging/correlation';
 import { describeError } from '../logging/error-description';
-import { loggableUrl } from '../logging/redaction';
+import { loggablePath } from '../logging/redaction';
 
 /**
  * The error envelope (API §0.3, MG §10.4).
@@ -58,6 +58,32 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const correlationId = getCorrelationId(request);
 
     const status = resolveStatus(exception);
+
+    // 5xx is the only class where the cause is ours to investigate, so
+    // it is the only class we log at error level with a stack.
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logger.error(
+        {
+          err: describeError(exception),
+          correlationId,
+          // The route, not the address: a client can put a patient's name in both
+          // the path and the query string.
+          path: loggablePath(request, status),
+          method: request.method,
+        },
+        'Unhandled exception',
+      );
+    }
+
+    // The response had already started (a streamed answer that failed part
+    // way): its status and headers are sent, and setting one now would throw
+    // inside this filter. Nothing can be added, so the response is ended.
+    if (response.headersSent) {
+      if (response.writable) response.end();
+      else response.destroy();
+      return;
+    }
+
     const body = this.buildBody(exception, status, correlationId);
 
     if (exception instanceof AppException && exception.retryAfterSeconds !== undefined) {
@@ -73,21 +99,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     response.setHeader(CORRELATION_ID_HEADER, correlationId);
-
-    // 5xx is the only class where the cause is ours to investigate, so
-    // it is the only class we log at error level with a stack.
-    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
-      this.logger.error(
-        {
-          err: describeError(exception),
-          correlationId,
-          // The path only: a query string can carry a patient's name.
-          path: loggableUrl(request.url),
-          method: request.method,
-        },
-        'Unhandled exception',
-      );
-    }
 
     response.status(status).json(body);
   }

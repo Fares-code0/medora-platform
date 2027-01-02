@@ -59,7 +59,7 @@ model Role {
 
 /// Fine-grained capability (DB §A2).
 ///
-/// The 22 codes of the `Permission` union in `frontend/src/types/auth`,
+/// The 23 codes of the `Permission` union in `frontend/src/types/auth`,
 /// which states the rule this table has to keep true: "a capability that
 /// is not listed here cannot be referenced anywhere". The seed asserts
 /// the count, so a 23rd row cannot appear without the union growing too.

@@ -37,8 +37,11 @@
  * the job; the others log at debug and do nothing. The rules (one winner per
  * slot, no overlap with a live lease, no late catch-up, expiry as the crash
  * detector) are in `schedule-lease.ts`. While a run lasts its lease is
- * renewed; when it ends the lease is marked finished. A claim that throws
- * (database unreachable) runs nothing. Manual runs and replays take no lease.
+ * renewed; when it ends the lease is marked finished. A renewal, and the check
+ * before a retry, also takes back a lease that expired during an outage. A run
+ * is ended only when another replica has claimed a newer slot meanwhile. A claim
+ * that throws (database unreachable) runs nothing. Manual runs and replays take
+ * no lease.
  *
  * Without a store (unit tests) the behaviour is the one described above:
  * every instance runs every tick.
@@ -231,14 +234,16 @@ export class InlineJobQueue implements JobQueuePort {
 
     const correlationId = randomUUID();
     const lease = slot === undefined ? null : this.lease;
-    const execute = () =>
-      this.runner.runToCompletion(job, trigger, this.hooks, correlationId).then(() => undefined);
+    const execute = (hooks: RunHooks, leaseLost?: AbortSignal) =>
+      this.runner
+        .runToCompletion(job, trigger, hooks, correlationId, leaseLost)
+        .then(() => undefined);
     // `enqueue` is called from a request for a manual run or a replay. The
     // whole chain — the run, its bookkeeping, and the re-armed timer of a
     // scheduled run — is created outside that request's store (F5, #24).
     const promise = runOutsideRequestScope(() =>
       (lease === null || slot === undefined
-        ? execute()
+        ? execute(this.hooks)
         : this.runLeased(job, slot, lease, execute)
       ).finally(() => {
         this.running.delete(job.name);
@@ -253,7 +258,7 @@ export class InlineJobQueue implements JobQueuePort {
     job: RunnableJob,
     slot: Date,
     lease: ResolvedLease,
-    execute: () => Promise<void>,
+    execute: (hooks: RunHooks, leaseLost: AbortSignal) => Promise<void>,
   ): Promise<void> {
     const owner = lease.instanceId;
     let won: boolean;
@@ -284,34 +289,48 @@ export class InlineJobQueue implements JobQueuePort {
       return;
     }
 
-    const renewal = setInterval(() => {
-      lease.store.renew(job.name, slot, owner, lease.ttlMs).then(
-        (held) => {
-          if (!held) {
-            this.logger.warn(
-              { job: job.name, slot: slot.toISOString() },
-              'Lost the slot lease of a running job',
-            );
-          }
-        },
-        (error: unknown) => {
-          this.logger.warn(
-            {
-              job: job.name,
-              slot: slot.toISOString(),
-              err: error instanceof Error ? error.name : 'UnknownError',
-            },
-            'Could not renew the slot lease of a running job',
-          );
-        },
-      );
-    }, lease.renewEveryMs);
+    const lost = new AbortController();
+    let done = false;
+    // Takes the lease again if it expired and nobody else took it. Only the
+    // answer "it is gone" ends the run; no answer (an outage) does not.
+    const renew = async (): Promise<void> => {
+      try {
+        const held = await lease.store.renew(job.name, slot, owner, lease.ttlMs);
+        if (held || done || lost.signal.aborted) return;
+        lost.abort();
+        this.logger.error(
+          { job: job.name, slot: slot.toISOString() },
+          'Ended a running job because another replica took its slot lease',
+        );
+      } catch (error) {
+        this.logger.warn(
+          {
+            job: job.name,
+            slot: slot.toISOString(),
+            err: error instanceof Error ? error.name : 'UnknownError',
+          },
+          'Could not renew the slot lease of a running job',
+        );
+      }
+    };
+    const renewal = setInterval(() => void renew(), lease.renewEveryMs);
 
     renewal.unref();
 
+    // Asked again after each backoff, so that a retry does not start beside
+    // another replica's run. Bounded: a connection that hangs must not hold it.
+    const hooks: RunHooks = {
+      ...this.hooks,
+      sleep: async (ms) => {
+        await this.hooks.sleep(ms);
+        await Promise.race([renew(), REAL_HOOKS.sleep(lease.renewEveryMs)]);
+      },
+    };
+
     try {
-      await execute();
+      await execute(hooks, lost.signal);
     } finally {
+      done = true;
       clearInterval(renewal);
       await lease.store.finish(job.name, slot, owner).catch((error: unknown) => {
         // The lease then expires by itself within its TTL.

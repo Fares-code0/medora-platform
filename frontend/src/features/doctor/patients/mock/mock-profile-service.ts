@@ -300,6 +300,7 @@ export const mockProfileService: PatientProfileService = {
         vitals: chart.vitals,
         allergies: chart.allergies,
         medications: chart.medications,
+        activeMedicationCount: chart.activeMedicationCount,
         appointments: chart.appointments,
         emergencyContacts: chart.emergencyContacts,
         insurance: chart.insurance,

@@ -13,6 +13,7 @@ import {
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import { optionalPageQuerySchema, type OptionalPageQuery } from '../../../common/http/optional-paging';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -21,6 +22,7 @@ import type {
   HistoryEventView,
   PatientDocumentView,
   PatientNoteView,
+  PatientStudyView,
   StudyGroupView,
   VitalSignView,
 } from '../dto/patient-tabs.dto';
@@ -120,14 +122,18 @@ export class PatientTabsController {
     return this.tabs.removeHistory(user, patientId, eventId, body);
   }
 
-  /** API §4.6 — emergency contacts. At most one primary, kept so by the service. */
+  /**
+   * API §4.6 — emergency contacts. At most one primary, kept so by the service.
+   * An array, or a page when `page`/`pageSize` is sent (#282, `optional-paging.ts`).
+   */
   @PhiRead('emergency_contacts')
   @Get('emergency-contacts')
   contacts(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,
-  ): Promise<readonly EmergencyContactView[]> {
-    return this.tabs.contacts(user, patientId);
+    @Query(zodQuery(optionalPageQuerySchema)) query: OptionalPageQuery,
+  ): Promise<readonly EmergencyContactView[] | PaginatedTab<EmergencyContactView>> {
+    return this.tabs.contacts(user, patientId, query);
   }
 
   @Post('emergency-contacts')
@@ -286,14 +292,19 @@ export class PatientTabsController {
     return this.tabs.downloadDocument(user, patientId, documentId);
   }
 
-  /** API §4.5 — studies, grouped by category as the contract asks. */
+  /**
+   * API §4.5 — studies, grouped by category as the contract asks. A page
+   * (`page`/`pageSize`, #282) lists studies ungrouped, in the same order: a
+   * category can span two pages, and each study carries its category.
+   */
   @PhiRead('patient_studies')
   @Get('studies')
   studies(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,
-  ): Promise<readonly StudyGroupView[]> {
-    return this.tabs.studies(user, patientId);
+    @Query(zodQuery(optionalPageQuerySchema)) query: OptionalPageQuery,
+  ): Promise<readonly StudyGroupView[] | PaginatedTab<PatientStudyView>> {
+    return this.tabs.studies(user, patientId, query);
   }
 
   /** API §4.5 — the patient's appointment history. */

@@ -43,6 +43,8 @@ export interface DashboardOverview {
   readonly pendingRequests: number;
   /** The "needs your attention" list, most urgent first. */
   readonly alerts: readonly OverviewNotification[];
+  /** How many more items wait beyond `alerts`, which the server caps; 0 when it lists them all. */
+  readonly moreAlerts: number;
   readonly statistics: readonly OverviewStatistic[] | null;
   readonly trend: readonly NamedSeries[] | null;
   readonly satisfaction: readonly Slice[] | null;

@@ -34,6 +34,7 @@ import type {
 import { PrismaService } from '../../../shared/database';
 
 import { messageCounts, withLoadedCount } from './ai-message-counts';
+import { turnsForModel } from './ai-turns';
 
 /**
  * Live clinician rows only. Repeated as a constant so no read can forget it.
@@ -43,6 +44,32 @@ import { messageCounts, withLoadedCount } from './ai-message-counts';
  * through the clinician routes, whoever asks.
  */
 const LIVE = { deletedAt: null, patientMode: null } as const;
+
+/** Whose threads are asked for, and the hospital they work in now. */
+export interface ThreadReader {
+  readonly ownerId: string;
+  /** `PatientScopeService.clinicalHospitalOf`; `null` without unambiguous standing. */
+  readonly hospitalId: string | null;
+}
+
+/**
+ * The caller's own threads that belong to where they work now (OD-12;
+ * AI_CHECKLIST.md C1, T6). A thread bound to a patient belongs to the
+ * hospital the patient was reached at, and is found only while its owner
+ * works there; a thread bound to nobody has no hospital and stays with its
+ * owner. No current hospital matches no patient-bound thread, and a legacy
+ * patient-bound row with no hospital matches none (IMPLEMENTATION_CONTRACTS.md
+ * §7).
+ */
+function visibleTo(reader: ThreadReader) {
+  return {
+    ownerId: reader.ownerId,
+    OR: [
+      { patientId: null, contextMode: 'GENERAL' },
+      ...(reader.hospitalId === null ? [] : [{ hospitalId: reader.hospitalId }]),
+    ],
+  } satisfies Prisma.AiConversationWhereInput;
+}
 
 /**
  * The shape of `ai_conversations.id`. A path parameter that is not one
@@ -116,16 +143,16 @@ export class AiConversationRepository {
 
   /** API §11.1 — the caller's own threads, newest activity first. */
   async list(
-    ownerId: string,
+    reader: ThreadReader,
     criteria: { readonly q?: string | undefined; readonly favorite?: boolean | undefined },
   ): Promise<readonly ConversationRow[]> {
     const rows = await this.prisma.db.aiConversation.findMany({
       where: {
+        // Ownership first. A thread belongs to the doctor who opened it; a
+        // colleague sharing the patient has no business reading their
+        // working notes with an assistant.
         ...LIVE,
-        // Ownership, not care scope. A thread belongs to the doctor who
-        // opened it; a colleague sharing the patient has no business
-        // reading their working notes with an assistant.
-        ownerId,
+        ...visibleTo(reader),
         ...(criteria.favorite === undefined ? {} : { favorite: criteria.favorite }),
         ...(criteria.q === undefined
           ? {}
@@ -148,10 +175,10 @@ export class AiConversationRepository {
   }
 
   /** API §11.2 — one thread with its turns. */
-  async detail(ownerId: string, conversationId: string): Promise<ConversationDetailRow | null> {
+  async detail(reader: ThreadReader, conversationId: string): Promise<ConversationDetailRow | null> {
     if (!UUID.test(conversationId)) return null;
     const row = await this.prisma.db.aiConversation.findFirst({
-      where: { ...LIVE, id: conversationId, ownerId },
+      where: { ...LIVE, ...visibleTo(reader), id: conversationId },
       select: DETAIL_SELECT,
     });
     // Every turn is loaded (no filter on `messages`), so the count is its length.
@@ -167,10 +194,10 @@ export class AiConversationRepository {
    * a uuid would mean translating back at the call site, which is where
    * a `PT-…` and a uuid get confused.
    */
-  header(ownerId: string, conversationId: string): Promise<HeaderRow | null> {
+  header(reader: ThreadReader, conversationId: string): Promise<HeaderRow | null> {
     if (!UUID.test(conversationId)) return Promise.resolve(null);
     return this.prisma.db.aiConversation.findFirst({
-      where: { ...LIVE, id: conversationId, ownerId },
+      where: { ...LIVE, ...visibleTo(reader), id: conversationId },
       select: HEADER_SELECT,
     });
   }
@@ -209,13 +236,13 @@ export class AiConversationRepository {
 
   /** API §11.1 — `PATCH …/{id}`. Title and favourite only; see the schema. */
   async update(
-    ownerId: string,
+    reader: ThreadReader,
     conversationId: string,
     patch: { readonly title?: string | undefined; readonly favorite?: boolean | undefined },
   ): Promise<ConversationDetailRow | null> {
     if (!UUID.test(conversationId)) return null;
     const updated = await this.prisma.db.aiConversation.updateMany({
-      where: { ...LIVE, id: conversationId, ownerId },
+      where: { ...LIVE, ...visibleTo(reader), id: conversationId },
       data: {
         ...(patch.title === undefined ? {} : { title: patch.title }),
         ...(patch.favorite === undefined ? {} : { favorite: patch.favorite }),
@@ -224,7 +251,7 @@ export class AiConversationRepository {
 
     if (updated.count === 0) return null;
 
-    return this.detail(ownerId, conversationId);
+    return this.detail(reader, conversationId);
   }
 
   /**
@@ -236,10 +263,10 @@ export class AiConversationRepository {
    * whether a row was actually hidden, so a second delete answers 404
    * rather than reporting success for nothing.
    */
-  async softDelete(ownerId: string, conversationId: string): Promise<boolean> {
+  async softDelete(reader: ThreadReader, conversationId: string): Promise<boolean> {
     if (!UUID.test(conversationId)) return false;
     const updated = await this.prisma.db.aiConversation.updateMany({
-      where: { ...LIVE, id: conversationId, ownerId },
+      where: { ...LIVE, ...visibleTo(reader), id: conversationId },
       data: { deletedAt: new Date() },
     });
 
@@ -300,7 +327,11 @@ export class AiConversationRepository {
     });
   }
 
-  /** The turns to send the model, oldest first. */
+  /**
+   * The turns to send the model, oldest first, starting with a question. An
+   * answer that failed or is empty is dropped with its question. One the
+   * doctor stopped is kept: they read it and may refer to it.
+   */
   turnsFor(conversationId: string, limit: number): Promise<readonly MessageRow[]> {
     return this.prisma.db.aiMessage
       .findMany({
@@ -312,7 +343,9 @@ export class AiConversationRepository {
         orderBy: { createdAt: 'desc' },
         take: limit,
       })
-      .then((rows) => [...rows].reverse());
+      .then((rows) =>
+        turnsForModel([...rows].reverse(), (row) => row.status !== 'ERROR' && row.content.trim() !== ''),
+      );
   }
 
   /**
@@ -324,7 +357,7 @@ export class AiConversationRepository {
    * read.
    */
   async rateMessage(
-    ownerId: string,
+    reader: ThreadReader,
     messageId: string,
     rating: number,
   ): Promise<MessageRow | null> {
@@ -334,7 +367,7 @@ export class AiConversationRepository {
         // Only an assistant turn can be rated: a thumb on the doctor's
         // own question is a rating of themselves.
         role: 'ASSISTANT',
-        conversation: { ownerId, ...LIVE },
+        conversation: { ...LIVE, ...visibleTo(reader) },
       },
       data: { feedback: rating },
     });

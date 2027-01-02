@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
@@ -12,6 +14,7 @@ import {
   type MockInstance,
 } from 'vitest';
 
+import type * as Providers from '@/app/providers';
 import { AppProviders } from '@/app/providers';
 
 import type { AppointmentService, CreateAppointmentInput } from '../model/appointment-service';
@@ -39,6 +42,22 @@ import { NewAppointmentPage } from './NewAppointmentPage';
 const LOAD = { timeout: 10_000 };
 const CASE_TIMEOUT = 30_000;
 const ZONE = 'Asia/Tokyo';
+
+/** Set: the profile answers after the page has rendered, as on a cold load. */
+let lateProfile = false;
+
+vi.mock('@/app/providers', async (importOriginal) => {
+  const actual: typeof Providers = await importOriginal();
+  return {
+    ...actual,
+    useDoctorProfile: () => {
+      const value = actual.useDoctorProfile();
+      const [answered, setAnswered] = useState(!lateProfile);
+      useEffect(() => setAnswered(true), []);
+      return answered ? value : { ...value, profile: { ...value.profile, department: '' } };
+    },
+  };
+});
 
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -158,6 +177,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
+  lateProfile = false;
 });
 
 function renderPage(entry = '/doctor/appointments/new') {
@@ -222,6 +242,50 @@ async function confirmWithReason(user: User, reason = 'Follow-up on blood pressu
   await user.type(screen.getByRole('textbox', { name: /Reason for the visit/ }), reason);
   await user.click(screen.getByRole('button', { name: 'Confirm appointment' }));
 }
+
+describe('New Appointment page — department', () => {
+  it.each([
+    ['', false],
+    [', when the profile answers after the page opens', true],
+  ])(
+    'defaults to the doctor’s own department, listed or not%s',
+    async (_when, late) => {
+      lateProfile = late;
+      stubData();
+      const router = renderPage();
+      const user = userEvent.setup();
+
+      // The demo doctor's department is not one of the built-in five.
+      const select = await screen.findByRole('combobox', { name: /Department/ }, LOAD);
+      await waitFor(() => expect(select).toHaveTextContent('Internal Medicine'));
+      await user.click(select);
+      expect(screen.getByRole('option', { name: 'Internal Medicine' })).toBeInTheDocument();
+      expect(screen.getAllByRole('option')).toHaveLength(6);
+      await user.click(select);
+
+      // A default is not an entry: leaving asks nothing.
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('heading', { name: 'Appointments list' })).toBeVisible();
+      expect(router.state.location.pathname).toBe('/doctor/appointments');
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'books under it',
+    async () => {
+      stubData();
+      renderPage();
+      const user = userEvent.setup();
+
+      await toDetails(user);
+      await confirmWithReason(user);
+      await screen.findByRole('heading', { name: 'Appointment detail' }, LOAD);
+      expect(createSpy.mock.calls[0]?.[0].department).toBe('Internal Medicine');
+    },
+    CASE_TIMEOUT,
+  );
+});
 
 describe('New Appointment page — layout and navigation', () => {
   it(

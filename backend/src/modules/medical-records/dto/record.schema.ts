@@ -21,6 +21,8 @@
 
 import { z } from 'zod';
 
+import { bodyDate } from '../../../common/validation/calendar-date';
+
 import {
   ALLERGY_SEVERITY_VALUES,
   ATTACHMENT_KIND_VALUES,
@@ -126,9 +128,23 @@ const treatmentPlanInput = z.array(z.string().trim().min(1).max(500)).max(50);
 const atMostOnePrimary = (diagnoses: readonly { isPrimary: boolean }[]): boolean =>
   diagnoses.filter((diagnosis) => diagnosis.isPrimary).length <= 1;
 
+/**
+ * The live-row unique `(record_id, icd_code_id)`, as a field error.
+ * Compared exactly: `icd_codes.code` is case-sensitive text, so another
+ * case is an unknown code rather than a duplicate.
+ */
+const eachCodeOnce = (diagnoses: readonly { code: string }[]): boolean =>
+  new Set(diagnoses.map((diagnosis) => diagnosis.code)).size === diagnoses.length;
+
+const diagnosesInput = z
+  .array(diagnosisInput)
+  .max(20)
+  .refine(atMostOnePrimary, { message: 'A record may have at most one primary diagnosis' })
+  .refine(eachCodeOnce, { message: 'List each ICD-10 code once' });
+
 export const createRecordSchema = z.object({
   patientId: z.string().trim().min(1).max(20),
-  visitDate: z.coerce.date(),
+  visitDate: bodyDate,
   visitType: z.string().trim().min(1).max(40),
   department: z.string().trim().min(1).max(80).optional(),
   /** `appointments.public_id`, when the visit came from the book. */
@@ -137,10 +153,8 @@ export const createRecordSchema = z.object({
   chiefComplaint: narrative,
   historyOfPresentIllness: narrative,
   physicalExamination: narrative,
-  followUpDate: z.coerce.date().optional(),
-  diagnoses: z.array(diagnosisInput).max(20).refine(atMostOnePrimary, {
-    message: 'A record may have at most one primary diagnosis',
-  }).optional(),
+  followUpDate: bodyDate.optional(),
+  diagnoses: diagnosesInput.optional(),
   treatmentPlan: treatmentPlanInput.optional(),
   medications: z.array(medicationInput).max(50).optional(),
   allergies: z.array(allergyInput).max(50).optional(),
@@ -156,17 +170,16 @@ export type CreateRecordInput = z.infer<typeof createRecordSchema>;
  */
 export const updateRecordSchema = z
   .object({
-    visitDate: z.coerce.date().optional(),
+    visitDate: bodyDate.optional(),
     visitType: z.string().trim().min(1).max(40).optional(),
     department: z.string().trim().min(1).max(80).optional(),
     priority: z.enum(RECORD_PRIORITY_VALUES).optional(),
     chiefComplaint: narrative.optional(),
     historyOfPresentIllness: narrative.optional(),
     physicalExamination: narrative.optional(),
-    followUpDate: z.coerce.date().nullable().optional(),
-    diagnoses: z.array(diagnosisInput).max(20).refine(atMostOnePrimary, {
-      message: 'A record may have at most one primary diagnosis',
-    }).optional(),
+    /** Null clears it. */
+    followUpDate: bodyDate.nullable().optional(),
+    diagnoses: diagnosesInput.optional(),
     treatmentPlan: treatmentPlanInput.optional(),
     medications: z.array(medicationInput).max(50).optional(),
     allergies: z.array(allergyInput).max(50).optional(),

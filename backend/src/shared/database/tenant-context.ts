@@ -123,6 +123,11 @@ export function setTenantContext(context: TenantContext | undefined): void {
   if (store !== undefined) store.context = context;
 }
 
+/** One object per opened context, the same for all its statements (`request-batching.ts`). */
+export function statementOrigin(): object | undefined {
+  return storage.getStore();
+}
+
 export function currentTenantContext(): TenantContext | undefined {
   return storage.getStore()?.context;
 }
@@ -248,6 +253,23 @@ export const TENANT_SETTINGS_SQL =
   "SELECT set_config('app.scope', $1, true), set_config('app.hospital_id', $2, true), " +
   "set_config('app.user_id', $3, true), set_config('app.patient_id', $4, true), " +
   "set_config('app.registering_patient', $5, true), set_config('app.ctx_sig', $6, true)";
+
+/**
+ * The freshly signed `system` context for one transaction on a dedicated
+ * connection outside the Prisma pool, for a maintenance command whose writes
+ * must stay on that connection (`ReencryptionLock`). The caller sends it
+ * inside a transaction, so it ends there, whoever uses the server session
+ * next. `undefined` when the application sets no tenant context.
+ */
+export function systemTransactionStatement(env: {
+  readonly DATABASE_TENANT_CONTEXT?: boolean | undefined;
+  readonly DATABASE_CONTEXT_KEY?: string | undefined;
+}): (() => { readonly text: string; readonly values: string[] }) | undefined {
+  if (env.DATABASE_TENANT_CONTEXT !== true) return undefined;
+  const key = env.DATABASE_CONTEXT_KEY;
+  const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
+  return () => ({ text: TENANT_SETTINGS_SQL, values: tenantSettings({ scope: 'system' }, signer) });
+}
 
 /**
  * The registration marker (migration 20261124141000) as the patient

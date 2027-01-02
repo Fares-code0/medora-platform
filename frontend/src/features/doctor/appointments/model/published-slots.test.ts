@@ -86,6 +86,24 @@ describe('planSlots', () => {
       'publishedSlots.issue.lastBeforeFirst',
     );
   });
+
+  it('allows the 90th clinic day and refuses the 91st, counted in the clinic zone', () => {
+    // Today is 2099-10-01 in Riyadh, so day 90 is 2099-12-30.
+    expect(plan({ date: '2099-12-30', firstStart: '23:00' }).slots).toHaveLength(1);
+    const over = plan({ date: '2099-12-31', firstStart: '00:00' });
+    expect(over.slots).toEqual([]);
+    expect(over.issues.date).toBe('publishedSlots.issue.beyondHorizon');
+
+    // At 22:00Z it is already 2 October in Riyadh, and still 1 October in UTC.
+    const late = new Date('2099-10-01T22:00:00.000Z');
+    const on = (timeZone: string) =>
+      planSlots(
+        { ...DRAFT, date: '2099-12-31', firstStart: '00:00' },
+        { timeZone, bufferMin: 0, now: late },
+      );
+    expect(on(ZONE).slots).toHaveLength(1);
+    expect(on('UTC').issues.date).toBe('publishedSlots.issue.beyondHorizon');
+  });
 });
 
 describe('publishRefusal', () => {
@@ -159,6 +177,20 @@ describe('publishRefusal', () => {
     expect(publishRefusal(conflict('employment_ended', undefined, 'employment_ended'))).toEqual({
       key: 'publishedSlots.error.employmentEnded',
       employmentEnded: true,
+    });
+  });
+
+  it('reads 422 beyond_publishing_horizon as a problem with the date, naming the slot', () => {
+    expect(
+      publishRefusal({
+        kind: 'validation',
+        code: 'beyond_publishing_horizon',
+        fieldErrors: { '1.startsAt': ['A slot can be published at most 90 days ahead'] },
+      }),
+    ).toEqual({
+      key: 'publishedSlots.error.fields',
+      fields: { date: 'publishedSlots.issue.beyondHorizon' },
+      slotNumber: 2,
     });
   });
 

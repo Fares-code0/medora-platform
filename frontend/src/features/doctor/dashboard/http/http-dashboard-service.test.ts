@@ -206,6 +206,39 @@ describe('httpDashboardService.getOverview', () => {
     expect(kpis[0]?.caption).toBe(`Next at ${schedule[1]?.time ?? '?'} · 1 completed`);
   });
 
+  it('asks for the hospital’s own day, so the list and “appointments today” count one day', async () => {
+    // A calendar view's page fields, as `appointment.service.ts` answers them.
+    const dayView = (items: readonly unknown[]) =>
+      envelope({
+        items,
+        page: 1,
+        pageSize: items.length,
+        totalItems: items.length,
+        totalPages: items.length === 0 ? 0 : 1,
+      });
+    let today: readonly unknown[] = [todayAppointment('APT-1', '09:00', 'completed')];
+    const { requests } = stubApi({
+      ...routes(),
+      'GET /appointments': (request: StubbedRequest) =>
+        // The no-show counts read the same route as a plain list.
+        request.query.has('view') ? dayView(today) : pageOf([]),
+    });
+
+    const { schedule, kpis } = await httpDashboardService.getOverview();
+
+    expect(schedule.map((entry) => entry.id)).toEqual(['APT-1']);
+    expect(kpis[0]?.caption).toContain('1 completed');
+    const day = requests.filter((request) => request.query.has('view'));
+    expect(day).toHaveLength(1);
+    expect(day[0]?.query.get('view')).toBe('day');
+    // The device's date is not the hospital's: the server picks the day.
+    for (const key of ['date', 'from', 'to']) expect(day[0]?.query.has(key)).toBe(false);
+
+    // A day with nothing booked answers `pageSize: 0, totalPages: 0`.
+    today = [];
+    await expect(httpDashboardService.getOverview()).resolves.toMatchObject({ schedule: [] });
+  });
+
   it('shows each visit at its own hospital’s time, not the browser’s', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
@@ -281,6 +314,27 @@ describe('httpDashboardService.getOverview', () => {
       },
     ]);
     expect(kpis[1]?.caption).toBe('Requested Thu 10:30 — Layla Mansour');
+  });
+
+  it('carries how many decisions the capped queue left out', async () => {
+    const item = {
+      id: 'APT-7',
+      kind: 'appointment-request',
+      urgency: 'normal',
+      label: 'Appointment request awaiting your decision',
+      patient: null,
+      waitingSince: NOW.toISOString(),
+      ageHours: 0,
+    };
+    stubApi({
+      ...routes(),
+      'GET /dashboard/doctor/action-queue': () =>
+        envelope({ items: [item], counts: {}, totalItems: 41, truncated: true }),
+    });
+    await expect(httpDashboardService.getOverview()).resolves.toMatchObject({ moreAlerts: 40 });
+
+    stubApi(routes([item]));
+    await expect(httpDashboardService.getOverview()).resolves.toMatchObject({ moreAlerts: 0 });
   });
 
   it('leaves every section the server has no source for empty-handed, not seeded', async () => {

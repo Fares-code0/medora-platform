@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -52,7 +54,7 @@ let patientUserId = '';
 let patientPublicId = '';
 
 type WriteArgs = [unknown, unknown, { id: string }, unknown];
-type Write = (...args: WriteArgs) => Promise<void>;
+type Write = (...args: WriteArgs) => Promise<boolean>;
 
 /** Wraps the private per-recipient write; `inject` may throw or delay. */
 function injectIntoWrite(inject: (eventId: string, call: number) => Promise<void> | void): void {
@@ -63,8 +65,9 @@ function injectIntoWrite(inject: (eventId: string, call: number) => Promise<void
     const eventId = args[2].id;
     const call = (calls.get(eventId) ?? 0) + 1;
     calls.set(eventId, call);
-    await original(...args);
+    const written = await original(...args);
     await inject(eventId, call);
+    return written;
   });
 }
 
@@ -83,10 +86,16 @@ function eventRow(id: string) {
   });
 }
 
+/** The stored wait before the event's next attempt (#335) is over. */
+async function endWait(id: string): Promise<void> {
+  await harness.prisma.domainEvent.updateMany({ where: { id }, data: { nextAttemptAt: null } });
+}
+
 /**
  * Drains until `done` holds for this suite's event. A run attempts an event
  * at most once and puts retried events behind fresh ones, so under a
- * backlog from other suites one run may not reach it.
+ * backlog from other suites one run may not reach it. The stored wait of
+ * this one event is ended before each run, as if the minute had passed.
  */
 async function drainUntil(
   id: string,
@@ -94,6 +103,7 @@ async function drainUntil(
 ): Promise<DrainResult[]> {
   const results: DrainResult[] = [];
   for (let round = 0; round < 60; round += 1) {
+    await endWait(id);
     results.push(await dispatch.drain());
     if (done(await eventRow(id))) return results;
   }
@@ -184,8 +194,11 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  // Other files' backlog first, as `patient-lab-notifications` does (#257): it
+  // can be hundreds of events, more than one case can process in its own 5 s.
+  while ((await dispatch.drain()).claimed > 0);
   await harness.prisma.notification.deleteMany({ where: { recipientId: { in: [doctorUserId, patientUserId] } } });
-});
+}, 60_000);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -270,6 +283,35 @@ describe('a fan-out that dies part-way is retried and delivered exactly once per
     expect(await countFor(patientUserId)).toBe(1);
   });
 
+  it('survives the loss of the database connection inside the fan-out', async () => {
+    const eventId = await twoRecipientEvent('connection-lost');
+    const target = raw as unknown as { write: Write };
+    const original = target.write.bind(raw);
+    let lost = 0;
+    // A real loss, not a thrown error: the first row is written, then the
+    // server ends the session the transaction runs on.
+    vi.spyOn(target, 'write').mockImplementation(async (...args: WriteArgs) => {
+      const written = await original(...args);
+      if (args[2].id === eventId && lost === 0) {
+        lost += 1;
+        await (args[0] as { $executeRaw: (sql: TemplateStringsArray) => Promise<number> })
+          .$executeRaw`SELECT pg_terminate_backend(pg_backend_pid())`;
+      }
+      return written;
+    });
+    await drainUntil(eventId, (row) => row.attempts >= 1);
+
+    expect(lost).toBe(1);
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 1, deliveredAt: null });
+    expect(await countFor(doctorUserId)).toBe(0);
+    expect(await countFor(patientUserId)).toBe(0);
+
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect(await eventRow(eventId)).toMatchObject({ status: 'delivered', attempts: 2 });
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+  });
+
   it('dead-letters an event whose attempts all ended in a crash, without a further attempt', async () => {
     const eventId = await twoRecipientEvent('exhausted-by-crashes');
     // Every allowed attempt was claimed and none recorded an outcome.
@@ -287,6 +329,38 @@ describe('a fan-out that dies part-way is retried and delivered exactly once per
     expect(write.mock.calls.filter((call) => call[2].id === eventId)).toHaveLength(0);
     expect(results.reduce((sum, result) => sum + result.deadLettered, 0)).toBeGreaterThanOrEqual(1);
     expect(await countFor(doctorUserId)).toBe(0);
+  });
+});
+
+describe('a dead letter that an operator puts back', () => {
+  it('is delivered once by the statement of the runbook', async () => {
+    const eventId = await twoRecipientEvent('runbook-requeue');
+    await harness.prisma.domainEvent.update({ where: { id: eventId }, data: { attempts: OUTBOX_MAX_ATTEMPTS } });
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect((await eventRow(eventId)).status).toBe('failed');
+    // A last attempt leaves its stored wait behind; the statement has to end it.
+    await harness.prisma.domainEvent.update({
+      where: { id: eventId },
+      data: { nextAttemptAt: new Date(Date.now() + 3_600_000) },
+    });
+
+    // The document's own words, so the two cannot drift apart.
+    const runbook = readFileSync('docs/NOTIFICATION_OUTBOX.md', 'utf8');
+    const statement = /^UPDATE domain_events SET status = 'pending'[^;]*;/m.exec(runbook)?.[0] ?? '';
+    expect(statement).toMatch(/'<[^>]*>'/);
+    const requeue = statement.replace(/'<[^>]*>'/, `'${eventId}'`);
+    expect(await harness.prisma.$executeRawUnsafe(requeue)).toBe(1);
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 0, lastError: null });
+
+    // `endWait` is not used: the statement itself must make the event due.
+    for (let round = 0; round < 10 && (await eventRow(eventId)).status === 'pending'; round += 1) {
+      await dispatch.drain();
+    }
+    expect(await eventRow(eventId)).toMatchObject({ status: 'delivered', attempts: 1 });
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+    // Used twice by mistake, it changes nothing: the row is no longer `failed`.
+    expect(await harness.prisma.$executeRawUnsafe(requeue)).toBe(0);
   });
 });
 
@@ -404,5 +478,110 @@ describe('concurrent drains (multi-replica)', () => {
     expect((await eventRow(eventId)).status).toBe('delivered');
     expect(await countFor(doctorUserId)).toBe(1);
     expect(await countFor(patientUserId)).toBe(1);
+  });
+});
+
+describe('one notification per (event, recipient), held by the database (#335)', () => {
+  it('notifies nobody again when a delivered event is put back to pending', async () => {
+    const eventId = await twoRecipientEvent('requeued-delivered');
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+    const deliveries = () =>
+      harness.prisma.notificationDelivery.count({ where: { notification: { sourceEventId: eventId } } });
+    const before = await deliveries();
+
+    await harness.prisma.domainEvent.update({
+      where: { id: eventId },
+      data: { status: 'pending', attempts: 0, deliveredAt: null },
+    });
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+
+    expect((await eventRow(eventId)).status).toBe('delivered');
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+    expect(await deliveries()).toBe(before);
+  });
+
+  it('notifies only the recipient who is still missing', async () => {
+    const eventId = await twoRecipientEvent('requeued-half');
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    await harness.prisma.notification.deleteMany({ where: { sourceEventId: eventId, recipientId: patientUserId } });
+
+    await harness.prisma.domainEvent.update({
+      where: { id: eventId },
+      data: { status: 'pending', attempts: 0, deliveredAt: null },
+    });
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+
+    expect(await countFor(doctorUserId)).toBe(1);
+    expect(await countFor(patientUserId)).toBe(1);
+  });
+
+  it('refuses a second row for the same event and recipient, written by anyone', async () => {
+    const eventId = await twoRecipientEvent('duplicate-write');
+    const row = {
+      recipientId: doctorUserId,
+      sourceEventId: eventId,
+      title: 'Duplicate',
+      body: 'Duplicate',
+      category: 'SYSTEM',
+      kind: 'UPDATE',
+      sender: 'Medora',
+    } as const;
+    await harness.prisma.notification.create({ data: row });
+    await expect(harness.prisma.notification.create({ data: row })).rejects.toMatchObject({ code: 'P2002' });
+    // Rows that name no event are outside the rule.
+    await harness.prisma.notification.create({ data: { ...row, sourceEventId: null } });
+    await harness.prisma.notification.create({ data: { ...row, sourceEventId: null } });
+  });
+
+  it('keeps the notification when its event is deleted, and lets nobody move it to another event', async () => {
+    const eventId = await twoRecipientEvent('event-deleted');
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    const other = await twoRecipientEvent('event-other');
+    await expect(
+      harness.prisma.notification.updateMany({
+        where: { sourceEventId: eventId, recipientId: doctorUserId },
+        data: { sourceEventId: other },
+      }),
+    ).rejects.toThrow();
+
+    await harness.prisma.domainEvent.delete({ where: { id: eventId } });
+    await harness.prisma.domainEvent.delete({ where: { id: other } });
+    expect(await countFor(doctorUserId, { title: 'Appointment reassigned', sourceEventId: null })).toBe(1);
+  });
+});
+
+describe('the wait before the next attempt is stored (#335)', () => {
+  it('does not claim an event before its next attempt is due', async () => {
+    const eventId = await twoRecipientEvent('not-due');
+    await harness.prisma.domainEvent.update({
+      where: { id: eventId },
+      data: { nextAttemptAt: new Date(Date.now() + 3_600_000) },
+    });
+    for (let round = 0; round < 60; round += 1) if ((await dispatch.drain()).claimed === 0) break;
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    await drainUntil(eventId, (row) => row.status !== 'pending');
+    expect((await eventRow(eventId)).status).toBe('delivered');
+  });
+
+  it('spends one attempt, not two, when a second run starts right after a failed one', async () => {
+    const eventId = await twoRecipientEvent('second-run');
+    injectIntoWrite((id) => {
+      if (id === eventId) throw new Error('transient');
+    });
+    await drainUntil(eventId, (row) => row.attempts >= 1);
+    await dispatch.drain();
+    expect(await eventRow(eventId)).toMatchObject({ status: 'pending', attempts: 1 });
+
+    const { nextAttemptAt } = await harness.prisma.domainEvent.findUniqueOrThrow({
+      where: { id: eventId },
+      select: { nextAttemptAt: true },
+    });
+    expect(nextAttemptAt!.getTime() - Date.now()).toBeGreaterThan(0);
+    // Below the one-minute interval of the job, so the spacing stays the job's.
+    expect(nextAttemptAt!.getTime() - Date.now()).toBeLessThan(60_000);
   });
 });

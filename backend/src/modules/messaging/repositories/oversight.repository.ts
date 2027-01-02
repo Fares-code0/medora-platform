@@ -3,10 +3,11 @@
  *
  * ## Metadata and content are different tables' worth of care
  *
- * `listConversations` never selects a message body. That is not a
- * convention to remember — the select is the whole guarantee, and
+ * `listConversations` never selects a message body, nor the topic: people
+ * type it, and it can name the patient. That is not a convention to
+ * remember — the select is the whole guarantee, and
  * `communications.viewMetadata` is a capability that must never expose
- * one. Content is reached only through `contentFor`, which the service
+ * either. Content is reached only through `contentFor`, which the service
  * calls after a grant has been checked and inside the transaction that
  * writes the audit row.
  */
@@ -21,7 +22,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OVERSIGHT_SELECT = {
   id: true,
   kind: true,
-  topic: true,
+  withPatient: true,
   readOnly: true,
   lastActivityAt: true,
   createdAt: true,
@@ -61,28 +62,38 @@ const GRANT_SELECT = {
 export class OversightRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Metadata only — no `messages.body` is reachable from this select. */
+  /** Metadata only — no `messages.body` or `topic` is reachable from this select. */
   async listConversations(
     page: number,
     pageSize: number,
+    /** Platform oversight, or the hospital whose conversations between colleagues are listed. */
+    reach: 'platform' | { readonly hospitalId: string | null },
   ): Promise<{ rows: readonly OversightRow[]; totalItems: number }> {
+    if (reach !== 'platform' && reach.hospitalId === null) return { rows: [], totalItems: 0 };
+    const where = reach === 'platform' ? {} : { withPatient: false, staffHospitalId: reach.hospitalId };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.conversation.findMany({
+        where,
         select: OVERSIGHT_SELECT,
-        orderBy: { lastActivityAt: 'desc' },
+        orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      this.prisma.db.conversation.count(),
+      this.prisma.db.conversation.count({ where }),
     ]);
 
     return { rows, totalItems };
   }
 
+  /**
+   * A conversation whose content may be asked for. One with a patient (#203) may
+   * not: nobody has decided whether ADR-006 covers it, so it is left out here
+   * and in `activeGrant` until the privacy owner and Security decide.
+   */
   conversationExists(conversationId: string): Promise<number> {
     if (!UUID.test(conversationId)) return Promise.resolve(0);
 
-    return this.prisma.db.conversation.count({ where: { id: conversationId } });
+    return this.prisma.db.conversation.count({ where: { id: conversationId, withPatient: false } });
   }
 
   createRequest(data: Prisma.CommunicationAccessRequestUncheckedCreateInput): Promise<GrantRow> {
@@ -122,8 +133,8 @@ export class OversightRepository {
 
   /** The hospital a conversation belongs to, if it is tagged to one. */
   async hospitalOf(tx: Prisma.TransactionClient, conversationId: string): Promise<string | null> {
-    const row = await tx.conversation.findUnique({ where: { id: conversationId }, select: { hospitalId: true } });
-    return row?.hospitalId ?? null;
+    const row = await tx.conversation.findUnique({ where: { id: conversationId }, select: { hospitalId: true, staffHospitalId: true } });
+    return row?.staffHospitalId ?? row?.hospitalId ?? null;
   }
 
   activeGrant(
@@ -136,6 +147,7 @@ export class OversightRepository {
     return this.prisma.db.communicationAccessRequest.findFirst({
       where: {
         conversationId,
+        conversation: { is: { withPatient: false } },
         requestedBy: adminId,
         status: 'approved',
         expiresAt: { gt: now },
@@ -174,7 +186,7 @@ export class OversightRepository {
       this.prisma.db.messageFlag.findMany({
         where,
         select: FLAG_SELECT,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

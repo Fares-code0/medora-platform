@@ -25,6 +25,12 @@ export interface AccountUnlinkedView {
   readonly sessionsRevoked: number;
 }
 
+/** The two insurance reveal routes (#410). The only view with the whole number. */
+export interface InsuranceNumberView {
+  readonly policyNumber: string;
+  readonly revealedAt: string;
+}
+
 /** `GET /me/insurance` (contract §4). The policy number never leaves whole. */
 export interface PatientInsuranceView {
   readonly insurance: {

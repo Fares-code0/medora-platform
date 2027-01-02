@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { MedoraIntro, shouldPlayMedoraIntro } from '@/shared/components/branding';
 
 import { RootErrorBoundary } from './error-boundary/RootErrorBoundary';
+import { IdleWarning } from './IdleWarning';
 import { LocaleRemount } from './LocaleRemount';
 import { AppProviders } from './providers';
 import { AppRouter } from './router';
@@ -29,6 +30,7 @@ export function App() {
       <AppProviders>
         <LocaleRemount>
           <AppRouter />
+          <IdleWarning />
         </LocaleRemount>
       </AppProviders>
     </RootErrorBoundary>

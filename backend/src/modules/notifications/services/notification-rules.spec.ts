@@ -11,7 +11,7 @@ describe('safety-critical rules', () => {
     const listed = Object.entries(NOTIFICATION_RULES)
       .filter(([, rule]) => rule.safetyCritical === true)
       .map(([topic]) => topic);
-    expect(listed).toEqual(['lab_result.critical']);
+    expect(listed).toEqual(['lab_result.critical', 'hospital.lab_review_summary', 'hospital.staffing_escalated']);
   });
 
   it('do not let a patient tell a critical result from an ordinary one (ADR-050)', () => {

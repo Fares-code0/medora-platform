@@ -27,6 +27,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { nextCode } from './support/totp';
 
 const PASSWORD = 'Medora123!';
 const REASON = 'Patient arrived unconscious at our emergency department';
@@ -86,7 +87,7 @@ async function admin(local: string, scope: { platform: true } | { hospitalId: st
     await request(harness.server).post('/api/v1/auth/login').send({ email, password: PASSWORD }),
   ).otpToken;
   return dataOf<{ accessToken: string }>(
-    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken: otp, code: currentCode(secret) }),
+    await request(harness.server).post('/api/v1/auth/otp/verify').send({ otpToken: otp, code: nextCode(secret) }),
   ).accessToken;
 }
 

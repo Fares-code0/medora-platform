@@ -24,6 +24,8 @@ import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 
+import { visibleTo, type Viewer } from './conversation.repository';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -36,6 +38,9 @@ export class AttachmentUnavailable extends Error {
     this.name = 'AttachmentUnavailable';
   }
 }
+
+/** Rolls back an edit that changed no message — see `edit`. */
+class MessageNotEdited extends Error {}
 
 /**
  * API §9.4 `attachmentIds` — the **file ids** of uploads from `POST
@@ -122,12 +127,7 @@ const ATTACHMENT_SELECT = {
    * `message_attachments.scanned_at` records only that a scan *ran*.
    */
   file: { select: { storageKey: true, originalName: true, scanResult: true } },
-  message: {
-    select: {
-      conversationId: true,
-      conversation: { select: { participants: { select: { userId: true } } } },
-    },
-  },
+  message: { select: { conversationId: true } },
 } as const;
 
 const MESSAGE_SELECT = {
@@ -168,7 +168,7 @@ export class MessageRepository {
     return this.prisma.db.message.findMany({
       where: { conversationId },
       select: MESSAGE_SELECT,
-      orderBy: { sentAt: 'desc' },
+      orderBy: [{ sentAt: 'desc' }, { id: 'asc' }],
       take: options.pageSize,
       ...(options.before === undefined
         ? {}
@@ -248,7 +248,8 @@ export class MessageRepository {
   }
 
   /**
-   * API §9.5 — edit, keeping the history.
+   * API §9.5 — edit, keeping the history: the text it replaces goes to
+   * `message_revisions` in the same transaction, for both kinds of thread.
    *
    * `updateMany` scoped by author *and* conversation, so a caller can
    * only edit their own message and only in a thread they are in. The
@@ -256,6 +257,10 @@ export class MessageRepository {
    * records that the five-minute window is policy rather than a CHECK,
    * because a constraint would make yesterday's messages illegal the
    * moment an administrator widened it.
+   *
+   * 0 when no message was edited, and then no earlier text is stored
+   * either: when the caller's access ends between the two writes, the
+   * second finds no message and the first is rolled back.
    */
   async edit(input: {
     readonly messageId: string;
@@ -264,12 +269,33 @@ export class MessageRepository {
   }): Promise<number> {
     if (!UUID.test(input.messageId) || !UUID.test(input.authorId)) return 0;
 
-    const result = await this.prisma.db.message.updateMany({
-      where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
-      data: { body: input.body, editedAt: new Date() },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      // Locked, so that two edits at once keep both earlier texts.
+      const [before] = await tx.$queryRaw<{ body: string }[]>`
+        SELECT body FROM messages
+         WHERE id = ${input.messageId}::uuid AND author_id = ${input.authorId}::uuid AND deleted_at IS NULL
+           FOR UPDATE`;
+      if (before === undefined) return 0;
 
-    return result.count;
+      // Read under the lock: the time of the replacement, in the order of the edits.
+      const now = new Date();
+
+      // Before the new text: the database takes only the text the message has.
+      // `createMany`, because nobody may read the row back.
+      await tx.messageRevision.createMany({
+        data: [{ messageId: input.messageId, body: before.body, replacedAt: now, replacedBy: input.authorId }],
+      });
+      const result = await tx.message.updateMany({
+        where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
+        data: { body: input.body, editedAt: now },
+      });
+      if (result.count === 0) throw new MessageNotEdited();
+
+      return result.count;
+    }).catch((error: unknown) => {
+      if (error instanceof MessageNotEdited) return 0;
+      throw error;
+    });
   }
 
   /**
@@ -280,6 +306,17 @@ export class MessageRepository {
    * `read` so the sender's ✓✓ is true. A `read` status is only ever set
    * on messages the reader did not write — marking your own message read
    * would show a receipt nobody gave.
+   *
+   * The reader's own participant row is locked first. `send` increments the
+   * badge on that row in the transaction that inserts the message, so a send
+   * is either committed and counted below, or its increment waits for this
+   * commit; counting without the lock lost the badge of a message sent in
+   * between. No deadlock with `send`: the only rows both take are
+   * participant rows, and this takes one of them, before anything else.
+   *
+   * Receipts can arrive out of order. One older than the last recorded read
+   * changes nothing: the later read already covered it, and applying it
+   * would raise the badge again and move `last_read_at` back.
    */
   async markRead(input: {
     readonly conversationId: string;
@@ -287,6 +324,14 @@ export class MessageRepository {
     readonly upTo: Date;
   }): Promise<{ readonly receipted: number }> {
     const result = await this.prisma.$transaction(async (tx) => {
+      const [reader] = await tx.$queryRaw<{ lastReadAt: Date | null }[]>`
+        SELECT last_read_at AS "lastReadAt"
+          FROM conversation_participants
+         WHERE conversation_id = ${input.conversationId}::uuid AND user_id = ${input.userId}::uuid
+           FOR UPDATE`;
+      const lastReadAt = reader?.lastReadAt ?? null;
+      if (lastReadAt !== null && input.upTo < lastReadAt) return { receipted: 0 };
+
       const receipted = await tx.message.updateMany({
         where: {
           conversationId: input.conversationId,
@@ -352,16 +397,17 @@ export class MessageRepository {
    * GIN index this `contains` runs on.
    */
   async search(
-    userId: string,
+    viewer: Viewer,
     query: string,
     page: number,
     pageSize: number,
   ): Promise<{ rows: readonly SearchRow[]; totalItems: number }> {
+    const { userId } = viewer;
     if (!UUID.test(userId)) return { rows: [], totalItems: 0 };
 
     const where: Prisma.MessageWhereInput = {
       body: { contains: query, mode: 'insensitive' },
-      conversation: { participants: { some: { userId } } },
+      conversation: { AND: [{ participants: { some: { userId } } }, visibleTo(viewer)] },
     };
 
     const [rows, totalItems] = await Promise.all([
@@ -375,7 +421,7 @@ export class MessageRepository {
           sentAt: true,
           conversation: { select: { topic: true } },
         },
-        orderBy: { sentAt: 'desc' },
+        orderBy: [{ sentAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

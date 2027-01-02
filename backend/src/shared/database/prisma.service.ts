@@ -2,13 +2,21 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import type { Pool, PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
-import { PrismaClient } from '../../generated/prisma/client';
+import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { ConfigService, databaseConnectionTls } from '../../config';
 
 import { commitTrackingFactory } from './commit-tracking';
 import { ContextReadPool } from './context-read-pool';
+import { keepRequestsApart } from './request-batching';
 import { tenantAwareFactory } from './tenant-context.adapter';
-import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
+import {
+  type ContextSigner,
+  createContextSigner,
+  runWithTenantContext,
+  TENANT_SETTINGS_SQL,
+  type TenantContext,
+  tenantSettings,
+} from './tenant-context';
 import {
   bypassReasons,
   ROLE_FACTS_SQL,
@@ -92,6 +100,12 @@ export interface PoolStats {
   readonly waiting: number;
 }
 
+/** The only context `withContextOr` accepts. */
+interface OnePatient {
+  readonly scope: 'patient';
+  readonly patientId: string;
+}
+
 /**
  * The database client (RM M4).
  *
@@ -151,9 +165,37 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     super({
       adapter: commitTrackingFactory(config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter),
     });
+    keepRequestsApart(this);
     this.signer = signer;
     this.pool = pool;
     this.db = withSoftDelete(this);
+  }
+
+  /**
+   * `work` on a connection that carries a tenant context, for a read the
+   * database refuses without one whatever the role (`patient_lab_order_status`,
+   * #236).
+   *
+   * With DATABASE_TENANT_CONTEXT on, the request's own context is on every
+   * statement: `context` is not called, so a caller can never choose a scope
+   * here. With it off (development and the owner-run tests; production and
+   * staging refuse to start) nothing else would set one, so `context` supplies
+   * it, signed, for this transaction only. It can name a patient and nothing
+   * else: no other scope, no hospital.
+   */
+  async withContextOr<T>(
+    context: (db: Prisma.TransactionClient) => Promise<OnePatient | undefined>,
+    work: (db: Pick<Prisma.TransactionClient, '$queryRaw'>) => Promise<T>,
+  ): Promise<T> {
+    if (this.config.env.DATABASE_TENANT_CONTEXT) return work(this);
+    return this.$transaction(async (tx) => {
+      const own = await context(tx);
+      if (own !== undefined) {
+        const patient: TenantContext = { scope: 'patient', patientId: own.patientId };
+        await tx.$queryRawUnsafe(TENANT_SETTINGS_SQL, ...tenantSettings(patient, this.signer));
+      }
+      return work(tx);
+    });
   }
 
   /** Pool occupancy: `totalCount`, `idleCount`, `waitingCount` of the `pg` pool. */
@@ -255,7 +297,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * signature (see `signingReasons`). Elsewhere it warns.
    */
   private async checkContextSigning(): Promise<void> {
-    if (!this.config.env.DATABASE_TENANT_CONTEXT) return;
+    if (!this.config.env.DATABASE_TENANT_CONTEXT) return this.checkPatientContextAccepted();
     const [installed] = await this.$queryRawUnsafe<{ installed: boolean }[]>(SIGNING_INSTALLED_SQL);
     let enforced = false;
     let verified: boolean | null = null;
@@ -282,6 +324,30 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const message = `Tenant context signing: the database ${reasons.join('; ')}`;
     if (this.config.enforcesBootSafety) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
     this.logger.warn(`${message} (allowed outside production and staging)`);
+  }
+
+  /**
+   * Development only: with the tenant context off, `withContextOr` still sends
+   * one. A database that refuses it answers those reads with no row and no
+   * error, so say it once here.
+   */
+  private async checkPatientContextAccepted(): Promise<void> {
+    try {
+      const [installed] = await this.$queryRawUnsafe<{ installed: boolean }[]>(SIGNING_INSTALLED_SQL);
+      if (installed?.installed !== true) return;
+      const [probe] = await this.withContextOr(
+        () => Promise.resolve({ scope: 'patient', patientId: SIGNING_PROBE_USER }),
+        (db) => db.$queryRaw<{ ok: boolean }[]>(Prisma.raw(SIGNING_PROBE_SQL)),
+      );
+      if (probe?.ok === true) return;
+    } catch {
+      // A diagnostic never stops a start; the driver's text stays out of the log.
+      this.logger.warn("Could not check whether the database accepts the context that patients' lab orders are read under");
+      return;
+    }
+    this.logger.warn(
+      "Patients' lab orders will read as empty: this database has a context key installed and refuses this application's context. Set DATABASE_CONTEXT_KEY to the installed key",
+    );
   }
 
   async onModuleDestroy(): Promise<void> {

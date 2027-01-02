@@ -48,6 +48,18 @@ async function hospital(name: string): Promise<string> {
   return id;
 }
 
+/**
+ * Frees the catalogue rows a created hospital's departments point at: other
+ * suites, running at the same time, add catalogue rows and delete them again.
+ */
+async function createdHospital(id: string): Promise<void> {
+  createdHospitalIds.push(id);
+  await harness.prisma.hospitalDepartment.updateMany({
+    where: { hospitalId: id },
+    data: { catalogueDepartmentId: null },
+  });
+}
+
 const tag = () => Math.random().toString(36).slice(2, 8);
 
 beforeAll(async () => {
@@ -81,7 +93,7 @@ describe('hospitals (platform tier)', () => {
       .send({ name, timezone: 'Africa/Cairo', email: `${tag()}@hospital.test` });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const row = dataOf<Row & { publicId: string; status: string; timezone: string }>(created);
-    createdHospitalIds.push(row.id);
+    await createdHospital(row.id);
     expect(row.status).toBe('ACTIVE');
     expect(row.timezone).toBe('Africa/Cairo');
     expect(row.publicId).toMatch(/^hsp_/);
@@ -128,6 +140,7 @@ describe('hospitals (platform tier)', () => {
     });
     expect(events.map((event) => event.eventType).sort()).toEqual([
       'hospital.created',
+      'hospital.departments_provisioned',
       'hospital.status_changed',
       'hospital.updated',
     ]);
@@ -142,7 +155,7 @@ describe('hospitals (platform tier)', () => {
       .set(as(admin.token))
       .send({ name: `Dup ${tag()}`, email });
     expect(first.status).toBe(201);
-    createdHospitalIds.push(dataOf<Row>(first).id);
+    await createdHospital(dataOf<Row>(first).id);
     const second = await request(harness.server)
       .post(`${API}/hospitals`)
       .set(as(admin.token))
@@ -167,11 +180,31 @@ describe('hospitals (platform tier)', () => {
         .send({ timezone: zone });
       expect(response.status, zone).toBe(422);
     }
+    // Intl ignores the spelling and the database does not: stored as it spells it.
+    const small = await request(harness.server)
+      .patch(`${API}/hospitals/${createdHospitalIds[0]}`)
+      .set(as(admin.token))
+      .send({ timezone: 'africa/cairo' });
+    expect(small.status, JSON.stringify(small.body)).toBe(200);
     const kept = await harness.prisma.hospital.findUniqueOrThrow({
       where: { id: createdHospitalIds[0] ?? '' },
       select: { timezone: true },
     });
     expect(kept.timezone).toBe('Africa/Cairo');
+    // Spellings `Intl` accepts for an older name and the database does not: only
+    // the write can tell, and it must still be a 422 on the field.
+    for (const zone of ['ASIA/KOLKATA', 'Asia/KOLKATA', 'US/PACIFIC', 'Europe/KYIV']) {
+      for (const response of [
+        await request(harness.server).post(`${API}/hospitals`).set(as(admin.token)).send({ name: `Zone ${tag()}`, timezone: zone }),
+        await request(harness.server)
+          .patch(`${API}/hospitals/${createdHospitalIds[0]}`)
+          .set(as(admin.token))
+          .send({ timezone: zone }),
+      ]) {
+        expect(response.status, zone).toBe(422);
+        expect(errorBody(response).fieldErrors, zone).toHaveProperty('timezone');
+      }
+    }
     const badStatus = await request(harness.server)
       .post(`${API}/hospitals/${createdHospitalIds[0]}/status`)
       .set(as(admin.token))
@@ -370,6 +403,7 @@ describe('clinics, locations and departments', () => {
       { ...payload, name: 'Lat only', latitude: 10 },
       { ...payload, name: 'Out of range', latitude: 91, longitude: 0 },
       { ...payload, name: 'Out of range lng', latitude: 0, longitude: 181 },
+      { ...payload, name: 'Zone', timezone: 'US/PACIFIC' }, // only the database refuses this spelling
     ]) {
       expect((await request(harness.server).post(base).set(as(admin.token)).send(bad)).status).toBe(422);
     }

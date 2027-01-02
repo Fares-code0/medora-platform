@@ -11,7 +11,7 @@ function build(counts: readonly number[] | 'always-full') {
   const executeRaw = vi.fn(() =>
     Promise.resolve(counts === 'always-full' ? LINK_CODE_PURGE_BATCH : (queue.shift() ?? 0)),
   );
-  const repository = new PatientAccountLinkRepository({ $executeRaw: executeRaw } as never);
+  const repository = new PatientAccountLinkRepository({ $executeRaw: executeRaw } as never, {} as never);
   return { repository, executeRaw };
 }
 

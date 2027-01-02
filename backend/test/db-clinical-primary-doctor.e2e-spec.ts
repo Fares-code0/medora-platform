@@ -33,19 +33,22 @@ const hospital = (index: number): string => world.hospitals[index] ?? '';
 const record = (index: number): string => world.records[index] ?? '';
 const doctor = (index: number) => world.doctors[index] ?? { id: '', employment: '', hospital: '' };
 
+/**
+ * As `system`: who may write a primary assignment as themselves is another
+ * question (ADR-065, `rls-hospital-isolation`). Here it is how many there can be.
+ */
 async function assignPrimary(
-  as: number,
+  at: number,
   doctorIndex: number,
-  stampAt = as,
 ): Promise<string> {
   const id = randomUUID();
   const d = doctor(doctorIndex);
-  await db.as({ scope: 'hospital', hospitalId: hospital(as) }, async (client) => {
+  await db.as({ scope: 'system' }, async (client) => {
     await client.query(
       `INSERT INTO patient_doctor_assignments
          (id, patient_id, doctor_id, role, hospital_id, hospital_medical_record_id, doctor_employment_id)
        VALUES ($1, $2, $3, 'primary', $4, $5, $6)`,
-      [id, world.patient, d.id, hospital(stampAt), record(stampAt), d.employment],
+      [id, world.patient, d.id, hospital(at), record(at), d.employment],
     );
   });
   return id;
@@ -126,7 +129,7 @@ describe('D-11 — one live primary doctor per patient per hospital', () => {
   });
 
   it('keeps a revoked primary as history and allows its replacement', async () => {
-    await db.as({ scope: 'hospital', hospitalId: hospital(0) }, async (client) => {
+    await db.as({ scope: 'system' }, async (client) => {
       await client.query(
         `UPDATE patient_doctor_assignments SET revoked_at = now()
           WHERE patient_id = $1 AND hospital_id = $2 AND role = 'primary' AND revoked_at IS NULL`,

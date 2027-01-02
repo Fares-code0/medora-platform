@@ -34,13 +34,19 @@
  * two instances cannot both send one email. `notification_deliveries`
  * carries `@@unique([notificationId, channel])`, which is the backstop —
  * there can only ever be one row per channel to claim.
+ *
+ * One row at a time: claim, send, record, then the next. A claim spends one
+ * of the row's five attempts, so a row the run never reaches must not be
+ * claimed: a batch claimed at once lost an attempt from every email in it
+ * when a slow relay used up the job's time.
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
-import { NotificationChannel } from '../../../generated/prisma/enums';
+import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
-import { MAILER, type Mailer } from '../../../shared/mail';
+import { MAILER, type Mailer, SEND_LIMITS } from '../../../shared/mail';
+import { ACCOUNT_INACTIVE, ASSIGNMENT_ENDED, ESCALATION_TITLE, LEFT_HOSPITAL } from '../repositories/critical-lab-recipient.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 
 import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
@@ -72,6 +78,22 @@ interface ClaimedDelivery {
   readonly body: string;
   readonly email: string | null;
   readonly recipientId: string;
+  /** Deleted, deactivated or suspended. A locked account still belongs to its person. */
+  readonly accountClosed: boolean;
+  /**
+   * A hospital's notice to a colleague who no longer works there; one about no
+   * patient (the daily summary, a reported record issue), to somebody who no
+   * longer administers it (ADR-065).
+   */
+  readonly leftHospital: boolean;
+  /**
+   * A critical result to a doctor who no longer treats the patient at the
+   * hospital of the order (D-065-05). Not the one that asks a Hospital Admin
+   * for a doctor, and not a patient's own notice.
+   */
+  readonly assignmentEnded: boolean;
+  /** A critical notice: an email that is given up needs somebody now. */
+  readonly critical: boolean;
   readonly attempts: number;
 }
 
@@ -88,7 +110,21 @@ const COLUMN_VALUE: Record<NotificationChannel, ChannelColumnValue> = {
   IN_APP: 'inApp',
 };
 
+/** The most rows one run takes, claimed one by one. */
 const BATCH = 50;
+/** `timeoutMs` of `notifications.delivery-run`. */
+export const DELIVERY_JOB_TIMEOUT_MS = 120_000;
+/**
+ * How long after its start a run may claim another row (85 s). The rest of the
+ * job's time is for the send in hand: 30 s, after which `SmtpMailer` gives up
+ * on a relay that has not taken the message, and 5 s to record the outcome.
+ *
+ * It does not cover the longest send. Once the relay has the message, its
+ * answer may take another 120 s, which is as long as the whole job. A send cut
+ * off there was tried, so it keeps its attempt; its row stays `sending` and is
+ * sent again after the lease, even if the relay had accepted it.
+ */
+export const DELIVERY_CLAIM_WINDOW_MS = DELIVERY_JOB_TIMEOUT_MS - SEND_LIMITS.beforeHandoverMs - 5_000;
 /** Held emails looked at per read by `releaseAfterQuietHours`. */
 const HELD_PAGE = 500;
 
@@ -123,17 +159,33 @@ export class NotificationDeliveryService {
     private readonly recipients: NotificationRecipientRepository,
   ) {}
 
-  async run(limit: number = BATCH): Promise<DeliveryRunResult> {
+  /**
+   * One delivery at a time until `limit`, an empty queue, `signal` (the job's
+   * timeout) or the end of the claim window. A row is tried at most once per
+   * run: otherwise the oldest failing email would be due again, its backoff
+   * over, before the emails behind it had been tried.
+   */
+  async run(
+    limit: number = BATCH,
+    signal?: AbortSignal,
+    claimWindowMs: number = DELIVERY_CLAIM_WINDOW_MS,
+  ): Promise<DeliveryRunResult> {
+    const claimUntil = Date.now() + claimWindowMs;
     await this.failExhaustedClaims();
     await this.releaseAfterQuietHours();
-    const claimed = await this.claim(limit);
 
+    const tried: string[] = [];
     let sent = 0;
     let failed = 0;
     let skipped = 0;
     let retried = 0;
 
-    for (const delivery of claimed) {
+    while (tried.length < limit && Date.now() < claimUntil && !isAborted(signal)) {
+      const delivery = await this.claimNext(tried);
+      // Aborted during the claim: the outcome of a send could not be recorded.
+      if (delivery === null || isAborted(signal)) break;
+      tried.push(delivery.id);
+
       const outcome = await this.deliver(delivery);
 
       if (outcome === 'sent') sent += 1;
@@ -142,7 +194,7 @@ export class NotificationDeliveryService {
       else skipped += 1;
     }
 
-    return { claimed: claimed.length, sent, failed, skipped, retried };
+    return { claimed: tried.length, sent, failed, skipped, retried };
   }
 
   /**
@@ -150,7 +202,9 @@ export class NotificationDeliveryService {
    * `quiet-hours`, which the claim leaves alone. The same decision as at the
    * fan-out is taken again for each: still quiet, it stays; the window has
    * ended, it is released to the claim; email or the category was switched
-   * off meanwhile, it is skipped with that reason. Nothing here is a send.
+   * off meanwhile, it is skipped with that reason, and so it is when the
+   * account was closed or suspended while it waited. A locked account (too many
+   * wrong passwords) still belongs to its person. Nothing here is a send.
    *
    * Every held row is read, a page at a time: the oldest may belong to people
    * whose window is still open, and must not hide the ones that are due.
@@ -178,7 +232,7 @@ export class NotificationDeliveryService {
               category: true,
               priority: true,
               hospitalId: true,
-              recipient: { select: { notificationPrefs: true } },
+              recipient: { select: { notificationPrefs: true, status: true, deletedAt: true } },
             },
           },
         },
@@ -191,6 +245,11 @@ export class NotificationDeliveryService {
       );
       const outcomes = new Map<string | null, string[]>();
       for (const { id, notification } of held) {
+        const { status, deletedAt } = notification.recipient;
+        if (deletedAt !== null || status === UserStatus.INACTIVE || status === UserStatus.SUSPENDED) {
+          outcomes.set(ACCOUNT_INACTIVE, [...(outcomes.get(ACCOUNT_INACTIVE) ?? []), id]);
+          continue;
+        }
         const email = selectChannels({
           prefs: notification.recipient.notificationPrefs ?? DEFAULT_PREFERENCES,
           category: notification.category,
@@ -225,7 +284,7 @@ export class NotificationDeliveryService {
    * as the claim, so two instances do not both touch it.
    */
   private async failExhaustedClaims(): Promise<void> {
-    await this.prisma.$executeRaw`
+    const lost = await this.prisma.$queryRaw<{ id: string; channel: ChannelColumnValue; critical: boolean }[]>`
       UPDATE notification_deliveries AS d
       SET status = 'failed',
           error = 'lease-expired',
@@ -237,44 +296,73 @@ export class NotificationDeliveryService {
           AND last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
           AND attempts >= ${DELIVERY_MAX_ATTEMPTS}
         FOR UPDATE SKIP LOCKED
-      ) AS stale
-      WHERE d.id = stale.id
+      ) AS stale, notifications AS n
+      WHERE d.id = stale.id AND n.id = d.notification_id
+      RETURNING d.id, d.channel, (n.priority = 'critical') AS critical
     `;
+    for (const { id, channel, critical } of lost) {
+      if (channel === COLUMN_VALUE[NotificationChannel.EMAIL]) this.givenUp(id, critical);
+    }
   }
 
   /**
-   * Claims pending rows and moves them out of `pending` in one
-   * statement, joining the notification and the recipient so the worker
-   * does not then issue two queries per row — the N+1 a per-delivery
-   * lookup would be.
+   * Nothing sends this email again. The notice in the application stays, and
+   * for a critical result so does the reminder of ADR-065, but neither reaches
+   * somebody who is not in Medora: an operator has to know (`alert`).
    */
-  private async claim(limit: number): Promise<readonly ClaimedDelivery[]> {
-    return this.prisma.$queryRaw<ClaimedDelivery[]>`
+  private givenUp(deliveryId: string, critical: boolean): void {
+    if (critical) {
+      this.logger.error(
+        { deliveryId, critical, alert: 'notification-email-critical-given-up' },
+        'CRITICAL notification email given up after its maximum attempts',
+      );
+      return;
+    }
+    this.logger.warn(
+      { deliveryId, critical, alert: 'notification-email-given-up' },
+      'Notification email given up after its maximum attempts',
+    );
+  }
+
+  /**
+   * Claims the next row that is due and moves it out of `pending` in one
+   * statement, joining the notification and the recipient so the worker
+   * needs no further query to send it. `exclude` holds the rows this run
+   * already tried.
+   *
+   * Critical notices first, then the oldest. When quiet hours end, many held
+   * emails become due together and are older than a critical result raised
+   * now; by age alone it would wait for all of them.
+   */
+  private async claimNext(exclude: readonly string[]): Promise<ClaimedDelivery | null> {
+    const rows = await this.prisma.$queryRaw<ClaimedDelivery[]>`
       WITH claimed AS (
-        SELECT id
-        FROM notification_deliveries
-        WHERE (
-            status = 'pending'
-            AND error IS DISTINCT FROM ${QUIET_HOURS}
+        SELECT d.id
+        FROM notification_deliveries AS d
+        JOIN notifications AS n ON n.id = d.notification_id
+        WHERE NOT (d.id = ANY(${[...exclude]}::uuid[]))
+          AND ((
+            d.status = 'pending'
+            AND d.error IS DISTINCT FROM ${QUIET_HOURS}
             AND (
-              attempts = 0
-              OR last_attempt_at IS NULL
-              OR last_attempt_at + make_interval(
+              d.attempts = 0
+              OR d.last_attempt_at IS NULL
+              OR d.last_attempt_at + make_interval(
                    secs => LEAST(
                      ${DELIVERY_BACKOFF_CAP_SECONDS}::double precision,
-                     ${DELIVERY_BACKOFF_BASE_SECONDS}::double precision * power(2, attempts - 1)
+                     ${DELIVERY_BACKOFF_BASE_SECONDS}::double precision * power(2, d.attempts - 1)
                    )
                  ) <= now()
             )
           )
           OR (
-            status = 'sending'
-            AND last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
-            AND attempts < ${DELIVERY_MAX_ATTEMPTS}
-          )
-        ORDER BY created_at
-        FOR UPDATE SKIP LOCKED
-        LIMIT ${limit}
+            d.status = 'sending'
+            AND d.last_attempt_at < now() - make_interval(secs => ${DELIVERY_LEASE_SECONDS}::double precision)
+            AND d.attempts < ${DELIVERY_MAX_ATTEMPTS}
+          ))
+        ORDER BY (n.priority = 'critical') DESC, d.created_at
+        FOR UPDATE OF d SKIP LOCKED
+        LIMIT 1
       ),
       taken AS (
         UPDATE notification_deliveries AS d
@@ -291,11 +379,33 @@ export class NotificationDeliveryService {
              n.body,
              u.email,
              u.id AS "recipientId",
+             (n.priority = 'critical') AS critical,
+             (u.deleted_at IS NOT NULL OR u.status IN ('inactive', 'suspended')) AS "accountClosed",
+             (n.hospital_id IS NOT NULL AND CASE WHEN n.patient_id IS NULL
+              THEN NOT EXISTS (SELECT 1 FROM hospital_role_assignments w JOIN roles r ON r.id = w.role_id
+                                WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL
+                                  AND r.code = 'admin')
+              ELSE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM doctors s JOIN doctor_employments w ON w.doctor_id = s.id
+                               WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM staff_members s JOIN hospital_staff_affiliations w ON w.staff_id = s.id
+                               WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM hospital_role_assignments w
+                               WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)
+              END) AS "leftHospital",
+             (n.priority = 'critical' AND n.lab_order_id IS NOT NULL AND n.hospital_id IS NOT NULL
+              AND n.title <> ${ESCALATION_TITLE}
+              AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM patient_doctor_assignments a JOIN doctors s ON s.id = a.doctor_id
+                               WHERE s.user_id = u.id AND a.patient_id = n.patient_id AND a.hospital_id = n.hospital_id
+                                 AND a.revoked_at IS NULL)) AS "assignmentEnded",
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id
       JOIN users u ON u.id = n.recipient_id
     `;
+
+    return rows[0] ?? null;
   }
 
   private async deliver(delivery: ClaimedDelivery): Promise<'sent' | 'failed' | 'skipped' | 'retry'> {
@@ -308,6 +418,31 @@ export class NotificationDeliveryService {
       await this.finish(delivery, 'delivered', null, null);
 
       return 'sent';
+    }
+
+    // Read with the claim, so it holds for a first try, a retry and a row taken
+    // over after a crash, as it does for a held email. The notice stays in the
+    // feed; nothing leaves the platform for a closed or suspended account.
+    if (delivery.accountClosed) {
+      await this.finish(delivery, 'skipped', ACCOUNT_INACTIVE, null);
+
+      return 'skipped';
+    }
+
+    // Somebody who left between the fan-out and this send. For a critical
+    // result `CriticalLabRoutingService.reraise` finds who should have it now.
+    if (delivery.leftHospital) {
+      await this.finish(delivery, 'skipped', LEFT_HOSPITAL, null);
+
+      return 'skipped';
+    }
+
+    // Likewise somebody who works there and no longer treats the patient: the
+    // end of the assignment raised the open results for whoever does.
+    if (delivery.assignmentEnded) {
+      await this.finish(delivery, 'skipped', ASSIGNMENT_ENDED, null);
+
+      return 'skipped';
     }
 
     if (delivery.channel === COLUMN_VALUE[NotificationChannel.EMAIL]) {
@@ -352,7 +487,7 @@ export class NotificationDeliveryService {
       }
 
       await this.finish(delivery, 'failed', error, null);
-      this.logger.warn({ deliveryId: delivery.id }, 'Email delivery failed');
+      this.givenUp(delivery.id, delivery.critical);
 
       return 'failed';
     }
@@ -466,19 +601,17 @@ export class NotificationDeliveryService {
     });
     if (count === 1) return;
 
-    // Nothing matched. A row that still exists was re-claimed by a newer
-    // worker: its outcome wins, and this late one is dropped. A row that no
-    // longer exists keeps today's behaviour — `update` raises P2025 — which
-    // `push-delivery.e2e-spec.ts` pins as a known defect awaiting a decision;
-    // fencing does not decide it.
-    const current = await this.prisma.db.notificationDelivery.findUnique({
-      where: { id: delivery.id },
-      select: { id: true },
-    });
-    if (current === null) {
-      await this.prisma.db.notificationDelivery.update({ where: { id: delivery.id }, data: { status } });
-      return;
-    }
-    this.logger.warn({ deliveryId: delivery.id }, 'Delivery outcome dropped: the claim was superseded');
+    // Nothing matched: a newer worker re-claimed the row and its outcome wins,
+    // or the row was deleted during its own send. Either way there is nothing
+    // to record, and the rows behind it still have to go out.
+    this.logger.warn(
+      { deliveryId: delivery.id },
+      'Delivery outcome dropped: the claim was superseded or the row is gone',
+    );
   }
+}
+
+/** A call, not a property read, so TypeScript does not carry the answer across an `await`. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }

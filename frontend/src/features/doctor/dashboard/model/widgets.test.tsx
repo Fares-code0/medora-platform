@@ -26,6 +26,7 @@ const FULL: DashboardOverview = {
   schedule: MOCK_SCHEDULE,
   pendingRequests: 2,
   alerts: MOCK_NOTIFICATIONS,
+  moreAlerts: 0,
   statistics: MOCK_STATISTICS,
   trend: MOCK_APPOINTMENTS_TREND,
   satisfaction: MOCK_SATISFACTION,
@@ -102,6 +103,7 @@ describe('dashboard widget catalogue', () => {
               schedule: [],
               pendingRequests: 0,
               alerts: [],
+              moreAlerts: 0,
               statistics: null,
               trend: null,
               satisfaction: null,
@@ -123,6 +125,28 @@ describe('dashboard widget catalogue', () => {
   );
 });
 
+describe('the decision list', () => {
+  function renderNotifications(moreAlerts: number) {
+    const Widget = DASHBOARD_WIDGETS.find((entry) => entry.id === 'notifications')?.component;
+    if (!Widget) throw new Error('notifications');
+    render(
+      <MemoryRouter>
+        <Widget overview={loaded({ ...FULL, moreAlerts })} menu={[]} />
+      </MemoryRouter>,
+    );
+  }
+
+  it('says how many items it does not show', () => {
+    renderNotifications(12);
+    expect(screen.getByText('+12 more')).toBeInTheDocument();
+  });
+
+  it('says nothing when it shows them all', () => {
+    renderNotifications(0);
+    expect(screen.queryByText(/more$/)).not.toBeInTheDocument();
+  });
+});
+
 /**
  * RM M27.2: the trend, satisfaction and activity load apart from the core.
  * A section the server failed to answer fails its own widget — with Retry —
@@ -135,6 +159,7 @@ describe('the independently loaded widgets', () => {
     schedule: [],
     pendingRequests: 0,
     alerts: [],
+    moreAlerts: 0,
     statistics: null,
     trend: null,
     satisfaction: null,

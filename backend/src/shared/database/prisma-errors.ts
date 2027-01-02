@@ -51,6 +51,16 @@ export function isUniqueViolation(error: unknown, field?: string): boolean {
   return columns !== undefined && columnsInclude(columns, field);
 }
 
+/**
+ * `isUniqueViolation` for a raw statement: Prisma reports it as `P2010`, with
+ * SQLSTATE `23505` in `meta`, and not as `P2002`.
+ */
+export function isRawUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const meta = error.meta as { driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
+  return error.code === 'P2010' && meta?.driverAdapterError?.cause?.originalCode === '23505';
+}
+
 /** The columns the violated index covers, in whichever shape is present. */
 export function conflictingFields(error: Prisma.PrismaClientKnownRequestError): readonly string[] {
   const meta: unknown = error.meta;
@@ -181,10 +191,33 @@ export function isLockNotGranted(error: unknown): boolean {
  * so the whole cause chain is searched.
  */
 export function isLastPlatformAdminViolation(error: unknown): boolean {
+  return messageIncludes(error, 'last_platform_admin');
+}
+
+/**
+ * The database does not know a hospital's or location's time zone name
+ * (`validate_facility_iana_timezone`, SQLSTATE 22023, which other refusals
+ * share). Request validation refuses most of them first, but only the
+ * database knows the exact spellings it accepts.
+ */
+export function isUnknownTimezoneRefusal(error: unknown): boolean {
+  return messageIncludes(error, 'Invalid IANA timezone');
+}
+
+/**
+ * The database refused a row by the named CHECK constraint. Matched on the
+ * constraint's name, because every CHECK shares SQLSTATE 23514.
+ */
+export function isCheckViolation(error: unknown, constraint: string): boolean {
+  return messageIncludes(error, constraint) && messageIncludes(error, 'check constraint');
+}
+
+/** Whether a message anywhere in the error's cause chain holds `text`. */
+function messageIncludes(error: unknown, text: string): boolean {
   const seen = new Set<unknown>();
   const visit = (value: unknown, depth: number): boolean => {
     if (depth > 6 || value === null || value === undefined || seen.has(value)) return false;
-    if (typeof value === 'string') return value.includes('last_platform_admin');
+    if (typeof value === 'string') return value.includes(text);
     if (typeof value !== 'object') return false;
     seen.add(value);
     const record = value as Record<string, unknown>;

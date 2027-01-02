@@ -13,6 +13,7 @@ import { UserStatus } from '../src/generated/prisma/enums';
 import { type AuthHarness, createAuthHarness, dataOf, tokenFromLink } from './support/auth-app';
 import { body as mailBody } from './support/smtp-sink';
 import { withMigrationGate } from './support/cluster-role-window';
+import { nextCode } from './support/totp';
 
 /**
  * The first administrator of a deployment, end to end (RM M38.4).
@@ -254,7 +255,7 @@ describe('admin:bootstrap on a new deployment', () => {
     const otpToken = dataOf<{ otpToken: string }>(login).otpToken;
     const session = await request(harness.server)
       .post(OTP_VERIFY)
-      .send({ otpToken, code: currentCode(secret) });
+      .send({ otpToken, code: nextCode(secret) });
 
     expect(session.status).toBe(200);
     const user = dataOf<{ user: { role: string; permissions: string[] } }>(session).user;

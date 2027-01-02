@@ -109,7 +109,11 @@ export function findSlotConflict(inputs: ConflictInputs): SlotConflict | null {
   }
 
   const moment = civilMoment(candidate.startsAt, timeZone);
-  const endTime = slotEndTime(candidate.startsAt, candidate.durationMin, timeZone);
+  // An end at midnight reads as 24:00, the end of the slot's own day (as
+  // `strandedBy` reads it). As '00:00' it sorts before every window and every
+  // break, so rules 1 and 2 would both pass at any hour of the day.
+  const civilEnd = slotEndTime(candidate.startsAt, candidate.durationMin, timeZone);
+  const endTime = civilEnd === '00:00' ? '24:00' : civilEnd;
   const sameDay = inputs.windows.filter((window) => window.weekday === moment.weekday);
 
   // Rule 1. A slot ending exactly at `end_time` is inside the window;

@@ -26,6 +26,7 @@
  */
 
 import { PATIENT_DATA_CATEGORIES, type PatientDataCategory } from './patient-ai-intent';
+import { dataItem as item } from './prompt-data-block';
 
 export type PatientAiLocale = 'en' | 'ar';
 
@@ -196,9 +197,7 @@ export function buildUnifiedPatientPrompt(input: UnifiedPromptInput, locale: Pat
  * The DATA block: one JSON object per line, each with `source` and `date`.
  *
  * Values come from the database, but some (a test name, a doctor's name)
- * are staff-entered free text, so they are neutralised: `JSON.stringify`
- * escapes quotes and newlines, and the angle brackets are replaced so no
- * value can close the block or open a fake one.
+ * are staff-entered free text, so they are neutralised (`prompt-data-block.ts`).
  */
 export function renderDataBlock(
   context: PatientFacingContext,
@@ -276,10 +275,6 @@ function renderInsurance(context: PatientFacingContext, lines: string[]): void {
           authorizations: 'not available: workflow undecided',
         }),
   );
-}
-
-function item(value: Record<string, string | number | boolean | null>): string {
-  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 }
 
 /** The thread's placeholder title until its first question names it. */

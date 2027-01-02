@@ -1,5 +1,5 @@
 import { Secret, TOTP } from 'otpauth';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TotpService } from './totp.service';
 
@@ -7,12 +7,14 @@ import { TotpService } from './totp.service';
  * TOTP verification (RM M6.4, M8.2).
  *
  * The e2e suites drive enrolment and step-up end to end. What they cannot
- * reach is the stored secret being unreadable: `verify` must answer
- * `false` for a corrupt row rather than throw, because every caller turns
+ * reach is the stored secret being unreadable: `matchStep` must answer
+ * `null` for a corrupt row rather than throw, because every caller turns
  * a throw into a 500 and the contract (`otp_invalid`, API §1.3) is that
  * every failure looks the same.
  */
 const service = new TotpService();
+
+afterEach(() => vi.useRealTimers());
 
 function codeFor(secretBase32: string, at = Date.now()): string {
   return new TOTP({
@@ -23,28 +25,33 @@ function codeFor(secretBase32: string, at = Date.now()): string {
   }).generate({ timestamp: at });
 }
 
-describe('TotpService.verify', () => {
+describe('TotpService.matchStep', () => {
   const { secret } = service.enrol('amelia@medora.test');
 
   it('accepts the current code', () => {
-    expect(service.verify(secret, codeFor(secret))).toBe(true);
+    const at = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    expect(service.matchStep(secret, codeFor(secret, at))).toBe(Math.floor(at / 30_000));
   });
 
-  it('accepts the previous step, and nothing older', () => {
-    // A one-step window absorbs a phone clock thirty seconds slow.
-    expect(service.verify(secret, codeFor(secret, Date.now() - 30_000))).toBe(true);
-    expect(service.verify(secret, codeFor(secret, Date.now() - 120_000))).toBe(false);
+  it('accepts one step either side, as the step it belongs to, and nothing further', () => {
+    // A one-step window absorbs a phone clock thirty seconds slow or fast.
+    const at = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    const step = Math.floor(at / 30_000);
+    expect(service.matchStep(secret, codeFor(secret, at - 30_000))).toBe(step - 1);
+    expect(service.matchStep(secret, codeFor(secret, at + 30_000))).toBe(step + 1);
+    expect(service.matchStep(secret, codeFor(secret, at - 120_000))).toBeNull();
   });
 
   it('refuses a wrong code', () => {
     const right = codeFor(secret);
     const wrong = right === '000000' ? '111111' : '000000';
-    expect(service.verify(secret, wrong)).toBe(false);
+    expect(service.matchStep(secret, wrong)).toBeNull();
   });
 
-  it('answers false, not a throw, for a stored secret that is not base32', () => {
-    expect(() => service.verify('not base32 at all!', '123456')).not.toThrow();
-    expect(service.verify('not base32 at all!', '123456')).toBe(false);
+  it('answers null, not a throw, for a stored secret that is not base32', () => {
+    expect(service.matchStep('not base32 at all!', '123456')).toBeNull();
   });
 });
 

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Linking, View } from 'react-native';
 
-import { Button, Card, Text } from '@/components';
+import { Button, Card, Text, useToast } from '@/components';
 import { ControlledInput } from '@/components/form/ControlledInput';
 import { useFieldChain } from '@/components/form/useFieldChain';
 import { useT } from '@/i18n';
@@ -24,6 +24,7 @@ import {
   type SetupTwoFactorForm,
 } from '../schemas';
 import { authService } from '../service';
+import { useSession } from '../SessionProvider';
 import { useReauthenticationError } from '../useAuthErrorMessage';
 
 
@@ -67,7 +68,10 @@ import { TwoFactorReenrol } from './TwoFactorReenrol';
  * **Only what the server said.** `GET /me/2fa` (owner decision R2) reports
  * whether 2FA is on and how many recovery codes are left. Where it answers,
  * the screen shows the state, offers the one action that applies (set up,
- * or replace and turn off), and re-reads after every change. Where the
+ * or replace and turn off), and re-reads after a change that keeps this
+ * session. Turning it off does not: the server ends every session, this
+ * phone's included, so the app signs out rather than walking into the 401
+ * and telling the patient their session ended. Where the
  * route is absent (`null` — an API older than R2) or the read fails, it
  * asserts nothing and falls back to offering both actions, as before the
  * route existed. Inventing a persisted state — or inferring one from a
@@ -87,6 +91,8 @@ export function TwoFactorSetup() {
   const authError = useReauthenticationError();
   const theme = useTheme();
   const t = useT();
+  const toast = useToast();
+  const { logout } = useSession();
   const [stage, setStage] = useState<Stage>('idle');
   const [enrolment, setEnrolment] = useState<TwoFactorEnrolment | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -184,9 +190,13 @@ export function TwoFactorSetup() {
     try {
       await authService.disableTwoFactor(values.password);
       disableForm.reset({ password: '' });
-      setStage('idle');
-      setNotice(t('security.twoFactor.disabled'));
-      void refreshStatus();
+      // The server has already ended this session (see above), so its own
+      // sign-out call is answered 401: nothing to refresh, nothing to report.
+      await logout({ skipRefresh: true });
+      // After the sign-out, on the screen it lands on.
+      toast.show(t('security.twoFactor.statusOff'), 'success', {
+        detail: t('security.twoFactor.disabled'),
+      });
     } catch (error) {
       setBanner(authError(error));
     } finally {

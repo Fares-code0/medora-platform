@@ -138,10 +138,37 @@ describe('Chart notes on the patient record', () => {
         PATIENT_ID,
         { title: 'Telephone encounter', body: 'Reviewed results by phone.' },
         ME,
+        expect.any(Function),
       );
       expect(
         await screen.findByRole('button', { name: 'Sign note: Telephone encounter' }),
       ).toBeInTheDocument();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'stores one note when Enter is pressed again while it is being saved',
+    async () => {
+      const add = vi
+        .spyOn(patientProfileService, 'addNote')
+        .mockReturnValue(new Promise<ClinicalNote>(() => undefined));
+      renderNotes();
+      await userEvent.click(await screen.findByRole('button', { name: 'Write note' }, LOAD));
+      const dialog = await screen.findByRole('dialog', { name: 'Write a note' });
+      await userEvent.type(within(dialog).getByLabelText(/^Note/), 'Reviewed results by phone.');
+      const title = within(dialog).getByLabelText(/^Title/);
+
+      await userEvent.type(title, 'Telephone encounter{Enter}');
+      await waitFor(() =>
+        expect(within(dialog).getByRole('button', { name: /Save note/ })).toHaveAttribute(
+          'aria-busy',
+          'true',
+        ),
+      );
+      await userEvent.type(title, '{Enter}');
+
+      expect(add).toHaveBeenCalledTimes(1);
     },
     CASE_TIMEOUT,
   );

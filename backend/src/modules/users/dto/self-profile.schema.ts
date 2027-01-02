@@ -25,6 +25,8 @@
 
 import { z } from 'zod';
 
+import { calendarDate } from '../../../common/validation/calendar-date';
+
 /** The frontend's `phoneRegex`, verbatim — the same one registration uses. */
 const phoneRegex = /^\+?[0-9][0-9\s-]{6,18}$/;
 
@@ -61,11 +63,7 @@ export const updateDoctorProfileSchema = z.object({
    */
   licenseNumber: z.string().trim().min(3).max(40).optional(),
   /** `YYYY-MM-DD`. A `date` column — no time, no zone. */
-  licenseExpiresOn: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
-    .nullable()
-    .optional(),
+  licenseExpiresOn: calendarDate.nullable().optional(),
   yearsOfExperience: z.number().int().min(0).max(70).optional(),
   biography: z.string().trim().max(600).nullable().optional(),
   languages: boundedList(8, 40).optional(),

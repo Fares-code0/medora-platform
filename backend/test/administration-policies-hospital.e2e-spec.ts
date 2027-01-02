@@ -21,8 +21,9 @@
 import { randomUUID } from 'node:crypto';
 
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { OperationsRepository } from '../src/modules/administration/repositories/operations.repository';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -30,6 +31,7 @@ import {
   errorBody,
   fixtureHospital,
 } from './support/auth-app';
+import { createGate, waitUntil } from './support/barrier';
 import {
   as,
   cleanupAdmins,
@@ -334,5 +336,80 @@ describe('#261 D-261-02 — policies are each hospital’s own', () => {
     expect(byA).toContain(inA);
     expect(byA).not.toContain(inB);
     expect(await hits(platform)).toEqual(expect.arrayContaining([inA, inB]));
+  });
+});
+
+/*
+ * Two revisions of one version never both apply. `policyById` is held after it
+ * has read, so every request below has read the same version before any writes.
+ */
+describe('concurrent revisions of one policy', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function holdAfterRead() {
+    const gate = createGate();
+    const repository = harness.app.get(OperationsRepository);
+    const read = repository.policyById.bind(repository);
+    vi.spyOn(repository, 'policyById').mockImplementation((async (id: string, hospitalId: string) => {
+      const row = await read(id, hospitalId);
+      await gate.arrive();
+      return row;
+    }) as unknown as typeof repository.policyById);
+    return gate;
+  }
+  const arrived = (gate: ReturnType<typeof createGate>, count: number) =>
+    waitUntil(() => (gate.arrivals() >= count ? true : undefined), `${String(count)} reads`);
+
+  it('applies one and answers the other 409 stale_write, writing nothing for it', async () => {
+    const { id } = dataOf<PolicyView>(await publish(adminA, 'race').expect(201));
+    const gate = holdAfterRead();
+    const racing = ['first editor', 'second editor'].map((summary) =>
+      revise(adminA, id, { summary }).then((response) => ({ summary, response })),
+    );
+    await arrived(gate, 2);
+    gate.open();
+    const results = await Promise.all(racing);
+
+    expect(results.map(({ response }) => response.status).sort()).toEqual([200, 409]);
+    const winner = results.find(({ response }) => response.status === 200);
+    const loser = results.find(({ response }) => response.status === 409);
+    expect(errorBody(loser?.response ?? { body: {} }).code).toBe('stale_write');
+
+    const row = await harness.prisma.policy.findUniqueOrThrow({ where: { id } });
+    expect(row.version).toBe('2');
+    expect(row.summary).toBe(winner?.summary);
+    expect(dataOf<PolicyView>(winner?.response ?? { body: {} })).toMatchObject({
+      version: '2',
+      summary: winner?.summary,
+    });
+
+    // The refused editor reloads and tries again.
+    const again = dataOf<PolicyView>(await revise(adminA, id, { summary: 'after reload' }).expect(200));
+    expect(again).toMatchObject({ version: '3', summary: 'after reload' });
+  });
+
+  it('answers a revision of a policy retired meanwhile 404, as an unknown id', async () => {
+    const { id } = dataOf<PolicyView>(await publish(adminA, 'race-retired').expect(201));
+    const unknown = await revise(adminA, MISSING, { summary: 'x' });
+    const gate = holdAfterRead();
+    const revising = revise(adminA, id, { summary: 'too late' }).then((response) => response);
+    await arrived(gate, 1);
+    expect((await retire(adminA, id)).status).toBe(204);
+    gate.open();
+
+    const refused = await revising;
+    expect(refused.status).toBe(404);
+    expect(refused.body).toEqual(unknown.body);
+    const row = await harness.prisma.policy.findUniqueOrThrow({ where: { id } });
+    expect(row.version).toBe('1');
+    expect(row.summary).not.toBe('too late');
+  });
+
+  it('retires a policy once when two retirements race', async () => {
+    const { id } = dataOf<PolicyView>(await publish(adminA, 'race-double-retire').expect(201));
+    const statuses = (await Promise.all([retire(adminA, id), retire(adminA, id)])).map((r) => r.status);
+    expect(statuses.sort()).toEqual([204, 404]);
   });
 });

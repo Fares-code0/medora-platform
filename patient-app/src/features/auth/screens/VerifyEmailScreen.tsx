@@ -28,16 +28,20 @@ const RESEND_COOLDOWN_SECONDS = 60;
  * Resend takes the ADDRESS, not a token — the patient is here having
  * never opened the first message, so an address is all they have. That is
  * the live `POST /auth/verification/resend` contract, not an invention.
+ *
+ * Straight from registering, the cooldown is already running: the first
+ * link has only just gone, and the server skips a resend that soon while
+ * still answering success. From a refused sign-in it is not.
  */
 export function VerifyEmailScreen({ navigation, route }: Props) {
   const authError = useAuthError();
   const theme = useTheme();
   const t = useT();
-  const { email } = route.params;
+  const { email, linkJustSent = false } = route.params;
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
+  const [cooldown, setCooldown] = useState(linkJustSent ? RESEND_COOLDOWN_SECONDS : 0);
 
   useEffect(() => {
     if (cooldown <= 0) return;

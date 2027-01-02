@@ -574,11 +574,9 @@ does nothing for the copies of version 1 already installed.
 | Once tripped, it **stays tripped** for the life of the process | A response that fell back to a cache, or hit a stale instance behind a rollout, must not silently reopen a build the operator has closed |
 | The store link is **optional configuration**, not a hardcoded URL | There is no published listing yet (W-01, W-03). Unset, the screen says what to do in words rather than offering a button that goes nowhere — the rule N-04 applies to emergency numbers |
 
-**The backend does not send the header yet.** `docs/DECISIONS.md` records
-deprecation headers as part of RM **M41.2**, which is untouched, so the gate is
-built, tested and inert. When M41.2 lands and agrees the spelling, it starts
-working with no client change — the same honest shape `unavailableService` takes
-for absent endpoints.
+**The backend sends the header only when `PATIENT_APP_MINIMUM_VERSION` is set**
+(#500). Unset, there is no header and the gate does nothing. How to use it:
+`RELEASE.md` §4.1.
 
 ### Reaching a human (W-11)
 

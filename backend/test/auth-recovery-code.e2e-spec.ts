@@ -10,8 +10,10 @@ import {
   markVerified,
   registrationBody,
   testEmail,
+  tokenFromLink,
 } from './support/auth-app';
 import { body as mailBody, header } from './support/smtp-sink';
+import { forgetUsedCode, nextCode } from './support/totp';
 
 /**
  * Recovery codes: redemption, the remaining count, and re-enrollment
@@ -81,6 +83,8 @@ async function enrol(email: string): Promise<{
     .post(ENABLE)
     .set('Authorization', `Bearer ${accessToken}`)
     .send({ code: currentCode(enrolment.secret) });
+  // The code just used would be refused at the sign-ins these tests are about (#413).
+  await forgetUsedCode(harness, email);
 
   return { secret: enrolment.secret, codes: enrolment.recoveryCodes, accessToken };
 }
@@ -99,7 +103,7 @@ function redeem(otpToken: string, recoveryCode: string) {
 async function signInWithTotp(email: string, secret: string) {
   return request(harness.server)
     .post(OTP_VERIFY)
-    .send({ otpToken: await challengeFor(email), code: currentCode(secret) });
+    .send({ otpToken: await challengeFor(email), code: nextCode(secret) });
 }
 
 function bearer(token: string): Record<string, string> {
@@ -384,6 +388,69 @@ describe('re-enrollment (Q7 / R4)', () => {
     expect(errorBody(response).code).toBe('otp_invalid');
   });
 
+  it('adds up refused codes against the shared budget, and ends the session at the limit', async () => {
+    harness.policy.overrides = { loginAttemptLimit: 3 };
+    const email = await seedAccount('rory');
+    const { secret, accessToken } = await enrol(email);
+    const start = (code: string) =>
+      request(harness.server)
+        .post(REENROLL)
+        .set(bearer(accessToken))
+        .send({ password: PASSWORD, code });
+    const credential = () =>
+      harness.prisma.userCredential.findFirstOrThrow({ where: { user: { email } } });
+
+    expect((await start('000000')).status).toBe(401);
+    expect((await credential()).failedAttempts).toBe(1);
+    expect((await start('000000')).status).toBe(401);
+    expect((await credential()).failedAttempts).toBe(2);
+
+    const last = await start('000000');
+    expect(last.status).toBe(429);
+    expect(errorBody(last).code).toBe('rate_limited');
+    expect(Number(last.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await credential()).lockedUntil).not.toBeNull();
+
+    // The session ended with the lock, so even the right pair is refused.
+    const user = await harness.prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(
+      await harness.prisma.session.count({ where: { userId: user.id, revokedAt: null } }),
+    ).toBe(0);
+    expect((await start(currentCode(secret))).status).toBe(401);
+
+    const refused = await harness.prisma.auditEvent.findMany({
+      where: { actorId: user.id, eventType: 'auth.reauthenticate_failed' },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(refused.map((row) => (row.payload as { reason?: string }).reason)).toEqual([
+      'otp_invalid',
+      'otp_invalid',
+      'locked',
+    ]);
+  });
+
+  it('clears the budget once both the password and the code are accepted', async () => {
+    harness.policy.overrides = { loginAttemptLimit: 3 };
+    const email = await seedAccount('rory');
+    const { secret, accessToken } = await enrol(email);
+    const start = (code: string) =>
+      request(harness.server)
+        .post(REENROLL)
+        .set(bearer(accessToken))
+        .send({ password: PASSWORD, code });
+
+    await start('000000');
+    await start('000000');
+    // The last guess of the budget, and the right one.
+    expect((await start(currentCode(secret))).status).toBe(200);
+
+    const credential = await harness.prisma.userCredential.findFirstOrThrow({
+      where: { user: { email } },
+    });
+    expect(credential.failedAttempts).toBe(0);
+    expect(credential.lockedUntil).toBeNull();
+  });
+
   it('keeps the old factor and codes until the new factor is proved, then replaces both', async () => {
     const email = await seedAccount('rory');
     const { secret: oldSecret, codes: oldCodes, accessToken } = await enrol(email);
@@ -481,5 +548,55 @@ describe('re-enrollment (Q7 / R4)', () => {
   it('requires authentication', async () => {
     expect((await request(harness.server).post(REENROLL).send({})).status).toBe(401);
     expect((await request(harness.server).post(REENROLL_CONFIRM).send({})).status).toBe(401);
+  });
+});
+
+describe('an open sign-in challenge and a new password', () => {
+  const NEW_PASSWORD = 'Different456!';
+
+  async function signInWith(password: string): Promise<string> {
+    const response = await request(harness.server)
+      .post(LOGIN)
+      .send({ email: testEmail('rory'), password, rememberMe: false });
+    return dataOf<{ otpToken: string }>(response).otpToken;
+  }
+
+  const verify = (otpToken: string, code: string) =>
+    request(harness.server).post(OTP_VERIFY).send({ otpToken, code });
+
+  it('a password reset ends a challenge started with the old password', async () => {
+    const email = await seedAccount('rory');
+    const { secret, codes } = await enrol(email);
+    const stale = await signInWith(PASSWORD);
+
+    harness.sink.clear();
+    await request(harness.server).post('/api/v1/auth/forgot-password').send({ email });
+    await request(harness.server)
+      .post('/api/v1/auth/reset-password')
+      .send({
+        token: tokenFromLink(mailBody(harness.sink.lastTo(email)!)),
+        password: NEW_PASSWORD,
+      })
+      .expect(204);
+
+    expect((await verify(stale, currentCode(secret))).status).toBe(401);
+    expect((await redeem(stale, codes[0]!)).status).toBe(401);
+    // A sign-in with the new password is unaffected.
+    expect((await verify(await signInWith(NEW_PASSWORD), currentCode(secret))).status).toBe(200);
+  });
+
+  it('a password change ends a challenge started with the old password', async () => {
+    const email = await seedAccount('rory');
+    const { secret, accessToken } = await enrol(email);
+    const stale = await signInWith(PASSWORD);
+
+    await request(harness.server)
+      .post('/api/v1/me/password')
+      .set(bearer(accessToken))
+      .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD })
+      .expect(204);
+
+    expect((await verify(stale, currentCode(secret))).status).toBe(401);
+    expect((await verify(await signInWith(NEW_PASSWORD), currentCode(secret))).status).toBe(200);
   });
 });

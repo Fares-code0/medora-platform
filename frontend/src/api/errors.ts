@@ -49,6 +49,15 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
         detail: body.detail ?? 'The resource was modified elsewhere.',
         ...(body.fieldErrors === undefined ? {} : { fieldErrors: body.fieldErrors }),
       });
+    // `If-Match` named a version that is no longer the current one: the same
+    // conflict as a 409 `stale_write`, and nothing was written.
+    case 412:
+      return toThrowable({
+        code: 'precondition_failed',
+        ...code,
+        kind: 'conflict',
+        detail: body.detail ?? 'The resource was modified elsewhere.',
+      });
     case 429: {
       // No header (or an unreadable one, e.g. not exposed by CORS) means the wait
       // is unknown: 0, which callers word as "a moment" — never an invented figure.

@@ -85,6 +85,17 @@ describe('a linked account', () => {
     expect(field(profile, 'bloodType')?.value).not.toBe('O_POSITIVE');
   });
 
+  it('accepts a blood type the clinic has not verified, and shows none (#79)', async () => {
+    stubFetch([
+      json(200, { data: { account: ACCOUNT, patient: { ...PATIENT, bloodType: null } } }),
+    ]);
+
+    const profile = await httpProfileService.get();
+
+    expect(field(profile, 'bloodType')?.value).toBeNull();
+    expect(field(profile, 'dateOfBirth')?.value).toBe('1994-03-11');
+  });
+
   it('calls /me/profile and takes the subject from the token', async () => {
     const { calls } = stubFetch([json(200, { data: { account: ACCOUNT, patient: PATIENT } })]);
 
@@ -215,22 +226,18 @@ describe('editability', () => {
 });
 
 describe('editing the account phone (P-03)', () => {
-  it('PATCHes /me/account and re-reads the profile rather than patching it', async () => {
+  it('is saved once PATCH /me/account says so, whatever a read afterwards does', async () => {
+    // The screen re-reads the profile itself. A read here that failed would
+    // reject a save the server had already made.
     const { calls } = stubFetch([
       json(200, { data: { ...ACCOUNT, phone: '+966555000111' } }),
-      json(200, {
-        data: { account: { ...ACCOUNT, phone: '+966555000111' }, patient: PATIENT },
-      }),
+      json(500, { message: 'Internal error', code: 'internal_error' }),
     ]);
 
-    const profile = await httpProfileService.update({ phone: '+966555000111' });
+    await expect(httpProfileService.update({ phone: '+966555000111' })).resolves.toBeUndefined();
 
+    expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain('/me/account');
-    // `AccountView` carries neither `displayName` nor the clinical half,
-    // so it cannot rebuild this document — and re-reading is the tree's
-    // standing rule for a write anyway.
-    expect(calls[1]?.url).toContain('/me/profile');
-    expect(field(profile, 'phone')?.value).toBe('+966555000111');
   });
 
   it('refuses a clinical field by name instead of sending it somewhere', async () => {

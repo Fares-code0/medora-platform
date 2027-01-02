@@ -1,4 +1,5 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
+import { discardRefusedUpload } from '@/api/discard-upload';
 import { asRecord, readData, readNumber, readString } from '@/api/http';
 import { isFollowableUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
@@ -56,8 +57,9 @@ import { toDocument } from './http-profile-service';
  * `POST /patients/{patientId}/documents` `{ fileId, category }`. The type and
  * size rules are the server's (`file-policy.ts`), so its 422 words are shown
  * and nothing is pre-checked here. A file stored but not filed is not shown
- * as filed: the link's refusal is reported, and the unlinked upload is left
- * for the server's orphan sweep (M25.5).
+ * as filed: the link's refusal is reported and the upload is discarded, because
+ * the server's orphan sweep (M25.5) collects only files already deleted. When it
+ * is not known whether the link was made, the upload stays: it may be on the chart.
  */
 
 /** In the active UI locale: these run outside React. */
@@ -172,6 +174,7 @@ export const httpDocumentsService: PatientDocumentsService = {
       });
       return { kind: 'stored', document: toDocument(readData(body, 'document')) };
     } catch (error) {
+      await discardRefusedUpload(stored, error);
       if (!isApiError(error)) throw error;
       if (error.kind === 'validation') {
         const words = firstFieldError(error, 'fileId');

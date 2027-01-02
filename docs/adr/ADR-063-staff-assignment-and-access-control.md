@@ -4,6 +4,7 @@
 > This document authorizes no code, schema, migration, policy, permission, route or screen.
 
 **Status:** Proposed (Backend, 2026-12-23) · owner decisions on enforcement and slot delegation added the same day (sections 2.1 and 14); still Proposed
+**Note, 2026-12-30:** the owner's approval of that date does **not** accept this ADR ([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). It allows the 90-day limit for the doctor's own slots (section 14.2), which needs nothing from this ADR
 **Decision register:** [docs/DECISIONS.md](../DECISIONS.md)
 **Builds on:** [ADR-046 and ADR-047](../DECISIONS.md) (both Proposed), [ADR-053](ADR-053-global-hospital-policy.md) ("Blocked" item 1), [ADR-054](ADR-054-clinical-exposure-boundaries.md) (O6 to O8), [ADR-061](ADR-061-owner-product-and-operational-decisions.md)
 **Issues:** #72 (slots), #132 (pharmacy), #134 (nurse and custom roles), #201 and #272 (check-in and waiting room), #202 (laboratory)
@@ -18,12 +19,12 @@ reach, and who decided that? Without one model, each would invent its own.
 |---|---|
 | Patient reach exists for doctors only; every other role is refused | `src/shared/authz/patient-scope.service.ts` `canReach`, `reachAt` |
 | The laboratory role passes the lab route guard, but the services are doctor-only, so its worklist is empty | `src/modules/labs/services/lab-order.service.ts`; #202 |
-| The database separates hospitals, not staff categories. It limits administrators and reception on clinical content, but not laboratory, pharmacy or nurse | `app_rls.non_clinical_actor_ctx` (`20261206100000`); ADR-053 "Blocked" item 1 |
+| The database separates hospitals, not staff categories. It limits administrators and reception on clinical content, but not laboratory, pharmacy or nurse. Exception: lab orders admit doctor and laboratory accounts only | `app_rls.non_clinical_actor_ctx` (`20261206100000`); `app_rls.lab_actor_ctx` (`20261231090000`); ADR-053 "Blocked" item 1 |
 | `lab_orders` has no assignee. Its `department_id` is the ordering department, not the laboratory | `prisma/schema`; `lab-order.repository.ts` `departmentIdForDoctor` |
 | Pharmacy has no fulfilment table, route or permission. `DISPENSED` exists as a status but nothing sets it | `prescription-status.machine.ts`; #132 |
 | Nurses hold no permission, and the matrix has no nurse column | `prisma/seed/permissions.ts`; RA-027.1 |
 | Reception passes the slot-publishing route guard, but the service needs a doctor's employment and answers 404 | `src/modules/appointments/services/published-slot.service.ts` |
-| `published_slots` does not record who published a slot, and the 90-day limit is not enforced | `published_slots`; `published-slot.schema.ts` |
+| `published_slots` does not record who published a slot, and the 90-day limit is not enforced (enforced since 2026-12-30, #72) | `published_slots`; `published-slot.schema.ts` |
 | `queue_entries` has no appointment link and no status. `waiting_room_entries` has both. Nothing in `src` creates a row in either | `prisma/schema`; #272 |
 | Waiting-room moves are compare-and-set. Queue `advance` checks, then acts, and ignores the row count. Neither writes an audit event | `src/modules/administration/services/operations.service.ts` |
 

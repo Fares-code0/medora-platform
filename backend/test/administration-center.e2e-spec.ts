@@ -17,6 +17,7 @@ import {
   recordPatientAt,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import { nextCode } from './support/totp';
 
 /**
  * The Administration Center — API §18, RM M23.
@@ -126,7 +127,7 @@ async function signUpAdmin(local: string, hospitalId?: string): Promise<string> 
   return dataOf<{ accessToken: string }>(
     await request(harness.server)
       .post('/api/v1/auth/otp/verify')
-      .send({ otpToken, code: currentCode(secret) }),
+      .send({ otpToken, code: nextCode(secret) }),
   ).accessToken;
 }
 
@@ -223,7 +224,7 @@ describe('the whole surface is admin-only', () => {
 });
 
 describe('M23.1 — the clinic overview', () => {
-  it('answers every documented figure, with a 24-bucket histogram', async () => {
+  it('names every documented figure, each not available rather than zero (#536)', async () => {
     const overview = dataOf<Record<string, unknown>>(await get('/overview').expect(200));
 
     for (const key of [
@@ -237,21 +238,9 @@ describe('M23.1 — the clinic overview', () => {
       'clinicOccupancy',
       'hourlyActivity',
     ]) {
-      expect(overview[key]).toBeDefined();
+      expect(overview[key], key).toBeNull();
+      expect(overview.unavailable).toContain(key);
     }
-
-    // Every hour present, including the quiet ones — a histogram that
-    // skipped them would draw a clinic that closes at random.
-    expect(overview.hourlyActivity).toHaveLength(24);
-  });
-
-  it('answers 0 rather than NaN when a denominator is zero', async () => {
-    const overview = dataOf<{ clinicOccupancy: number; doctorUtilization: number }>(
-      await get('/overview').expect(200),
-    );
-
-    expect(Number.isFinite(overview.clinicOccupancy)).toBe(true);
-    expect(Number.isFinite(overview.doctorUtilization)).toBe(true);
   });
 });
 
@@ -406,6 +395,38 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
     ).expect(422);
   });
 
+  it('answers a department name already in use with 409, on create and on rename', async () => {
+    const taken = `Empty ${randomUUID()}`;
+    const other = `Empty ${randomUUID()}`;
+    await post('/departments', { name: taken }).expect(201);
+    const id = dataOf<{ id: string }>(await post('/departments', { name: other }).expect(201)).id;
+
+    expect(errorBody(await post('/departments', { name: taken }).expect(409)).detail).toContain('already exists');
+    await patch(`/departments/${id}`, { name: taken }).expect(409);
+  });
+
+  it('refuses a department name longer than the column, and a head who is not on the staff', async () => {
+    const long = await post('/departments', { name: `Empty ${'x'.repeat(75)}` }).expect(422);
+    expect(errorBody(long).fieldErrors).toHaveProperty(['name']);
+    await post('/departments', { name: `Empty ${randomUUID()}`.padEnd(80, 'x') }).expect(201);
+
+    const headStaffId = '00000000-0000-4000-8000-000000000000';
+    const created = await post('/departments', { name: `Empty ${randomUUID()}`, headStaffId }).expect(422);
+    expect(errorBody(created).fieldErrors).toHaveProperty(['headStaffId']);
+    await patch(`/departments/${departmentId}`, { headStaffId }).expect(422);
+  });
+
+  it('answers a staff email already in use with 409, on create and on change', async () => {
+    const taken = staffBody();
+    await post('/staff', taken).expect(201);
+    expect(
+      errorBody(await post('/staff', staffBody({ email: taken.email })).expect(409)).detail,
+    ).toContain('already used');
+
+    const { id } = dataOf<{ id: string }>(await post('/staff', staffBody()).expect(201));
+    await patch(`/staff/${id}`, { email: taken.email }).expect(409);
+  });
+
   it('changes only the fields a PATCH sends — a rename keeps status and permissions', async () => {
     const created = dataOf<{ id: string }>(
       await post('/staff', staffBody({ status: 'on-duty', permissions: ['patients.view'] })).expect(
@@ -493,6 +514,17 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
   it('offers no create or delete for a weekday', async () => {
     expect((await post('/working-days', week()[0]!)).status).toBe(404);
     expect((await del('/working-days/Mon')).status).toBe(404);
+  });
+
+  it('refuses a holiday on a date that does not exist', async () => {
+    for (const date of ['2026-13-45', '2026-02-30']) {
+      const response = await post(
+        '/holidays',
+        { name: 'No such day', date, kind: 'public', recurring: false },
+        hospitalAdminToken,
+      ).expect(422);
+      expect(errorBody(response).fieldErrors).toHaveProperty(['date']);
+    }
   });
 
   // #261 (D-02): a holiday is its hospital's own, written by that hospital's

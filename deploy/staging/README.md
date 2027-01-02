@@ -1,5 +1,7 @@
 # Staging on one server
 
+What to prepare, who supplies it and the full list of checks: [`backend/docs/STAGING_PREPARATION.md`](../../backend/docs/STAGING_PREPARATION.md).
+
 Staging only, **fictional data only**. Nothing here is for production, and a working staging does not approve a production release.
 
 Prerequisites that are still open, and the evidence for the rest: [`READINESS.md`](READINESS.md). **Do not create the server until the owner says so.**
@@ -12,7 +14,7 @@ Only ports 80 and 443 are published. The Vercel demo is not touched.
 
 | Needed | Detail |
 |---|---|
-| Code | #522, #523, #524 and #525 merged. The fictional data command is in #525 |
+| Code | #522, #523, #524 and #525: merged on 2026-12-30. Use `main` |
 | Server | See below |
 | DNS | See below |
 | Mail | A provider's SMTP login on port **587**, and a sender domain verified there. See _Mail_ |
@@ -65,11 +67,13 @@ Keep a protected copy of `/etc/medora-staging/secrets/` away from the server. Wi
 |---|---|
 | Deploy a newer `main` | `git pull --ff-only && ./staging.sh up` (backs up first) |
 | Go back to the previous release | `./staging.sh rollback`. The database keeps its migrations |
-| Is it healthy? | `./staging.sh status` |
+| Is it running? | `./staging.sh status` |
+| Is anything wrong (backup age, locks, connections, audit partitions)? | `./staging.sh health`. Exit 1 means yes: [`ALERTS.md`](../../docs/runbooks/ALERTS.md) |
 | Read logs or metrics | `./staging.sh logs api`, `./staging.sh metrics` |
 | New appointment slots after 14 days | `./staging.sh seed --accept-tester-rows` |
 | Add testers | `./staging.sh seed /root/more.txt --accept-tester-rows` |
 | Remove a tester the seed created | `./staging.sh remove-tester usr_staging_t_<id>` |
+| Set the oldest allowed patient app version, or the announced staff two-factor date | Fill in the optional line in `site.env`, then `./staging.sh up`. An edit of `api.env` is lost: every run writes that file again |
 
 ## Fictional data after testers have signed up
 
@@ -176,6 +180,6 @@ Send alerts to an address that does not depend on this server. A failed nightly 
 ## Not covered
 
 - **The nightly backup stays on the server**, without uploaded files. See _Backups and restore_.
-- **No alerting is set up.** See _Alerts_, and #150 for the platform.
+- **No alerting is set up.** See _Alerts_, and #150 for the platform. Run `./staging.sh health` by hand until a route is chosen.
 - **No test banner** in the web app. It is closed to search engines, but #493 also asks for a visible mark. That is a frontend change, for its own pull request.
 - **The disk is not encrypted** by this setup. Files are encrypted by the storage service, with a key on the same server.

@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
+import { Prisma } from '../../../generated/prisma/client';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { DoctorPracticeStatus, DoctorVerificationStatus } from '../../../generated/prisma/enums';
 import { PrismaService, runAsSystem } from '../../../shared/database';
@@ -32,11 +32,78 @@ import type { MessagingFolder } from '../dto/messaging-enums';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A thread between a patient and one care team member, and its first message (#203). */
+export interface NewCareThread {
+  readonly authorId: string;
+  readonly otherId: string;
+  readonly topic?: string | undefined;
+  readonly body: string;
+  readonly patientId: string;
+  readonly hospitalId: string;
+  readonly hospitalMedicalRecordId: string;
+}
+
 export interface ConversationCriteria {
   readonly folder: MessagingFolder;
   readonly q?: string | undefined;
   readonly page: number;
   readonly pageSize: number;
+}
+
+/**
+ * Who is reading, and where they work now. `hospitalId` is the one hospital
+ * where the account has standing at this moment, read from its employment,
+ * affiliation or role and never from the session; `null` when there is none.
+ * `careHospitalId` is the same hospital for a doctor, `null` for every other
+ * role: only a doctor can be in a care thread.
+ */
+export interface Viewer {
+  readonly userId: string;
+  readonly hospitalId: string | null;
+  readonly careHospitalId: string | null;
+}
+
+/**
+ * The threads a staff participant may still see. A care thread (#203) needs
+ * more than membership: the reader must still be on the patient's care team
+ * at the thread's hospital, and the patient's record still exist. A doctor
+ * whose relationship or employment there ended, or who moved to another
+ * hospital, no longer finds it.
+ *
+ * A thread between colleagues belongs to one hospital (OD-12), and the list of
+ * its participants outlives their employment. So membership is not enough
+ * there either: the reader must work at that hospital now. One that belongs to
+ * no hospital is nobody's.
+ */
+export function visibleTo(viewer: Viewer): Prisma.ConversationWhereInput {
+  const { userId, hospitalId: staffHospitalId, careHospitalId: hospitalId } = viewer;
+  // No hospital, no thread. Never `staffHospitalId: null`, which would match one without a hospital.
+  if (staffHospitalId === null) return { id: { in: [] } };
+  const colleagues = { withPatient: false, staffHospitalId };
+  if (hospitalId === null) return colleagues;
+  return {
+    OR: [
+      colleagues,
+      {
+        withPatient: true,
+        hospitalId,
+        hospitalMedicalRecord: { is: { deletedAt: null } },
+        patient: {
+          is: {
+            deletedAt: null,
+            careAssignments: {
+              some: {
+                hospitalId,
+                revokedAt: null,
+                doctorEmployment: { is: { endedAt: null } },
+                doctor: { is: { userId } },
+              },
+            },
+          },
+        },
+      },
+    ],
+  };
 }
 
 const MEMBERSHIP_SELECT = {
@@ -45,7 +112,15 @@ const MEMBERSHIP_SELECT = {
   unreadCount: true,
   lastReadAt: true,
   conversation: {
-    select: { id: true, patientId: true, readOnly: true, kind: true, topic: true },
+    select: {
+      id: true,
+      patientId: true,
+      withPatient: true,
+      staffHospitalId: true,
+      readOnly: true,
+      kind: true,
+      topic: true,
+    },
   },
 } as const;
 
@@ -64,6 +139,7 @@ const LIST_SELECT = {
       kind: true,
       topic: true,
       patientId: true,
+      withPatient: true,
       readOnly: true,
       lastActivityAt: true,
       participants: { select: { userId: true } },
@@ -93,27 +169,29 @@ type LastMessage = Prisma.MessageGetPayload<{
  * filing rather than another flag.
  *
  * `sent` is the only folder that is not a column: it asks whether the
- * **last** message is the caller's. That cannot be answered by a
- * participant predicate, so it is applied after the page is read — see
- * `list`.
+ * **last** message is the caller's. "Last" is `lastMessages`' own rule, so a
+ * thread listed here shows a last message of the caller's.
  */
-function folderWhere(folder: MessagingFolder, userId: string): Prisma.ConversationParticipantWhereInput {
+function inFolder(folder: MessagingFolder, userId: string): Prisma.Sql {
   switch (folder) {
     case 'unread':
-      return { archived: false, unreadCount: { gt: 0 } };
+      return Prisma.sql`NOT p.archived AND p.unread_count > 0`;
     case 'starred':
-      return { archived: false, starred: true };
+      return Prisma.sql`NOT p.archived AND p.starred`;
     case 'drafts':
-      return { archived: false, draft: { not: '' } };
+      return Prisma.sql`NOT p.archived AND p.draft <> ''`;
     case 'archived':
-      return { archived: true };
+      return Prisma.sql`p.archived`;
     case 'sent':
-      // Narrowed here to threads the caller has actually written in;
-      // "is the last message mine" is decided in the service.
-      return { archived: false, conversation: { messages: { some: { authorId: userId } } } };
+      return Prisma.sql`NOT p.archived AND ${userId}::uuid = (
+        SELECT m.author_id
+          FROM public.messages m
+         WHERE m.conversation_id = p.conversation_id AND m.deleted_at IS NULL
+         ORDER BY m.sent_at DESC
+         LIMIT 1)`;
     case 'inbox':
     default:
-      return { archived: false };
+      return Prisma.sql`NOT p.archived`;
   }
 }
 
@@ -130,39 +208,21 @@ export class ConversationRepository {
   ) {}
 
   async list(
-    userId: string,
+    viewer: Viewer,
     criteria: ConversationCriteria,
   ): Promise<{ rows: readonly ParticipantRow[]; totalItems: number }> {
-    if (!UUID.test(userId)) return { rows: [], totalItems: 0 };
+    const { userId } = viewer;
+    if (!UUID.test(userId) || viewer.hospitalId === null) return { rows: [], totalItems: 0 };
 
-    const where: Prisma.ConversationParticipantWhereInput = {
-      userId,
-      ...folderWhere(criteria.folder, userId),
-      ...(criteria.q === undefined
-        ? {}
-        : {
-            conversation: {
-              ...(criteria.folder === 'sent' ? { messages: { some: { authorId: userId } } } : {}),
-              OR: [
-                { topic: { contains: criteria.q, mode: 'insensitive' } },
-                { messages: { some: { body: { contains: criteria.q, mode: 'insensitive' } } } },
-              ],
-            },
-          }),
-    };
+    const { ids, totalItems } = await this.threadPage(viewer, criteria);
+    if (ids.length === 0) return { rows: [], totalItems };
 
-    const [page, totalItems] = await Promise.all([
-      this.prisma.db.conversationParticipant.findMany({
-        where,
-        select: LIST_SELECT,
-        // Pinned first, then most recently active — the order the thread
-        // list renders in, and the index `[lastActivityAt desc]` serves.
-        orderBy: [{ pinned: 'desc' }, { conversation: { lastActivityAt: 'desc' } }],
-        skip: (criteria.page - 1) * criteria.pageSize,
-        take: criteria.pageSize,
-      }),
-      this.prisma.db.conversationParticipant.count({ where }),
-    ]);
+    const found = await this.prisma.db.conversationParticipant.findMany({
+      where: { userId, conversationId: { in: ids } },
+      select: LIST_SELECT,
+    });
+    const byId = new Map(found.map((row) => [row.conversationId, row]));
+    const page = ids.flatMap((id) => byId.get(id) ?? []);
 
     const last = await this.lastMessages(page.map((row) => row.conversationId));
     const rows = page.map((row) => {
@@ -181,7 +241,7 @@ export class ConversationRepository {
    * documented order either way. `kind` is returned as Prisma's enum name:
    * `message_kind`'s labels are the lower-case `@map`s of `TEXT` / `SYSTEM`.
    */
-  private async lastMessages(conversationIds: readonly string[]): Promise<ReadonlyMap<string, LastMessage>> {
+  async lastMessages(conversationIds: readonly string[]): Promise<ReadonlyMap<string, LastMessage>> {
     if (conversationIds.length === 0) return new Map();
     const rows = await this.prisma.$queryRaw<(LastMessage & { conversationId: string })[]>`
       SELECT m.id::text AS "id", m.author_id::text AS "authorId", m.body AS "body",
@@ -198,14 +258,89 @@ export class ConversationRepository {
     );
   }
 
-  /** The caller's membership row, or null — the authorization check. */
-  async membership(userId: string, conversationId: string): Promise<MembershipRow | null> {
-    if (!UUID.test(userId) || !UUID.test(conversationId)) return null;
+  /**
+   * One page of thread ids and the size of the whole folder, in one statement:
+   * the access rules on `conversations` are decided once for both. Pinned
+   * first, then most recently active, the order the thread list renders in.
+   */
+  private async threadPage(
+    viewer: Viewer,
+    criteria: ConversationCriteria,
+  ): Promise<{ ids: string[]; totalItems: number }> {
+    const { userId } = viewer;
+    const care = await this.visibleCareThreads(viewer);
+    const pattern = criteria.q === undefined ? undefined : `%${criteria.q}%`;
+    const matches =
+      pattern === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND (c.topic ILIKE ${pattern} OR EXISTS (
+            SELECT 1 FROM public.messages m WHERE m.conversation_id = c.id AND m.body ILIKE ${pattern}))`;
+    const [row] = await this.prisma.$queryRaw<{ ids: string[]; totalItems: number }[]>`
+      WITH mine AS MATERIALIZED (
+        SELECT c.id, p.pinned, c.last_activity_at
+          FROM public.conversation_participants p
+          JOIN public.conversations c ON c.id = p.conversation_id
+         WHERE p.user_id = ${userId}::uuid
+           AND ${inFolder(criteria.folder, userId)}
+           AND ((NOT c.with_patient AND c.staff_hospital_id = ${viewer.hospitalId}::uuid)
+                OR c.id = ANY(${care}::uuid[]))
+           ${matches})
+      SELECT (SELECT count(*)::int FROM mine) AS "totalItems",
+             ARRAY(SELECT id::text FROM mine
+                    ORDER BY pinned DESC, last_activity_at DESC, id
+                    LIMIT ${criteria.pageSize}
+                   OFFSET ${(criteria.page - 1) * criteria.pageSize}) AS "ids"`;
+    return row ?? { ids: [], totalItems: 0 };
+  }
 
-    return this.prisma.db.conversationParticipant.findUnique({
-      where: { conversationId_userId: { conversationId, userId } },
+  /**
+   * `visibleTo` for a list: the reader's care threads by id. Most staff have
+   * none, and then no statement of the list joins the care team tables.
+   */
+  private async visibleCareThreads(viewer: Viewer): Promise<string[]> {
+    if (viewer.careHospitalId === null) return [];
+    const mine = await this.prisma.db.conversationParticipant.findMany({
+      where: {
+        userId: viewer.userId,
+        conversation: { withPatient: true, hospitalId: viewer.careHospitalId },
+      },
+      select: { conversationId: true },
+    });
+    if (mine.length === 0) return [];
+    const visible = await this.prisma.db.conversationParticipant.findMany({
+      where: {
+        userId: viewer.userId,
+        conversationId: { in: mine.map((row) => row.conversationId) },
+        conversation: visibleTo(viewer),
+      },
+      select: { conversationId: true },
+    });
+    return visible.map((row) => row.conversationId);
+  }
+
+  /**
+   * The caller's membership row, or null — the authorization check. A care
+   * thread is asked about in full; `with_patient` and `staff_hospital_id` never
+   * change, so a thread between colleagues is answered by the first read.
+   */
+  async membership(viewer: Viewer, conversationId: string): Promise<MembershipRow | null> {
+    if (!UUID.test(viewer.userId) || !UUID.test(conversationId)) return null;
+
+    const row = await this.prisma.db.conversationParticipant.findFirst({
+      // The condition on the thread makes one the database hides a null, not an error.
+      where: { conversationId, userId: viewer.userId, conversation: { id: conversationId } },
       select: MEMBERSHIP_SELECT,
     });
+    // Read after the row: gone when the caller stopped working there in between.
+    if (row === null || (row.conversation as typeof row.conversation | null) === null) return null;
+    if (!row.conversation.withPatient) {
+      return viewer.hospitalId !== null && row.conversation.staffHospitalId === viewer.hospitalId ? row : null;
+    }
+    const visible = await this.prisma.db.conversationParticipant.findFirst({
+      where: { conversationId, userId: viewer.userId, conversation: visibleTo(viewer) },
+      select: { conversationId: true },
+    });
+    return visible === null ? null : row;
   }
 
   /**
@@ -218,6 +353,8 @@ export class ConversationRepository {
   async create(input: {
     readonly authorId: string;
     readonly participantIds: readonly string[];
+    /** The hospital whose staff the thread is between; it never changes (OD-12). */
+    readonly staffHospitalId: string;
     readonly topic?: string | undefined;
     /** The patient the thread is about, where the author reached them (F-06). */
     readonly chart?: ClinicalReach | undefined;
@@ -235,6 +372,7 @@ export class ConversationRepository {
           // is derived rather than taken from the client: a `direct`
           // thread with five participants is a state no reader expects.
           kind: input.participantIds.length > 1 ? 'GROUP' : 'DIRECT',
+          staffHospitalId: input.staffHospitalId,
           ...(input.topic === undefined ? {} : { topic: input.topic }),
           ...(input.chart === undefined
             ? {}
@@ -270,6 +408,47 @@ export class ConversationRepository {
     });
 
     await this.cache.invalidate(BADGE_COUNTS, [input.authorId, ...input.participantIds]);
+
+    return id;
+  }
+
+  /**
+   * A thread between a patient and one care team member, with its first
+   * message, in one transaction (#203). No empty thread is ever left behind,
+   * and a retry with the same key opens nothing twice. The order matters for
+   * the reason given in `create`: the author joins first.
+   */
+  async createCareThread(input: NewCareThread): Promise<string> {
+    const id = randomUUID();
+    await this.prisma.$transaction(async (tx) => {
+      const sentAt = new Date();
+      await tx.conversation.createMany({
+        data: {
+          id,
+          kind: 'DIRECT',
+          withPatient: true,
+          ...(input.topic === undefined ? {} : { topic: input.topic }),
+          patientId: input.patientId,
+          hospitalId: input.hospitalId,
+          hospitalMedicalRecordId: input.hospitalMedicalRecordId,
+          lastActivityAt: sentAt,
+        },
+      });
+      await tx.conversationParticipant.createMany({
+        data: [{ conversationId: id, userId: input.authorId }],
+      });
+      await tx.conversationParticipant.createMany({
+        data: [{ conversationId: id, userId: input.otherId, unreadCount: 1 }],
+      });
+      await tx.message.createMany({
+        data: [
+          { conversationId: id, authorId: input.authorId, body: input.body, sentAt, status: 'SENT' },
+        ],
+      });
+      await commitIdempotencyWithin(tx, { id });
+    });
+
+    await this.cache.invalidate(BADGE_COUNTS, [input.otherId]);
 
     return id;
   }

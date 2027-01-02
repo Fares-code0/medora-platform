@@ -17,7 +17,7 @@
  * The port types it that way and `normalizeMatrix` repairs whatever
  * arrives. That is not defensive habit: the `permissions` table is
  * administrator-editable from M7.4 onward, so a code that is not in the
- * 22-capability union can genuinely appear in it. Normalising at the
+ * 23-capability union can genuinely appear in it. Normalising at the
  * boundary means the resolver never has to think about that, and a bad
  * row degrades to "that capability is not granted" rather than to a
  * token advertising something no guard can check.
@@ -72,7 +72,7 @@ export class PrismaRoleRepository implements RoleRepository {
    * The stored matrix as `{ roleCode: [permissionCode, …] }`.
    *
    * One query rather than one per role: the whole grid is five or six
-   * rows by twenty-two columns, and this runs on a cache miss, so a
+   * rows by twenty-three columns, and this runs on a cache miss, so a
    * round trip per role would be six round trips to rebuild something
    * that fits in a few kilobytes.
    */

@@ -49,8 +49,8 @@ import { EndpointNotImplementedError } from './seam';
  *
  * ── PHI and the cache ────────────────────────────────────────────────
  * There is NO query persistence and there will not be one. The cache is
- * memory, it dies with the process, and `clearPhiCache` empties it early
- * on logout, session loss and background timeout (audit R-8).
+ * memory, it dies with the process, and `clearPhiCache` / `resetPhiCache`
+ * empty it early on logout, session loss and background timeout (audit R-8).
  */
 
 const MAX_RETRIES = 2;
@@ -110,7 +110,9 @@ export function createQueryClient(): QueryClient {
 /**
  * Removes every cached byte of PHI.
  *
- * Called on logout, on a failed refresh, and on the background timeout.
+ * Called on logout, on a failed refresh, and on a background timeout that
+ * raises the lock: the screens are about to go. A background timeout that
+ * leaves them mounted calls `resetPhiCache` below instead.
  * It also empties the in-memory drafts (`drafts/draft-store.ts`).
  * It removes the listed domains explicitly *and then* clears the whole
  * cache — the explicit pass is what makes the guarantee testable per
@@ -125,6 +127,25 @@ export function clearPhiCache(client: QueryClient): void {
   }
   client.clear();
   // Unsent text is PHI too, and it lives in memory beside the cache.
+  clearAllDrafts();
+}
+
+/**
+ * The background sweep when the screens stay mounted (biometric unlock
+ * off): the same guarantee as `clearPhiCache` — every query, listed or
+ * not, every recorded write and every draft — for a session that goes on.
+ *
+ * A query a screen is showing is RESET rather than removed, for the reason
+ * `clearLinkedPhiCache` gives: removed, its observer keeps the old data on
+ * screen and no later invalidation reaches it. Reset, the data goes at
+ * once and the screen asks again. "Showing" is having an observer, not
+ * `type: 'active'`: a mounted query that is switched off holds data too.
+ */
+export function resetPhiCache(client: QueryClient): void {
+  abortAllAiTurns();
+  client.removeQueries({ predicate: (query) => query.getObserversCount() === 0 });
+  void client.resetQueries();
+  client.getMutationCache().clear();
   clearAllDrafts();
 }
 

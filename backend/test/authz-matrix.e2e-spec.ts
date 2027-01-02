@@ -15,7 +15,7 @@
  *     supertest, the exception filter, the whole path a request takes.
  *     It ships with one fixture route per decorator shape, including the
  *     unmarked one.
- *  2. The full 5 × 22 resolver matrix asserted directly, which needs no
+ *  2. The full 5 × 23 resolver matrix asserted directly, which needs no
  *     routes to be meaningful and is the part that will not change when
  *     routes arrive.
  *
@@ -412,7 +412,7 @@ describe('the gate holds on the routes that actually exist', () => {
 });
 
 describe('authorization matrix — role × permission (RM M7.1)', () => {
-  // The 5 × 22 grid, asserted against the resolver rather than over
+  // The 5 × 23 grid, asserted against the resolver rather than over
   // HTTP, and now resolved from the seeded database.
   let resolver: PermissionResolver;
   let app: INestApplication;
@@ -434,7 +434,7 @@ describe('authorization matrix — role × permission (RM M7.1)', () => {
   });
 
   it('covers every cell of the grid', () => {
-    expect(PLATFORM_ROLES.length * PERMISSIONS.length).toBe(110);
+    expect(PLATFORM_ROLES.length * PERMISSIONS.length).toBe(115);
   });
 
   for (const role of PLATFORM_ROLES) {

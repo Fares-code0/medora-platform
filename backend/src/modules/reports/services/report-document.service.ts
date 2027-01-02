@@ -55,8 +55,15 @@ export function nextRun(frequency: 'daily' | 'weekly' | 'monthly', from: Date): 
       // Calendar arithmetic, not 30 days: "monthly" on the 31st lands on
       // the last day of a shorter month rather than sliding earlier each
       // time, which a fixed interval would do.
+      // `setUTCMonth` alone overflows (31 January → 3 March), so the day is
+      // clamped to the target month's last one.
       const next = new Date(from);
+      next.setUTCDate(1);
       next.setUTCMonth(next.getUTCMonth() + 1);
+      const lastDay = new Date(
+        Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      next.setUTCDate(Math.min(from.getUTCDate(), lastDay));
 
       return next;
     }
