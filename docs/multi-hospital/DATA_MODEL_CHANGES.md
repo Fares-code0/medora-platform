@@ -108,9 +108,11 @@ contact after it removed the old one. The rules are in
 | `patient_chronic_conditions` | `hospital_medical_record_conditions` | Moved on evidence only, see below |
 | `patient_emergency_contacts` of the patient | the same rows with `hospital_id` and `hospital_medical_record_id`; one primary per hospital | Set on evidence only, see below |
 | `conversation_participants` alone | also `conversations.staff_hospital_id` | Set on evidence only, see below |
+| `patients.medical_notes` | `hospital_patient_states.medical_notes` (`20270102100100`) | To the only record of the patient; otherwise kept in `retired_patient_notes` and shown to none |
+| A risk level of `low` that nobody had assessed | `not_assessed`, with `risk_assessed_at` and `risk_assessed_by` once somebody has (`20270102100000`, `20270102100100`) | **Every existing level stays.** `risk_assessed_at` is empty, because nothing says who assessed it |
 | One live `patient_doctor_assignments` row per patient and doctor | one per patient, doctor and hospital | Unchanged |
 
-`patients.medical_notes`, `patients.last_visit_at`, the contact details and the insurance stay shared
+`patients.last_visit_at`, the contact details and the insurance stay shared
 (OD-09, OD-14).
 
 **Emergency contacts.** A hospital that relied on a contact that another hospital recorded has none after the migration,
@@ -120,47 +122,9 @@ until its own staff ask the patient. The patient still reads all of them.
 could belong to more than one hospital is kept and shown to none: **a diagnosis or a contact is then missing from every
 chart** until somebody decides.
 `prisma migrate deploy` does not print the warning that counts them. `backend/prisma/ops/rows-without-hospital.sql` lists
-them and fails while one is left; it is a mandatory step of the release, on a restored copy before the day and in
-production before traffic is opened. A condition or a contact of a patient who has a record at no hospital is listed too, and does
-not fail it: no chart is missing it, and it can be assigned once a hospital opens a record. The same lists, as the owner:
-
-```sql
-SELECT c.patient_id, c.condition_id, c.recorded_by, c.created_at
-  FROM patient_chronic_conditions c
- WHERE NOT EXISTS (SELECT 1 FROM hospital_medical_record_conditions h
-                    WHERE h.patient_id = c.patient_id AND h.condition_id = c.condition_id);
-
-SELECT id, created_at FROM conversations WHERE NOT with_patient AND staff_hospital_id IS NULL;
-
-SELECT id, patient_id, created_by, created_at
-  FROM patient_emergency_contacts WHERE hospital_id IS NULL AND deleted_at IS NULL;
-```
-
-Who decides: for a condition, a clinician of the hospital that takes it; for a contact, staff of that hospital who asked
-the patient; for a conversation, the privacy owner. Then, one
-row at a time, as the owner, and recorded as a change:
-
-```sql
-INSERT INTO hospital_medical_record_conditions
-  (hospital_medical_record_id, hospital_id, patient_id, condition_id, diagnosed_on, recorded_by, created_at)
-SELECT h.id, h.hospital_id, h.patient_id, c.condition_id, c.diagnosed_on, c.recorded_by, c.created_at
-  FROM patient_chronic_conditions c JOIN hospital_medical_records h USING (patient_id)
- WHERE c.patient_id = :patient AND c.condition_id = :condition AND h.hospital_id = :hospital;
-
-UPDATE conversations SET staff_hospital_id = :hospital
- WHERE id = :conversation AND NOT with_patient AND staff_hospital_id IS NULL;
-
-INSERT INTO ownership_assignments (table_name, row_id, hospital_id, evidence_rule, evidence)
-VALUES ('patient_emergency_contacts', :contact, :hospital, 'asked-the-patient', '{"decidedBy": "name and date"}');
-
-UPDATE patient_emergency_contacts c SET hospital_id = h.hospital_id, hospital_medical_record_id = h.id
-  FROM hospital_medical_records h
- WHERE c.id = :contact AND h.patient_id = c.patient_id AND h.hospital_id = :hospital;
-```
-
-The hospital of a conversation or of a contact cannot be changed after it is set. A contact needs its row in
-`ownership_assignments` first (the database refuses it otherwise), and one that is primary needs `is_primary = false` when
-the hospital already has a primary contact.
+them and fails while one waits; it is a mandatory step of the release, on a restored copy before the day and in production
+before traffic is opened. Every older row, what became of it, and how a person decides about one that waits:
+[LEGACY_RECORDS.md](LEGACY_RECORDS.md) (`20270102100300`).
 
 ## 7. Deliberately not modeled
 

@@ -744,6 +744,9 @@ erDiagram
     String patientId PK,FK
     PatientStatus status
     RiskLevel riskLevel
+    String riskAssessedBy FK
+    DateTime riskAssessedAt
+    String medicalNotes
     DateTime createdAt
     DateTime updatedAt
   }
@@ -1025,6 +1028,18 @@ erDiagram
   }
   %% Prisma constraint: LegacyClinicalEntry @@unique([sourceTable, sourceColumn, sourceId], map: "legacy_clinical_entries_source_key")
   %% Prisma index: LegacyClinicalEntry @@index([patientId, category], map: "legacy_clinical_entries_patient_idx")
+  LegacyRecordDecision {
+    String id PK
+    String source
+    String rowKey
+    String decision
+    String hospitalId FK
+    String decidedBy
+    String decidedRole
+    String reason
+    DateTime decidedAt
+  }
+  %% Prisma index: LegacyRecordDecision @@index([source, rowKey, decidedAt], map: "legacy_record_decisions_row_idx")
   LegalHold {
     String id PK
     String category FK
@@ -1967,6 +1982,13 @@ erDiagram
     Boolean holdsEnforced
     DateTime createdAt
   }
+  RetiredPatientNote {
+    String id PK
+    String patientId FK,UK
+    String note
+    String hospitalMedicalRecordId FK
+    DateTime createdAt
+  }
   Role {
     String id PK
     String code UK
@@ -2368,6 +2390,7 @@ erDiagram
   HospitalMedicalRecord ||--o{ HospitalMedicalRecordCondition : "medical_record"
   User o|--o{ HospitalMedicalRecordCondition : "recorder"
   HospitalMedicalRecord ||--o| HospitalPatientState : "medical_record"
+  User o|--o{ HospitalPatientState : "risk_assessor"
   DoctorEmployment o|--o{ HospitalRoleAssignment : "doctor_employment"
   User o|--o{ HospitalRoleAssignment : "granter"
   Hospital ||--o{ HospitalRoleAssignment : "hospital"
@@ -2405,6 +2428,7 @@ erDiagram
   LabOrder ||--o| LabSpecimen : "order"
   User o|--o{ LabTimelineEvent : "actor_user"
   LabOrder ||--o{ LabTimelineEvent : "order"
+  Hospital o|--o{ LegacyRecordDecision : "hospital"
   RetentionPolicy ||--o{ LegalHold : "policy"
   User o|--o{ LoginEvent : "user"
   Appointment o|--o{ MedicalRecord : "appointment"
@@ -2540,6 +2564,8 @@ erDiagram
   RetentionPolicy ||--o{ RetentionEvaluation : "policy"
   RetentionEvaluation ||--o{ RetentionEvaluationItem : "evaluation"
   RetentionPolicy ||--o{ RetentionSource : "policy"
+  HospitalMedicalRecord o|--o{ RetiredPatientNote : "medical_record"
+  Patient ||--o| RetiredPatientNote : "patient"
   Role o|--o{ Role : "base_role"
   Hospital o|--o{ Role : "hospital"
   User o|--o{ RolePermission : "granted_by_user"

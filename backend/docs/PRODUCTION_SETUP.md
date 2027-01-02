@@ -56,12 +56,14 @@ This order matters once, for the first release that contains the migrations `202
 
 3. Stop all traffic and the background jobs, staff traffic too. After `20261231100000` an earlier API cannot change a patient's status or removal, and an earlier API shows patients an empty lab list on the new database ([ROLLBACK_PROCEDURE.md](ROLLBACK_PROCEDURE.md) §3).
 4. `npm run db:deploy`, then `npm run db:seed:production`.
-5. **Mandatory:** `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f prisma/ops/rows-without-hospital.sql`, as the owner. It fails while a
-   chronic condition, an emergency contact or a conversation between colleagues has no hospital. Those are kept but **shown to no
-   hospital, so a diagnosis or a contact is missing from the chart**, and `db:deploy` does not say so. Assign them, or have a clinician accept the list, before you open
-   traffic ([DATA_MODEL_CHANGES.md](../../docs/multi-hospital/DATA_MODEL_CHANGES.md) §6). Do this first on a restored copy, so that
+5. **Mandatory:** `psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f prisma/ops/rows-without-hospital.sql`, as the owner. It fails while an
+   older chronic condition, emergency contact, conversation between colleagues or medical note waits for a decision. Those are kept but **shown to no
+   hospital, so a diagnosis or a contact is missing from the chart**, and `db:deploy` does not say so. Decide each, before you open
+   traffic ([LEGACY_RECORDS.md](../../docs/multi-hospital/LEGACY_RECORDS.md)). Do this first on a restored copy, so that
    the list is known and decided before the day.
-6. Start the new API on every instance.
+6. Start the new API on every instance, and release the web application with it: an earlier one cannot show a patient whose risk is
+   not assessed. Boot refuses `APP_ENV=production` without `CRITICAL_ROUTING_CLINICAL_APPROVAL`, the reference of the signed decision on whom a critical
+   laboratory result goes to (ADR-065). **PENDING CLINICAL APPROVAL: there is none today, and nobody may make one up to get past it.**
 7. Run the patient-scope check ([DATABASE_ROLES.md](../../docs/multi-hospital/DATABASE_ROLES.md), steps 13 and 14).
 8. Open traffic.
 9. Later, and only when no earlier build will serve again: encrypt the insurance numbers (§2.2). Its last step cannot be undone.

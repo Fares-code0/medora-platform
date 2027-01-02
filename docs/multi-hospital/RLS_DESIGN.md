@@ -256,17 +256,21 @@ where they work now. Since these migrations the database holds both rules:
   the removal can be explained and undone; the care team of a removed record is empty, and a hospital that removed the
   patient changes nothing of the shared identity (`<table>_live_record_*` on `patients`, `patient_insurance`,
   `patient_emergency_contacts`, `patient_access_grants`).
-- **Status and risk level** are `hospital_patient_states`, one row per record, read and written only in its own hospital.
+- **A removal waits for the critical results.** The trigger `hospital_medical_records_removal_guard` (`20270102100400`) refuses it while a critical
+  result of the patient at that hospital is unreviewed, or has a critical value that came after the review.
+- **Status, risk level and medical notes** are `hospital_patient_states`, one row per record, read and written only in its own hospital.
   It is its own table because an approved `identity` grant lets a doctor of another hospital read the record row, and
   the grant does not cover a clinical judgement. `patients.status`, `patients.risk_level` and `patients.deleted_at` are
-  refused to every scope but `system` (trigger `patients_a_shared_state_guard`).
+  refused to every scope but `system` (trigger `patients_a_shared_state_guard`), and `patients.medical_notes` takes no text at all. A risk level changes only together with
+  who assessed it and when, and never back to `not_assessed` (trigger `hospital_patient_states_risk_guard`, `20270102100100`).
 - **Chronic conditions** are `hospital_medical_record_conditions`. `patient_chronic_conditions` is kept and closed.
 - **Emergency contacts** belong to the record of the hospital that recorded them (ADR-065). The restrictive policy
   `patient_emergency_contacts_one_hospital` limits scope `hospital` to its own rows for every command. No approved grant
   opens them, `identity` included. A contact without a hospital is read by the patient only.
 - **A conversation between colleagues** has `conversations.staff_hospital_id`. Everything of it (participants, messages,
   attachments, flags, links, names) needs scope `hospital` of that hospital and a live employment, affiliation or role
-  there, looked up when the statement runs. The context alone is not enough, because it is signed before the statement.
+  there, looked up when the statement runs. **One about a patient asks for more** (`20270102100200`): somebody in it treats the patient there today, and the
+  reader is that doctor or was asked in, and is not a doctor whose care of the patient has ended since they joined. An open assignment that names no hospital is neither: it treats nobody and keeps nobody out. The context alone is not enough, because it is signed before the statement.
   A file that was sent in a conversation follows the conversation, for its uploader too, and nobody attaches a file that
   they cannot read. A participant's seat is never handed to another account by an update.
 - **The unread numbers of the badge** come from one function, `app_rls.my_badge_counts` (`20261231110000`), and not from
@@ -395,6 +399,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `platform_settings` | Internal/system | key | — | users | Operational | SELECT: any verified context (scope or user); INSERT/UPDATE/DELETE: `system` or `platform`. Readers outside a request use `runAsSystem` (D9, `20261206101000`, ADR-053) | Yes |
 | `job_dead_letters` | Internal/system | id | — | users (`replayed_by`, SET NULL) | Operational (sanitized, no PHI) | ALL: `system` scope only; the dead-letter store runs every statement under `runAsSystem` (D9, `20261206101000`, ADR-053) | Yes |
 | `job_schedule_leases` | Internal/system | job_name, slot_start | — | — | Operational (job name, slot time, instance label; no PHI) | ALL: `system` scope only; the schedule-lease store runs every statement under `runAsSystem` (D9, `20261206101000`, ADR-053) | Yes |
+| `legacy_record_decisions` | Internal/system | id | hospital_id (of a decision to assign, append-only) | hospitals | Operational | No permissive policy: no context of the application reads or writes it. Written by `app_rls_private.assign_legacy_record` and `leave_legacy_record`, as the owner; append-only by trigger (`20270102100300`, [LEGACY_RECORDS.md](LEGACY_RECORDS.md)) | No |
 | `policies` | Direct | id | hospital_id | hospitals, users | Operational | ALL: hospital_id = context (USING and WITH CHECK); system/platform all rows; legacy NULL rows per #17; (title, version) unique per hospital, legacy rows platform-wide (#261, D-261-02, ADR-062, 20261219110000) | Yes |
 | `prescription_history_entries` | Indirect | id | prescriptions | prescriptions | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) | Yes |
 | `prescription_notes` | Indirect | id | prescriptions | prescriptions, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK); RESTRICTIVE: `hospital` scope of an admin/reception account reads only through controlled access and writes nothing (`20261206100000`, ADR-053) | Yes |
@@ -418,6 +423,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `retention_evaluations` | Direct | id | hospital_id | hospitals, retention_policies | Operational | SELECT only: system scope, or hospital_id = context; no write policy — written only by `retention_dry_run()`; append-only, `mode` is `dry_run` only (D-07, `20261206150000`) | Yes |
 | `retention_policies` | Global/reference | category | — | — | Operational | Readable by every context; no write policy — the runtime role cannot change a period (D-10, `20261205150000`) | Yes |
 | `retention_sources` | Global/reference | category,source_table | — | retention_policies | Operational | Readable by every context; no write policy — the registry changes by migration only (D-07, `20261206150000`) | Yes |
+| `retired_patient_notes` | Internal/system | id | hospital_medical_record_id (on evidence or by decision) | hospital_medical_records, patients | PHI | No permissive policy: no context of the application reads or writes it (`20270102100100`, [LEGACY_RECORDS.md](LEGACY_RECORDS.md)) | No |
 | `role_permissions` | Global/reference | role_id,permission_id | — | permissions, roles, users | Reference | SELECT: any verified context; writes: `system`/`platform`, or `hospital` scope for its own custom roles (`20261205120000`). Global policy (`20261206100000`, ADR-053): a custom-role grant stays inside the base category ceiling (`app_rls.permission_ceiling`); no non-admin system role holds a platform-only capability | Yes |
 | `roles` | Internal/system | id | hospital_id (custom roles only; system roles NULL) | hospitals, roles | Reference | SELECT: any verified context; writes: `system`/`platform`, or `hospital` scope for its own hospital's custom roles (`20261205120000`). Global policy (`20261206100000`, ADR-053): a custom role derives from doctor/nurse/reception/laboratory/pharmacy and its base cannot change | Yes |
 | `rooms` | Direct | id | hospital_id | departments, hospital_departments, hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
