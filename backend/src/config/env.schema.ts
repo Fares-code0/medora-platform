@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { normalizeAppVersion } from './app-version';
 import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
+import { isDecisionReference } from './decision-reference';
 import { nodeTlsVerificationProblem, redisUrlTlsProblem, s3EndpointTlsProblem } from './service-tls';
 import { parseTrustProxy } from './trust-proxy';
 
@@ -519,8 +520,9 @@ export const envSchema = z.object({
   /**
    * Who approved, clinically, whom a critical laboratory result goes to and what
    * happens when nobody answers (ADR-065, ADR-061 item 26): the reference of the
-   * signed decision, such as a document number. Production does not start
-   * without it (`productionRules`). It records a decision and changes no rule;
+   * signed decision, such as a document number. Production and staging do not
+   * start without it, or with a word such as `none` or `PENDING` in its place
+   * (`productionRules`, `isDecisionReference`). It records a decision and changes no rule;
    * nothing here can check that the decision exists. Never a name or a date
    * somebody made up to get past the check.
    */
@@ -828,13 +830,12 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     });
   }
 
-  // Production only: staging is where the rules are shown to whoever approves them.
-  if (env.APP_ENV === 'production' && env.CRITICAL_ROUTING_CLINICAL_APPROVAL.length < 3) {
+  if (!isDecisionReference(env.CRITICAL_ROUTING_CLINICAL_APPROVAL)) {
     ctx.addIssue({
       code: 'custom',
       path: ['CRITICAL_ROUTING_CLINICAL_APPROVAL'],
       message:
-        'is required in production — critical laboratory results are routed by interim rules that no Clinical Lead has approved (ADR-065). Set it to the reference of the signed clinical decision',
+        'must be the reference of the signed clinical decision in ' + where + ', such as a document number — critical laboratory results are routed by interim rules that no Clinical Lead has approved (ADR-065). Nothing, or a word such as none, pending or test, is not a reference',
     });
   }
 

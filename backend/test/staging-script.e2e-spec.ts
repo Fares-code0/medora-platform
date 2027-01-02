@@ -124,6 +124,29 @@ describe('staging.sh check', { timeout: 60_000 }, () => {
   });
 });
 
+describe('staging.sh up and the clinical approval (ADR-065)', { timeout: 60_000 }, () => {
+  const calls = (): string => readFileSync(join(folder, 'calls'), { encoding: 'utf8', flag: 'a+' });
+
+  it('stops before it builds or changes anything while there is no reference', () => {
+    check({});
+    rmSync(join(folder, 'calls'), { force: true });
+    const { code, output } = staging('up');
+    expect(code).not.toBe(0);
+    expect(output).toContain('CRITICAL_ROUTING_CLINICAL_APPROVAL is empty');
+    expect(calls()).toBe('');
+  });
+
+  it('hands the reference to the API, whose own check comes before the database', () => {
+    const { settings } = check({ CRITICAL_ROUTING_CLINICAL_APPROVAL: 'CLIN-2026-0417' });
+    expect(settings.get('CRITICAL_ROUTING_CLINICAL_APPROVAL')).toBe('CLIN-2026-0417');
+    const script = readFileSync(join(STAGING, 'staging.sh'), 'utf8');
+    const up = script.slice(script.indexOf('\nup() {'), script.indexOf('\nrollback() {'));
+    expect(up.indexOf('settings')).toBeGreaterThan(up.indexOf('build'));
+    expect(up.indexOf('\n  database')).toBeGreaterThan(up.indexOf('settings'));
+    check({});
+  });
+});
+
 describe('staging.sh backup and health', { timeout: 60_000 }, () => {
   const backups = (): string[] => readdirSync(join(folder, 'backups')).sort();
   const file = (name: string): string => join(folder, 'backups', name);

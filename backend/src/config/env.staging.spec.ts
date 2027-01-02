@@ -41,7 +41,7 @@ const STAGING: Readonly<Record<string, string>> = {
   DATABASE_CONTEXT_KEY: CONTEXT_KEY,
   JOBS_DRIVER: 'bullmq',
   // Only production asks for it, and these tests run there too.
-  CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
+  CRITICAL_ROUTING_CLINICAL_APPROVAL: 'CLIN-2026-0417',
 };
 
 let original: NodeJS.ProcessEnv;
@@ -75,14 +75,32 @@ afterEach(() => {
 });
 
 describe('the clinical approval of the critical-result routing (ADR-065)', () => {
-  it.each([undefined, '', '  ', 'x'])('production does not start with %j', (reference) => {
-    setEnv({ APP_ENV: 'production', CRITICAL_ROUTING_CLINICAL_APPROVAL: reference });
-    expect(refusal().message).toContain('CRITICAL_ROUTING_CLINICAL_APPROVAL');
+  const refused = [
+    undefined, '', '  ', 'x', '...', '------', '123456', '11-22-11', 'aaaaa1',
+    'none', 'None yet', 'PENDING', 'pending', 'PENDING CLINICAL APPROVAL', 'PENDING-2026-01', 'pending_2026',
+    'TBD', 'TBD 2026', 'todo-1234', 'n/a', 'N/A 2026', 'not approved 2026', 'NotSigned2026', 'unsigned 2026',
+    'TEST-REFERENCE', 'test-2026-01', 'example 2026', 'PLACEHOLDER1', 'change-me-2026', 'draft 3 of 2026', 'approved', 'قيد الانتظار 2026',
+  ];
+  describe.each(['production', 'staging'])('%s', (appEnv) => {
+    it.each(refused)('does not start with %j', (reference) => {
+      setEnv({ APP_ENV: appEnv, CRITICAL_ROUTING_CLINICAL_APPROVAL: reference });
+      const { message } = refusal();
+      expect(message).toContain('CRITICAL_ROUTING_CLINICAL_APPROVAL');
+      expect(message).toContain(appEnv);
+    });
+
+    it.each(['CLIN-2026-0417', 'MED/DEC 17-2026', 'Decision no. 42 of 3 May 2026', 'قرار سريري ١٧/٢٠٢٦'])(
+      'takes %j as a reference',
+      (reference) => {
+        setEnv({ APP_ENV: appEnv, CRITICAL_ROUTING_CLINICAL_APPROVAL: reference });
+        expect(loadEnv().CRITICAL_ROUTING_CLINICAL_APPROVAL).toBe(reference);
+      },
+    );
   });
 
-  it('staging starts without it: that is where the rules are shown', () => {
-    setEnv({ CRITICAL_ROUTING_CLINICAL_APPROVAL: undefined });
-    expect(loadEnv().APP_ENV).toBe('staging');
+  it.each(['development', 'test'])('%s starts without it', (appEnv) => {
+    setEnv({ APP_ENV: appEnv, CRITICAL_ROUTING_CLINICAL_APPROVAL: undefined });
+    expect(loadEnv().APP_ENV).toBe(appEnv);
   });
 });
 

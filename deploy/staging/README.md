@@ -34,6 +34,10 @@ Only ports 80 and 443 are published. The Vercel demo is not touched.
    ./staging.sh schedule                  # nightly backup
    ```
 
+**`up` needs the reference of the signed clinical decision on critical laboratory results** (`CRITICAL_ROUTING_CLINICAL_APPROVAL` in
+`site.env`, ADR-065), here as in production. There is none today: **PENDING CLINICAL APPROVAL**. Until there is, `up` stops before it
+builds or changes anything, and a release that already runs goes on as it is, with its backups.
+
 `up` stops at the first failed step and is safe to run again. The other secrets are generated on the server, in
 `/etc/medora-staging/secrets/`, and are never printed. Never paste them, or `site.env`, into Git, an issue or a chat.
 

@@ -63,6 +63,8 @@ A value that was entered after a review counts as unreviewed here.
 
 **Needs clinical approval before real use:** who is on this path, how fast somebody must answer, cover out of hours, what vacation means for it, the daily repetition and the hour of the summary. Nothing in the code sets a response deadline.
 
+Production and staging do not start without the reference of that signed decision (`CRITICAL_ROUTING_CLINICAL_APPROVAL`), and refuse a word such as `none` or `PENDING` in its place (owner decision, 2 January 2027). The check knows the form of a reference, not whether the decision exists.
+
 ## 5. Assigning another treating doctor
 
 - **Who decides:** the Hospital Admin of the hospital (`patients.manageAccounts`), for a patient of that hospital. Everybody else is refused, a Platform Admin with 404, as for a patient who does not exist. The screen is the patient's drawer in the Hospital Admin workspace.

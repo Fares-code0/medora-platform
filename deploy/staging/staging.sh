@@ -113,6 +113,7 @@ S
   { echo "$common"
     cat "$s/bucket.env"
     grep -E '^SMTP_(HOST|PORT|USER|PASSWORD|FROM)=' "$SITE"
+    grep -E '^CRITICAL_ROUTING_CLINICAL_APPROVAL=' "$SITE" || true
     # Optional. An empty or missing line leaves the setting off, so nothing is passed.
     grep -E '^(PATIENT_APP_MINIMUM_VERSION|SECURITY_STAFF_TWO_FACTOR_START)=.' "$SITE" || true
     grep -E '^(JWT_SECRET|DATA_ENCRYPTION_KEY|DATABASE_CONTEXT_KEY|METRICS_TOKEN)=' "$app"
@@ -145,6 +146,16 @@ build() {
   docker build -t "medora-staging-ops:$MEDORA_TAG" -f "$HERE/ops.Dockerfile" "$REPO/backend"
   docker build -t "medora-staging-web:$MEDORA_TAG" -f "$HERE/web.Dockerfile" \
     --build-arg "VITE_API_BASE_URL=https://api.$STAGING_DOMAIN/api/v1" "$REPO/frontend"
+}
+
+# The API's own check of its settings, before the database is changed: a release
+# that would not start must not migrate first. Prints names and rules, no value.
+settings() {
+  say "Checking the settings of the API"
+  docker run --rm --network none --env-file "$MEDORA_ETC/api.env" -v "$MEDORA_ETC/pki/ca.crt:/run/medora/ca.crt:ro" \
+    "medora-staging-api:$MEDORA_TAG" node -e \
+    'try { require("./dist/config/env").loadEnv() } catch (error) { console.error(error.message); process.exit(1) }' ||
+    die "the API would not start with these settings. Nothing was changed. Correct $SITE and run up again"
 }
 
 # Follows docs/multi-hospital/DATABASE_ROLES.md section 5. Safe to run again.
@@ -192,7 +203,11 @@ start() {
 }
 
 up() {
-  load; configure; build
+  load
+  # Only here: backups and health go on without it.
+  [ -n "$(value "$SITE" CRITICAL_ROUTING_CLINICAL_APPROVAL)" ] ||
+    die "CRITICAL_ROUTING_CLINICAL_APPROVAL is empty in $SITE: staging does not start without the reference of the signed clinical decision (ADR-065)"
+  configure; build; settings
   say "Starting the services"
   compose up -d --wait --wait-timeout 900 postgres redis minio clamav
   ops bucket
