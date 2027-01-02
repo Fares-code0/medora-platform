@@ -200,7 +200,7 @@ export class LabOrderService {
 
   /** API §8.3 — the full order. */
   async detail(user: AuthenticatedUser, publicId: string): Promise<LabOrderDetailView> {
-    const row = await this.require(user, publicId);
+    const row = await this.requireForReview(user, publicId);
 
     return toLabOrderDetailView(row, new Date());
   }
@@ -434,11 +434,33 @@ export class LabOrderService {
    * there is exactly one place an order is resolved.
    */
   async require(user: AuthenticatedUser, publicId: string): Promise<DetailRow> {
-    const row = await this.orders.findForDoctor(await this.requireHospital(user), publicId);
-    if (row === null) throw AppException.notFound('Lab order not found');
+    const row = await this.orderHere(user, publicId);
 
     await this.scope.assertCanReach(principalOf(user), row.patient.publicId);
 
+    return row;
+  }
+
+  /**
+   * `require`, to read an order or to review it. A critical result stays open to
+   * the hospital's doctors after the hospital has removed the patient: the
+   * removal is an entry in a list, and the value still needs a doctor. Nothing
+   * else of the patient opens with it, and nothing can be added to the order.
+   */
+  async requireForReview(user: AuthenticatedUser, publicId: string): Promise<DetailRow> {
+    const row = await this.orderHere(user, publicId);
+    const removedHere = (row.hospitalMedicalRecord?.deletedAt ?? null) !== null;
+
+    if (!(removedHere && row.hasCriticalResult)) {
+      await this.scope.assertCanReach(principalOf(user), row.patient.publicId);
+    }
+
+    return row;
+  }
+
+  private async orderHere(user: AuthenticatedUser, publicId: string): Promise<DetailRow> {
+    const row = await this.orders.findForDoctor(await this.requireHospital(user), publicId);
+    if (row === null) throw AppException.notFound('Lab order not found');
     return row;
   }
 

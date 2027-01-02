@@ -223,6 +223,14 @@ describe('a relay too slow for the whole queue', () => {
       { deliveryId: await idOf('Urgent'), critical: true, alert: 'notification-email-critical-given-up' },
     ]);
     expect(alerts(warn)).toEqual([{ deliveryId: await idOf('Routine'), critical: false, alert: 'notification-email-given-up' }]);
+    // The critical one is on the audit trail as well, which outlives the log.
+    for (const [title, filed] of [['Urgent', 1], ['Routine', 0]] as const) {
+      const entries = await harness.prisma.db.auditEvent.findMany({
+        where: { eventType: 'notification.critical_email_given_up', target: `notification_delivery:${await idOf(title)}` },
+        select: { payload: true },
+      });
+      expect(entries.map(({ payload }) => (payload as { recipientUserId: string }).recipientUserId)).toEqual(filed === 1 ? [userId] : []);
+    }
   });
 
   it('sends every email once, on its first attempt, over several runs', async () => {
@@ -292,7 +300,9 @@ describe('the order and the owner of each email', () => {
     relay(async () => {
       inFlight += 1;
       most = Math.max(most, inFlight);
-      await pause(20);
+      // The first send is held until the other worker sends too; two workers
+      // that only take turns would otherwise prove nothing.
+      for (let wait = 0; most < 2 && wait < 250; wait += 1) await pause(20);
       inFlight -= 1;
       return { ok: true };
     });

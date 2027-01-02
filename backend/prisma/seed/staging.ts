@@ -585,7 +585,6 @@ async function createPatient(
       bloodType: 'O_POSITIVE',
       phone: '+1-555-0120',
       address: '1 Example Street, Exampleville',
-      medicalNotes: `${NOTE}. Not a real person.`,
       registeredAt: visitedAt,
       lastVisitAt: visitedAt,
       assignedDoctorId: doctor.id,
@@ -596,6 +595,10 @@ async function createPatient(
   const record = await tx.hospitalMedicalRecord.create({
     data: { patientId: patient.id, hospitalId: context.id },
     select: { id: true },
+  });
+  await tx.hospitalPatientState.updateMany({
+    where: { hospitalMedicalRecordId: record.id },
+    data: { medicalNotes: `${NOTE}. Not a real person.` },
   });
   const owned = {
     patientId: patient.id,

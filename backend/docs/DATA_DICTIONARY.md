@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 153 (latest `20261231110500_removed_patient_per_hospital`).
+Migrations: 159 (latest `20270102100500_notice_hospital_from_its_row`).
 
 | | Count |
 |---|---|
-| Tables | 140 |
-| Columns | 1658 |
+| Tables | 142 |
+| Columns | 1675 |
 | Tables without a documented meaning | 7 |
-| Columns without a documented meaning | 1457 |
+| Columns without a documented meaning | 1471 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -86,7 +86,7 @@ Migrations: 153 (latest `20261231110500_removed_patient_per_hospital`).
 | `refill_status` | `none`, `available`, `due`, `pending` |
 | `report_category` | `overview`, `revenue`, `patients`, `appointments`, `laboratory`, `records`, `pharmacy`, `messages`, `ai` |
 | `resource_status` | `in-stock`, `low`, `out` |
-| `risk_level` | `low`, `medium`, `high`, `critical` |
+| `risk_level` | `not_assessed`, `low`, `medium`, `high`, `critical` |
 | `room_kind` | `consultation`, `lab`, `procedure`, `pharmacy`, `waiting` |
 | `room_status` | `available`, `occupied`, `cleaning`, `maintenance` |
 | `run_status` | `sent`, `failed` |
@@ -1799,6 +1799,7 @@ Indexes:
 Triggers:
 
 - `hospital_medical_records_opened`: `CREATE TRIGGER hospital_medical_records_opened AFTER INSERT ON hospital_medical_records FOR EACH ROW EXECUTE FUNCTION hospital_medical_record_opened()`
+- `hospital_medical_records_removal_guard`: `CREATE TRIGGER hospital_medical_records_removal_guard BEFORE UPDATE OF deleted_at ON hospital_medical_records FOR EACH ROW WHEN (old.deleted_at IS NULL AND new.deleted_at IS NOT NULL AND row_security_active('hospital_medical_records'::regclass::oid)) EXECUTE FUNCTION hospital_medical_records_removal_guard()`
 - `hospitalscope_medical_record_trg`: `CREATE TRIGGER hospitalscope_medical_record_trg BEFORE UPDATE OF patient_id, hospital_id ON hospital_medical_records FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('patient_id', 'hospital_id')`
 
 ### `hospital_patient_states`
@@ -1813,13 +1814,18 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 4 policies
 | `hospital_id` | uuid | NOT NULL |  | FK → hospital_medical_records, PK | ⚑ definition needed (owner) |
 | `patient_id` | uuid | NOT NULL |  | FK → hospital_medical_records, PK | ⚑ definition needed (owner) |
 | `status` | patient_status | NOT NULL | `'active'::patient_status` |  | ⚑ definition needed (owner) |
-| `risk_level` | risk_level | NOT NULL | `'low'::risk_level` |  | ⚑ definition needed (owner) |
+| `risk_level` | risk_level | NOT NULL | `'not_assessed'::risk_level` |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+| `risk_assessed_by` | uuid | null |  | FK → users | Who assessed the level, and when: written by the database. NULL beside a level is one from before it was recorded, which nothing confirms. |
+| `risk_assessed_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `medical_notes` | text | null |  |  | This hospital's own note about the patient. |
 
 Constraints:
 
+- CHECK `hospital_patient_states_risk_assessed_check`: `CHECK ((risk_assessed_at IS NOT NULL OR risk_assessed_by IS NULL) AND (risk_level <> 'not_assessed'::risk_level OR risk_assessed_at IS NULL))`
 - FK `hospital_patient_states_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE CASCADE`
+- FK `hospital_patient_states_risk_assessed_by_fkey`: `FOREIGN KEY (risk_assessed_by) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
 - PK `hospital_patient_states_pkey`: `PRIMARY KEY (hospital_medical_record_id, hospital_id, patient_id)`
 
 Indexes:
@@ -1828,6 +1834,7 @@ Indexes:
 
 Triggers:
 
+- `hospital_patient_states_risk_guard`: `CREATE TRIGGER hospital_patient_states_risk_guard BEFORE INSERT OR UPDATE OF risk_level, risk_assessed_by, risk_assessed_at ON hospital_patient_states FOR EACH ROW EXECUTE FUNCTION hospital_patient_states_risk_guard()`
 - `hospital_patient_states_set_updated_at`: `CREATE TRIGGER hospital_patient_states_set_updated_at BEFORE UPDATE ON hospital_patient_states FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 - `hospitalscope_patient_state_trg`: `CREATE TRIGGER hospitalscope_patient_state_trg BEFORE UPDATE OF hospital_medical_record_id, hospital_id, patient_id ON hospital_patient_states FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_medical_record_id', 'hospital_id', 'patient_id')`
 
@@ -2540,6 +2547,41 @@ Triggers:
 
 - `legacy_clinical_entries_append_only_trg`: `CREATE TRIGGER legacy_clinical_entries_append_only_trg BEFORE DELETE OR UPDATE ON legacy_clinical_entries FOR EACH ROW EXECUTE FUNCTION legacy_clinical_entries_append_only()`
 - `legacy_clinical_entries_no_truncate_trg`: `CREATE TRIGGER legacy_clinical_entries_no_truncate_trg BEFORE TRUNCATE ON legacy_clinical_entries FOR EACH STATEMENT EXECUTE FUNCTION legacy_clinical_entries_append_only()`
+
+### `legacy_record_decisions`
+
+Who decided what about an older row that belongs to no hospital on the evidence. Written by three functions of the owner, and never changed.
+
+Tenant class: **Internal/system** · Sensitivity: **Operational** · RLS: on, 1 policy
+
+| Column | Type | Null | Default | Keys | Meaning |
+|---|---|---|---|---|---|
+| `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
+| `source` | character varying(30) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `row_key` | character varying(80) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `decision` | character varying(20) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals | ⚑ definition needed (owner) |
+| `decided_by` | character varying(200) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `decided_role` | character varying(120) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `reason` | character varying(1000) | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `decided_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+
+Constraints:
+
+- CHECK `legacy_record_decisions_decision_check`: `CHECK ((decision::text = ANY (ARRAY['assigned'::character varying, 'withdrawn'::character varying]::text[])) AND hospital_id IS NOT NULL OR decision::text = 'left'::text AND hospital_id IS NULL)`
+- CHECK `legacy_record_decisions_said_check`: `CHECK (btrim(decided_by::text) <> ''::text AND btrim(decided_role::text) <> ''::text AND btrim(reason::text) <> ''::text)`
+- CHECK `legacy_record_decisions_source_check`: `CHECK (source::text = ANY (ARRAY['chronic_condition'::character varying, 'emergency_contact'::character varying, 'conversation'::character varying, 'medical_note'::character varying]::text[]))`
+- FK `legacy_record_decisions_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- PK `legacy_record_decisions_pkey`: `PRIMARY KEY (id)`
+
+Indexes:
+
+- `CREATE UNIQUE INDEX legacy_record_decisions_pkey ON public.legacy_record_decisions USING btree (id)`
+- `CREATE INDEX legacy_record_decisions_row_idx ON public.legacy_record_decisions USING btree (source, row_key, decided_at)`
+
+Triggers:
+
+- `legacy_record_decisions_append_only`: `CREATE TRIGGER legacy_record_decisions_append_only BEFORE DELETE OR UPDATE ON legacy_record_decisions FOR EACH ROW EXECUTE FUNCTION legacy_record_decisions_append_only()`
 
 ### `legal_holds`
 
@@ -3776,8 +3818,8 @@ Tenant class: **Indirect** · Sensitivity: **PII/PHI** · RLS: on, 10 policies
 | `address` | text | null |  |  | ⚑ definition needed (owner) |
 | `photo_url` | text | null |  |  | ⚑ definition needed (owner) |
 | `status` | patient_status | NOT NULL | `'active'::patient_status` |  | Not used any more: each hospital has its own in `HospitalPatientState`. These keep the last shared value, and the database refuses a hospital that writes them. |
-| `risk_level` | risk_level | NOT NULL | `'low'::risk_level` |  | ⚑ definition needed (owner) |
-| `medical_notes` | text | null |  |  | ⚑ definition needed (owner) |
+| `risk_level` | risk_level | NOT NULL | `'not_assessed'::risk_level` |  | ⚑ definition needed (owner) |
+| `medical_notes` | text | null |  |  | Not used any more, and always NULL: each hospital has its own note in `HospitalPatientState`. What was here is in `RetiredPatientNote`. |
 | `last_visit_at` | timestamp(3) with time zone | null |  |  | A denormalized cache; the source of truth is appointments/records. Kept because the patient list sorts on it and the join would be a lateral over four fact tables. |
 | `registered_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `assigned_doctor_id` | uuid | null |  | FK → doctors | ⚑ definition needed (owner) |
@@ -3811,7 +3853,7 @@ Indexes:
 
 Triggers:
 
-- `patients_a_shared_state_guard`: `CREATE TRIGGER patients_a_shared_state_guard BEFORE INSERT OR UPDATE OF status, risk_level, deleted_at ON patients FOR EACH ROW EXECUTE FUNCTION patients_shared_state_guard()`
+- `patients_a_shared_state_guard`: `CREATE TRIGGER patients_a_shared_state_guard BEFORE INSERT OR UPDATE OF status, risk_level, deleted_at, medical_notes ON patients FOR EACH ROW EXECUTE FUNCTION patients_shared_state_guard()`
 - `patients_set_updated_at`: `CREATE TRIGGER patients_set_updated_at BEFORE UPDATE ON patients FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `permission_matrix_state`
@@ -4821,6 +4863,31 @@ Constraints:
 Indexes:
 
 - `CREATE UNIQUE INDEX retention_sources_pkey ON public.retention_sources USING btree (category, source_table)`
+
+### `retired_patient_notes`
+
+`patients.medical_notes` as it was before each hospital had its own note. No context of the application reads it (docs/multi-hospital/LEGACY_RECORDS.md).
+
+Tenant class: **Internal/system** · Sensitivity: **PHI** · RLS: on, 1 policy
+
+| Column | Type | Null | Default | Keys | Meaning |
+|---|---|---|---|---|---|
+| `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
+| `patient_id` | uuid | NOT NULL |  | FK → patients, UNIQUE | ⚑ definition needed (owner) |
+| `note` | text | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
+| `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+
+Constraints:
+
+- FK `retired_patient_notes_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- FK `retired_patient_notes_record_fkey`: `FOREIGN KEY (hospital_medical_record_id) REFERENCES hospital_medical_records(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- PK `retired_patient_notes_pkey`: `PRIMARY KEY (id)`
+
+Indexes:
+
+- `CREATE UNIQUE INDEX retired_patient_notes_patient_id_key ON public.retired_patient_notes USING btree (patient_id)`
+- `CREATE UNIQUE INDEX retired_patient_notes_pkey ON public.retired_patient_notes USING btree (id)`
 
 ### `role_permissions`
 

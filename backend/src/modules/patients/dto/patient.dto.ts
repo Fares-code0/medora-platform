@@ -82,8 +82,13 @@ export interface PatientView {
   readonly photoUrl: string | null;
   /** `active | under-treatment | critical | follow-up | discharged`. */
   readonly status: string;
-  /** `low | medium | high | critical`. */
+  /** `not-assessed | low | medium | high | critical`. A new patient is `not-assessed`. */
   readonly riskLevel: string;
+  /**
+   * When somebody at this hospital assessed `riskLevel`. `null` beside a level:
+   * one from before assessments were recorded, which nothing confirms.
+   */
+  readonly riskAssessedAt: string | null;
   readonly registeredAt: string;
   /** From the denormalised column — see the header. */
   readonly lastVisit: string | null;

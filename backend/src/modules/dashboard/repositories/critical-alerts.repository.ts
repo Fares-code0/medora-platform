@@ -21,6 +21,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
+import { unreviewedCritical } from './unreviewed-critical';
+
 export interface CriticalLabRow {
   readonly publicId: string;
   readonly requestedAt: Date;
@@ -56,13 +58,13 @@ export interface AlertSlice {
 export class CriticalAlertsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Released, flagged critical, and nobody has looked at it yet. Oldest first. */
-  unreviewedCriticalLabs(doctorId: string, slice?: AlertSlice): Promise<CriticalLabRow[]> {
+  /** Released, flagged critical, and nobody has looked at it yet (`unreviewedCritical`). Oldest first. */
+  async unreviewedCriticalLabs(doctorId: string, slice?: AlertSlice): Promise<CriticalLabRow[]> {
     const after = slice?.after;
     return this.prisma.db.labOrder.findMany({
       where: {
         AND: [
-          criticalLabs(doctorId),
+          await unreviewedCritical(this.prisma, doctorId),
           after === undefined
             ? {}
             : {
@@ -143,7 +145,7 @@ export class CriticalAlertsRepository {
   /** Every alert the three sources hold, whichever page was asked for. */
   async countAlerts(doctorId: string, dayStart: Date, dayEnd: Date, from: Date): Promise<number> {
     const counts = await Promise.all([
-      this.prisma.db.labOrder.count({ where: criticalLabs(doctorId) }),
+      unreviewedCritical(this.prisma, doctorId).then((where) => this.prisma.db.labOrder.count({ where })),
       this.patientsSeen(doctorId, dayStart, dayEnd).then((patientIds) =>
         this.prisma.db.patientClinicalAlert.count({ where: alertsOf(doctorId, patientIds) }),
       ),
@@ -174,23 +176,6 @@ function taking(slice: AlertSlice | undefined): { take?: number } {
 
 // One predicate per source, shared by its rows and its count, so the total
 // cannot describe a different set than the pages do.
-
-/**
- * Of the orders the doctor placed and of the patients in their live care at the
- * order's own hospital, as the action queue has it: whoever ordered the test may have left (ADR-065).
- */
-function criticalLabs(doctorId: string): Prisma.LabOrderWhereInput {
-  return {
-    deletedAt: null,
-    hasCriticalResult: true,
-    reviewedAt: null,
-    ...atPractice(doctorId),
-    OR: [
-      { orderedBy: doctorId },
-      { hospitalMedicalRecord: { is: { assignments: { some: { doctorId, revokedAt: null } } } } },
-    ],
-  };
-}
 
 /** The alerts of the doctor's current hospital (F-01) on these patients. */
 function alertsOf(doctorId: string, patientIds: string[]): Prisma.PatientClinicalAlertWhereInput {

@@ -71,11 +71,10 @@ SELECT 'allergy: documented in a legacy encounter only (on no patient list)',
                     WHERE a.patient_id = r.patient_id AND a.deleted_at IS NULL
                       AND lower(btrim(a.allergen)) = lower(btrim(ra.allergen)))
 UNION ALL
-SELECT 'not migrated: patients.medical_notes free text present (may mention allergies/medications)',
+SELECT 'not migrated: older free-text medical notes (retired_patient_notes) (may mention allergies/medications)',
        count(*), NULL
-  FROM params, public.patients AS p
- WHERE p.medical_notes IS NOT NULL AND btrim(p.medical_notes) <> ''
-   AND (params.ids IS NULL OR p.id = ANY (params.ids))
+  FROM params, public.retired_patient_notes AS n
+ WHERE params.ids IS NULL OR n.patient_id = ANY (params.ids)
 UNION ALL
 SELECT 'not migrated: legacy live prescriptions (already screened by the safety check, H2 #17)',
        count(*), NULL

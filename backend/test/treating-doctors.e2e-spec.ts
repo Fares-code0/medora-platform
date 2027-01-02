@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import { TransactionalAuditWriter } from '../src/shared/audit';
 import { JOB_QUEUE, type JobQueuePort } from '../src/shared/jobs';
 import {
@@ -200,7 +201,7 @@ async function leaves(doctor: Doctor, hospitalId: string): Promise<request.Respo
 }
 
 beforeAll(async () => {
-  harness = await createAuthHarness('treatdoc');
+  harness = await createAuthHarness('treatdoc', { overrides: [{ token: PATIENT_REMOVAL_POLICY, value: { available: true } }] });
   // The job reads the results of every file that runs now; here it is enough that it is asked for.
   enqueued = vi.fn(() => Promise.resolve());
   vi.spyOn(harness.app.get<JobQueuePort>(JOB_QUEUE), 'enqueue').mockImplementation(enqueued as never);

@@ -61,7 +61,7 @@ function recorder() {
             : model,
     },
   );
-  const prisma = { db } as unknown as PrismaService;
+  const prisma = { db, $queryRaw: () => Promise.resolve([]) } as unknown as PrismaService;
   return { prisma, sorts };
 }
 
@@ -190,7 +190,7 @@ const CASES: readonly Case[] = [
   ],
   ['a thread', (p) => new MessageRepository(p, cache).thread(ID, { before: ID, pageSize: 20 }), [{ sentAt: 'desc' }]],
   ['message search', (p) => new MessageRepository(p, cache).search({ userId: ID, hospitalId: ID, careHospitalId: null }, 'q', 2, 20), [{ sentAt: 'desc' }]],
-  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20, { hospitalId: ID }), [{ lastActivityAt: 'desc' }]],
+  ['overseen conversations', (p) => new OversightRepository(p).listConversations(2, 20, { userId: ID, hospitalId: ID, careHospitalId: null }), [{ lastActivityAt: 'desc' }]],
   ['message flags', (p) => new OversightRepository(p).listFlags(undefined, 2, 20), [{ createdAt: 'desc' }]],
   ['lab tests', (p) => new LabTestRepository(p).list(PAGE), [{ category: 'asc' }, { name: 'asc' }]],
   ...(

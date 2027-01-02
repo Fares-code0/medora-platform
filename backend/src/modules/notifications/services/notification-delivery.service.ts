@@ -44,9 +44,16 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { NotificationChannel, UserStatus } from '../../../generated/prisma/enums';
+import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PrismaService } from '../../../shared/database';
 import { MAILER, type Mailer, SEND_LIMITS } from '../../../shared/mail';
-import { ACCOUNT_INACTIVE, ASSIGNMENT_ENDED, ESCALATION_TITLE, LEFT_HOSPITAL } from '../repositories/critical-lab-recipient.repository';
+import {
+  ACCOUNT_INACTIVE,
+  APPOINTMENT_REASSIGNED,
+  ASSIGNMENT_ENDED,
+  ESCALATION_TITLE,
+  LEFT_HOSPITAL,
+} from '../repositories/critical-lab-recipient.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 
 import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
@@ -92,6 +99,11 @@ interface ClaimedDelivery {
    * for a doctor, and not a patient's own notice.
    */
   readonly assignmentEnded: boolean;
+  /**
+   * An appointment's notice to a doctor, of an appointment that is another
+   * doctor's by now. Not to the patient, nor to whoever assigns the doctors.
+   */
+  readonly reassigned: boolean;
   /** A critical notice: an email that is given up needs somebody now. */
   readonly critical: boolean;
   readonly attempts: number;
@@ -157,6 +169,7 @@ export class NotificationDeliveryService {
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(PUSH_PROVIDER) private readonly push: PushProvider,
     private readonly recipients: NotificationRecipientRepository,
+    @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
   /**
@@ -301,21 +314,43 @@ export class NotificationDeliveryService {
       RETURNING d.id, d.channel, (n.priority = 'critical') AS critical
     `;
     for (const { id, channel, critical } of lost) {
-      if (channel === COLUMN_VALUE[NotificationChannel.EMAIL]) this.givenUp(id, critical);
+      if (channel === COLUMN_VALUE[NotificationChannel.EMAIL]) await this.givenUp(id, critical);
     }
   }
 
   /**
    * Nothing sends this email again. The notice in the application stays, and
    * for a critical result so does the reminder of ADR-065, but neither reaches
-   * somebody who is not in Medora: an operator has to know (`alert`).
+   * somebody who is not in Medora: an operator has to know (`alert`), and the
+   * audit trail keeps which one it was after the logs are gone.
    */
-  private givenUp(deliveryId: string, critical: boolean): void {
+  private async givenUp(deliveryId: string, critical: boolean): Promise<void> {
     if (critical) {
       this.logger.error(
         { deliveryId, critical, alert: 'notification-email-critical-given-up' },
         'CRITICAL notification email given up after its maximum attempts',
       );
+      // The row is final already: a failed read must not cost it its entry, nor
+      // the ones after it theirs.
+      const row = await this.prisma.db.notificationDelivery
+        .findUnique({
+          where: { id: deliveryId },
+          select: {
+            notification: { select: { hospitalId: true, recipientId: true, labOrder: { select: { publicId: true } } } },
+          },
+        })
+        .catch(() => null);
+      await this.audit.record({
+        action: 'notification.critical_email_given_up',
+        actor: { userId: null, role: null },
+        entityType: 'notification_delivery',
+        entityId: deliveryId,
+        hospitalId: row?.notification.hospitalId ?? null,
+        metadata: {
+          recipientUserId: row?.notification.recipientId ?? null,
+          labOrderId: row?.notification.labOrder?.publicId ?? null,
+        },
+      });
       return;
     }
     this.logger.warn(
@@ -385,6 +420,10 @@ export class NotificationDeliveryService {
               THEN NOT EXISTS (SELECT 1 FROM hospital_role_assignments w JOIN roles r ON r.id = w.role_id
                                 WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL
                                   AND r.code = 'admin')
+              -- About appointments it is the reception's as well (doctor-departure.service.ts).
+              AND NOT (n.category = 'appointments' AND EXISTS (
+                    SELECT 1 FROM staff_members s JOIN hospital_staff_affiliations w ON w.staff_id = s.id
+                     WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL))
               ELSE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
               AND NOT EXISTS (SELECT 1 FROM doctors s JOIN doctor_employments w ON w.doctor_id = s.id
                                WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)
@@ -399,6 +438,11 @@ export class NotificationDeliveryService {
               AND NOT EXISTS (SELECT 1 FROM patient_doctor_assignments a JOIN doctors s ON s.id = a.doctor_id
                                WHERE s.user_id = u.id AND a.patient_id = n.patient_id AND a.hospital_id = n.hospital_id
                                  AND a.revoked_at IS NULL)) AS "assignmentEnded",
+             (EXISTS (SELECT 1 FROM appointments a JOIN doctors s ON s.user_id = u.id
+                       WHERE a.id = n.appointment_id AND a.doctor_id <> s.id)
+              AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM hospital_role_assignments w
+                               WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL)) AS reassigned,
              taken.attempts
       FROM taken
       JOIN notifications n ON n.id = taken.notification_id
@@ -445,6 +489,14 @@ export class NotificationDeliveryService {
       return 'skipped';
     }
 
+    // And a doctor who has handed the appointment over: the one who has it now
+    // got a notice of their own.
+    if (delivery.reassigned) {
+      await this.finish(delivery, 'skipped', APPOINTMENT_REASSIGNED, null);
+
+      return 'skipped';
+    }
+
     if (delivery.channel === COLUMN_VALUE[NotificationChannel.EMAIL]) {
       if (delivery.email === null || delivery.email.length === 0) {
         await this.finish(delivery, 'skipped', 'no-address', null);
@@ -487,7 +539,7 @@ export class NotificationDeliveryService {
       }
 
       await this.finish(delivery, 'failed', error, null);
-      this.givenUp(delivery.id, delivery.critical);
+      await this.givenUp(delivery.id, delivery.critical);
 
       return 'failed';
     }
@@ -538,7 +590,7 @@ export class NotificationDeliveryService {
 
     let outcomes: readonly PushOutcome[];
     try {
-      outcomes = await this.push.send(targets, { title: delivery.title, body: delivery.body });
+      outcomes = await this.push.send(targets, { title: delivery.title, body: pushText(delivery.body) });
     } catch {
       await this.finish(delivery, 'failed', 'send-failed', null);
       this.logger.warn({ deliveryId: delivery.id }, 'Push delivery failed');
@@ -614,4 +666,10 @@ export class NotificationDeliveryService {
 /** A call, not a property read, so TypeScript does not carry the answer across an `await`. */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
+}
+
+/** The push services refuse a message over 4 KB. The notice it opens has the whole text. */
+export function pushText(body: string): string {
+  const characters = [...body];
+  return characters.length <= 500 ? body : `${characters.slice(0, 499).join('')}…`;
 }

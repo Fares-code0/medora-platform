@@ -143,7 +143,16 @@ const VIEW_EMPTY: Record<
   },
 };
 
-export function NotificationsPage() {
+export function NotificationsPage({
+  staffHome,
+}: {
+  /**
+   * Home of a workspace that is not the doctor's. The page is then the inbox
+   * alone: the conversations and the links to charts are the doctor area's,
+   * which the router refuses to everybody else.
+   */
+  staffHome?: string;
+} = {}) {
   const t = useT();
   const { toast } = useToast();
   const list = useNotificationListState();
@@ -584,7 +593,7 @@ export function NotificationsPage() {
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.overview'), href: staffHome ?? routes.doctor.overview },
                 { label: t('nav.notifications') },
               ]}
             />
@@ -595,12 +604,16 @@ export function NotificationsPage() {
           actions={<NotificationSummaryLine summary={summary} loading={listQuery.isPending} />}
         />
 
-        <Tabs
-          aria-label={t('notifications.tabsLabel')}
-          items={tabs}
-          value={list.tab}
-          onValueChange={list.setTab}
-        />
+        {staffHome === undefined ? (
+          <Tabs
+            aria-label={t('notifications.tabsLabel')}
+            items={tabs}
+            value={list.tab}
+            onValueChange={list.setTab}
+          />
+        ) : (
+          inboxTab
+        )}
       </PageSections>
 
       <NotificationFiltersDrawer
@@ -618,6 +631,7 @@ export function NotificationsPage() {
 
       <NotificationDetailDrawer
         notification={detailNotification}
+        relatedLinks={staffHome === undefined}
         onClose={() => setDetailId(null)}
         onPatch={patch}
         onDelete={(notification) => setConfirmDelete([notification.id])}

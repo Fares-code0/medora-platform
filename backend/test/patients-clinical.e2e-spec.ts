@@ -2,6 +2,7 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import {
   asJob,
   type AuthHarness,
@@ -222,7 +223,10 @@ async function createPatient(
 }
 
 beforeAll(async () => {
-  harness = await createAuthHarness('patients-clinical');
+  harness = await createAuthHarness('patients-clinical', {
+    // Off in the product (`post-563-corrections.e2e-spec.ts`); what it does is held here.
+    overrides: [{ token: PATIENT_REMOVAL_POLICY, value: { available: true } }],
+  });
 }, 60_000);
 
 /**

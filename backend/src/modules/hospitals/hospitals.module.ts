@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 
+import { OutboxKernelModule } from '../../shared/outbox';
+
 import { HospitalAdminController } from './controllers/hospital-admin.controller';
 import { HospitalStaffingController } from './controllers/hospital-staffing.controller';
 import { InsuranceAdminController } from './controllers/insurance-admin.controller';
@@ -21,6 +23,7 @@ import { PatientHospitalService } from './services/patient-hospital.service';
  * patient-facing hospital directory (ADR-050).
  */
 @Module({
+  imports: [OutboxKernelModule],
   controllers: [
     HospitalStaffingController,
     HospitalAdminController,

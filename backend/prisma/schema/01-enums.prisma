@@ -118,6 +118,8 @@ enum PatientStatus {
 }
 
 enum RiskLevel {
+  /// Nobody has assessed it yet. Not a level: a new patient starts here.
+  NOT_ASSESSED @map("not_assessed")
   LOW @map("low")
   MEDIUM @map("medium")
   HIGH @map("high")

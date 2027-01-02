@@ -10,7 +10,8 @@ import type { MessageKey } from '@/i18n';
 
 export type PatientStatus = 'active' | 'under-treatment' | 'critical' | 'follow-up' | 'discharged';
 
-export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
+/** `not-assessed`: no doctor of the hospital has assessed the patient yet. Not the same as low. */
+export type RiskLevel = 'not-assessed' | 'low' | 'medium' | 'high' | 'critical';
 
 export type Gender = 'female' | 'male';
 
@@ -67,6 +68,7 @@ export const RISK_LEVEL_META: Record<
   RiskLevel,
   { readonly label: string; readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
+  'not-assessed': { label: 'Not assessed', labelKey: 'patient.risk.notAssessed', kind: 'pending' },
   low: { label: 'Low', labelKey: 'patient.risk.low', kind: 'normal' },
   medium: { label: 'Medium', labelKey: 'patient.risk.medium', kind: 'expiring' },
   high: { label: 'High', labelKey: 'patient.risk.high', kind: 'critical' },

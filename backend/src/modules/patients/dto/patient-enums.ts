@@ -35,6 +35,7 @@ const STATUS_WIRE: Record<PatientStatus, string> = {
 };
 
 const RISK_WIRE: Record<RiskLevel, string> = {
+  NOT_ASSESSED: 'not-assessed',
   LOW: 'low',
   MEDIUM: 'medium',
   HIGH: 'high',
@@ -168,6 +169,11 @@ export function alertSeverityToWire(value: AlertSeverity): string {
 
 export const PATIENT_STATUS_VALUES = Object.values(STATUS_WIRE) as [string, ...string[]];
 export const RISK_LEVEL_VALUES = Object.values(RISK_WIRE) as [string, ...string[]];
+/** What an assessment can say. `not-assessed` is the absence of one, so nobody sets it. */
+export const ASSESSED_RISK_VALUES = RISK_LEVEL_VALUES.filter((wire) => wire !== RISK_WIRE.NOT_ASSESSED) as [
+  string,
+  ...string[],
+];
 export const ALLERGY_SEVERITY_VALUES = Object.values(ALLERGY_SEVERITY_WIRE) as [string, ...string[]];
 export const ALERT_SEVERITY_VALUES = Object.values(ALERT_SEVERITY_WIRE) as [string, ...string[]];
 

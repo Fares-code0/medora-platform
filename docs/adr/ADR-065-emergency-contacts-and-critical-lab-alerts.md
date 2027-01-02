@@ -63,6 +63,8 @@ A value that was entered after a review counts as unreviewed here.
 
 **Needs clinical approval before real use:** who is on this path, how fast somebody must answer, cover out of hours, what vacation means for it, the daily repetition and the hour of the summary. Nothing in the code sets a response deadline.
 
+Production and staging do not start without the reference of that signed decision (`CRITICAL_ROUTING_CLINICAL_APPROVAL`), and refuse a word such as `none` or `PENDING` in its place (owner decision, 2 January 2027). The check knows the form of a reference, not whether the decision exists.
+
 ## 5. Assigning another treating doctor
 
 - **Who decides:** the Hospital Admin of the hospital (`patients.manageAccounts`), for a patient of that hospital. Everybody else is refused, a Platform Admin with 404, as for a patient who does not exist. The screen is the patient's drawer in the Hospital Admin workspace.
@@ -80,8 +82,8 @@ A value that was entered after a review counts as unreviewed here.
 ## 6. Open points
 
 - The doctor is not told about an assignment itself, only about the patient's open critical results.
-- After a hospital removes a patient, nobody there can open an unreviewed critical result of that patient, although the Hospital Admins are told. The choice is to refuse the removal, or to keep such a result open to the doctors. It needs the owner and the Clinical Lead.
-- Whether a new critical value reopens an earlier review is the Clinical Lead's decision. Until then the dashboard does not show that value again; only the alert does. Nor can anybody close it: every doctor who takes over the patient later is alerted, and the alarm repeats daily while the hospital has nobody. The alarm also goes on for a patient whom that hospital removed.
+- **Changed 2027-01-02, critical results of a patient the hospital removed:** removing a patient is switched off, is refused while such a result waits, and a result that an earlier removal left behind is in the laboratory list of every doctor of the hospital, who can read and review it. Who should is PENDING CLINICAL APPROVAL.
+- Whether a new critical value reopens an earlier review is the Clinical Lead's decision. The dashboard shows that value again (2027-01-02), as the alert does. Nobody can close it: every doctor who takes over the patient later is alerted, and the alarm repeats daily while the hospital has nobody. The alarm also goes on for a patient whom that hospital removed.
 - The daily summary counts the results of the two points above as well, and says how many they are. They stay in it until somebody decides.
 - Somebody who no longer administers a hospital but still works there can read the summaries they received. They have numbers only. One that is still waiting to be emailed is not sent to them.
 - A Platform Admin whose office ends keeps the notices about hospitals that have nobody. They name the hospital only.

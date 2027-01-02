@@ -17,6 +17,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
+import { openStaffThreads, type Viewer } from './conversation.repository';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const OVERSIGHT_SELECT = {
@@ -66,11 +68,22 @@ export class OversightRepository {
   async listConversations(
     page: number,
     pageSize: number,
-    /** Platform oversight, or the hospital whose conversations between colleagues are listed. */
-    reach: 'platform' | { readonly hospitalId: string | null },
+    /**
+     * Platform oversight, or somebody at a hospital: its conversations between
+     * colleagues. Who talks about which patient is for those who may open the
+     * conversation: doctors and reception read this list too.
+     */
+    reach: 'platform' | Viewer,
   ): Promise<{ rows: readonly OversightRow[]; totalItems: number }> {
     if (reach !== 'platform' && reach.hospitalId === null) return { rows: [], totalItems: 0 };
-    const where = reach === 'platform' ? {} : { withPatient: false, staffHospitalId: reach.hospitalId };
+    const where: Prisma.ConversationWhereInput =
+      reach === 'platform'
+        ? {}
+        : {
+            withPatient: false,
+            staffHospitalId: reach.hospitalId,
+            OR: [{ patientId: null }, { id: { in: await openStaffThreads(this.prisma, reach) } }],
+          };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.conversation.findMany({
         where,

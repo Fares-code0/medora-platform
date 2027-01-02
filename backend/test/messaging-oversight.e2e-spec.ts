@@ -8,6 +8,7 @@ import { TransactionalAuditWriter, type AuditEvent } from '../src/shared/audit';
 
 import {
   type AuthHarness,
+  clinicalStampFor,
   createAuthHarness,
   dataOf,
   errorBody,
@@ -208,6 +209,11 @@ beforeAll(async () => {
 
   const [patient] = await createPatientRecords(harness.prisma, TAG, 1);
   await recordPatientAt(harness.prisma, patient!.id);
+  // One about a patient needs a doctor who treats the patient in it.
+  const { id: doctorId } = await harness.prisma.doctor.findFirstOrThrow({ where: { userId: doctor.userId }, select: { id: true } });
+  await harness.prisma.patientDoctorAssignment.create({
+    data: { ...(await clinicalStampFor(harness.prisma, doctorId, patient!.id)), patientId: patient!.id, doctorId },
+  });
   const about = await request(harness.server)
     .post('/api/v1/conversations')
     .set(as(doctor))
@@ -279,8 +285,11 @@ describe('metadata never exposes a body — API §9.11', () => {
         .expect(200);
       const { items } = dataOf<{ items: { id: string; topic: string | null }[] }>(response);
 
-      // Listed, so the missing topic is not a missing row.
-      expect(items.find((item) => item.id === aboutPatientId), who).toMatchObject({ topic: null });
+      // Platform oversight lists both, so the missing topic is not a missing row.
+      // At a hospital, one about a patient is for those who may open it.
+      const listed = items.map((item) => item.id);
+      if (who === 'a platform administrator') expect(listed).toEqual(expect.arrayContaining([conversationId, aboutPatientId]));
+      else expect(listed, who).not.toContain(aboutPatientId);
       expect(items.every((item) => item.topic === null), who).toBe(true);
       expect(JSON.stringify(response.body), who).not.toContain('Ward round');
     }

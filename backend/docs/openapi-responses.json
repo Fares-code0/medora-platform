@@ -8722,6 +8722,12 @@
         "registeredAt": {
           "type": "string"
         },
+        "riskAssessedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "riskLevel": {
           "type": "string"
         },
@@ -8748,6 +8754,7 @@
         "phone",
         "photoUrl",
         "registeredAt",
+        "riskAssessedAt",
         "riskLevel",
         "status"
       ],

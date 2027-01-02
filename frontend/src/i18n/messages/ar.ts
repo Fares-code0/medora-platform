@@ -1576,6 +1576,7 @@ export const ar: Messages = {
   'patient.status.critical': 'حرج',
   'patient.status.followUp': 'متابعة',
   'patient.status.discharged': 'تم الخروج',
+  'patient.risk.notAssessed': 'لم يُقيَّم',
   'patient.risk.low': 'منخفض',
   'patient.risk.medium': 'متوسط',
   'patient.risk.high': 'مرتفع',

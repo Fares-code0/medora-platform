@@ -1336,12 +1336,13 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
       // The same request again finds the appointment moved, and announces nothing.
       await move(doctor).expect(409);
     }
-    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, first: 1, second: 2 });
+    // The one who had it in between has handed it over, and is not told of it afterwards.
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, first: 0, second: 2 });
 
     // Sent twice at once: one move, one notice each.
     const answers = await Promise.all([move(first), move(first)]);
     expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
-    expect(await noticesAbout(reference, people)).toEqual({ patient: 4, first: 2, second: 2 });
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 4, first: 1, second: 2 });
   }, 60_000);
 
   it('tells the doctor who has the appointment now when it is cancelled during a reassignment', async () => {
@@ -1406,7 +1407,7 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
     await move(a);
     await move(b);
 
-    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, a: 1, b: 2 });
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, a: 0, b: 2 });
   }, 30_000);
 
   it('retries the person who could not be told without telling the other again (#416)', async () => {

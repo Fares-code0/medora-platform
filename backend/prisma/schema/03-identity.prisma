@@ -188,6 +188,7 @@ model User {
   hospitalRoleAssignments HospitalRoleAssignment[]
   hospitalRoleAssignmentsGranted HospitalRoleAssignment[] @relation("HospitalRoleAssignmentGrantedBy")
   recordedHospitalConditions HospitalMedicalRecordCondition[]
+  assessedPatientRisks       HospitalPatientState[] @relation("HospitalPatientRiskAssessor")
 
   clinicHoursCreated ClinicOperatingHour[] @relation("ClinicOperatingHourCreatedBy")
   clinicHoursUpdated ClinicOperatingHour[] @relation("ClinicOperatingHourUpdatedBy")

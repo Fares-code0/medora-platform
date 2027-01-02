@@ -16,6 +16,7 @@ import type { PrismaService } from '../../../shared/database';
 
 import { type ChannelPreferences, DEFAULT_PREFERENCES } from './channel-selection';
 import type { CriticalLabRoutingService } from './critical-lab-routing.service';
+import type { DoctorDepartureService } from './doctor-departure.service';
 import type { HospitalEscalationService } from './hospital-escalation.service';
 import { isCriticalEvent, NotificationDispatchService } from './notification-dispatch.service';
 import { NOTIFICATION_RULES } from './notification-rules';
@@ -127,6 +128,7 @@ function harness(script: Script) {
     summary: vi.fn(() => Promise.resolve(hospitalNotice('user-admin', 'h1'))),
     staffing: vi.fn(() => Promise.resolve(hospitalNotice('user-platform'))),
   };
+  const departures = { route: vi.fn(() => Promise.resolve(hospitalNotice('user-reception', 'h1'))) };
   const service = new NotificationDispatchService(
     prisma as unknown as PrismaService,
     events as unknown as DomainEventRepository,
@@ -135,12 +137,13 @@ function harness(script: Script) {
     {} as PermissionResolver,
     criticalLabs as unknown as CriticalLabRoutingService,
     escalations as unknown as HospitalEscalationService,
+    departures as unknown as DoctorDepartureService,
   );
   const logger = (service as unknown as { logger: { error: () => void; warn: () => void } }).logger;
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-  return { service, events, tx, prisma, cache, logger, excluded, recipients, criticalLabs, escalations, routing };
+  return { service, events, tx, prisma, cache, logger, excluded, recipients, criticalLabs, escalations, departures, routing };
 }
 
 /** `doctor.license_expiring` addresses one doctor: one write per event. */
@@ -302,6 +305,15 @@ describe('an event about a hospital (ADR-065)', () => {
     );
     expect(JSON.stringify(tx.notification.createMany.mock.calls)).not.toMatch(/patientId|labOrderId/);
     expect(routing.record).toHaveBeenCalledOnce();
+  });
+
+  it('a departure is one event, about the employment that ended', async () => {
+    const { service, tx, departures } = harness({
+      queue: [event({ topic: 'hospital.doctor_departed', payload: { employmentId: 'emp1', hospitalId: 'h1' } })],
+    });
+    expect(await service.drain()).toMatchObject({ claimed: 1, failed: 0 });
+    expect(departures.route).toHaveBeenCalledExactlyOnceWith('emp1');
+    expect(tx.notification.createMany).toHaveBeenCalledOnce();
   });
 
   it.each([

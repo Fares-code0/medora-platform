@@ -1037,15 +1037,11 @@ export class AppointmentRepository {
     return runAsSystem(async () => {
       const rows = await this.prisma.db.appointment.findMany({
         where: { id: { in: [...appointmentIds] }, deletedAt: null, hospitalId: { not: null } },
-        select: { id: true, hospitalId: true, doctorEmploymentId: true },
+        select: { id: true, hospitalId: true },
       });
       const hospitalIds = [...new Set(rows.flatMap((row) => row.hospitalId ?? []))];
       const active = { is: { status: 'ACTIVE', deletedAt: null } } as const;
-      const [employments, staff, admins] = await Promise.all([
-        this.prisma.db.doctorEmployment.findMany({
-          where: { id: { in: rows.flatMap((row) => row.doctorEmploymentId ?? []) }, endedAt: null },
-          select: { id: true, hospitalId: true },
-        }),
+      const [staff, admins] = await Promise.all([
         this.prisma.db.hospitalStaffAffiliation.findMany({
           where: {
             hospitalId: { in: hospitalIds },
@@ -1068,21 +1064,15 @@ export class AppointmentRepository {
           select: { hospitalId: true },
         }),
       ]);
-      const employedAt = new Map(employments.map((row) => [row.id, row.hospitalId]));
 
       return new Map(
         rows.map((row) => {
-          const employed =
-            row.doctorEmploymentId !== null &&
-            employedAt.get(row.doctorEmploymentId) === row.hospitalId;
           return [
             row.id,
             {
-              receptionUserIds: employed
-                ? staff
-                    .filter((one) => one.hospitalId === row.hospitalId)
-                    .flatMap((one) => one.staff.userId ?? [])
-                : [],
+              receptionUserIds: staff
+                .filter((one) => one.hospitalId === row.hospitalId)
+                .flatMap((one) => one.staff.userId ?? []),
               admins: admins.filter((one) => one.hospitalId === row.hospitalId).length,
             },
           ];

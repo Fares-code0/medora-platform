@@ -15,11 +15,12 @@
  * timestamp and history is preserved.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
+import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
 
 type Tx = Prisma.TransactionClient;
@@ -125,7 +126,10 @@ function endedFilter(status: 'active' | 'ended' | 'all'): { endedAt?: null | { n
 
 @Injectable()
 export class HospitalStaffingRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(OUTBOX) private readonly outbox: OutboxPort,
+  ) {}
 
   /**
    * A hospital's doctor employments, newest first (`startedAt` desc, `id`
@@ -443,6 +447,7 @@ export class HospitalStaffingRepository {
         data: { revokedAt: now },
       });
       const assignmentsEnded = await endCareAt(tx, employment, now);
+      await this.tellReception(tx, employment);
       const revoked = await revokeControlledAccess(tx, employment.userId, actorId, now, audit);
       await bump(tx, employment.userId);
       return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), assignmentsEnded, revoked };
@@ -471,6 +476,7 @@ export class HospitalStaffingRepository {
         data: { revokedAt: now },
       });
       const assignmentsEnded = await endCareAt(tx, input.from, now);
+      await this.tellReception(tx, input.from);
       // Access approved for the care at the hospital being left does not
       // follow the doctor to the new one (OD-12, A3; audit XH-03).
       const revoked = await revokeControlledAccess(tx, input.from.userId, input.actorId, now, input.audit);
@@ -485,6 +491,15 @@ export class HospitalStaffingRepository {
       await bump(tx, input.from.userId);
       const sessionsRevoked = await revokeSessions(tx, input.from.userId, now);
       return { employmentId: created.id, sessionsRevoked, assignmentsEnded, revoked };
+    });
+  }
+
+  /** One event per departure, in its transaction; `DoctorDepartureService` lists the appointments left. */
+  private tellReception(tx: Tx, { id, hospitalId }: EmploymentRow): Promise<void> {
+    return this.outbox.publishWithin(tx, {
+      topic: 'hospital.doctor_departed',
+      payload: { employmentId: id, hospitalId },
+      dedupeKey: `hospital.doctor_departed:${id}`,
     });
   }
 
@@ -711,9 +726,11 @@ async function closeEmployment(tx: Tx, employmentId: string, now: Date): Promise
  * then not be given the care of the same patient at the next hospital, whose
  * critical results would have missed them (ADR-065).
  *
- * Answers how many assignments ended.
+ * Answers how many assignments ended. Throws, and so undoes the whole change,
+ * when one is still open afterwards: the former doctor would keep the patient
+ * and the critical results would still go to them.
  */
-async function endCareAt(
+export async function endCareAt(
   tx: Tx,
   employment: {
     readonly id: string;
@@ -723,16 +740,16 @@ async function endCareAt(
   },
   now: Date,
 ): Promise<number> {
-  const { count } = await runAsSystemWithin(tx, () =>
-    tx.patientDoctorAssignment.updateMany({
-      where: {
-        doctorId: employment.doctorId,
-        revokedAt: null,
-        OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
-      },
-      data: { revokedAt: now },
-    }),
-  );
+  const open = {
+    doctorId: employment.doctorId,
+    revokedAt: null,
+    OR: [{ doctorEmploymentId: employment.id }, { hospitalId: employment.hospitalId }],
+  };
+  const { count, left } = await runAsSystemWithin(tx, async () => {
+    const ended = await tx.patientDoctorAssignment.updateMany({ where: open, data: { revokedAt: now } });
+    return { count: ended.count, left: await tx.patientDoctorAssignment.count({ where: open }) };
+  });
+  if (left > 0) throw new Error(`${String(left)} care assignments stayed open at the hospital the doctor leaves`);
   await clearUnreadAt(tx, employment.userId, employment.hospitalId);
   return count;
 }

@@ -24,7 +24,7 @@ import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 
-import { visibleTo, type Viewer } from './conversation.repository';
+import { openStaffThreads, visibleTo, type Viewer } from './conversation.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -407,7 +407,12 @@ export class MessageRepository {
 
     const where: Prisma.MessageWhereInput = {
       body: { contains: query, mode: 'insensitive' },
-      conversation: { AND: [{ participants: { some: { userId } } }, visibleTo(viewer)] },
+      conversation: {
+        AND: [
+          { participants: { some: { userId } } },
+          { OR: [visibleTo(viewer), { id: { in: await openStaffThreads(this.prisma, viewer) } }] },
+        ],
+      },
     };
 
     const [rows, totalItems] = await Promise.all([

@@ -881,6 +881,10 @@ const ROLLBACK_SQL = readFileSync(
 
 /** The later migrations on the same tables, newest first: hospital isolation, then `lab_orders` (#236). */
 const LATER_ROLLBACK_SQL = [
+  '20270102100400_removal_keeps_critical_results',
+  '20270102100300_legacy_record_decisions',
+  '20270102100200_staff_conversation_patient_care',
+  '20270102100100_assessed_risk_and_hospital_notes',
   '20261231100100_staff_conversation_hospital',
   '20261231100000_hospital_patient_isolation',
   '20261231090000_lab_order_isolation',
@@ -1212,6 +1216,7 @@ describe('rollback and re-apply', () => {
       );
       await owner.query('UPDATE hospital_medical_records SET deleted_at = NULL WHERE deleted_at IS NOT NULL');
       await owner.query("UPDATE hospital_patient_states SET status = 'active', risk_level = 'low'");
+      await owner.query("UPDATE patients SET risk_level = 'low'");
       // Migrations roll back newest first: #236 replaced the lab_orders policy this one wrote.
       for (const later of LATER_ROLLBACK_SQL) await owner.query(withoutTransaction(later));
       const applied = await snapshot();

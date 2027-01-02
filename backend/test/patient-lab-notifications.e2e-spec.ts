@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 
@@ -50,6 +50,9 @@ let lock: DeliveryWorkerLock | undefined;
  * delivery-worker lock, so no other spec is draining meanwhile; the bound
  * only guards against a producer that never stops.
  */
+// The outbox is every test file's: in a parallel run their events are drained first.
+vi.setConfig({ testTimeout: 60_000 });
+
 async function drainAll(): Promise<void> {
   for (let round = 0; round < 50; round += 1) {
     if ((await dispatch.drain()).claimed === 0) return;

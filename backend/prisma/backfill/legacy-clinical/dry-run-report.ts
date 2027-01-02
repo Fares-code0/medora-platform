@@ -306,8 +306,8 @@ export async function buildReport(
     ).rows;
     const notMigrated = (
       await client.query<{ notes: string; rx: string }>(
-        `SELECT (SELECT count(*) FROM public.patients p WHERE p.medical_notes IS NOT NULL AND btrim(p.medical_notes) <> ''
-                    AND ($1::uuid[] IS NULL OR p.id = ANY ($1::uuid[])))::text AS notes,
+        `SELECT (SELECT count(*) FROM public.retired_patient_notes n
+                  WHERE $1::uuid[] IS NULL OR n.patient_id = ANY ($1::uuid[]))::text AS notes,
                 (SELECT count(*) FROM public.prescriptions x WHERE x.hospital_id IS NULL AND x.deleted_at IS NULL
                     AND x.status::text IN ('pending-approval', 'active', 'dispensed')
                     AND ($1::uuid[] IS NULL OR x.patient_id = ANY ($1::uuid[])))::text AS rx`,
@@ -483,7 +483,7 @@ export function renderMarkdown(report: DryRunReport): string {
     '',
     codeTable(report.informational),
     '',
-    `- Patients with free-text \`medical_notes\` (never parsed): ${report.notMigrated.patientsWithMedicalNotes}`,
+    `- Patients with an older free-text medical note, now in \`retired_patient_notes\` (never parsed): ${report.notMigrated.patientsWithMedicalNotes}`,
     `- Live legacy prescriptions (already canonical, not imported): ${report.notMigrated.liveLegacyPrescriptions}`,
     '',
     '## Rules',

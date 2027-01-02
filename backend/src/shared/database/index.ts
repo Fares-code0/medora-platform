@@ -41,6 +41,7 @@ export {
   type SoftDeleteColumns,
   type UpdateAuditColumns,
 } from './audit-columns';
+export { criticalNotSeen } from './late-critical-results';
 export { lockHospitalRooms } from './hospital-rooms-lock';
 export {
   countPatientLabOrders,

@@ -1,0 +1,11 @@
+-- migration-risk: reviewed
+-- risk: adds one value to an enum; no row and no default changes here
+-- lock-impact: a catalogue change; no table is scanned or rewritten
+-- rehearsal: disposable PostgreSQL 19 and 16: fresh install and upgrade with rows (test/post-563-migrations.e2e-spec.ts)
+--
+-- "Not assessed" as a risk level. On its own: PostgreSQL does not let the
+-- transaction that adds an enum value use it, and the next migration does.
+--
+-- CANNOT be rolled back: PostgreSQL has no way to remove an enum value. Unused,
+-- the value is harmless, so there is no rollback file.
+ALTER TYPE public."risk_level" ADD VALUE IF NOT EXISTS 'not_assessed' BEFORE 'low';

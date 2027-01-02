@@ -42,7 +42,7 @@ import type {
   LabTestCategory,
   LabTimelineKind,
 } from '../../../generated/prisma/enums';
-import { hospitalStampFor, PrismaService } from '../../../shared/database';
+import { criticalNotSeen, hospitalStampFor, PrismaService } from '../../../shared/database';
 import { AppException } from '../../../common/errors/app.exception';
 
 /**
@@ -250,14 +250,10 @@ export class LabOrderRepository {
   /**
    * API §8.10 — the summary cards.
    *
-   * Six `count`s rather than six queries' worth of rows: the chip polls,
-   * and `criticalUnreviewed` is answered by
-   * `lab_orders_critical_unreviewed_idx`, the partial index M5.8 created
-   * on exactly this predicate. That index is the whole reason DB §14.5-6
-   * permits `has_critical_result` to be stored at all, so the predicate
-   * here is written to match it literally — `hasCriticalResult: true`
-   * and `reviewedAt: null`, no extra clause that would take the query
-   * off it.
+   * `count`s rather than queries' worth of rows: the chip polls.
+   * `criticalUnreviewed` is what the critical banner shows, with a critical
+   * value entered after the review (`criticalNotSeen`). It reads the two
+   * partial indexes on `has_critical_result`.
    */
   async summaryFor(worklist: LabWorklist): Promise<{
     readonly total: number;
@@ -281,7 +277,7 @@ export class LabOrderRepository {
         count({ status: 'PROCESSING' }),
         count({ status: 'COMPLETED' }),
         count({ status: 'CANCELLED' }),
-        count({ hasCriticalResult: true, reviewedAt: null }),
+        criticalNotSeen(this.prisma, worklist.doctorId).then((notSeen) => count({ AND: [onWorklist(worklist), notSeen] })),
         // Released but unreviewed. `results: { some: {} }` is what makes
         // this "waiting on you" rather than "not green": an order still
         // in the analyser has produced nothing to review.
@@ -659,6 +655,10 @@ export interface LabWorklist {
  * shapes the list only; any order of the hospital opens by id through
  * `visibleTo`. One `AND`, never spread.
  *
+ * And a critical result that waits for a review, of a patient the hospital has
+ * removed: nobody treats the patient there any more, so without this it would
+ * be in nobody's list. Every doctor of the hospital could open it already.
+ *
  * `visibleTo`'s hospital record is asked for as "has one" here (#175): the
  * constraints it names leave no order of this hospital whose record is
  * another hospital's, and the list then reads that table once, not twice.
@@ -670,6 +670,11 @@ function onWorklist(worklist: LabWorklist): Prisma.LabOrderWhereInput {
       {
         OR: [
           { orderedBy: worklist.doctorId },
+          {
+            hasCriticalResult: true,
+            reviewedAt: null,
+            hospitalMedicalRecord: { is: { deletedAt: { not: null } } },
+          },
           {
             hospitalMedicalRecord: {
               is: {
@@ -755,6 +760,7 @@ const DETAIL_SELECT = {
   department: { select: { name: true } },
   orderer: { select: { id: true, fullName: true } },
   reviewer: { select: { displayName: true } },
+  hospitalMedicalRecord: { select: { deletedAt: true } },
   specimen: {
     select: {
       type: true,

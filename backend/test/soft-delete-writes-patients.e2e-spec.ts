@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import { PatientRepository } from '../src/modules/patients/repositories/patient.repository';
 
 import {
@@ -88,7 +89,10 @@ async function clearCharts(): Promise<void> {
 }
 
 beforeAll(async () => {
-  harness = await createAuthHarness('sd-writes-patients');
+  harness = await createAuthHarness('sd-writes-patients', {
+    // Off in the product (`post-563-corrections.e2e-spec.ts`); what it does is held here.
+    overrides: [{ token: PATIENT_REMOVAL_POLICY, value: { available: true } }],
+  });
 }, 60_000);
 
 afterAll(async () => {

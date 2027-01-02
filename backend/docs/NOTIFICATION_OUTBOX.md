@@ -83,8 +83,8 @@ nothing. Only after an event that told nobody does the same day get another (`â€
 the day has arrived, it is delivered to nobody. It is filed as `lab_result.critical_summary_sent`, and the notice to the
 platform as `hospital.staffing_escalated`.
 
-It writes to those people only. A value entered after a review counts as unreviewed here. The review itself stays as it is, and
-the banner and the action queue do not show that value again: whether it reopens the review is the Clinical Lead's decision.
+It writes to those people only. A value entered after a review counts as unreviewed here. The banner and the action
+queue show it again as well. The review itself stays as it is: whether the value reopens it is the Clinical Lead's decision (**PENDING CLINICAL APPROVAL**).
 An event that failed is published again the next hour.
 
 A notice of a hospital is shown, counted and sent only while its recipient works there. A delivery stopped by that rule is
@@ -95,6 +95,23 @@ account or a doctor's licence, and notices from before the hospital column was f
 **A critical result is sent to a doctor only while they treat the patient** at the hospital of the order. A delivery that is still
 waiting when the assignment ends is `skipped` with `assignment-ended`, and the notice stays in the feed. It does not apply to the
 notice that asks a Hospital Admin for a doctor, nor to one to the patient.
+
+**A notice about an appointment goes to the doctor who has it when the notice is made**, and not to the one the event names. A move that was
+overtaken by another tells nobody. When that doctor no longer works at the hospital, or their account is suspended or closed, a new booking, a move and a request to
+reschedule go to whoever can assign another doctor there (the reception, or else the Hospital Admin); while there is nobody, the event is
+tried again and ends as a dead letter with an alarm. An email still waiting for a doctor who has handed the appointment over is `skipped` with
+`appointment-reassigned`. What a former doctor was told before stays in their feed, and names the appointment only. Tests: `notification-current-recipient.e2e-spec.ts`.
+
+**When a doctor leaves** (the employment ends, or a transfer), reception gets one `hospital.doctor_departed`, not one notice per
+appointment. The event is written in the same transaction as the departure, keyed by the employment. Its notice has the number of
+unfinished appointments and lists every one by reference, time and status, including those whose time has passed; it names no
+patient. Bookings are refused once the employment has ended, so none is added after the list is made. It goes to the reception that can
+reassign, or else to the Hospital Admins, in the feed and by email; while there is nobody it is tried again and ends as a dead letter. Only a push message is
+shortened. It is filed as `hospital.doctor_departure_notified`. Suspending an account is not a departure and sends nothing, and
+neither do departures from before this release. Tests: `doctor-departure-notice.e2e-spec.ts`.
+
+**A critical email that is given up** is in the log (`notification-email-critical-given-up`) and, since that is not kept, on the audit trail as
+`notification.critical_email_given_up`.
 
 This path is interim. Who is on it, how fast, and who covers out of hours need clinical approval (ADR-061 item 26).
 

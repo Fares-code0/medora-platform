@@ -150,6 +150,7 @@ model HospitalMedicalRecord {
   patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
   hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
   state HospitalPatientState?
+  retiredNotes RetiredPatientNote[]
   chronicConditions HospitalMedicalRecordCondition[]
   allergies PatientAllergy[]
   emergencyContacts PatientEmergencyContact[]
@@ -186,12 +187,49 @@ model HospitalPatientState {
   hospitalId String @map("hospital_id") @db.Uuid
   patientId String @map("patient_id") @db.Uuid
   status PatientStatus @default(ACTIVE)
-  riskLevel RiskLevel @default(LOW) @map("risk_level")
+  riskLevel RiskLevel @default(NOT_ASSESSED) @map("risk_level")
+  /// Who assessed the level, and when: written by the database. NULL beside a
+  /// level is one from before it was recorded, which nothing confirms.
+  riskAssessedBy String? @map("risk_assessed_by") @db.Uuid
+  riskAssessedAt DateTime? @map("risk_assessed_at") @db.Timestamptz(3)
+  /// This hospital's own note about the patient.
+  medicalNotes String? @map("medical_notes")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   medicalRecord HospitalMedicalRecord @relation(fields: [hospitalMedicalRecordId, hospitalId, patientId], references: [id, hospitalId, patientId], onDelete: Cascade, map: "hospital_patient_states_record_fkey")
+  riskAssessor User? @relation("HospitalPatientRiskAssessor", fields: [riskAssessedBy], references: [id], onDelete: SetNull)
   @@id([hospitalMedicalRecordId, hospitalId, patientId])
   @@map("hospital_patient_states")
+}
+
+/// `patients.medical_notes` as it was before each hospital had its own note.
+/// No context of the application reads it (docs/multi-hospital/LEGACY_RECORDS.md).
+model RetiredPatientNote {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patientId String @unique @map("patient_id") @db.Uuid
+  note String
+  hospitalMedicalRecordId String? @map("hospital_medical_record_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  medicalRecord HospitalMedicalRecord? @relation(fields: [hospitalMedicalRecordId], references: [id], onDelete: Restrict, map: "retired_patient_notes_record_fkey")
+  @@map("retired_patient_notes")
+}
+
+/// Who decided what about an older row that belongs to no hospital on the
+/// evidence. Written by three functions of the owner, and never changed.
+model LegacyRecordDecision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source String @db.VarChar(30)
+  rowKey String @map("row_key") @db.VarChar(80)
+  decision String @db.VarChar(20)
+  hospitalId String? @map("hospital_id") @db.Uuid
+  decidedBy String @map("decided_by") @db.VarChar(200)
+  decidedRole String @map("decided_role") @db.VarChar(120)
+  reason String @db.VarChar(1000)
+  decidedAt DateTime @default(now()) @map("decided_at") @db.Timestamptz(3)
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+  @@index([source, rowKey, decidedAt], map: "legacy_record_decisions_row_idx")
+  @@map("legacy_record_decisions")
 }
 
 /// A chronic condition as one hospital records it.

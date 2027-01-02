@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   type AuthHarness,
+  clinicalStampFor,
   createAuthHarness,
   dataOf,
   fixtureHospital,
@@ -172,6 +173,11 @@ beforeAll(async () => {
   if (record === undefined) throw new Error('no patient record');
   patientId = record.id;
   await recordPatientAt(harness.prisma, patientId, hospitalA);
+  // One about a patient needs a doctor who treats the patient in it: the caller.
+  const { id: doctorId } = await harness.prisma.doctor.findFirstOrThrow({ where: { userId: caller.userId }, select: { id: true } });
+  await harness.prisma.patientDoctorAssignment.create({
+    data: { ...(await clinicalStampFor(harness.prisma, doctorId, patientId)), patientId, doctorId },
+  });
 
   const platformEmail = await register('msgpart-platform');
   await withRole(platformEmail, 'admin');

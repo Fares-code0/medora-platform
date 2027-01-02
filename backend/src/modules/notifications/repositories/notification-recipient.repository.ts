@@ -20,10 +20,14 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { UserStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { usableTimeZone } from '../services/channel-selection';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What those who can assign another doctor read when an appointment's doctor has left. */
+export const NEEDS_A_DOCTOR_TITLE = 'Appointment needs another doctor';
 
 @Injectable()
 export class NotificationRecipientRepository {
@@ -47,6 +51,48 @@ export class NotificationRecipientRepository {
     });
 
     return row?.id ?? null;
+  }
+
+  /**
+   * The doctor an appointment has now, and whether they can still answer for it:
+   * employed at the appointment's hospital today, with an account that is not
+   * closed or suspended (a locked one still belongs to its person). From the appointment's own row: an event names the doctor of the
+   * moment it was written, who may have handed it over or left since.
+   */
+  async appointmentDoctor(publicId: string): Promise<{
+    readonly doctorId: string;
+    readonly userId: string;
+    readonly inOffice: boolean;
+  } | null> {
+    const row = await this.prisma.db.appointment.findUnique({
+      where: { publicId },
+      select: {
+        doctorId: true,
+        hospitalId: true,
+        doctor: {
+          select: {
+            userId: true,
+            deletedAt: true,
+            user: { select: { status: true, deletedAt: true } },
+            employments: { where: { endedAt: null }, select: { hospitalId: true } },
+          },
+        },
+      },
+    });
+    if (row === null) return null;
+    const { userId, user, deletedAt, employments } = row.doctor;
+
+    return {
+      doctorId: row.doctorId,
+      userId,
+      inOffice:
+        deletedAt === null &&
+        user.deletedAt === null &&
+        user.status !== UserStatus.INACTIVE &&
+        user.status !== UserStatus.SUSPENDED &&
+        // An appointment from before the hospitals belongs to none.
+        (row.hospitalId === null || employments.some(({ hospitalId }) => hospitalId === row.hospitalId)),
+    };
   }
 
   /** `doctors.id` → `doctors.user_id`. */
@@ -218,23 +264,37 @@ export class NotificationRecipientRepository {
    * (the same scope the clinic's queue applies, D6). Resolved from the
    * appointment row, never from the event payload. Role and capability are
    * the caller's to confirm (`appointments.manageOwn`, effective).
+   *
+   * With `doctorLeft` also once the doctor is not employed there any more: for
+   * those who assign another one, which the clinic's oversight allows then.
    */
-  async receptionCandidatesFor(appointmentPublicId: string): Promise<readonly string[]> {
+  async receptionCandidatesFor(
+    appointmentPublicId: string,
+    { doctorLeft = false }: { readonly doctorLeft?: boolean } = {},
+  ): Promise<readonly string[]> {
     const appointment = await this.prisma.db.appointment.findFirst({
       where: { publicId: appointmentPublicId, deletedAt: null },
       select: { hospitalId: true, doctorEmploymentId: true },
     });
-    if (appointment?.hospitalId == null || appointment.doctorEmploymentId === null) return [];
+    if (appointment?.hospitalId == null) return [];
 
-    const employment = await this.prisma.db.doctorEmployment.findFirst({
-      where: { id: appointment.doctorEmploymentId, hospitalId: appointment.hospitalId, endedAt: null },
-      select: { id: true },
-    });
-    if (employment === null) return [];
+    if (!doctorLeft) {
+      if (appointment.doctorEmploymentId === null) return [];
+      const employment = await this.prisma.db.doctorEmployment.findFirst({
+        where: { id: appointment.doctorEmploymentId, hospitalId: appointment.hospitalId, endedAt: null },
+        select: { id: true },
+      });
+      if (employment === null) return [];
+    }
 
+    return this.receptionAt(appointment.hospitalId);
+  }
+
+  /** The active reception accounts of a hospital in service. */
+  async receptionAt(hospitalId: string): Promise<readonly string[]> {
     const rows = await this.prisma.db.hospitalStaffAffiliation.findMany({
       where: {
-        hospitalId: appointment.hospitalId,
+        hospitalId,
         endedAt: null,
         hospital: { is: { status: 'ACTIVE', deletedAt: null } },
         staff: {
@@ -248,6 +308,41 @@ export class NotificationRecipientRepository {
     });
 
     return rows.flatMap((row) => (row.staff.userId === null ? [] : [row.staff.userId]));
+  }
+
+  /** An employment that has ended. Null for one that has not: nobody left. */
+  async endedEmployment(id: string): Promise<{
+    readonly id: string;
+    readonly doctorId: string;
+    readonly hospitalId: string;
+    readonly doctorName: string;
+  } | null> {
+    const row = await this.prisma.db.doctorEmployment.findFirst({
+      where: { id, endedAt: { not: null } },
+      select: { id: true, doctorId: true, hospitalId: true, doctor: { select: { user: { select: { displayName: true } } } } },
+    });
+    return row === null
+      ? null
+      : { id: row.id, doctorId: row.doctorId, hospitalId: row.hospitalId, doctorName: row.doctor.user.displayName };
+  }
+
+  /**
+   * Every unfinished appointment still with a doctor under an employment that
+   * ended, earliest first. One without an employment on it is the doctor's at
+   * that hospital; one under a later employment there is not left behind.
+   */
+  appointmentsLeftBy(employment: { readonly id: string; readonly doctorId: string; readonly hospitalId: string }) {
+    return this.prisma.db.appointment.findMany({
+      where: {
+        hospitalId: employment.hospitalId,
+        doctorId: employment.doctorId,
+        OR: [{ doctorEmploymentId: employment.id }, { doctorEmploymentId: null }],
+        deletedAt: null,
+        status: { notIn: ['COMPLETED', 'CANCELLED', 'NO_SHOW'] },
+      },
+      orderBy: [{ startsAt: 'asc' }, { publicId: 'asc' }],
+      select: { publicId: true, startsAt: true, endsAt: true, status: true },
+    });
   }
 
   /**

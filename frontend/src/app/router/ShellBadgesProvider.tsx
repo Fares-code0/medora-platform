@@ -37,6 +37,7 @@ const FEED_SIZE = 6;
 export function ShellBadgesProvider({
   children,
   platformBadges = true,
+  notificationsHref,
 }: {
   children: ReactNode;
   /**
@@ -45,6 +46,8 @@ export function ShellBadgesProvider({
    * a Hospital Admin's shell does not ask for it.
    */
   platformBadges?: boolean;
+  /** The full Notifications page, where the workspace's is not its role's. */
+  notificationsHref?: string;
 }) {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -65,9 +68,10 @@ export function ShellBadgesProvider({
   const markAllMutate = markAll.mutate;
   const archiveMutate = archiveRead.mutate;
 
-  // The full Notifications page is a doctor workspace surface; every other
-  // workspace manages everything inside the bell drawer itself.
-  const viewAllHref = user === null ? null : workspaceFor(user.role).notifications;
+  // The full Notifications page, where the workspace has one; the others
+  // manage everything inside the bell itself.
+  const viewAllHref =
+    notificationsHref ?? (user === null ? null : workspaceFor(user.role).notifications);
 
   const value = useMemo<ShellBadgesValue>(() => {
     const notifications = (recent.data ?? []).filter((notification) => !notification.archived);

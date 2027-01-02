@@ -324,8 +324,8 @@ export class NotificationRepository {
  * One statement, not two: outside a transaction each read carries its own
  * tenant context, and that costs more than the counting (#175). Unread
  * messages live on the participant row, per viewer; a conversation between
- * colleagues of a hospital the recipient has left is not theirs to open, so it
- * is not counted (OD-12). Nor is a notice of such a hospital: one question per
+ * colleagues of a hospital the recipient has left, or about a patient they do
+ * not treat any more, is not theirs to open, so it is not counted (OD-12). Nor is a notice of such a hospital: one question per
  * hospital, not per notice (which `OFFSET 0` keeps so).
  */
 export function badgeCountsUnderPolicies(recipientId: string): Prisma.Sql {
@@ -345,7 +345,8 @@ export function badgeCountsUnderPolicies(recipientId: string): Prisma.Sql {
          JOIN conversations c ON c.id = p.conversation_id
         WHERE p.user_id = ${recipientId}::uuid AND NOT p.archived AND p.unread_count > 0
           AND (c.with_patient
-               OR app_rls.current_staff_of_hospital_ctx(p.user_id, c.staff_hospital_id)))::int AS messages`;
+               OR EXISTS (SELECT 1 FROM app_rls.readable_threads_ctx(
+                    'hospital', p.user_id, c.staff_hospital_id, NULL::uuid, ARRAY[c.id]))))::int AS messages`;
 }
 
 /**

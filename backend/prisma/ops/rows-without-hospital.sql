@@ -1,55 +1,42 @@
--- After the migrations 20261231100000, 20261231100100 and 20261231100200: which
--- chronic conditions, conversations between colleagues and emergency contacts
--- have no hospital, and are therefore shown to none. `prisma migrate deploy` does
--- not print the warning that counts them, so this is the step that tells.
+-- After the migrations 20261231100000 to 20261231100200 and 20270102100300: what
+-- became of every older chronic condition, emergency contact, conversation
+-- between colleagues and medical note, and which of them still have no hospital
+-- and are therefore shown to none.
 --
 --   psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f backend/prisma/ops/rows-without-hospital.sql
 --
--- As the owner. Reads only; prints ids, no names and no text. Ends with an error
--- (psql exit status 3) while a row is left. What to do with each:
--- docs/multi-hospital/DATA_MODEL_CHANGES.md §6.
+-- As the owner. Reads only; prints ids and numbers, no names and no text. Ends
+-- with an error (psql exit status 3) while a row waits for a decision. How to
+-- decide, and what each state means: docs/multi-hospital/LEGACY_RECORDS.md.
 \set ON_ERROR_STOP on
 BEGIN TRANSACTION READ ONLY;
 -- A role that Row-Level Security filters would find nothing: refuse instead.
 SET LOCAL row_security = off;
 
--- `records` = 0: the patient has a record at no hospital, so there is no chart
--- that the condition is missing from. Listed, but it does not fail the step.
-SELECT c.patient_id, c.condition_id, c.recorded_by, c.created_at,
-       (SELECT count(*) FROM public.hospital_medical_records r WHERE r.patient_id = c.patient_id) AS records
-  FROM public.patient_chronic_conditions c
- WHERE NOT EXISTS (SELECT 1 FROM public.hospital_medical_record_conditions h
-                    WHERE h.patient_id = c.patient_id AND h.condition_id = c.condition_id)
- ORDER BY c.patient_id, c.condition_id;
+-- The account: every row once, so the numbers add up to the rows there are.
+SELECT source, state, count(*) AS rows FROM app_rls_private.legacy_records GROUP BY source, state ORDER BY source, state;
 
-SELECT id, created_at FROM public.conversations WHERE NOT with_patient AND staff_hospital_id IS NULL ORDER BY created_at, id;
+-- The rows somebody has to decide about.
+SELECT source, row_key, patient_id, written_by, created_at
+  FROM app_rls_private.legacy_records WHERE state = 'waiting' ORDER BY source, created_at, row_key;
 
--- As for the conditions, `records` = 0 is listed and does not fail the step.
-SELECT c.id, c.patient_id, c.created_by, c.created_at,
-       (SELECT count(*) FROM public.hospital_medical_records r WHERE r.patient_id = c.patient_id) AS records
-  FROM public.patient_emergency_contacts c
- WHERE c.hospital_id IS NULL AND c.deleted_at IS NULL
- ORDER BY c.patient_id, c.id;
+-- For information only: a care assignment still open although the employment it
+-- was made under has ended. The application passes over them; one that is
+-- assigned again is ended first.
+SELECT count(*) AS open_assignments_of_ended_employments
+  FROM public.patient_doctor_assignments a JOIN public.doctor_employments e ON e.id = a.doctor_employment_id
+ WHERE a.revoked_at IS NULL AND e.ended_at IS NOT NULL;
 
 DO $check$
 DECLARE
-  conditions bigint;
-  threads bigint;
-  contacts bigint;
+  waiting text;
 BEGIN
-  SELECT count(*) INTO conditions FROM public.patient_chronic_conditions c
-   WHERE NOT EXISTS (SELECT 1 FROM public.hospital_medical_record_conditions h
-                      WHERE h.patient_id = c.patient_id AND h.condition_id = c.condition_id)
-     AND EXISTS (SELECT 1 FROM public.hospital_medical_records r WHERE r.patient_id = c.patient_id);
-  SELECT count(*) INTO threads FROM public.conversations WHERE NOT with_patient AND staff_hospital_id IS NULL;
-  SELECT count(*) INTO contacts FROM public.patient_emergency_contacts c
-   WHERE c.hospital_id IS NULL AND c.deleted_at IS NULL
-     AND EXISTS (SELECT 1 FROM public.hospital_medical_records r WHERE r.patient_id = c.patient_id);
-  IF conditions + threads + contacts > 0 THEN
-    RAISE EXCEPTION '% chronic condition(s), % conversation(s) and % emergency contact(s) have no hospital and are shown to none', conditions, threads, contacts
-      USING ERRCODE = '55000';
+  SELECT string_agg(format('%s %s', n, replace(source, '_', ' ')), ', ' ORDER BY source) INTO waiting
+    FROM (SELECT source, count(*) AS n FROM app_rls_private.legacy_records WHERE state = 'waiting' GROUP BY source) s;
+  IF waiting IS NOT NULL THEN
+    RAISE EXCEPTION 'rows without a hospital, shown to none: %', waiting USING ERRCODE = '55000';
   END IF;
-  RAISE NOTICE 'every chronic condition and emergency contact of a patient with a record, and every conversation, has its hospital';
+  RAISE NOTICE 'every older row has its hospital or a decision';
 END
 $check$;
 COMMIT;

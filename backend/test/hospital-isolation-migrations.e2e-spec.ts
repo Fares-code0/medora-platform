@@ -30,6 +30,13 @@ const NOTICES = '20261231100300_notification_hospital';
 const HOSPITAL_NOTICES = '20261231100400_hospital_notice';
 const CARE = '20261231100500_treating_doctor_assignment';
 const REMOVED = '20261231110500_removed_patient_per_hospital';
+/** Newest first. */
+const LATER = [
+  '20270102100400_removal_keeps_critical_results',
+  '20270102100300_legacy_record_decisions',
+  '20270102100200_staff_conversation_patient_care',
+  '20270102100100_assessed_risk_and_hospital_notes',
+];
 const file = (path: string) => readFileSync(join(__dirname, '../prisma', path), 'utf8');
 
 let isolated: IsolatedDatabase | undefined;
@@ -49,7 +56,6 @@ async function apply(sql: string): Promise<string> {
 const up = (name: string) => apply(file(`migrations/${name}/migration.sql`));
 const down = (name: string) => apply(file(`rollbacks/${name}.down.sql`));
 
-const FILTERED = `hisomig_${randomUUID().slice(0, 8)}`;
 const A = randomUUID();
 const B = randomUUID();
 const conditions: string[] = [];
@@ -216,6 +222,11 @@ beforeAll(async () => {
     if (notice.severity === 'WARNING') warnings.push(notice.message ?? '');
   });
   await owner.connect();
+  // The later ones first: they build on these, and have a test of their own
+  // (`post-563-migrations.e2e-spec.ts`).
+  await owner.query(`UPDATE hospital_patient_states SET risk_level = 'low' WHERE risk_level = 'not_assessed'`);
+  await owner.query(`UPDATE patients SET risk_level = 'low' WHERE risk_level = 'not_assessed'`);
+  for (const name of LATER) expect(await down(name), name).toBe('done');
   expect(await down(CARE)).toBe('done');
   expect(await down(HOSPITAL_NOTICES)).toBe('done');
   expect(await down(NOTICES)).toBe('done');
@@ -367,51 +378,25 @@ describe('the upgrade of a database with rows', () => {
     }).toEqual({ tagged: 'A', together: 'A', before: 'A', after: 'B', apart: null, later: null, guest: null });
   });
 
-  it('says how many rows it did not decide about, and the documented statements list and assign them', async () => {
+  it('says how many rows it did not decide about, and leaves those without a hospital', async () => {
     expect(warnings).toEqual([
       '1 chronic condition(s) belong to no hospital on the evidence and are shown to none',
       '3 conversation(s) between colleagues belong to no hospital on the evidence and are closed',
       '1 emergency contact(s) belong to no hospital on the evidence and are shown to none',
     ]);
-    const doc = readFileSync(join(__dirname, '../../docs/multi-hospital/DATA_MODEL_CHANGES.md'), 'utf8');
-    const [list = '', assign = ''] = [...doc.slice(doc.indexOf('**Rows without evidence.**')).matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
-    const statements = (sql: string) => sql.split(';').map((each) => each.trim()).filter((each) => each !== '');
-    const [listConditions = '', listConversations = '', listContacts = ''] = statements(list);
-    expect((await owner.query(listConditions)).rows).toMatchObject([{ patient_id: p['shared'], condition_id: conditions[4] }]);
-    expect((await owner.query(listConversations)).rows).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: c['apart'] }), expect.objectContaining({ id: c['later'] })]),
+    // How a person decides about them: `post-563-migrations.e2e-spec.ts`.
+    const without = async (sql: string) => (await owner.query<{ id: string }>(sql)).rows.map((row) => row.id).sort();
+    expect(
+      await without(`SELECT c.patient_id || ':' || c.condition_id AS id FROM patient_chronic_conditions c
+                      WHERE NOT EXISTS (SELECT 1 FROM hospital_medical_record_conditions h
+                                         WHERE h.patient_id = c.patient_id AND h.condition_id = c.condition_id)`),
+    ).toEqual([`${p['shared'] ?? ''}:${conditions[4] ?? ''}`]);
+    expect(await without('SELECT id FROM conversations WHERE NOT with_patient AND staff_hospital_id IS NULL')).toEqual(
+      expect.arrayContaining([c['apart'], c['later']]),
     );
-
-    expect((await owner.query<{ id: string }>(listContacts)).rows.map((row) => row.id).sort()).toEqual([e['nobody'], e['nowhere']].sort());
-
-    const values: Record<string, string> = {
-      patient: p['shared']!, condition: conditions[4]!, conversation: c['apart']!, contact: e['nobody']!, hospital: B,
-    };
-    await owner.query('BEGIN');
-    try {
-      for (const statement of statements(assign)) {
-        const sql = statement.replace(/:(patient|condition|conversation|contact|hospital)\b/g, (_all, name: string) => `'${values[name] ?? ''}'`);
-        expect((await owner.query(sql)).rowCount).toBe(1);
-      }
-      expect(await shown(p['shared']!)).toEqual(['A0', 'A3', 'B1', 'B2', 'B4']);
-      expect(await hospitalOf(c['apart']!)).toBe('B');
-      expect(await contactHospital(e['nobody']!)).toBe('B');
-    } finally {
-      await owner.query('ROLLBACK');
-    }
-  });
-
-  it('makes the release step fail while a row has no hospital, and changes nothing', async () => {
-    const step = file('ops/rows-without-hospital.sql').replace(/^\\set .*$/m, ''); // for psql only
-    expect(await apply(step)).toBe('55000');
-    expect(await kept()).toBe(before);
-    await owner.query(`CREATE ROLE ${FILTERED}; GRANT ${FILTERED} TO CURRENT_USER;
-      GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${FILTERED}; SET ROLE ${FILTERED}`);
-    try {
-      expect(await apply(step)).toBe('42501'); // a role that would not see the rows does not get "none left"
-    } finally {
-      await owner.query(`RESET ROLE; DROP OWNED BY ${FILTERED}; DROP ROLE ${FILTERED}`);
-    }
+    expect(await without('SELECT id FROM patient_emergency_contacts WHERE hospital_id IS NULL AND deleted_at IS NULL')).toEqual(
+      [e['nobody'], e['nowhere']].sort(),
+    );
   });
 
   it('has the keys, indexes and policies of the new places', async () => {

@@ -53,9 +53,13 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { NotificationPriority } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, OUTBOX_MAX_ATTEMPTS, type ClaimedEvent } from '../repositories/domain-event.repository';
-import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
+import {
+  NEEDS_A_DOCTOR_TITLE,
+  NotificationRecipientRepository,
+} from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
 import { CRITICAL_LAB_TOPIC, CriticalLabRoutingService } from './critical-lab-routing.service';
+import { DoctorDepartureService } from './doctor-departure.service';
 import { HospitalEscalationService, SUMMARY_TOPIC } from './hospital-escalation.service';
 import { type Audience, isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 import type { Routing, Target } from './routing';
@@ -112,6 +116,7 @@ export class NotificationDispatchService {
     private readonly permissions: PermissionResolver,
     private readonly criticalLabs: CriticalLabRoutingService,
     private readonly escalations: HospitalEscalationService,
+    private readonly departures: DoctorDepartureService,
   ) {}
 
   /**
@@ -291,6 +296,7 @@ export class NotificationDispatchService {
     if (audiences.includes('hospital-administrators')) {
       return this.escalations.summary(str(payload['hospitalId']), str(payload['day']));
     }
+    if (audiences.includes('departure-desk')) return this.departures.route(str(payload['employmentId']));
     if (audiences.includes('platform-administrators')) return this.escalations.staffing(str(payload['hospitalId']));
     return Promise.resolve(null);
   }
@@ -389,7 +395,7 @@ export class NotificationDispatchService {
     const payload = event.payload;
 
     for (const audience of audiencesOf(event, rule)) {
-      for (const target of await this.forAudience(audience, payload)) {
+      for (const target of await this.forAudience(audience, event.topic, payload)) {
         if (!byUser.has(target.userId)) byUser.set(target.userId, target);
       }
     }
@@ -399,6 +405,7 @@ export class NotificationDispatchService {
 
   private async forAudience(
     audience: NotificationRule['audiences'][number],
+    topic: string,
     payload: Record<string, unknown>,
   ): Promise<readonly Target[]> {
     const labOrderPublicId = str(payload['labOrderId']);
@@ -450,6 +457,24 @@ export class NotificationDispatchService {
       return userId === null ? [] : [{ userId, ...base }];
     }
 
+    if (audience === 'doctor' && appointmentPublicId !== null) {
+      const doctor = await this.recipients.appointmentDoctor(appointmentPublicId);
+      if (doctor === null) return [];
+      // Handed to somebody else since: that reassignment tells the next doctor.
+      if (payload['recipient'] === 'receiving-doctor' && doctorId !== doctor.doctorId) return [];
+      if (doctor.inOffice) return [{ userId: doctor.userId, ...base }];
+      if (!NEEDS_A_DOCTOR.has(topic)) return [];
+
+      // The doctor has left: nobody would answer. The people who can assign
+      // another one hear of it instead, and it is never silent.
+      const desk = await this.forAudience('handover-desk', topic, payload);
+      if (desk.length === 0) throw new Error('The appointment’s doctor has left, and nobody can assign another one');
+      return desk.map((target) => ({
+        ...target,
+        notice: { title: NEEDS_A_DOCTOR_TITLE, body: needsADoctorBody(appointmentPublicId) },
+      }));
+    }
+
     if (audience === 'doctor') {
       if (doctorId === null) return [];
       const userId = await this.recipients.doctorUser(doctorId);
@@ -477,7 +502,7 @@ export class NotificationDispatchService {
     if (audience === 'handover-desk') {
       if (appointmentPublicId === null) return [];
       const reception: string[] = [];
-      for (const userId of await this.recipients.receptionCandidatesFor(appointmentPublicId)) {
+      for (const userId of await this.recipients.receptionCandidatesFor(appointmentPublicId, { doctorLeft: true })) {
         if (await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.reassign')) {
           reception.push(userId);
         }
@@ -510,6 +535,16 @@ export class NotificationDispatchService {
     }));
   }
 }
+
+/** What is left undone when the appointment's doctor is not there to do it. */
+const NEEDS_A_DOCTOR: ReadonlySet<string> = new Set([
+  'appointment.created',
+  'appointment.reassigned',
+  'appointment.reschedule_request.created',
+]);
+
+const needsADoctorBody = (appointment: string): string =>
+  `Appointment ${appointment} · Its doctor no longer works at your hospital. Assign another doctor.`;
 
 /** The party an event may name, as an audience of its rule. */
 const PARTY: ReadonlyMap<string, Audience> = new Map([

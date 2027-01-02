@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { normalizeAppVersion } from './app-version';
 import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
+import { isDecisionReference } from './decision-reference';
 import { nodeTlsVerificationProblem, redisUrlTlsProblem, s3EndpointTlsProblem } from './service-tls';
 import { parseTrustProxy } from './trust-proxy';
 
@@ -516,6 +517,17 @@ export const envSchema = z.object({
    */
   AUTH_MAIL_QUEUE_ENABLED: booleanish.default(false),
 
+  /**
+   * Who approved, clinically, whom a critical laboratory result goes to and what
+   * happens when nobody answers (ADR-065, ADR-061 item 26): the reference of the
+   * signed decision, such as a document number. Production and staging do not
+   * start without it, or with a word such as `none` or `PENDING` in its place
+   * (`productionRules`, `isDecisionReference`). It records a decision and changes no rule;
+   * nothing here can check that the decision exists. Never a name or a date
+   * somebody made up to get past the check.
+   */
+  CRITICAL_ROUTING_CLINICAL_APPROVAL: z.string().trim().max(200).default(''),
+
   // ── Client address and rate limiting (M37.2) ───────────────────────
   /**
    * Which proxy hops' `X-Forwarded-For` to believe. Empty trusts none, and
@@ -815,6 +827,15 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
         '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
         'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +
         'or (c) JOBS_ENABLED=false everywhere (no scheduled jobs)',
+    });
+  }
+
+  if (!isDecisionReference(env.CRITICAL_ROUTING_CLINICAL_APPROVAL)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['CRITICAL_ROUTING_CLINICAL_APPROVAL'],
+      message:
+        'must be the reference of the signed clinical decision in ' + where + ', such as a document number — critical laboratory results are routed by interim rules that no Clinical Lead has approved (ADR-065). Nothing, or a word such as none, pending or test, is not a reference',
     });
   }
 

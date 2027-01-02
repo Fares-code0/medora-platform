@@ -53,6 +53,7 @@ let reopenedDoctorId = '';
 type Resolver = {
   forAudience(
     audience: 'administrators',
+    topic: string,
     payload: Record<string, unknown>,
   ): Promise<readonly { userId: string; hospitalId?: string }[]>;
 };
@@ -139,7 +140,7 @@ describe('administrators for one hospital (OD-07)', () => {
 
 describe('the record-issue notification audience', () => {
   it("follows the record's hospital", async () => {
-    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', {
+    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', 'medical_record.issue_reported', {
       issueId: 'issue-1',
       recordId: RECORD,
     });
@@ -160,13 +161,14 @@ describe('the record-issue notification audience', () => {
         topic: issueEvents.topic,
         payload: { issueId: 'issue-2', recordId: RECORD },
         // The oldest event is claimed first, after any critical result. Other
-        // files leave some of those behind: so a time limit, not a number of passes.
+        // files leave some of those behind: so a time limit, not a number of passes,
+        // and one that leaves room for a second attempt (`OUTBOX_RETRY_DELAY_SECONDS`).
         createdAt: new Date(0),
       },
       select: { id: true },
     });
     const pending = { id: eventId, status: 'pending' };
-    const giveUpAt = Date.now() + 20_000;
+    const giveUpAt = Date.now() + 45_000;
     while (Date.now() < giveUpAt && (await harness.prisma.domainEvent.count({ where: pending })) > 0) {
       const { claimed } = await dispatch.drain(1);
       if (claimed === 0) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -223,7 +225,7 @@ describe('the record-issue notification audience', () => {
 
   it('keeps the platform-wide audience for an event with no hospital anchor', async () => {
     // e.g. `doctor.verification_reopened`: no record, no hospital — unchanged.
-    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', {
+    const targets = await (dispatch as unknown as Resolver).forAudience('administrators', 'medical_record.issue_reported', {
       doctorId: 'd-1',
     });
     const users = targets.map((target) => target.userId);

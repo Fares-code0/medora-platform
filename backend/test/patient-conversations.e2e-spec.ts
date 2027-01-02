@@ -5,6 +5,7 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PATIENT_REMOVAL_POLICY } from '../src/modules/patients/services/patient-removal.policy';
 import { CareTeamRepository } from '../src/modules/messaging/repositories/care-team.repository';
 import { ConversationRepository } from '../src/modules/messaging/repositories/conversation.repository';
 import { MessageRepository } from '../src/modules/messaging/repositories/message.repository';
@@ -228,7 +229,10 @@ beforeAll(async () => {
   const saved = Object.keys(mine).map((name) => [name, process.env[name]] as const);
   Object.assign(process.env, mine);
   try {
-    harness = await createAuthHarness('patient-conversations');
+    harness = await createAuthHarness('patient-conversations', {
+      // Off in the product (`post-563-corrections.e2e-spec.ts`); what it does is held here.
+      overrides: [{ token: PATIENT_REMOVAL_POLICY, value: { available: true } }],
+    });
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];

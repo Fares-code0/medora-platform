@@ -43,6 +43,7 @@ const GOOD_STAGING: Record<string, string> = {
   SMTP_PASSWORD: 'smtp-secret-value',
   SMTP_FROM: 'Medora <no-reply@medora.health>',
   CLAMAV_HOST: 'clamav',
+  CRITICAL_ROUTING_CLINICAL_APPROVAL: 'CLIN-2026-0417',
   DATABASE_TENANT_CONTEXT: 'true',
   DATABASE_CONTEXT_KEY: CONTEXT_KEY,
   JOBS_DRIVER: 'bullmq',

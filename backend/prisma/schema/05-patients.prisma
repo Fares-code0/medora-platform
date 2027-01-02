@@ -94,8 +94,10 @@ model Patient {
   /// These keep the last shared value, and the database refuses a hospital
   /// that writes them.
   status    PatientStatus @default(ACTIVE)
-  riskLevel RiskLevel     @default(LOW) @map("risk_level")
+  riskLevel RiskLevel     @default(NOT_ASSESSED) @map("risk_level")
 
+  /// Not used any more, and always NULL: each hospital has its own note in
+  /// `HospitalPatientState`. What was here is in `RetiredPatientNote`.
   medicalNotes String? @map("medical_notes")
 
   /// A denormalized cache; the source of truth is appointments/records.
@@ -120,6 +122,7 @@ model Patient {
   allergies         PatientAllergy[]
   chronicConditions PatientChronicCondition[]
   emergencyContacts PatientEmergencyContact[]
+  retiredNote       RetiredPatientNote?
   insurance         PatientInsurance[]
   documents         PatientDocument[]
   notes             PatientNote[]

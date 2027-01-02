@@ -35,9 +35,15 @@ describe('WORKSPACES', () => {
     }
   });
 
-  it('offers no practitioner profile or notifications page to the staff roles', () => {
+  it('offers no practitioner profile to the staff roles', () => {
     for (const role of ['reception', 'laboratory', 'pharmacy'] as const) {
       expect(workspaceFor(role).profile).toBeNull();
+    }
+  });
+
+  it('gives the full notifications page to reception, whose notices can be a list to work through', () => {
+    expect(workspaceFor('reception').notifications).toBe('/reception/notifications');
+    for (const role of ['laboratory', 'pharmacy'] as const) {
       expect(workspaceFor(role).notifications).toBeNull();
     }
   });
