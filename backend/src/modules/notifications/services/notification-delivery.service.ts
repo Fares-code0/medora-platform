@@ -586,7 +586,7 @@ export class NotificationDeliveryService {
 
     let outcomes: readonly PushOutcome[];
     try {
-      outcomes = await this.push.send(targets, { title: delivery.title, body: delivery.body });
+      outcomes = await this.push.send(targets, { title: delivery.title, body: pushText(delivery.body) });
     } catch {
       await this.finish(delivery, 'failed', 'send-failed', null);
       this.logger.warn({ deliveryId: delivery.id }, 'Push delivery failed');
@@ -662,4 +662,10 @@ export class NotificationDeliveryService {
 /** A call, not a property read, so TypeScript does not carry the answer across an `await`. */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
+}
+
+/** The push services refuse a message over 4 KB. The notice it opens has the whole text. */
+export function pushText(body: string): string {
+  const characters = [...body];
+  return characters.length <= 500 ? body : `${characters.slice(0, 499).join('')}…`;
 }

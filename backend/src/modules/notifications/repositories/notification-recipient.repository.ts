@@ -287,9 +287,14 @@ export class NotificationRecipientRepository {
       if (employment === null) return [];
     }
 
+    return this.receptionAt(appointment.hospitalId);
+  }
+
+  /** The active reception accounts of a hospital in service. */
+  async receptionAt(hospitalId: string): Promise<readonly string[]> {
     const rows = await this.prisma.db.hospitalStaffAffiliation.findMany({
       where: {
-        hospitalId: appointment.hospitalId,
+        hospitalId,
         endedAt: null,
         hospital: { is: { status: 'ACTIVE', deletedAt: null } },
         staff: {
@@ -303,6 +308,41 @@ export class NotificationRecipientRepository {
     });
 
     return rows.flatMap((row) => (row.staff.userId === null ? [] : [row.staff.userId]));
+  }
+
+  /** An employment that has ended. Null for one that has not: nobody left. */
+  async endedEmployment(id: string): Promise<{
+    readonly id: string;
+    readonly doctorId: string;
+    readonly hospitalId: string;
+    readonly doctorName: string;
+  } | null> {
+    const row = await this.prisma.db.doctorEmployment.findFirst({
+      where: { id, endedAt: { not: null } },
+      select: { id: true, doctorId: true, hospitalId: true, doctor: { select: { user: { select: { displayName: true } } } } },
+    });
+    return row === null
+      ? null
+      : { id: row.id, doctorId: row.doctorId, hospitalId: row.hospitalId, doctorName: row.doctor.user.displayName };
+  }
+
+  /**
+   * Every unfinished appointment still with a doctor under an employment that
+   * ended, earliest first. One without an employment on it is the doctor's at
+   * that hospital; one under a later employment there is not left behind.
+   */
+  appointmentsLeftBy(employment: { readonly id: string; readonly doctorId: string; readonly hospitalId: string }) {
+    return this.prisma.db.appointment.findMany({
+      where: {
+        hospitalId: employment.hospitalId,
+        doctorId: employment.doctorId,
+        OR: [{ doctorEmploymentId: employment.id }, { doctorEmploymentId: null }],
+        deletedAt: null,
+        status: { notIn: ['COMPLETED', 'CANCELLED', 'NO_SHOW'] },
+      },
+      orderBy: [{ startsAt: 'asc' }, { publicId: 'asc' }],
+      select: { publicId: true, startsAt: true, endsAt: true, status: true },
+    });
   }
 
   /**

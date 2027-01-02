@@ -15,11 +15,12 @@
  * timestamp and history is preserved.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
+import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
 
 type Tx = Prisma.TransactionClient;
@@ -125,7 +126,10 @@ function endedFilter(status: 'active' | 'ended' | 'all'): { endedAt?: null | { n
 
 @Injectable()
 export class HospitalStaffingRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(OUTBOX) private readonly outbox: OutboxPort,
+  ) {}
 
   /**
    * A hospital's doctor employments, newest first (`startedAt` desc, `id`
@@ -443,6 +447,7 @@ export class HospitalStaffingRepository {
         data: { revokedAt: now },
       });
       const assignmentsEnded = await endCareAt(tx, employment, now);
+      await this.tellReception(tx, employment);
       const revoked = await revokeControlledAccess(tx, employment.userId, actorId, now, audit);
       await bump(tx, employment.userId);
       return { sessionsRevoked: await revokeSessions(tx, employment.userId, now), assignmentsEnded, revoked };
@@ -471,6 +476,7 @@ export class HospitalStaffingRepository {
         data: { revokedAt: now },
       });
       const assignmentsEnded = await endCareAt(tx, input.from, now);
+      await this.tellReception(tx, input.from);
       // Access approved for the care at the hospital being left does not
       // follow the doctor to the new one (OD-12, A3; audit XH-03).
       const revoked = await revokeControlledAccess(tx, input.from.userId, input.actorId, now, input.audit);
@@ -485,6 +491,15 @@ export class HospitalStaffingRepository {
       await bump(tx, input.from.userId);
       const sessionsRevoked = await revokeSessions(tx, input.from.userId, now);
       return { employmentId: created.id, sessionsRevoked, assignmentsEnded, revoked };
+    });
+  }
+
+  /** One event per departure, in its transaction; `DoctorDepartureService` lists the appointments left. */
+  private tellReception(tx: Tx, { id, hospitalId }: EmploymentRow): Promise<void> {
+    return this.outbox.publishWithin(tx, {
+      topic: 'hospital.doctor_departed',
+      payload: { employmentId: id, hospitalId },
+      dedupeKey: `hospital.doctor_departed:${id}`,
     });
   }
 

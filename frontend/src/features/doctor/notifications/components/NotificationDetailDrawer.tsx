@@ -177,7 +177,7 @@ export function NotificationDetailDrawer({
           </div>
         </div>
 
-        <p className="text-body-sm text-text-secondary">{notification.body}</p>
+        <p className="whitespace-pre-line text-body-sm text-text-secondary">{notification.body}</p>
 
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="neutral">{t(categoryMeta.labelKey)}</Badge>

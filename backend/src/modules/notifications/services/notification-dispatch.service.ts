@@ -59,6 +59,7 @@ import {
 } from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
 import { CRITICAL_LAB_TOPIC, CriticalLabRoutingService } from './critical-lab-routing.service';
+import { DoctorDepartureService } from './doctor-departure.service';
 import { HospitalEscalationService, SUMMARY_TOPIC } from './hospital-escalation.service';
 import { type Audience, isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 import type { Routing, Target } from './routing';
@@ -115,6 +116,7 @@ export class NotificationDispatchService {
     private readonly permissions: PermissionResolver,
     private readonly criticalLabs: CriticalLabRoutingService,
     private readonly escalations: HospitalEscalationService,
+    private readonly departures: DoctorDepartureService,
   ) {}
 
   /**
@@ -294,6 +296,7 @@ export class NotificationDispatchService {
     if (audiences.includes('hospital-administrators')) {
       return this.escalations.summary(str(payload['hospitalId']), str(payload['day']));
     }
+    if (audiences.includes('departure-desk')) return this.departures.route(str(payload['employmentId']));
     if (audiences.includes('platform-administrators')) return this.escalations.staffing(str(payload['hospitalId']));
     return Promise.resolve(null);
   }

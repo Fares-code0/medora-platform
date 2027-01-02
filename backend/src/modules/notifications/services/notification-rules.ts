@@ -59,7 +59,9 @@ export type Audience =
   | 'treating-doctors'
   /** ADR-065: see `hospital-escalation.service.ts`. Each the only audience of its rule. */
   | 'hospital-administrators'
-  | 'platform-administrators';
+  | 'platform-administrators'
+  /** See `doctor-departure.service.ts`. The only audience of its rule. */
+  | 'departure-desk';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
@@ -341,6 +343,16 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     audiences: ['handover-desk'],
     title: 'Handover requested',
     source: 'Owner decisions N1 and N4, 2026-12-28 (#449)',
+  },
+
+  /** One notice per departing doctor, with every appointment in it. */
+  'hospital.doctor_departed': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['departure-desk'],
+    title: 'A doctor left: appointments need attention',
+    source: 'Owner decision, 2 January 2027',
   },
 
   /**

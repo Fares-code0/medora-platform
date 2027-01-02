@@ -34,6 +34,7 @@ import { NotificationRecipientRepository } from '../repositories/notification-re
 import { usableTimeZone } from './channel-selection';
 import { CriticalLabRoutingService } from './critical-lab-routing.service';
 import { keysOf, keyToPublish } from './daily-tries';
+import { localMinute } from './local-minute';
 import { NOBODY_TO_TELL, type Routing } from './routing';
 
 export const SUMMARY_TOPIC = 'hospital.lab_review_summary';
@@ -220,9 +221,4 @@ function summaryBody({ waiting, withoutDoctor, removed, blocked }: OpenResults):
       : [`${of(removed, 'is of a patient', 'are of patients')} your hospital removed: any doctor at your hospital can review it in the laboratory list.`]),
     ...(blocked === 0 ? [] : [`${String(blocked)} cannot be marked as reviewed: the value came after a review.`]),
   ].join(' ');
-}
-
-/** `2026-12-31 08:00` on the wall clock of `timeZone`; two of them compare as text. */
-function localMinute(at: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(at);
 }
