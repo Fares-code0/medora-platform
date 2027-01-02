@@ -87,6 +87,8 @@ describe('the pharmacy in Arabic', () => {
     renderAt('/doctor/pharmacy/new?patient=PT-1002');
 
     await user.click(await screen.findByRole('radio', { name: /Glucophage \(Metformin\)/ }, LOAD));
+    await user.click(screen.getByRole('combobox', { name: /التركيز/ }));
+    await user.click(await screen.findByRole('option', { name: '500 mg' }));
     await user.click(screen.getByRole('button', { name: 'متابعة' }));
     await user.click(await screen.findByRole('combobox', { name: /عدد مرات الاستعمال/ }));
     await user.click(await screen.findByRole('option', { name: 'Twice daily' }));

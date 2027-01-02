@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { BookOpen } from 'lucide-react';
 
@@ -55,6 +55,8 @@ export interface MedicationStepProps {
   monographs: boolean;
   genericName: string | null;
   strength: string | null;
+  /** Shown directly above the strength, e.g. what a renewed prescription says. */
+  strengthNotice?: ReactNode;
   onSelectMedication: (genericName: string) => void;
   onSelectStrength: (strength: string) => void;
   validation: StepValidation;
@@ -67,6 +69,7 @@ export function MedicationStep({
   monographs,
   genericName,
   strength,
+  strengthNotice = null,
   onSelectMedication,
   onSelectStrength,
   validation,
@@ -212,6 +215,8 @@ export function MedicationStep({
               </Button>
             ) : null}
           </div>
+
+          {strengthNotice}
 
           <Select
             label={t('pharmacy.field.strength')}

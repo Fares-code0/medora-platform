@@ -4437,6 +4437,8 @@ export const en = {
   'pharmacy.renew.started': 'Renewing {id}',
   'pharmacy.renew.startedBody':
     'A draft was pre-filled from it. The safety screen runs again before you can sign.',
+  'pharmacy.renew.previousTitle': 'What prescription {id} says',
+  'pharmacy.renew.previous': '{name}. Strength: {strength}. Dose: {dosage}. Frequency: {frequency}.',
   'pharmacy.renew.failed': 'Could not start the renewal',
   'pharmacy.renew.notInFormulary': 'That medication is no longer in the formulary.',
   // Detail page.
