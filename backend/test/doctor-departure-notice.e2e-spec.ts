@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { NotificationDeliveryService } from '../src/modules/notifications/services/notification-delivery.service';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 
 import {
@@ -99,6 +100,15 @@ const notices = (hospitalId: string) =>
     where: { hospitalId, title: TITLE },
     select: { recipientId: true, body: true, patientId: true, appointmentId: true },
   });
+/** How the email of each notice ended, by recipient. */
+async function emails(hospitalId: string): Promise<Record<string, string>> {
+  await asJob(harness.app.get(NotificationDeliveryService)).run(200);
+  const rows = await harness.prisma.notificationDelivery.findMany({
+    where: { channel: 'EMAIL', notification: { hospitalId, title: TITLE } },
+    select: { status: true, error: true, notification: { select: { recipientId: true } } },
+  });
+  return Object.fromEntries(rows.map((row) => [row.notification.recipientId, row.error ?? row.status]));
+}
 const events = (employmentId: string) =>
   harness.prisma.domainEvent.findMany({ where: { topic: TOPIC, dedupeKey: `${TOPIC}:${employmentId}` } });
 
@@ -143,6 +153,12 @@ describe('a doctor leaves a hospital', () => {
     const employment = await leave(doctor);
     expect(await events(employment)).toHaveLength(1);
     await drain();
+    // One of them leaves too before the email goes out.
+    await harness.prisma.hospitalStaffAffiliation.updateMany({
+      where: { staff: { userId: second.userId } },
+      data: { endedAt: new Date() },
+    });
+    expect(await emails(doctor.hospitalId)).toEqual({ [first.userId]: 'sent', [second.userId]: 'left-hospital' });
 
     const sent = await notices(doctor.hospitalId);
     expect(sent.map((row) => row.recipientId).sort()).toEqual([first.userId, second.userId].sort());
@@ -155,11 +171,14 @@ describe('a doctor leaves a hospital', () => {
       expect({ patientId, appointmentId }).toEqual({ patientId: null, appointmentId: null });
     }
     const filed = await harness.prisma.auditEvent.findMany({
-      where: { eventType: 'hospital.doctor_departure_notified', hospitalId: doctor.hospitalId },
+      where: {
+        eventType: 'hospital.doctor_departure_notified',
+        hospitalId: doctor.hospitalId,
+        payload: { path: ['doctorId'], equals: doctor.doctorId },
+      },
       select: { payload: true },
     });
-    expect(filed).toHaveLength(1);
-    expect(filed[0]?.payload).toMatchObject({ doctorId: doctor.doctorId, appointments: 3 });
+    expect(filed).toMatchObject([{ payload: { doctorId: doctor.doctorId, appointments: 3 } }]);
 
     // Reception reads it, finds each appointment by its reference, and hands it on.
     const feed = await request(harness.server).get('/api/v1/notifications').set(as(first.token));
@@ -207,6 +226,7 @@ describe('a doctor leaves a hospital', () => {
     await leave(doctor);
     await drain();
     expect((await notices(doctor.hospitalId)).map((row) => row.recipientId)).toEqual([admin.userId]);
+    expect(await emails(doctor.hospitalId)).toEqual({ [admin.userId]: 'sent' });
   });
 
   it('with nobody to act it is kept and tried again, and arrives once somebody can', async () => {

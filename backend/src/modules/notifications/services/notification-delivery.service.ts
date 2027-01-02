@@ -420,6 +420,10 @@ export class NotificationDeliveryService {
               THEN NOT EXISTS (SELECT 1 FROM hospital_role_assignments w JOIN roles r ON r.id = w.role_id
                                 WHERE w.user_id = u.id AND w.hospital_id = n.hospital_id AND w.revoked_at IS NULL
                                   AND r.code = 'admin')
+              -- About appointments it is the reception's as well (doctor-departure.service.ts).
+              AND NOT (n.category = 'appointments' AND EXISTS (
+                    SELECT 1 FROM staff_members s JOIN hospital_staff_affiliations w ON w.staff_id = s.id
+                     WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL))
               ELSE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = n.patient_id AND p.user_id = u.id)
               AND NOT EXISTS (SELECT 1 FROM doctors s JOIN doctor_employments w ON w.doctor_id = s.id
                                WHERE s.user_id = u.id AND s.deleted_at IS NULL AND w.hospital_id = n.hospital_id AND w.ended_at IS NULL)

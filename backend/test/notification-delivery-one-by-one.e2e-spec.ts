@@ -300,7 +300,9 @@ describe('the order and the owner of each email', () => {
     relay(async () => {
       inFlight += 1;
       most = Math.max(most, inFlight);
-      await pause(20);
+      // The first send is held until the other worker sends too; two workers
+      // that only take turns would otherwise prove nothing.
+      for (let wait = 0; most < 2 && wait < 250; wait += 1) await pause(20);
       inFlight -= 1;
       return { ok: true };
     });

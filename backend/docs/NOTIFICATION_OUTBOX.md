@@ -106,7 +106,7 @@ tried again and ends as a dead letter with an alarm. An email still waiting for 
 appointment. The event is written in the same transaction as the departure, keyed by the employment. Its notice has the number of
 unfinished appointments and lists every one by reference, time and status, including those whose time has passed; it names no
 patient. Bookings are refused once the employment has ended, so none is added after the list is made. It goes to the reception that can
-reassign, or else to the Hospital Admins; while there is nobody it is tried again and ends as a dead letter. Only a push message is
+reassign, or else to the Hospital Admins, in the feed and by email; while there is nobody it is tried again and ends as a dead letter. Only a push message is
 shortened. It is filed as `hospital.doctor_departure_notified`. Suspending an account is not a departure and sends nothing, and
 neither do departures from before this release. Tests: `doctor-departure-notice.e2e-spec.ts`.
 
