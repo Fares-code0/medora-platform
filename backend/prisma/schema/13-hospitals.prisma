@@ -43,6 +43,7 @@ model Hospital {
   informationRequestsTargeted InformationRequest[] @relation("InformationTargetHospital")
   informationRequestsFrom     InformationRequest[] @relation("InformationRequesterHospital")
   ownershipAssignments OwnershipAssignment[]
+  legacyRecordDecisions LegacyRecordDecision[]
   announcements Announcement[]
   policies Policy[]
   apiKeys ApiKey[]

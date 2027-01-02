@@ -13,6 +13,7 @@ import { PatientRepository } from './repositories/patient.repository';
 import { PatientAccountLinkRepository } from './repositories/patient-account-link.repository';
 import { PatientTabsRepository } from './repositories/patient-tabs.repository';
 import { TreatingDoctorRepository } from './repositories/treating-doctor.repository';
+import { PATIENT_REMOVAL_POLICY, REMOVAL_UNAVAILABLE } from './services/patient-removal.policy';
 import { PatientService } from './services/patient.service';
 import { InsuranceEncryptionService } from './services/insurance-encryption.service';
 import { InsuranceRevealService } from './services/insurance-reveal.service';
@@ -70,6 +71,7 @@ import { TreatingDoctorService } from './services/treating-doctor.service';
     TreatingDoctorController,
   ],
   providers: [
+    { provide: PATIENT_REMOVAL_POLICY, useValue: REMOVAL_UNAVAILABLE },
     PatientService,
     PatientRepository,
     PatientTabsService,

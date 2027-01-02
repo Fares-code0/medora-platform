@@ -203,6 +203,8 @@ export class PatientController {
    * the server's job is to make that mean the safe thing rather than to
    * refuse the verb. The row keeps its clinical history and the audit
    * event records `softDeleted: true`.
+   *
+   * Answers 409 `patient_removal_unavailable` today: see `PATIENT_REMOVAL_POLICY`.
    */
   @Delete(':patientId')
   @HttpCode(HttpStatus.NO_CONTENT)

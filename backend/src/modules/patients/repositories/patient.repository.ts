@@ -77,6 +77,9 @@ const REVEAL_SELECT = {
 
 export type RevealRow = Prisma.PatientGetPayload<{ select: typeof REVEAL_SELECT }>;
 
+/** What one hospital decided about a patient, as the chart shows it. */
+const STATE_SELECT = { status: true, riskLevel: true, riskAssessedAt: true, updatedAt: true } as const;
+
 /** The patient row without its allergies, for a read that bounds them itself (#282). */
 const PATIENT_HEADER_SELECT = {
   id: true,
@@ -103,7 +106,7 @@ const PATIENT_HEADER_SELECT = {
     where: { deletedAt: null },
     select: {
       hospitalId: true,
-      state: { select: { status: true, riskLevel: true, updatedAt: true } },
+      state: { select: STATE_SELECT },
     },
   },
   // D-11: the primary doctor is per hospital. The live primary assignments
@@ -200,7 +203,6 @@ function patientData(
     readonly phone?: string | undefined;
     readonly email?: string | null | undefined;
     readonly address?: string | null | undefined;
-    readonly medicalNotes?: string | null | undefined;
   },
   actorId: string,
 ): Prisma.PatientUpdateManyMutationInput & { updatedBy?: string } {
@@ -208,7 +210,6 @@ function patientData(
     ...(data.phone === undefined ? {} : { phone: data.phone }),
     ...(data.email === undefined ? {} : { email: data.email }),
     ...(data.address === undefined ? {} : { address: data.address }),
-    ...(data.medicalNotes === undefined ? {} : { medicalNotes: data.medicalNotes }),
     ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
   };
 }
@@ -406,7 +407,6 @@ export class PatientRepository {
           phone: input.phone,
           ...(input.email === undefined ? {} : { email: input.email }),
           ...(input.address === undefined ? {} : { address: input.address }),
-          ...(input.medicalNotes === undefined ? {} : { medicalNotes: input.medicalNotes }),
           assignedDoctorId: input.doctorId,
           ...(UUID.test(input.actorId)
             ? { createdBy: input.actorId, updatedBy: input.actorId }
@@ -422,6 +422,14 @@ export class PatientRepository {
         data: { patientId: patient.id, hospitalId: input.hospitalId },
         select: { id: true },
       });
+      // The database has made the state with the record. The note is this
+      // hospital's alone (DR-03).
+      if (input.medicalNotes !== undefined) {
+        await tx.hospitalPatientState.updateMany({
+          where: { hospitalMedicalRecordId: record.id },
+          data: { medicalNotes: input.medicalNotes },
+        });
+      }
 
       if (input.allergies.length > 0) {
         await tx.patientAllergy.createMany({
@@ -478,8 +486,8 @@ export class PatientRepository {
   }
 
   /**
-   * Status and risk level go to the state of this hospital only; the contact
-   * details are the person's and go to the patient row. A row that has nothing
+   * Status, risk level and the medical note go to the state of this hospital
+   * only; the contact details are the person's and go to the patient row. A row that has nothing
    * to change is not written, so one hospital's risk level leaves no trace on
    * what the others read.
    */
@@ -497,7 +505,7 @@ export class PatientRepository {
     /** ADR-055: the `chartVersion` the client's `If-Match` named. */
     expected?: Date,
   ): Promise<{ readonly row: PatientRow; readonly before: HospitalStateRow } | null> {
-    const { status, riskLevel, ...person } = data;
+    const { status, riskLevel, medicalNotes, ...person } = data;
     const writesPerson = Object.values(person).some((value) => value !== undefined);
     // `null` with nothing written: the version is stale, or the chart was
     // removed after the caller's reach check (#280).
@@ -521,7 +529,7 @@ export class PatientRepository {
          WHERE hospital_medical_record_id = ${hospitalMedicalRecordId}::uuid FOR NO KEY UPDATE`;
       const before = await tx.hospitalPatientState.findUniqueOrThrow({
         where: { hospitalMedicalRecordId_hospitalId_patientId: key },
-        select: { status: true, riskLevel: true, updatedAt: true },
+        select: STATE_SELECT,
       });
       if (
         expected !== undefined &&
@@ -536,12 +544,17 @@ export class PatientRepository {
           data: patientData(person, actorId),
         });
       }
-      if (status !== undefined || riskLevel !== undefined) {
+      if (status !== undefined || riskLevel !== undefined || medicalNotes !== undefined) {
         await tx.hospitalPatientState.updateMany({
           where: key,
           data: {
             ...(status === undefined ? {} : { status }),
-            ...(riskLevel === undefined ? {} : { riskLevel }),
+            ...(medicalNotes === undefined ? {} : { medicalNotes }),
+            // Also for the level it already has: that confirms it. The database
+            // writes its own name and time over these two.
+            ...(riskLevel === undefined
+              ? {}
+              : { riskLevel, riskAssessedAt: new Date(), riskAssessedBy: UUID.test(actorId) ? actorId : null }),
           },
         });
       }
@@ -561,8 +574,9 @@ export class PatientRepository {
    * opens the record again (`PatientBookingRepository.book`).
    *
    * Answers the hospital's participants of the patient's conversations and the
-   * doctors whose care ended with it, or `null` when the hospital has removed
-   * the patient already.
+   * doctors whose care ended with it, `null` when the hospital has removed the
+   * patient already, or that a critical result waits for a review there: nobody
+   * would treat the patient any more, and nobody would be told.
    */
   async deactivate({
     patientId,
@@ -571,7 +585,7 @@ export class PatientRepository {
   }: ChartScope): Promise<{
     readonly badges: readonly string[];
     readonly treatingDoctorsEnded: readonly string[];
-  } | null> {
+  } | 'critical_result_waits' | null> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       // The patient first, as `update` locks them: one who is gone altogether has no chart to remove.
@@ -579,6 +593,23 @@ export class PatientRepository {
         SELECT id::text AS id FROM patients
          WHERE id = ${patientId}::uuid AND deleted_at IS NULL FOR SHARE`;
       if (patient === undefined) return null;
+      // A value being entered now locks its order: after this it is either in
+      // the answer below, or its entry finds the patient removed.
+      await tx.$queryRaw`
+        SELECT 1 AS locked FROM lab_orders
+         WHERE patient_id = ${patientId}::uuid AND hospital_id = ${hospitalId}::uuid ORDER BY id FOR SHARE`;
+      // The rule of `hospital_medical_records_removal_guard`, by which the
+      // database refuses the removal itself.
+      const [critical] = await tx.$queryRaw<{ waits: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM lab_orders o
+           WHERE o.patient_id = ${patientId}::uuid AND o.hospital_id = ${hospitalId}::uuid
+             AND o.has_critical_result AND o.deleted_at IS NULL
+             AND (o.reviewed_at IS NULL OR EXISTS (
+               SELECT 1 FROM lab_results r
+                WHERE r.lab_order_id = o.id AND r.deleted_at IS NULL
+                  AND r.flag IN ('critical-low', 'critical-high') AND r.resulted_at > o.reviewed_at))) AS waits`;
+      if (critical?.waits !== false) return 'critical_result_waits';
       const removed = await tx.hospitalMedicalRecord.updateMany({
         where: { id: hospitalMedicalRecordId, hospitalId, patientId, deletedAt: null },
         data: { deletedAt: now },

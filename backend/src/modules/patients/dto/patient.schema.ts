@@ -16,6 +16,7 @@ import {
   ALERT_SEVERITY_VALUES,
   ALLERGY_SEVERITY_VALUES,
   PATIENT_STATUS_VALUES,
+  ASSESSED_RISK_VALUES,
   RISK_LEVEL_VALUES,
 } from './patient-enums';
 
@@ -174,7 +175,8 @@ export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export const updatePatientSchema = z
   .object({
     status: z.enum(PATIENT_STATUS_VALUES).optional(),
-    riskLevel: z.enum(RISK_LEVEL_VALUES).optional(),
+    /** An assessment: who sent it and when is recorded, also for the level it already has. */
+    riskLevel: z.enum(ASSESSED_RISK_VALUES).optional(),
     phone: z.string().trim().regex(phoneRegex).max(30).optional(),
     email: z.string().trim().email().max(160).nullable().optional(),
     address: z.string().trim().max(500).nullable().optional(),

@@ -119,6 +119,7 @@ import {
   type PatientRow,
 } from '../repositories/patient.repository';
 import type { ChartScope } from '../repositories/patient-tabs.repository';
+import { PATIENT_REMOVAL_POLICY, type PatientRemovalPolicy } from './patient-removal.policy';
 import { paginate, type PaginatedTab, windowOf } from './patient-tabs.service';
 
 export interface PaginatedPatients<T> {
@@ -141,6 +142,7 @@ export class PatientService {
     private readonly disclosureAudit: TransactionalAuditWriter,
     private readonly tenants: TenantContextResolver,
     private readonly cache: CacheService,
+    @Inject(PATIENT_REMOVAL_POLICY) private readonly removal: PatientRemovalPolicy,
   ) {}
 
   /**
@@ -547,7 +549,11 @@ export class PatientService {
           : { statusBefore: patientStatusToWire(updated.before.status), statusAfter: input.status }),
         ...(input.riskLevel === undefined
           ? {}
-          : { riskBefore: riskLevelToWire(updated.before.riskLevel), riskAfter: input.riskLevel }),
+          : {
+              riskBefore: riskLevelToWire(updated.before.riskLevel),
+              riskBeforeAssessedAt: updated.before.riskAssessedAt?.toISOString() ?? null,
+              riskAfter: input.riskLevel,
+            }),
       },
     });
 
@@ -559,14 +565,38 @@ export class PatientService {
 
   /**
    * API §4: "patient deletion does not exist" — deactivate only, and only at
-   * the hospital where the doctor practises (DR-03).
+   * the hospital where the doctor practises (DR-03). Not available today
+   * (`PATIENT_REMOVAL_POLICY`), and never while a critical result of the patient
+   * waits there for a review.
    */
   async deactivate(user: AuthenticatedUser, publicId: string): Promise<void> {
     const row = await this.requireReachable(user, publicId);
 
+    const refuse = async (reason: 'unavailable' | 'critical_result_waits') => {
+      await this.audit.record({
+        action: 'patient.deactivate_refused',
+        actor: { userId: user.id, role: user.role },
+        entityType: 'patient',
+        entityId: publicId,
+        hospitalId: row.chart.hospitalId,
+        metadata: { reason },
+      });
+      return reason === 'unavailable'
+        ? AppException.conflict(
+            'Patient removal is currently unavailable. Nothing was changed.',
+            'patient_removal_unavailable',
+          )
+        : AppException.conflict(
+            'A critical laboratory result of this patient waits for a review. Nothing was changed.',
+            'critical_result_waits',
+          );
+    };
+    if (!this.removal.available) throw await refuse('unavailable');
+
     // Removed by another request since the reach check: nothing to audit.
     const removed = await this.patients.deactivate(row.chart);
     if (removed === null) throw notFound();
+    if (removed === 'critical_result_waits') throw await refuse(removed);
     await this.cache.invalidate(BADGE_COUNTS, removed.badges);
 
     await this.audit.record({
@@ -1144,6 +1174,7 @@ function toView(row: ChartRow, nextAppointment: Date | null, now: Date): Patient
     photoUrl: row.photoUrl,
     status: patientStatusToWire(row.status),
     riskLevel: riskLevelToWire(row.riskLevel),
+    riskAssessedAt: row.riskAssessedAt?.toISOString() ?? null,
     registeredAt: row.registeredAt.toISOString(),
     lastVisit: row.lastVisitAt?.toISOString() ?? null,
     nextAppointment: nextAppointment?.toISOString() ?? null,
@@ -1226,6 +1257,7 @@ const BLOOD_TYPE_FROM_WIRE: Readonly<Record<string, PatientRow['bloodType']>> = 
 interface HospitalView {
   readonly status: HospitalStateRow['status'];
   readonly riskLevel: HospitalStateRow['riskLevel'];
+  readonly riskAssessedAt: HospitalStateRow['riskAssessedAt'];
   /** The `ETag` of ADR-055. */
   readonly version: Date;
 }
@@ -1251,6 +1283,7 @@ function headerAtHospital<T extends PatientHeaderRow>(row: T, hospitalId: string
     ...row,
     status: state.status,
     riskLevel: state.riskLevel,
+    riskAssessedAt: state.riskAssessedAt,
     version: chartVersion(row.updatedAt, state.updatedAt),
     careAssignments: row.careAssignments.filter((assignment) => assignment.hospitalId === hospitalId),
   };
