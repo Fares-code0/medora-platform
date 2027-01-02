@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -13,7 +13,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { removeStagingTester, seedStaging } from '../prisma/seed/staging';
 import { runBootstrapCommand } from '../src/cli/bootstrap-admin.command';
 import { AdminBootstrapService } from '../src/modules/auth/services/admin-bootstrap.service';
-import { type AuthHarness, createAuthHarness, dataOf, tokenFromLink } from './support/auth-app';
+import {
+  type AuthHarness,
+  createAuthHarness,
+  dataOf,
+  patientRegistrationBody,
+  tokenFromLink,
+} from './support/auth-app';
 import {
   closeThenDrop,
   createIsolatedDatabase,
@@ -1072,5 +1078,242 @@ describe('removing one tester', () => {
     await db.query('COMMIT');
     await removal;
     expect(await count('users WHERE public_id = $1', [account])).toBe(1);
+  });
+});
+
+/**
+ * `deploy/staging/staging.sh`, the way the operator runs the seed. `docker` is replaced by a
+ * stand-in that runs the container's command here: the seed against this database, and `psql`
+ * through the test connection. So the script's own arguments are what is tested.
+ */
+describe('staging.sh on a database testers have used', () => {
+  const REGISTERED = 'dana@testers.medora.test';
+  // Of doctors still employed: an earlier case ended one employment, and a top-up respects that.
+  const free = `published_slots s WHERE withdrawn_at IS NULL AND starts_at > now()
+    AND EXISTS (SELECT 1 FROM doctor_employments e WHERE e.id = s.doctor_employment_id AND e.ended_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.published_slot_id = s.id)`;
+
+  /** Runs `staging.sh <args>`; `docker compose ... ops <command>` becomes `<command>` in `backend/`. */
+  function staging(...args: string[]): Promise<{ code: number; output: string }> {
+    const etc = file('etc');
+    const bin = file('bin');
+    for (const path of [etc, bin]) mkdirSync(path, { recursive: true });
+    writeFileSync(
+      join(etc, 'site.env'),
+      [
+        'STAGING_DOMAIN=staging.medora-tests.test',
+        'ACME_EMAIL=ops@medora-tests.test',
+        'SMTP_HOST=smtp.medora-tests.test',
+        'SMTP_PORT=587',
+        'SMTP_USER=u',
+        'SMTP_PASSWORD=p',
+        'SMTP_FROM=Medora <no-reply@medora-tests.test>',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(bin, 'docker'),
+      `#!/usr/bin/env bash
+while [ "$1" != ops ] && [ "$1" != psql ] && [ $# -gt 0 ]; do shift; done
+if [ "$1" = psql ]; then
+  shift
+  args=()
+  while [ $# -gt 0 ]; do case "$1" in -U | -d) shift ;; *) args+=("$1") ;; esac; shift; done
+  exec psql "\${args[@]}" "$PSQL_URL"
+fi
+shift
+args=()
+for arg; do [ "$arg" = postgres:5432/medora ] && arg="$CONFIRM"; args+=("$arg"); done
+cd "$BACKEND" && exec "\${args[@]}"
+`,
+      { mode: 0o755 },
+    );
+    const env: NodeJS.ProcessEnv = {
+      ...stagingEnv(),
+      DOTENV_CONFIG_PATH: file('none.env'),
+      MEDORA_ETC: etc,
+      MEDORA_BACKUPS: file('backups'),
+      CONFIRM: confirmation(),
+      PSQL_URL: database.url.replace(/[?].*$/, ''),
+      BACKEND,
+      HOME: process.env['HOME'],
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+    };
+    return new Promise((done) => {
+      execFile(
+        'bash',
+        [resolve(BACKEND, '../deploy/staging/staging.sh'), ...args],
+        { env, timeout: 60_000 },
+        (error, stdout, stderr) =>
+          done({
+            code: error === null ? 0 : typeof error.code === 'number' ? error.code : -1,
+            output: `${stdout}\n${stderr}`,
+          }),
+      );
+    });
+  }
+
+  /** Everything a tester owns or did; slots are the only thing a top-up may add. */
+  async function withoutSlots(): Promise<Record<string, string>> {
+    const { published_slots: _slots, ...rest } = await snapshot();
+    return rest;
+  }
+
+  it('stops after a tester registers in the app, and continues when the operator accepts it', async () => {
+    const registered = await request(harness.server)
+      .post(`${PREFIX}/auth/register`)
+      .send(patientRegistrationBody({ email: REGISTERED }));
+    expect(registered.status, JSON.stringify(registered.body)).toBe(201);
+    const before = await snapshot();
+
+    const refused = await staging('seed');
+    expect(refused.code, refused.output).toBe(1);
+    expect(refused.output).toContain('records were added since the first run');
+    expect(refused.output).toContain('rerun with --accept-tester-rows');
+    expect(await snapshot()).toEqual(before);
+
+    const accepted = await staging('seed', '--accept-tester-rows');
+    expect(accepted.code, accepted.output).toBe(0);
+    expect(accepted.output).toContain('hospitals 0 · doctors 0 · patients 0 · testers 0');
+  });
+
+  it('refills missing slots only, and a repeated run adds nothing', async () => {
+    const rest = await withoutSlots();
+    const { rowCount } = await db.query(`DELETE FROM published_slots WHERE id IN (
+      SELECT id FROM ${free} AND starts_at BETWEEN now() + interval '2 days' AND now() + interval '10 days'
+       ORDER BY starts_at LIMIT 7)`);
+    expect(rowCount).toBe(7);
+    const kept = (await db.query<{ row: string }>('SELECT s::text AS row FROM published_slots s'))
+      .rows;
+
+    const topped = await staging('seed', '--accept-tester-rows');
+    expect(topped.code, topped.output).toBe(0);
+    expect(topped.output).toContain('slots 7');
+    const now = new Set(
+      (await db.query<{ row: string }>('SELECT s::text AS row FROM published_slots s')).rows.map(
+        (r) => r.row,
+      ),
+    );
+    expect(now.size).toBe(kept.length + 7);
+    for (const { row } of kept) expect(now.has(row)).toBe(true);
+    expect(await withoutSlots()).toEqual(rest);
+
+    const full = await snapshot();
+    const again = await staging('seed', '--accept-tester-rows');
+    expect(again.code, again.output).toBe(0);
+    expect(again.output).toContain('slots 0');
+    expect(await snapshot()).toEqual(full);
+  });
+
+  it('puts back a missing seeded patient and adds a tester, beside the registered one', async () => {
+    const registered = async () =>
+      (
+        await db.query<{ row: string }>('SELECT u::text AS row FROM users u WHERE email = $1', [
+          REGISTERED,
+        ])
+      ).rows;
+    const before = await registered();
+    expect(before).toHaveLength(1);
+    const seeded = (
+      await db.query<{ id: string }>(`SELECT id FROM patients WHERE mrn = 'STG-P-0002'`)
+    ).rows[0]!.id;
+    // Half-populated: the record is there under another number, as if it had never been seeded.
+    await db.query(`UPDATE patients SET mrn = 'STG-P-9002' WHERE id = $1`, [seeded]);
+    writeFileSync(file('late.txt'), 'eli@testers.medora.test\n');
+    const { code, output } = await staging('seed', file('late.txt'), '--accept-tester-rows');
+    expect(code, output).toBe(0);
+    expect(output).toContain('hospitals 0 · doctors 0 · patients 1 · testers 1');
+    expect(output).not.toContain('eli@');
+    expect(await count(`patients WHERE mrn = 'STG-P-0002'`)).toBe(1);
+    expect(await registered()).toEqual(before);
+
+    const account = /usr_staging_t_[0-9a-f]{12}/.exec(output)![0];
+    const removed = await staging('remove-tester', account);
+    expect(removed.code, removed.output).toBe(0);
+    expect(await count('users WHERE public_id = $1', [account])).toBe(0);
+    expect(await registered()).toEqual(before);
+  });
+
+  it('refuses an option it does not know, without repeating it', async () => {
+    const before = await snapshot();
+    const { code, output } = await staging('seed', '--testers-file=eli@testers.medora.test');
+    expect(code).toBe(1);
+    expect(output).toContain('unknown option');
+    expect(output).not.toContain('eli@');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('gives the fictional doctors addresses on the staging domain only, and a rerun of the seed keeps them', async () => {
+    const before = await snapshot();
+    for (const domain of [
+      'gmail.com',
+      'example.org',
+      'evil-staging.medora-tests.test',
+      'tests.test',
+      'test',
+      '',
+    ]) {
+      const { code, output } = await staging('doctor-mail', domain);
+      expect(code, output).toBe(1);
+    }
+    expect(await snapshot()).toEqual(before);
+
+    const others = async () =>
+      (
+        await db.query<{ row: string }>(
+          `SELECT u::text AS row FROM users u WHERE public_id !~ '^usr_staging_doctor_' ORDER BY 1`,
+        )
+      ).rows;
+    // One doctor missing: nothing at all changes.
+    await db.query(
+      `UPDATE users SET public_id = 'usr_staging_doctor_9' WHERE public_id = 'usr_staging_doctor_4'`,
+    );
+    const incomplete = await snapshot();
+    const stopped = await staging('doctor-mail', 'medora-tests.test');
+    expect(stopped.code).not.toBe(0);
+    expect(stopped.output).toContain('not all there');
+    expect(await snapshot()).toEqual(incomplete);
+    await db.query(
+      `UPDATE users SET public_id = 'usr_staging_doctor_4' WHERE public_id = 'usr_staging_doctor_9'`,
+    );
+
+    // A link mailed to the old address, still unused.
+    await request(harness.server)
+      .post(`${PREFIX}/auth/forgot-password`)
+      .send({ email: 'doctor-4@staging.medora.test' })
+      .expect(202);
+    const stale = tokenFromLink(mailBody(harness.sink.lastTo('doctor-4@staging.medora.test')!));
+
+    const untouched = await others();
+    const { code, output } = await staging('doctor-mail', 'medora-tests.test');
+    expect(code, output).toBe(0);
+    expect(await others()).toEqual(untouched);
+    expect(
+      await count(`users u JOIN doctors d ON d.user_id = u.id AND d.contact_email = u.email
+        WHERE u.email ~ '^staging-doctor-[1-4]@medora-tests[.]test$'`),
+    ).toBe(4);
+
+    await request(harness.server)
+      .post(`${PREFIX}/auth/reset-password`)
+      .send({ token: stale, password: PASSWORD, confirmPassword: PASSWORD })
+      .expect(422);
+
+    // The mailed link reaches the new address, and the old address no longer belongs to anyone.
+    const doctor = 'staging-doctor-2@medora-tests.test';
+    const token = await signInThroughReset(doctor);
+    await get(token, '/patients').expect(200);
+    expect(await count(`users WHERE email = 'doctor-2@staging.medora.test'`)).toBe(0);
+    // Recovery is the same step again, once the cooldown between two mails has passed.
+    await db.query(
+      `UPDATE verification_tokens SET created_at = created_at - interval '10 minutes'
+        WHERE user_id = (SELECT id FROM users WHERE email = $1)`,
+      [doctor],
+    );
+    await signInThroughReset(doctor);
+    await get(token, '/patients').expect(401);
+
+    const again = await staging('seed', '--accept-tester-rows');
+    expect(again.code, again.output).toBe(0);
+    expect(again.output).toContain('doctors 0');
+    expect(await count(`users WHERE email LIKE 'staging-doctor-%@medora-tests.test'`)).toBe(4);
   });
 });

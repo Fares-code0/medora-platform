@@ -44,6 +44,8 @@ once() { if [ -s "$1" ]; then cat > /dev/null; else cat > "$1"; fi; }
 
 certificate() { # name uid
   local pki="$MEDORA_ETC/pki"
+  # Also on files put back from a copy, which may have lost their owner.
+  if [ -s "$pki/$1.key" ]; then chown "$2" "$pki/$1.key" "$pki/$1.crt"; fi
   if [ -s "$pki/$1.crt" ] && openssl x509 -checkend 2592000 -noout -in "$pki/$1.crt" > /dev/null; then return; fi
   openssl req -new -newkey rsa:3072 -nodes -subj "/CN=$1" -keyout "$pki/$1.key" 2> /dev/null |
     openssl x509 -req -CA "$pki/ca.crt" -CAkey "$pki/ca.key" -days 825 -sha256 \
@@ -224,13 +226,52 @@ status() {
 }
 
 # ── Data ───────────────────────────────────────────────────────────────────
-seed() { # [testers file]
-  local cmd=(npm run --silent db:seed:staging -- --confirm-database postgres:5432/medora)
-  grep -q '"db:seed:staging"' "$REPO/backend/package.json" || die "this commit has no staging seed; merge #525 first"
-  if [ -z "${1:-}" ]; then ops ops "${cmd[@]}"; return; fi
-  [ -f "$1" ] || die "no such file: $1"
+seed() { # [testers file] [--accept-tester-rows]
+  local cmd=(npm run --silent db:seed:staging -- --confirm-database postgres:5432/medora) testers='' arg
+  for arg; do
+    case "$arg" in
+      # The seed stops when it finds records it did not make. Once testers register themselves
+      # that is expected, and this is how the operator says so. It never lifts the first-run check.
+      --accept-tester-rows) cmd+=("$arg") ;;
+      '') ;;
+      -*) die "unknown option; usage: staging.sh seed [testers-file] [--accept-tester-rows]" ;;
+      *) [ -z "$testers" ] || die "one testers file at a time"
+         [ -f "$arg" ] || die "no such file: $arg"
+         testers="$arg" ;;
+    esac
+  done
+  if [ -z "$testers" ]; then ops ops "${cmd[@]}"; return; fi
   # Through standard input, so the addresses are never copied on the server.
-  ops ops sh -c 'umask 077; cat > /tmp/testers.txt; exec "$@" --testers-file /tmp/testers.txt' sh "${cmd[@]}" < "$1"
+  ops ops sh -c 'umask 077; cat > /tmp/testers.txt; exec "$@" --testers-file /tmp/testers.txt' sh "${cmd[@]}" < "$testers"
+}
+
+# Gives the four fictional doctors addresses that can receive mail: staging-doctor-1@<domain> and so on.
+# Only at the staging domain or the sender domain of SMTP_FROM, so never at a stranger's or a personal address.
+# Links already mailed to them stop working, so running it again also shuts out whoever could read the old inbox.
+doctor_mail() { # <domain>
+  local domain="$1" sender; sender="$(value "$SITE" SMTP_FROM)"; sender="${sender##*@}"; sender="${sender%>*}"
+  [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "usage: staging.sh doctor-mail <domain>"
+  [ "$domain" = "$STAGING_DOMAIN" ] || [ "$domain" = "$sender" ] ||
+    die "the domain must be STAGING_DOMAIN or the domain of SMTP_FROM"
+  owner_sql -v "domain=$domain" << 'S'
+BEGIN;
+SELECT count(*) = 4 AS seeded FROM users u JOIN doctors d ON d.user_id = u.id WHERE u.public_id ~ '^usr_staging_doctor_[1-4]$' \gset
+\if :seeded
+\else
+  \warn 'the four fictional doctors are not all there; run ./staging.sh seed first'
+  ROLLBACK;
+  SELECT 1/0 AS stopped;
+\endif
+UPDATE users SET email = 'staging-doctor-' || right(public_id, 1) || '@' || :'domain', updated_at = now()
+ WHERE public_id ~ '^usr_staging_doctor_[1-4]$';
+UPDATE doctors d SET contact_email = u.email, updated_at = now()
+  FROM users u WHERE u.id = d.user_id AND u.public_id ~ '^usr_staging_doctor_[1-4]$';
+UPDATE verification_tokens t SET used_at = now()
+  FROM users u WHERE u.id = t.user_id AND u.public_id ~ '^usr_staging_doctor_[1-4]$' AND t.used_at IS NULL;
+COMMIT;
+SELECT display_name AS doctor, email AS address FROM users WHERE public_id ~ '^usr_staging_doctor_[1-4]$' ORDER BY public_id;
+S
+  echo "Each doctor sets a password with \"Forgot password\". Nobody was given one."
 }
 
 backup() {
@@ -312,11 +353,15 @@ case "${1:-}" in
   admin)
     load; [ -n "${2:-}" ] || die "usage: staging.sh admin <email>"
     compose exec -T api node dist/cli/bootstrap-admin.js --email "$2" --confirm ;;
-  seed) load; seed "${2:-}" ;;
+  seed) load; seed "${@:2}" ;;
+  remove-tester)
+    load; [ -n "${2:-}" ] || die "usage: staging.sh remove-tester <account id>"
+    ops ops npm run --silent db:seed:staging -- --confirm-database postgres:5432/medora --accept-tester-rows --remove-tester "$2" ;;
+  doctor-mail) load; doctor_mail "${2:-}" ;;
   backup) load; backup ;;
   restore-check) load; restore_check ;;
   schedule) load; schedule ;;
   metrics) load; compose exec -T api node -e "fetch('http://localhost:3000/api/v1/metrics',{headers:{authorization:'Bearer '+process.env.METRICS_TOKEN}}).then(async r=>console.log(await r.text()))" ;;
   logs) load; compose logs --tail 200 "${2:-api}" ;;
-  *) echo "usage: staging.sh check | up | status | health | admin <email> | seed [testers-file] | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
+  *) echo "usage: staging.sh check | up | status | health | admin <email> | seed [testers-file] [--accept-tester-rows] | remove-tester <account id> | doctor-mail <domain> | backup | restore-check | schedule | rollback [tag] | logs [service] | metrics"; exit 2 ;;
 esac
