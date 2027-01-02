@@ -246,13 +246,13 @@ seed() { # [testers file] [--accept-tester-rows]
 }
 
 # Gives the four fictional doctors addresses that can receive mail: staging-doctor-1@<domain> and so on.
-# Only at the staging domain or the sender domain of SMTP_FROM, so never at a stranger's or a personal address.
+# Only at the staging domain, so never at a stranger's or a personal address. Not at the sender's domain:
+# with a Gmail sender that would be gmail.com, where anyone can own these addresses.
 # Links already mailed to them stop working, so running it again also shuts out whoever could read the old inbox.
 doctor_mail() { # <domain>
-  local domain="$1" sender; sender="$(value "$SITE" SMTP_FROM)"; sender="${sender##*@}"; sender="${sender%>*}"
+  local domain="$1"
   [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "usage: staging.sh doctor-mail <domain>"
-  [ "$domain" = "$STAGING_DOMAIN" ] || [ "$domain" = "$sender" ] ||
-    die "the domain must be STAGING_DOMAIN or the domain of SMTP_FROM"
+  [ "$domain" = "$STAGING_DOMAIN" ] || die "the domain must be STAGING_DOMAIN"
   owner_sql -v "domain=$domain" << 'S'
 BEGIN;
 SELECT count(*) = 4 AS seeded FROM users u JOIN doctors d ON d.user_id = u.id WHERE u.public_id ~ '^usr_staging_doctor_[1-4]$' \gset
