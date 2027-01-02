@@ -1247,6 +1247,7 @@ cd "$BACKEND" && exec "\${args[@]}"
     for (const domain of [
       'gmail.com',
       'example.org',
+      'medora-tests.test', // The sender's domain: with a Gmail sender, gmail.com.
       'evil-staging.medora-tests.test',
       'tests.test',
       'test',
@@ -1268,7 +1269,7 @@ cd "$BACKEND" && exec "\${args[@]}"
       `UPDATE users SET public_id = 'usr_staging_doctor_9' WHERE public_id = 'usr_staging_doctor_4'`,
     );
     const incomplete = await snapshot();
-    const stopped = await staging('doctor-mail', 'medora-tests.test');
+    const stopped = await staging('doctor-mail', 'staging.medora-tests.test');
     expect(stopped.code).not.toBe(0);
     expect(stopped.output).toContain('not all there');
     expect(await snapshot()).toEqual(incomplete);
@@ -1284,12 +1285,12 @@ cd "$BACKEND" && exec "\${args[@]}"
     const stale = tokenFromLink(mailBody(harness.sink.lastTo('doctor-4@staging.medora.test')!));
 
     const untouched = await others();
-    const { code, output } = await staging('doctor-mail', 'medora-tests.test');
+    const { code, output } = await staging('doctor-mail', 'staging.medora-tests.test');
     expect(code, output).toBe(0);
     expect(await others()).toEqual(untouched);
     expect(
       await count(`users u JOIN doctors d ON d.user_id = u.id AND d.contact_email = u.email
-        WHERE u.email ~ '^staging-doctor-[1-4]@medora-tests[.]test$'`),
+        WHERE u.email ~ '^staging-doctor-[1-4]@staging[.]medora-tests[.]test$'`),
     ).toBe(4);
 
     await request(harness.server)
@@ -1298,7 +1299,7 @@ cd "$BACKEND" && exec "\${args[@]}"
       .expect(422);
 
     // The mailed link reaches the new address, and the old address no longer belongs to anyone.
-    const doctor = 'staging-doctor-2@medora-tests.test';
+    const doctor = 'staging-doctor-2@staging.medora-tests.test';
     const token = await signInThroughReset(doctor);
     await get(token, '/patients').expect(200);
     expect(await count(`users WHERE email = 'doctor-2@staging.medora.test'`)).toBe(0);
@@ -1314,6 +1315,8 @@ cd "$BACKEND" && exec "\${args[@]}"
     const again = await staging('seed', '--accept-tester-rows');
     expect(again.code, again.output).toBe(0);
     expect(again.output).toContain('doctors 0');
-    expect(await count(`users WHERE email LIKE 'staging-doctor-%@medora-tests.test'`)).toBe(4);
+    expect(await count(`users WHERE email LIKE 'staging-doctor-%@staging.medora-tests.test'`)).toBe(
+      4,
+    );
   });
 });

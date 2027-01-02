@@ -89,7 +89,7 @@ creates exactly that. When the seed stops, read the counts it prints. If testers
 
 The four fictional doctors start with `.test` addresses, which no mail can reach. No password exists for them, so nobody can sign in as one yet.
 
-1. In the staging domain, or the domain of your sender address (`SMTP_FROM`), create four addresses that forward to **one inbox the project owns**:
+1. In the staging domain (`STAGING_DOMAIN`), create four addresses that forward to **one inbox the project owns**:
    `staging-doctor-1@`, `-2@`, `-3@` and `-4@`. Never a personal address, and never a real clinician's. At Cloudflare Email Routing,
    a subdomain needs the four addresses written out; its catch-all works on the main domain only.
 2. `./staging.sh doctor-mail <that domain>` moves the four doctors to those addresses. It refuses any other domain, so a doctor cannot be
