@@ -32,6 +32,11 @@
  * benchmarks compare like with like. Distributions are skewed the way a
  * clinic's are rather than uniform (see `perf/README.md`).
  *
+ * `--hospitals N` (default 1) spreads the same volumes over N hospitals. With
+ * more than one, a small share of the patients is known at two of them. The
+ * default writes exactly what it wrote before the option existed: every extra
+ * draw comes from a sequence of its own.
+ *
  * Accounts: `perf-doctor-NNN@perf.medora.test`, all with `PERF_PASSWORD`
  * (required; never defaulted, never logged), and one Platform Admin,
  * `perf-admin@perf.medora.test`, that the load suite pages the audit log
@@ -111,6 +116,10 @@ export const SCALES: Readonly<Record<Scale, Volumes>> = {
 
 const BATCH = 5_000;
 const DAY = 24 * 60 * 60 * 1_000;
+/** With several hospitals: the share of patients who also have a record at a second one. */
+const SHARED_PATIENTS = 0.05;
+/** The share of a shared patient's activity that happens at the second hospital. */
+const SECOND_HOSPITAL_ACTIVITY = 0.3;
 const EMAIL_DOMAIN = 'perf.medora.test';
 
 /**
@@ -210,17 +219,25 @@ function rng(seed: number): () => number {
   };
 }
 
+/**
+ * `--hospitals N`. At least two doctors each: a second doctor on a chart and
+ * the other side of a conversation are always colleagues.
+ */
+function hospitalsArgument(scale: Scale): number {
+  const at = process.argv.indexOf('--hospitals');
+  if (at === -1) return 1;
+  const value = process.argv[at + 1] ?? '';
+  const most = Math.floor(SCALES[scale].doctors / 2);
+  if (!/^[1-9]\d*$/.test(value) || Number(value) > most) {
+    throw new Error(`--hospitals must be 1 to ${String(most)} at scale "${scale}"`);
+  }
+  return Number(value);
+}
+
 function main(): Promise<void> {
   const scale = (process.argv[process.argv.indexOf('--scale') + 1] ?? 'small') as Scale;
   if (!(scale in SCALES)) throw new Error(`Unknown scale "${scale}" — small, medium or large`);
-
-  const hospitalsAt = process.argv.indexOf('--hospitals');
-  const hospitals = hospitalsAt === -1 ? 1 : Number(process.argv[hospitalsAt + 1]);
-  if (!Number.isInteger(hospitals) || hospitals < 1 || hospitals > SCALES[scale].doctors) {
-    throw new Error(
-      `--hospitals must be a whole number from 1 to the number of doctors (${String(SCALES[scale].doctors)})`,
-    );
-  }
+  const hospitalCount = hospitalsArgument(scale);
 
   const url = process.env['DATABASE_URL'];
   if (url === undefined) throw new Error('DATABASE_URL is not set');
@@ -236,7 +253,7 @@ function main(): Promise<void> {
   if (process.env['APP_ENV'] === 'production') throw new Error('Refusing APP_ENV=production');
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-  return generate(prisma, scale, hospitals, password).finally(() => prisma.$disconnect());
+  return generate(prisma, scale, hospitalCount, password).finally(() => prisma.$disconnect());
 }
 
 async function generate(
@@ -256,7 +273,10 @@ async function generate(
   }
 
   const v = SCALES[scale];
-  const random = rng(Number(process.env['PERF_SEED'] ?? 32));
+  const seed = Number(process.env['PERF_SEED'] ?? 32);
+  const random = rng(seed);
+  /** Only for what a second hospital adds, so `random` draws the same whatever N is. */
+  const sharedRandom = rng(seed + 1);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   /**
    * An index in [0, n) skewed toward the front — log-uniform, so index i
@@ -376,22 +396,36 @@ async function generate(
   // 403 `clinical_standing_required`. The data below is attributed to that
   // hospital, through each patient's Hospital Medical Record (DR-05), as the
   // application itself writes it.
-  // Doctor number i works at hospital i mod N, and only there.
   const hospitals: { id: string }[] = [];
-  for (let i = 1; i <= hospitalCount; i += 1) {
+  for (let h = 1; h <= hospitalCount; h += 1) {
     hospitals.push(
       await prisma.hospital.create({
         data:
-          i === 1
+          h === 1
             ? { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' }
-            : { publicId: `hsp_perf_${String(i)}`, name: `Perf Synthetic Hospital ${String(i)}` },
+            : {
+                publicId: `hsp_perf_${String(h)}`,
+                name: `Perf Synthetic Hospital ${String(h)}`,
+              },
         select: { id: true },
       }),
     );
   }
-  const hospitalOf = new Map(
-    doctors.map((doctor, index) => [doctor.id, (hospitals[index % hospitals.length] as { id: string }).id]),
+  // Doctors take turns, each with one active employment.
+  const colleaguesAt = new Map(
+    hospitals.map((hospital, h) => [
+      hospital.id,
+      doctors.filter((_, index) => index % hospitals.length === h),
+    ]),
   );
+  const hospitalOf = new Map(
+    [...colleaguesAt].flatMap(([hospitalId, staff]) =>
+      staff.map((doctor) => [doctor.id, hospitalId] as const),
+    ),
+  );
+  const colleaguesOf = (doctorId: string) =>
+    colleaguesAt.get(hospitalOf.get(doctorId) as string) as typeof doctors;
+  if (hospitals.length > 1) log('hospitals', hospitals.length);
   await prisma.doctor.updateMany({
     where: { id: { in: doctors.map((doctor) => doctor.id) } },
     data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
@@ -403,9 +437,9 @@ async function generate(
     })),
   });
   const employmentOf = new Map(
-    (
-      await prisma.doctorEmployment.findMany({ select: { id: true, doctorId: true } })
-    ).map((employment) => [employment.doctorId, employment.id]),
+    (await prisma.doctorEmployment.findMany({ select: { id: true, doctorId: true } })).map(
+      (employment) => [employment.doctorId, employment.id],
+    ),
   );
 
   // ── Patients and their care relationships ──────────────────────────
@@ -455,21 +489,41 @@ async function generate(
     orderBy: { publicId: 'asc' },
   });
   log('patients', patients.length);
+
   // A patient's primary doctor is skewed: a few doctors carry large lists.
+  // The patient's hospital is that doctor's, so hospitals differ in size too.
   const primaryOf = patients.map(
     () => doctors[skewed(doctors.length)] as { id: string; userId: string },
   );
+  // A shared patient's primary doctor at the second hospital.
+  const secondOf = primaryOf.map((primary) => {
+    if (hospitals.length === 1 || sharedRandom() >= SHARED_PATIENTS) return undefined;
+    const home = hospitalOf.get(primary.id);
+    const elsewhere = doctors.filter((doctor) => hospitalOf.get(doctor.id) !== home);
+    return elsewhere[Math.floor(sharedRandom() * elsewhere.length)];
+  });
+  /** The doctor of one visit, order or prescription of patient `index`. */
+  const attending = (index: number): { id: string; userId: string } => {
+    const second = secondOf[index];
+    return second !== undefined && sharedRandom() < SECOND_HOSPITAL_ACTIVITY
+      ? second
+      : (primaryOf[index] as { id: string; userId: string });
+  };
+
   const care: { patientId: string; doctorId: string; role?: string }[] = [];
   patients.forEach((patient, index) => {
     const primary = primaryOf[index] as { id: string };
     care.push({ patientId: patient.id, doctorId: primary.id, role: 'primary' });
     if (random() < 0.15) {
-      const other = pick(doctors);
+      const other = pick(colleaguesOf(primary.id));
       if (other.id !== primary.id) care.push({ patientId: patient.id, doctorId: other.id });
     }
+    const second = secondOf[index];
+    if (second !== undefined)
+      care.push({ patientId: patient.id, doctorId: second.id, role: 'primary' });
   });
-  // One record per patient and hospital. A second doctor at another hospital
-  // gives the patient a second record, which is what the hospital policies
+  // One record per patient and hospital. A shared patient's second primary
+  // doctor gives them a second record, which is what the hospital policies
   // have to keep apart.
   const recordKey = (patientId: string, hospitalId: string) => `${patientId}|${hospitalId}`;
   const records = new Map(
@@ -565,7 +619,7 @@ async function generate(
           : roll < 0.8
             ? 'CONFIRMED'
             : 'PENDING';
-      const doctorId = (primaryOf[index] as { id: string }).id;
+      const doctorId = attending(index).id;
       // Drawn in the same order as before, so the seeded sequence is kept.
       const visitTypeId = pick(visitTypes).id;
       const durationMin = pick([15, 20, 30, 30, 45]);
@@ -603,8 +657,8 @@ async function generate(
   const labRows: Prisma.LabOrderCreateManyInput[] = [];
   const poisson = (mean: number) => Math.round(-Math.log(1 - random()) * mean);
   patients.forEach((patient, index) => {
-    const doctor = primaryOf[index] as { id: string; userId: string };
     for (let k = poisson(v.recordsPerPatient); k > 0; k -= 1) {
+      const doctor = attending(index);
       const visitDate = new Date(now - Math.floor(random() * 700) * DAY);
       recordRows.push({
         publicId: `MR-${String(1_000_000 + recordRows.length)}`,
@@ -628,6 +682,7 @@ async function generate(
       });
     }
     for (let k = poisson(v.prescriptionsPerPatient); k > 0; k -= 1) {
+      const doctor = attending(index);
       const medication = pick(medications);
       const start = new Date(now - Math.floor(random() * 600) * DAY);
       const days = pick([7, 10, 14, 30, 90]);
@@ -653,6 +708,7 @@ async function generate(
       });
     }
     for (let k = poisson(v.labOrdersPerPatient); k > 0; k -= 1) {
+      const doctor = attending(index);
       const requestedAt = new Date(now - Math.floor(random() * 500) * DAY);
       labRows.push({
         publicId: `LAB-${String(1_000_000 + labRows.length)}`,
@@ -726,7 +782,7 @@ async function generate(
   for (const [i, lastActivityAt] of lastActivity.entries()) {
     const a = doctors[skewed(doctors.length)] as (typeof doctors)[number];
     const staffHospitalId = hospitalOf.get(a.id) as string;
-    const colleagues = doctors.filter((doctor) => hospitalOf.get(doctor.id) === staffHospitalId);
+    const colleagues = colleaguesOf(a.id);
     let b = pick(colleagues);
     if (b.userId === a.userId)
       b = colleagues[(colleagues.indexOf(b) + 1) % colleagues.length] as typeof b;
@@ -734,8 +790,7 @@ async function generate(
       data: { kind: 'DIRECT', topic: `Case review ${String(i)}`, lastActivityAt, staffHospitalId },
       select: { id: true },
     });
-    // One author only where a hospital has a single doctor.
-    const authors = [...new Set([a.userId, b.userId])];
+    const authors = [a.userId, b.userId];
     for (const userId of authors)
       participants.push({ conversationId, userId, unreadCount: Math.floor(random() * 3) });
     pairs.push({ conversationId, authors });
@@ -771,7 +826,7 @@ async function generate(
   for (let i = 0; i < v.auditEvents; i += BATCH) {
     const rows: Prisma.AuditEventCreateManyInput[] = [];
     for (let j = i; j < Math.min(v.auditEvents, i + BATCH); j += 1) {
-      const actor = doctors[skewed(doctors.length)] as { userId: string };
+      const actor = doctors[skewed(doctors.length)] as (typeof doctors)[number];
       const action = pick(actions);
       rows.push({
         occurredAt: new Date(now - Math.floor(random() * 60 * DAY)),
@@ -782,6 +837,11 @@ async function generate(
         severity: 'INFO',
         summary: `Synthetic ${action}`,
         target: `${action.split('.')[0] ?? 'entity'}:synthetic`,
+        // As the application attributes them: a sign-in has no hospital yet.
+        // The single-hospital dataset never had this column filled, and keeps it so.
+        ...(hospitals.length > 1 && !action.startsWith('auth.')
+          ? { hospitalId: hospitalOf.get(actor.id) as string }
+          : {}),
       });
     }
     await prisma.auditEvent.createMany({ data: rows });

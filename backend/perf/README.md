@@ -88,12 +88,6 @@ docker rm -f medora-perf-db medora-perf-redis
 
 Medium generates in about three minutes and small in about 20 seconds on a 4-vCPU machine.
 
-**Several hospitals (#119).** `--hospitals N` spreads the same doctors and patients over N hospitals (default 1).
-Doctor number _i_ works at hospital _i_ mod N. A patient belongs to the hospital of their main doctor; a second doctor
-at another hospital gives them a second record there. With 1 every count and its spread is the same as before the option existed (`compare/fingerprint.sql`), so
-the nightly run and its baseline are unaffected. **No multi-hospital result has been measured yet**: take one on a quiet
-machine, with 1 and with N hospitals in turn, as the restricted role, and record it in `docs/PERFORMANCE.md`.
-
 **Skewed, not uniform.** Patients are spread across doctors by a power law
 (`⌊n^U⌋ − 1`), so a few doctors carry thousands of patients and most carry a few hundred. At
 medium: min 150, median 256, max 3,792 primary patients per doctor. 15% of patients also have a
@@ -102,6 +96,25 @@ secondary doctor. Appointments run two years back and 60 days ahead, with status
 notifications are read, and 30% of those are archived. Prescriptions are drafts exactly when
 unsigned. Audit events cover the last 60 days, so they land in both the current month's partition
 and `audit_events_default`.
+
+**Several hospitals (#119).** `--hospitals N` (default `1`, at most half the number of doctors) spreads the
+same volumes over N hospitals:
+
+```bash
+npx tsx perf/dataset/generate.ts --scale medium --hospitals 4
+```
+
+Doctors take turns, one active employment each. A patient's hospital is their primary doctor's, so the
+hospitals differ in size as the doctors' lists do. About 5% of patients also have a record and a primary
+doctor at a second hospital, where about 30% of their visits, orders and prescriptions happen. Secondary
+doctors and conversations stay inside one hospital, and audit events other than sign-ins carry the
+actor's. `test/perf-dataset-hospitals.e2e-spec.ts` checks that a doctor reaches only their own
+hospital's patients in it as the restricted role.
+
+The default writes the same rows as before the option existed (`compare/fingerprint.sql`). The nightly and the
+baseline comparison use it, and there is no baseline for several hospitals: do not compare a run on such a
+dataset with one on the default. **No multi-hospital result has been measured yet**: take one on a quiet machine,
+with 1 and with N hospitals in turn, as the restricted role, and record it in `docs/PERFORMANCE.md`.
 
 Every doctor shares `PERF_PASSWORD`, hashed once. The audit log is read as `perf-admin@perf.medora.test`,
 a Platform Admin: the ledger is administrator-only, and an administrator signs in only with a second
