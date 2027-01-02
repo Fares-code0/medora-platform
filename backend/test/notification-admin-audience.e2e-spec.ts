@@ -161,13 +161,14 @@ describe('the record-issue notification audience', () => {
         topic: issueEvents.topic,
         payload: { issueId: 'issue-2', recordId: RECORD },
         // The oldest event is claimed first, after any critical result. Other
-        // files leave some of those behind: so a time limit, not a number of passes.
+        // files leave some of those behind: so a time limit, not a number of passes,
+        // and one that leaves room for a second attempt (`OUTBOX_RETRY_DELAY_SECONDS`).
         createdAt: new Date(0),
       },
       select: { id: true },
     });
     const pending = { id: eventId, status: 'pending' };
-    const giveUpAt = Date.now() + 20_000;
+    const giveUpAt = Date.now() + 45_000;
     while (Date.now() < giveUpAt && (await harness.prisma.domainEvent.count({ where: pending })) > 0) {
       const { claimed } = await dispatch.drain(1);
       if (claimed === 0) await new Promise((resolve) => setTimeout(resolve, 100));
