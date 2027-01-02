@@ -1,5 +1,5 @@
 -- migration-risk: reviewed
--- risk: changes two defaults, adds four columns and one table, and moves every shared medical note: to the hospital when the patient has a record at one only, and to a table that no hospital reads otherwise. No note and no risk level is lost or changed
+-- risk: changes two defaults, adds four columns and one table, and moves every shared medical note: to the hospital when the patient has a record at one only and it was opened with the patient, and to a table that no hospital reads otherwise. No note and no risk level is lost or changed
 -- lock-impact: ACCESS EXCLUSIVE on patients and hospital_patient_states for one pass over the patients with a note (lock_timeout 5s). Traffic is stopped for the release (docs/PRODUCTION_SETUP.md)
 -- rehearsal: disposable PostgreSQL 19 and 16: fresh install, upgrade with rows, rollback and re-apply (test/post-563-migrations.e2e-spec.ts)
 --
@@ -10,10 +10,14 @@
 --    database itself writes down who and when. The levels that exist stay as they
 --    are. They have no name and date: nothing says whether somebody chose them.
 -- 2. `patients.medical_notes` was one text for all hospitals, so each one
---    overwrote the other's. Now each hospital has its own. A note of a patient
---    with a record at one hospital is that hospital's: records are never
---    deleted, so no other hospital ever reached the patient. Any other note is
---    kept in `retired_patient_notes`, which no hospital reads, until somebody
+--    overwrote the other's. Now each hospital has its own. Nobody wrote down
+--    when a note was written, so a record proves something only if it was there
+--    before any note could be: opened when the patient was registered, which
+--    writes the patient, the note and the record together. A note is that
+--    hospital's when it is also the only record (records are never deleted, so
+--    no other hospital ever reached the patient). An only record opened later
+--    proves nothing: the note may be older, and another hospital's. Every such
+--    note is kept in `retired_patient_notes`, which no hospital reads, until somebody
 --    decides (docs/multi-hospital/LEGACY_RECORDS.md).
 --
 -- Rollback: prisma/rollbacks/20270102100100_assessed_risk_and_hospital_notes.down.sql
@@ -89,9 +93,11 @@ CREATE POLICY signed_tenant_context ON public.retired_patient_notes AS RESTRICTI
   WITH CHECK ((SELECT NULLIF(app_rls.context_ok(), false)) IS NOT NULL);
 -- No permissive policy: no context of the application reads or writes it.
 
+-- Five seconds: the application gives the two rows of one registration their
+-- times one after the other. Too short a time only means that a person decides.
 INSERT INTO public.retired_patient_notes (patient_id, note, hospital_medical_record_id)
 SELECT p.id, p.medical_notes,
-       CASE WHEN count(h.id) = 1 THEN (array_agg(h.id))[1] END
+       CASE WHEN count(h.id) = 1 AND min(h.created_at) <= p.created_at + interval '5 seconds' THEN (array_agg(h.id))[1] END
   FROM public.patients p
   LEFT JOIN public.hospital_medical_records h ON h.patient_id = p.id
  WHERE btrim(p.medical_notes) <> ''

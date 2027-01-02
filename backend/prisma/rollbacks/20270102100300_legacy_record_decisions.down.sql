@@ -19,6 +19,7 @@ BEGIN
   END IF;
 END
 $guard$;
+DROP FUNCTION app_rls_private.withdraw_legacy_conversation(text, text, text, text);
 DROP FUNCTION app_rls_private.leave_legacy_record(text, text, text, text, text);
 DROP FUNCTION app_rls_private.assign_legacy_record(text, text, uuid, text, text, text);
 DROP VIEW app_rls_private.legacy_records;

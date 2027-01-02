@@ -108,7 +108,7 @@ contact after it removed the old one. The rules are in
 | `patient_chronic_conditions` | `hospital_medical_record_conditions` | Moved on evidence only, see below |
 | `patient_emergency_contacts` of the patient | the same rows with `hospital_id` and `hospital_medical_record_id`; one primary per hospital | Set on evidence only, see below |
 | `conversation_participants` alone | also `conversations.staff_hospital_id` | Set on evidence only, see below |
-| `patients.medical_notes` | `hospital_patient_states.medical_notes` (`20270102100100`) | To the only record of the patient; otherwise kept in `retired_patient_notes` and shown to none |
+| `patients.medical_notes` | `hospital_patient_states.medical_notes` (`20270102100100`) | To the only record of the patient, if it was opened at registration; otherwise kept in `retired_patient_notes` and shown to none |
 | A risk level of `low` that nobody had assessed | `not_assessed`, with `risk_assessed_at` and `risk_assessed_by` once somebody has (`20270102100000`, `20270102100100`) | **Every existing level stays.** `risk_assessed_at` is empty, because nothing says who assessed it |
 | One live `patient_doctor_assignments` row per patient and doctor | one per patient, doctor and hospital | Unchanged |
 

@@ -61,8 +61,11 @@ This order matters once, for the first release that contains the migrations `202
    hospital, so a diagnosis or a contact is missing from the chart**, and `db:deploy` does not say so. Decide each, before you open
    traffic ([LEGACY_RECORDS.md](../../docs/multi-hospital/LEGACY_RECORDS.md)). Do this first on a restored copy, so that
    the list is known and decided before the day.
+   **Release blocker, not corrected yet:** for older chronic conditions and emergency contacts this step does not find a row that the migration
+   gave to the wrong hospital ([LEGACY_RECORDS.md](../../docs/multi-hospital/LEGACY_RECORDS.md#not-corrected-yet-a-release-blocker)).
 6. Start the new API on every instance, and release the web application with it: an earlier one cannot show a patient whose risk is
-   not assessed. Boot refuses `APP_ENV=production` without `CRITICAL_ROUTING_CLINICAL_APPROVAL`, the reference of the signed decision on whom a critical
+   not assessed. Boot refuses `APP_ENV=production` and `APP_ENV=staging` without `CRITICAL_ROUTING_CLINICAL_APPROVAL`, or with a word in its place
+   (`none`, `PENDING`, `test`). It is the reference of the signed decision on whom a critical
    laboratory result goes to (ADR-065). **PENDING CLINICAL APPROVAL: there is none today, and nobody may make one up to get past it.**
 7. Run the patient-scope check ([DATABASE_ROLES.md](../../docs/multi-hospital/DATABASE_ROLES.md), steps 13 and 14).
 8. Open traffic.

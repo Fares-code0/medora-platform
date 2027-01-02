@@ -216,7 +216,7 @@ model RetiredPatientNote {
 }
 
 /// Who decided what about an older row that belongs to no hospital on the
-/// evidence. Written by two functions of the owner, and never changed.
+/// evidence. Written by three functions of the owner, and never changed.
 model LegacyRecordDecision {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   source String @db.VarChar(30)

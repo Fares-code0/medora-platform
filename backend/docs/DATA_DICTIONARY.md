@@ -2550,7 +2550,7 @@ Triggers:
 
 ### `legacy_record_decisions`
 
-Who decided what about an older row that belongs to no hospital on the evidence. Written by two functions of the owner, and never changed.
+Who decided what about an older row that belongs to no hospital on the evidence. Written by three functions of the owner, and never changed.
 
 Tenant class: **Internal/system** · Sensitivity: **Operational** · RLS: on, 1 policy
 
@@ -2568,7 +2568,7 @@ Tenant class: **Internal/system** · Sensitivity: **Operational** · RLS: on, 1 
 
 Constraints:
 
-- CHECK `legacy_record_decisions_decision_check`: `CHECK (decision::text = 'assigned'::text AND hospital_id IS NOT NULL OR decision::text = 'left'::text AND hospital_id IS NULL)`
+- CHECK `legacy_record_decisions_decision_check`: `CHECK ((decision::text = ANY (ARRAY['assigned'::character varying, 'withdrawn'::character varying]::text[])) AND hospital_id IS NOT NULL OR decision::text = 'left'::text AND hospital_id IS NULL)`
 - CHECK `legacy_record_decisions_said_check`: `CHECK (btrim(decided_by::text) <> ''::text AND btrim(decided_role::text) <> ''::text AND btrim(reason::text) <> ''::text)`
 - CHECK `legacy_record_decisions_source_check`: `CHECK (source::text = ANY (ARRAY['chronic_condition'::character varying, 'emergency_contact'::character varying, 'conversation'::character varying, 'medical_note'::character varying]::text[]))`
 - FK `legacy_record_decisions_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`

@@ -72,18 +72,26 @@ async function doctor(hospital: string): Promise<{ user: string; doctor: string 
   return { user, doctor: id };
 }
 
-async function patient(hospitals: readonly string[], risk: string, note: string | null): Promise<string> {
+/** `since`: when the patient was registered. `opened`: when the records were, as an interval after that. */
+async function patient(
+  hospitals: readonly string[],
+  risk: string,
+  note: string | null,
+  since = '300 days',
+  opened = '20 milliseconds',
+): Promise<string> {
   const id = randomUUID();
   serial += 1;
   await owner.query(
-    `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, risk_level, medical_notes, updated_at)
-     VALUES ($1, $2, $3, 'Upgrade Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', $4::risk_level, $5, '2026-05-05')`,
-    [id, `PT-PM${String(serial)}`, `MRN-PM${String(serial)}`, risk, note],
+    `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, risk_level, medical_notes, created_at, updated_at)
+     VALUES ($1, $2, $3, 'Upgrade Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', $4::risk_level, $5, now() - $6::interval, '2026-05-05')`,
+    [id, `PT-PM${String(serial)}`, `MRN-PM${String(serial)}`, risk, note, since],
   );
   for (const hospital of hospitals) {
     await owner.query(
-      `INSERT INTO hospital_medical_records (patient_id, hospital_id, created_at, updated_at) VALUES ($1, $2, now() - interval '300 days', now())`,
-      [id, hospital],
+      `INSERT INTO hospital_medical_records (patient_id, hospital_id, created_at, updated_at)
+       SELECT id, $2, created_at + $3::interval, now() FROM patients WHERE id = $1`,
+      [id, hospital, opened],
     );
   }
   await owner.query(`UPDATE hospital_patient_states SET risk_level = $2::risk_level WHERE patient_id = $1`, [id, risk]);
@@ -100,9 +108,9 @@ async function contact(patientId: string, primary: boolean, removed = false): Pr
   return id;
 }
 
-async function conversation(members: readonly string[]): Promise<string> {
+async function conversation(members: readonly string[], about: string | null = null): Promise<string> {
   const id = randomUUID();
-  await owner.query(`INSERT INTO conversations (id, kind, topic, updated_at) VALUES ($1, 'group', 'Upgrade', now())`, [id]);
+  await owner.query(`INSERT INTO conversations (id, kind, topic, patient_id, updated_at) VALUES ($1, 'group', 'Upgrade', $2, now())`, [id, about]);
   for (const member of members) {
     await owner.query('INSERT INTO conversation_participants (conversation_id, user_id) VALUES ($1, $2)', [id, member]);
   }
@@ -126,10 +134,15 @@ const assign = (source: string, key: string, hospital: string, reason = 'seen in
 const leave = (source: string, key: string) =>
   apply('SELECT app_rls_private.leave_legacy_record($1, $2, $3, $4, $5)', [source, key, 'Test Person', 'records office', 'no evidence']);
 
+const withdraw = (key: string, reason = 'it was the other hospital') =>
+  apply('SELECT app_rls_private.withdraw_legacy_conversation($1, $2, $3, $4)', [key, 'Test Person', 'privacy office', reason]);
+const staffHospital = (id: string) => one<string | null>('SELECT staff_hospital_id AS v FROM conversations WHERE id = $1', [id]);
+
 const p: Record<string, string> = {};
 const c: Record<string, string> = {};
 let condition: string;
 let thread: string;
+let about: string;
 let notice: string;
 let stateVersion: Date;
 let inA: { user: string; doctor: string };
@@ -171,6 +184,9 @@ beforeAll(async () => {
   p['single'] = await patient([A], 'high', 'Note of the only hospital');
   p['shared'] = await patient([A, B], 'low', 'Note that two hospitals overwrote');
   p['nowhere'] = await patient([], 'low', 'Note without a hospital');
+  // Written at A before hospitals had records; the patient then booked at B, which opened the only record there is.
+  p['later'] = await patient([B], 'low', 'Note written at hospital A', '400 days', '390 days');
+  p['minute'] = await patient([B], 'low', 'Note from the minute before', '400 days', '1 minute');
   p['plain'] = await patient([A], 'medium', '  ');
   await owner.query(
     `INSERT INTO patient_chronic_conditions (patient_id, condition_id, created_at) VALUES ($1, $3, now()), ($2, $3, now())`,
@@ -180,6 +196,7 @@ beforeAll(async () => {
   c['removed'] = await contact(p['shared'], false, true);
   c['nowhere'] = await contact(p['nowhere'], true);
   thread = await conversation([inA.user, inB.user]);
+  about = await conversation([inA.user, inB.user], p['single']);
 
   // A notice from before the hospital was written on it, about an appointment.
   const appointment = randomUUID();
@@ -257,6 +274,14 @@ describe('the upgrade of a database with rows', () => {
     expect(warnings.join()).toContain('shared medical note(s) belong to no hospital');
   });
 
+  it('gives a note to no hospital when the only record was opened after the patient was registered', async () => {
+    for (const id of ['later', 'minute']) {
+      expect((await states(p[id]!)).map(({ hospital, note }) => [hospital, note]), id).toEqual([['B', null]]);
+      expect(await stateOf('medical_note', p[id]!), id).toBe('waiting');
+    }
+    expect(await one('SELECT note AS v FROM retired_patient_notes WHERE patient_id = $1', [p['later']])).toBe('Note written at hospital A');
+  });
+
   it('writes the hospital on the older notice, from the appointment it is about', async () => {
     const { rows } = await owner.query('SELECT hospital_id, patient_id FROM notifications WHERE id = $1', [notice]);
     expect(rows).toEqual([{ hospital_id: A, patient_id: p['single'] }]);
@@ -284,6 +309,7 @@ describe('the older rows without a hospital', () => {
     expect(await stateOf('emergency_contact', c['removed']!)).toBe('removed');
     expect(await stateOf('emergency_contact', c['nowhere']!)).toBe('no-record');
     expect(await stateOf('conversation', thread)).toBe('waiting');
+    expect(await stateOf('conversation', about)).toBe('waiting');
     expect(await stateOf('medical_note', p['single']!)).toBe('placed');
     expect(await stateOf('medical_note', p['shared']!)).toBe('waiting');
     expect(await stateOf('medical_note', p['nowhere']!)).toBe('no-record');
@@ -299,6 +325,7 @@ describe('the older rows without a hospital', () => {
       expect(['42501', '55000']).toContain(await apply(STEP));
       expect(await assign('medical_note', p['shared']!, A)).toBe('42501');
       expect(await leave('medical_note', p['shared']!)).toBe('42501');
+      expect(await withdraw(about)).toBe('42501');
     } finally {
       await owner.query(`RESET ROLE; DROP OWNED BY ${FILTERED}; DROP ROLE ${FILTERED}`);
     }
@@ -346,6 +373,68 @@ describe('the older rows without a hospital', () => {
     }
   });
 
+  it('say so when the record is newer than the note, and are refused where the patient has none', async () => {
+    expect(await assign('medical_note', p['later']!, A), 'A never had a record of the patient').toBe('23514');
+    expect(await stateOf('medical_note', p['later']!)).toBe('waiting');
+    expect(await leave('medical_note', p['later']!)).toBe('done');
+    warnings.length = 0;
+    expect(await assign('medical_note', p['minute']!, B), 'a person may still decide it').toBe('done');
+    expect(warnings.join()).toContain('it does not prove that the row is this hospital');
+  });
+
+  describe('a conversation about a patient', () => {
+    const record = (set: string) =>
+      owner.query(`UPDATE hospital_medical_records SET deleted_at = ${set} WHERE patient_id = $1 AND hospital_id = $2`, [p['single'], A]);
+    const guard = () => one<string>(`SELECT tgenabled AS v FROM pg_trigger WHERE tgname = 'staffscope_conversations_trg'`);
+
+    it('names the patient to whoever decides', async () => {
+      expect(await one('SELECT patient_id AS v FROM app_rls_private.legacy_records WHERE row_key = $1', [about])).toBe(p['single']);
+    });
+
+    it('goes to no hospital where the patient has no record, or one that was removed', async () => {
+      expect(await assign('conversation', about, B), 'somebody in it works at B, but the patient was never there').toBe('23514');
+      await record('now()');
+      expect(await assign('conversation', about, A), 'removed').toBe('23514');
+      await record('NULL');
+      expect(await staffHospital(about)).toBeNull();
+      expect(await stateOf('conversation', about)).toBe('waiting');
+      expect(await one(`SELECT count(*)::int AS v FROM legacy_record_decisions WHERE row_key = $1`, [about])).toBe(0);
+    });
+
+    it('goes to the hospital of the patient, and says who will not open it', async () => {
+      warnings.length = 0;
+      expect(await assign('conversation', about, A)).toBe('done');
+      expect(await staffHospital(about)).toBe(A);
+      expect(warnings.join()).toContain('1 of the people in the conversation never worked at that hospital');
+    });
+
+    it('can be taken back after a mistake, keeps both decisions, and stays protected', async () => {
+      expect(await withdraw(about, ' '), 'without a reason').toBe('23514');
+      expect(await staffHospital(about)).toBe(A);
+      expect(await withdraw(about)).toBe('done');
+      expect(await staffHospital(about)).toBeNull();
+      expect(await stateOf('conversation', about)).toBe('waiting');
+      expect(await withdraw(about), 'twice').toBe('55000');
+      expect(await one('SELECT count(*)::int AS v FROM messages WHERE conversation_id = $1', [about])).toBe(1);
+      expect(await one(`SELECT array_agg(decision ORDER BY decided_at, decision)::text AS v FROM legacy_record_decisions WHERE row_key = $1`, [about])).toBe('{assigned,withdrawn}');
+
+      expect(await assign('conversation', about, A), 'and given again').toBe('done');
+      expect(await guard()).toBe('O');
+      expect(await apply('UPDATE conversations SET staff_hospital_id = $2 WHERE id = $1', [about, B]), 'not in any other way').toBe('23514');
+    });
+
+    it('that the evidence placed is not taken back, nor one that does not exist', async () => {
+      const placed = await conversation([inA.user]);
+      await owner.query('UPDATE conversations SET staff_hospital_id = $2 WHERE id = $1', [placed, A]);
+      expect(await withdraw(placed)).toBe('55000');
+      expect(await staffHospital(placed)).toBe(A);
+      expect(await withdraw(randomUUID())).toBe('P0002');
+      await owner.query('DELETE FROM messages WHERE conversation_id = $1', [placed]);
+      await owner.query('DELETE FROM conversation_participants WHERE conversation_id = $1', [placed]);
+      await owner.query('DELETE FROM conversations WHERE id = $1', [placed]);
+    });
+  });
+
   it('can be left, and given to a hospital when evidence turns up later', async () => {
     expect(await leave('conversation', thread)).toBe('done');
     expect(await stateOf('conversation', thread)).toBe('left');
@@ -353,10 +442,13 @@ describe('the older rows without a hospital', () => {
     expect(await assign('conversation', thread, A)).toBe('done');
     expect(await one('SELECT staff_hospital_id AS v FROM conversations WHERE id = $1', [thread])).toBe(A);
     expect(await one('SELECT body AS v FROM messages WHERE conversation_id = $1', [thread])).toBe('kept');
+    expect(await withdraw(thread)).toBe('done');
+    expect(await stateOf('conversation', thread), 'the decision to leave it is not the last one').toBe('waiting');
+    expect(await assign('conversation', thread, A)).toBe('done');
   });
 
   it('keep who decided, and why, for good', async () => {
-    expect(await one(`SELECT array_agg(decision || ':' || source ORDER BY decided_at, id) AS v FROM legacy_record_decisions`)).toHaveLength(5);
+    expect(await one(`SELECT array_agg(decision || ':' || source ORDER BY decided_at, id) AS v FROM legacy_record_decisions`)).toHaveLength(12);
     expect(await apply(`UPDATE legacy_record_decisions SET reason = 'another'`)).toBe('42501');
     expect(await apply('DELETE FROM legacy_record_decisions')).toBe('42501');
   });
@@ -384,5 +476,7 @@ describe('the way back', () => {
     for (const name of [RISK, THREADS, LEGACY, REMOVAL, NOTICES]) expect(await up(name), name).toBe('done');
     expect(await states(p['single']!)).toMatchObject([{ risk: 'high', note: 'Note of the only hospital' }]);
     expect(await one('SELECT note AS v FROM retired_patient_notes WHERE patient_id = $1', [p['shared']])).toBe('Note that two hospitals overwrote');
+    expect((await states(p['later']!)).map(({ note }) => note)).toEqual([null]);
+    expect(await stateOf('medical_note', p['later']!)).toBe('waiting');
   });
 });

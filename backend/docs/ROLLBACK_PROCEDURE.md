@@ -103,7 +103,7 @@ to after that release has run, and the release must be rolled forward instead.
 | `20270102100000_risk_not_assessed_value` | It cannot read a patient whose risk is `not_assessed`, and the request fails | **There is no rollback:** PostgreSQL cannot remove a value of an enum. Unused, it does no harm |
 | `20270102100100_assessed_risk_and_hospital_notes` | It registers patients as not assessed and then cannot read them, and cannot write a medical note or a risk level (the database refuses) | Its rollback file, after every `not_assessed` has a level that a doctor assessed and no hospital has written a note of its own. It refuses until then |
 | `20270102100200_staff_conversation_patient_care` | Nothing breaks: a conversation about a patient is closed to whom the policies close it | Nothing. Its rollback file removes rules only, and opens those conversations to former doctors again |
-| `20270102100300_legacy_record_decisions` | Nothing breaks | Nothing. Its rollback file refuses once somebody has decided about a row |
+| `20270102100300_legacy_record_decisions` | Nothing breaks | Nothing. Its rollback file refuses once somebody has decided about a row, a decision that was taken back included. Exporting and emptying the decisions does not undo the assignments |
 | `20270102100400_removal_keeps_critical_results` | A removal while a critical result waits fails with an error | Nothing. Its rollback file removes the rule only |
 | `20270102100500_notice_hospital_from_its_row` | Nothing breaks | Nothing. There is no rollback file, and its header says why |
 
@@ -115,7 +115,8 @@ hospitals. Expect that wherever patients have records at
 two hospitals, and plan to roll forward. No version of the rollback keeps both sides, so the decision is the privacy owner's.
 Those of `20261231110100`, `20261231110200` and `20261231110300` refuse in the same way when they would lose what only the new shape holds.
 
-Those of `20270102100100` and `20270102100300` do too. From the first patient registered after the upgrade on, expect that of `20270102100100` to refuse, and plan to roll forward.
+Those of `20270102100100` and `20270102100300` do too. From the first patient registered after the upgrade on, expect that of `20270102100100` to refuse, and plan to roll forward. Its check has a limit: a note that went to one
+hospital unchanged becomes every hospital's again, without a refusal. Look at the patients with records at several hospitals before you run it.
 
 Rollback files run newest first. PostgreSQL refuses the file of `20261231060000_patient_care_conversations` while
 `20261231090500_care_thread_scope` is installed.
