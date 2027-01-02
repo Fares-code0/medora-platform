@@ -80,7 +80,7 @@ A value that was entered after a review counts as unreviewed here.
 ## 6. Open points
 
 - The doctor is not told about an assignment itself, only about the patient's open critical results.
-- After a hospital removed a patient, nobody there could open an unreviewed critical result of that patient. **Changed 2027-01-02:** removing a patient is switched off, is refused while such a result waits, and a result that an earlier removal left behind is in the laboratory list of every doctor of the hospital, who can read and review it. Who should is PENDING CLINICAL APPROVAL.
+- **Changed 2027-01-02, critical results of a patient the hospital removed:** removing a patient is switched off, is refused while such a result waits, and a result that an earlier removal left behind is in the laboratory list of every doctor of the hospital, who can read and review it. Who should is PENDING CLINICAL APPROVAL.
 - Whether a new critical value reopens an earlier review is the Clinical Lead's decision. The dashboard shows that value again (2027-01-02), as the alert does. Nobody can close it: every doctor who takes over the patient later is alerted, and the alarm repeats daily while the hospital has nobody. The alarm also goes on for a patient whom that hospital removed.
 - The daily summary counts the results of the two points above as well, and says how many they are. They stay in it until somebody decides.
 - Somebody who no longer administers a hospital but still works there can read the summaries they received. They have numbers only. One that is still waiting to be emailed is not sent to them.
