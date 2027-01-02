@@ -40,6 +40,8 @@ const STAGING: Readonly<Record<string, string>> = {
   DATABASE_TENANT_CONTEXT: 'true',
   DATABASE_CONTEXT_KEY: CONTEXT_KEY,
   JOBS_DRIVER: 'bullmq',
+  // Only production asks for it, and these tests run there too.
+  CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
 };
 
 let original: NodeJS.ProcessEnv;
@@ -70,6 +72,18 @@ afterEach(() => {
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, original);
   resetEnvForTesting();
+});
+
+describe('the clinical approval of the critical-result routing (ADR-065)', () => {
+  it.each([undefined, '', '  ', 'x'])('production does not start with %j', (reference) => {
+    setEnv({ APP_ENV: 'production', CRITICAL_ROUTING_CLINICAL_APPROVAL: reference });
+    expect(refusal().message).toContain('CRITICAL_ROUTING_CLINICAL_APPROVAL');
+  });
+
+  it('staging starts without it: that is where the rules are shown', () => {
+    setEnv({ CRITICAL_ROUTING_CLINICAL_APPROVAL: undefined });
+    expect(loadEnv().APP_ENV).toBe('staging');
+  });
 });
 
 describe('APP_ENV=staging (ADR-056)', () => {

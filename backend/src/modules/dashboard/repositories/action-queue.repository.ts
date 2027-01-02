@@ -50,6 +50,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
+import { unreviewedCritical } from './unreviewed-critical';
+
 /** UX §2.1 — "unanswered patient messages > 24h". */
 export const STALE_MESSAGE_HOURS = 24;
 
@@ -123,34 +125,13 @@ export class ActionQueueRepository {
   }
 
   /**
-   * Unreviewed critical results (§8.10's chip predicate, verbatim).
-   *
-   * `hasCriticalResult: true` with `reviewedAt: null` and nothing else,
-   * so the query rides `lab_orders_critical_unreviewed_idx` — the
-   * partial index M5.8 created on exactly this predicate, and the whole
-   * reason DB §14.5-6 permits the column to be stored at all. The scope
-   * clause is `OR`ed on top rather than folded in for the same reason.
+   * Unreviewed critical results (§8.10), as the banner has them: orders this
+   * doctor placed or on a patient in their live care, only at their current
+   * hospital (F-01).
    */
-  criticalLabs(doctorId: string): Promise<readonly CriticalLabRow[]> {
+  async criticalLabs(doctorId: string): Promise<readonly CriticalLabRow[]> {
     return this.prisma.db.labOrder.findMany({
-      where: {
-        deletedAt: null,
-        hasCriticalResult: true,
-        reviewedAt: null,
-        // The doctor's own queue — orders they placed or on a patient in
-        // their live care — and only at their current hospital (F-01):
-        // neither authorship nor an old assignment reaches another
-        // hospital's results.
-        AND: [
-          atPractice(doctorId),
-          {
-            OR: [
-              { orderedBy: doctorId },
-              { hospitalMedicalRecord: { is: { assignments: { some: { doctorId, revokedAt: null } } } } },
-            ],
-          },
-        ],
-      },
+      where: await unreviewedCritical(this.prisma, doctorId),
       select: {
         publicId: true,
         completedAt: true,
@@ -240,7 +221,8 @@ export class ActionQueueRepository {
    * practise now (the messaging module's `visibleTo`), and while the
    * database would take the answer (`app_rls.care_thread_open`): the
    * patient's account is linked and active, for one. One between colleagues
-   * counts only at the hospital where the doctor practises now (OD-12).
+   * counts only at the hospital where the doctor practises now (OD-12), and one
+   * of those about a patient only while the doctor may open it.
    */
   async staleMessages(userId: string, now: Date): Promise<readonly StaleMessageRow[]> {
     const threshold = new Date(now.getTime() - STALE_MESSAGE_HOURS * 60 * 60 * 1000);
@@ -268,7 +250,10 @@ export class ActionQueueRepository {
          AND c.deleted_at IS NULL
          AND c.last_activity_at < ${threshold}
          AND newest.author_id <> ${userId}::uuid
-         AND ((NOT c.with_patient AND c.staff_hospital_id = ${employment?.hospitalId ?? null}::uuid)
+         AND ((NOT c.with_patient AND c.staff_hospital_id = ${employment?.hospitalId ?? null}::uuid
+               AND (c.patient_id IS NULL OR EXISTS (
+                     SELECT 1 FROM app_rls.readable_threads_ctx(
+                       'hospital', ${userId}::uuid, c.staff_hospital_id, NULL::uuid, ARRAY[c.id]))))
               OR (c.with_patient
                   AND c.hospital_id = ${employment?.hospitalId ?? null}::uuid
                   AND app_rls.care_thread_open(c.id)

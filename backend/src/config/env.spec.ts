@@ -351,6 +351,7 @@ const CONTEXT_KEY = Buffer.from('a-real-context-signing-key-of-32+bytes!!').toSt
 describe('production hardening (RM M3.1)', () => {
   const PRODUCTION = {
     APP_ENV: 'production',
+    CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
@@ -535,6 +536,7 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
     // Same production fixture as 'production hardening (RM M3.1)'.
     setEnv({
       APP_ENV: 'production',
+      CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
       // #342: verified TLS to PostgreSQL is required here.
       DATABASE_SSL_MODE: 'verify-full',
       DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
@@ -630,6 +632,7 @@ describe('the link-code HMAC secret (R-18, #80)', () => {
   it('refuses the example placeholder in production', () => {
     setEnv({
       APP_ENV: 'production',
+      CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
       // #342: verified TLS to PostgreSQL is required here.
       DATABASE_SSL_MODE: 'verify-full',
       DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
@@ -754,6 +757,7 @@ describe('the patient_ai_thread limit (#269)', () => {
 describe('the protected fallback partition (#100)', () => {
   const productionEnv = {
     APP_ENV: 'production',
+    CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
@@ -991,6 +995,7 @@ function captureError(): EnvValidationError {
 describe('background-job topology guard (#138)', () => {
   const PRODUCTION = {
     APP_ENV: 'production',
+    CRITICAL_ROUTING_CLINICAL_APPROVAL: 'TEST-REFERENCE',
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',

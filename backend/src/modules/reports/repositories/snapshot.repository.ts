@@ -36,7 +36,7 @@ import { Injectable } from '@nestjs/common';
 import type { ClinicalEmployment } from '../../../shared/authz';
 
 import { Prisma, type Gender } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { criticalNotSeen, PrismaService } from '../../../shared/database';
 
 export interface Window {
   readonly from: Date;
@@ -361,14 +361,13 @@ export class SnapshotRepository {
   }
 
   /** Critical, unreviewed results — the insight and the laboratory KPI. */
-  criticalPending(doctor: ClinicalEmployment): Promise<number> {
+  async criticalPending(doctor: ClinicalEmployment): Promise<number> {
     return this.prisma.db.labOrder.count({
       where: {
         orderedBy: doctor.doctorId,
         hospitalId: doctor.hospitalId,
         deletedAt: null,
-        hasCriticalResult: true,
-        reviewedAt: null,
+        ...(await criticalNotSeen(this.prisma, doctor.doctorId)),
       },
     });
   }

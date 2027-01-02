@@ -102,7 +102,7 @@ export class LabReviewService {
     publicId: string,
     input: ReviewLabOrderInput,
   ): Promise<LabOrderDetailView> {
-    const current = await this.context.require(user, publicId);
+    const current = await this.context.requireForReview(user, publicId);
 
     const outcome = assessReviewability({
       order: candidateOf(current),
