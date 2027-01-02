@@ -19,8 +19,8 @@ import { PANEL_EDGE, computeAnchoredPanel, type AnchoredPanelPosition } from './
  * Bell + live unread badge opening the recent feed. Count and feed come
  * from the domain-free ShellBadgesContext, provided by the app layer from
  * the notifications feature (one shared query cache — reading anywhere
- * updates the badge here too). Tapping a row marks it read, the header
- * action marks everything read, and the role-aware footer links to the full
+ * updates the badge here too). Tapping a row marks it read and opens its
+ * whole text, the header action marks everything read, and the role-aware footer links to the full
  * Notifications page where one exists.
  *
  * ── A popover, not a drawer ───────────────────────────────────────────
@@ -50,14 +50,26 @@ const PANEL_MOTION = {
   exit: { opacity: 0, y: -4, transition: { duration: 0.1, ease: [0.4, 0, 1, 1] } },
 } as const;
 
+/**
+ * One notice. Pressing it marks it read and opens its whole text below the
+ * row: some are a list to work through (the appointments a doctor left), and
+ * one cut line would hide it.
+ */
 function FeedRow({ item, onSelect }: { item: ShellFeedItem; onSelect: (id: string) => void }) {
   const t = useT();
+  const [isExpanded, setIsExpanded] = useState(false);
+  const bodyId = useId();
   const Icon = item.icon;
   return (
     <li>
       <button
         type="button"
-        onClick={() => onSelect(item.id)}
+        onClick={() => {
+          if (!isExpanded) onSelect(item.id);
+          setIsExpanded(!isExpanded);
+        }}
+        aria-expanded={isExpanded}
+        aria-controls={isExpanded ? bodyId : undefined}
         aria-label={item.unread ? t('shell.notificationUnread', { title: item.title }) : item.title}
         className="flex w-full items-start gap-3 rounded-surface px-1 py-3 text-start transition-colors duration-fast hover:bg-surface-sunken"
       >
@@ -72,7 +84,9 @@ function FeedRow({ item, onSelect }: { item: ShellFeedItem; onSelect: (id: strin
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-body-sm font-medium text-text-primary">{item.title}</p>
-          <p className="truncate text-body-sm text-text-secondary">{item.detail}</p>
+          {isExpanded ? null : (
+            <p className="truncate text-body-sm text-text-secondary">{item.detail}</p>
+          )}
           <p className="mt-0.5 text-caption text-text-tertiary">{item.timeLabel}</p>
         </div>
         {item.unread ? (
@@ -81,6 +95,15 @@ function FeedRow({ item, onSelect }: { item: ShellFeedItem; onSelect: (id: strin
           </span>
         ) : null}
       </button>
+      {isExpanded ? (
+        <p
+          id={bodyId}
+          dir="auto"
+          className="whitespace-pre-line break-words pb-3 pe-1 ps-12 text-body-sm text-text-secondary"
+        >
+          {item.detail}
+        </p>
+      ) : null}
     </li>
   );
 }

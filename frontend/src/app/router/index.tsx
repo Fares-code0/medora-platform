@@ -212,6 +212,24 @@ const adminPreferencesRoute: RouteObject = {
  * confines every hospital route to that administrator's own hospital.
  */
 
+/**
+ * The doctor's Notifications page for the front desk and the Hospital Admin:
+ * the bell shows the newest few, and a notice they must act on (the
+ * appointments a doctor left) has to stay within reach. Own notices only, as
+ * in the bell, so no capability beyond the workspace's own guard.
+ */
+function staffNotificationsRoute(home: string): RouteObject {
+  return {
+    path: 'notifications',
+    handle: { titleKey: 'nav.notifications' } satisfies RouteHandle,
+    lazy: async () => {
+      const { NotificationsPage } =
+        await import('@/features/doctor/notifications/pages/NotificationsPage');
+      return { Component: () => <NotificationsPage staffHome={home} /> };
+    },
+  };
+}
+
 const HOSPITAL_ADMIN_LINKS = {
   settings: routes.hospitalAdmin.preferences(),
   sidebarSettings: routes.hospitalAdmin.preferences(),
@@ -258,7 +276,10 @@ const hospitalAdminWorkspace: RouteObject = {
           path: routes.hospitalAdmin.root,
           element: (
             <WorkspaceLinksProvider links={HOSPITAL_ADMIN_LINKS}>
-              <ShellBadgesProvider platformBadges={false}>
+              <ShellBadgesProvider
+                platformBadges={false}
+                notificationsHref={routes.hospitalAdmin.notifications}
+              >
                 <Suspense fallback={<AreaFallback />}>
                   <AppShell config={hospitalAdminNavigation} />
                 </Suspense>
@@ -488,6 +509,7 @@ const hospitalAdminWorkspace: RouteObject = {
             hospitalAdminRecordIssuesRoute,
             // Reports (#120 journey 6): unavailable until #289; calls no API.
             hospitalAdminReportsRoute,
+            staffNotificationsRoute(routes.hospitalAdmin.root),
             hospitalAdminPreferencesRoute,
             { path: '*', element: <NotFoundPage /> },
           ],
@@ -591,6 +613,7 @@ const receptionWorkspace = staffWorkspace(
   'reception',
   receptionNavigation,
   [
+    staffNotificationsRoute(routes.reception.root),
     {
       // Same capability as the sidebar item: a revoked grant closes the deep link too.
       element: <RequirePermission permission="appointments.reassign" />,

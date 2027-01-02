@@ -57,7 +57,7 @@ export const WORKSPACES: { readonly [R in Role]: Workspace } = {
     home: routes.reception.root,
     settings: (section) => routes.reception.settings(section),
     profile: null,
-    notifications: null,
+    notifications: routes.reception.notifications,
   },
   laboratory: {
     root: routes.laboratory.root,

@@ -206,6 +206,7 @@ export const routes = {
      */
     rescheduleRequests: '/reception/reschedule-requests',
     patients: '/reception/patients',
+    notifications: '/reception/notifications',
     settings: (section: DoctorSettingsSection = 'account') => `/reception/settings/${section}`,
   },
   laboratory: {
@@ -272,6 +273,7 @@ export const routes = {
     recordIssues: '/hospital-admin/record-issues',
     /** This hospital's slice of the audit ledger (#120): the server scopes it. */
     audit: '/hospital-admin/audit',
+    notifications: '/hospital-admin/notifications',
     doctorEmployments: (doctorId: string) =>
       `/hospital-admin/staffing/doctors/${encodeURIComponent(doctorId)}`,
     preferences: (section: DoctorSettingsSection = 'account') =>

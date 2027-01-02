@@ -92,6 +92,8 @@ export interface NotificationDetailDrawerProps {
   onClose: () => void;
   onPatch: (ids: readonly string[], patch: NotificationPatch) => void;
   onDelete: (notification: DoctorNotification) => void;
+  /** `false` outside the doctor workspace, where the linked pages are refused. */
+  relatedLinks?: boolean;
 }
 
 export function NotificationDetailDrawer({
@@ -99,6 +101,7 @@ export function NotificationDetailDrawer({
   onClose,
   onPatch,
   onDelete,
+  relatedLinks = true,
 }: NotificationDetailDrawerProps) {
   const navigate = useNavigate();
   const t = useT();
@@ -207,7 +210,7 @@ export function NotificationDetailDrawer({
         </FactGrid>
 
         {/* Related-entity quick navigation — only for ids with the public shape */}
-        {BUTTONS.some(({ kind }) => links[kind].status === 'link') ? (
+        {relatedLinks && BUTTONS.some(({ kind }) => links[kind].status === 'link') ? (
           <div className="flex flex-wrap items-center gap-2">
             {BUTTONS.map(({ kind, labelKey, icon, primary }) => {
               const link = links[kind];

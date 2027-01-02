@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Bell } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
@@ -112,6 +112,31 @@ describe('the notification bell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
     expect(value.markAllRead).toHaveBeenCalled();
+  });
+
+  it('opens the whole text of a notice, line by line, and marks it read once', async () => {
+    const user = userEvent.setup();
+    const list = Array.from({ length: 12 }, (_, i) => `${String(i + 1)}. APT-${String(100 + i)} · 3 Jan 2027, 09:00 · scheduled`);
+    const detail = ['Dr Rana Idris no longer works at your hospital. 12 appointments still have this doctor.', ...list].join('\n');
+    const [item] = badges().feed ?? [];
+    const value = badges({ feed: [{ ...item!, title: 'A doctor has left', detail }], viewAllHref: null });
+    renderBell(value);
+
+    await user.click(bell());
+    const row = await screen.findByRole('button', { name: /A doctor has left/ });
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(within(row).getByText(/no longer works/)).toHaveClass('truncate');
+
+    await user.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    const body = document.getElementById(row.getAttribute('aria-controls') ?? '');
+    expect(body?.textContent).toBe(detail);
+    expect(body).toHaveClass('whitespace-pre-line');
+    expect(body).not.toHaveClass('truncate');
+
+    await user.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(value.markRead).toHaveBeenCalledTimes(1);
   });
 
   it('follows the bell when the page scrolls, and when the visual viewport resizes', async () => {
