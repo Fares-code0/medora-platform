@@ -96,6 +96,14 @@ describe('httpPatientDirectory.listPatients', () => {
     });
   });
 
+  it('reads a patient nobody assessed as not assessed, never as low', async () => {
+    stubApi({ 'GET /patients': () => pageOf([patientView({ riskLevel: 'not-assessed' })]) });
+
+    const [patient] = await httpPatientDirectory.listPatients();
+
+    expect(patient?.riskLevel).toBe('not-assessed');
+  });
+
   it('reads an unassigned registration as "Unassigned", not as an error', async () => {
     stubApi({ 'GET /patients': () => pageOf([patientView({ assignedDoctor: null })]) });
 

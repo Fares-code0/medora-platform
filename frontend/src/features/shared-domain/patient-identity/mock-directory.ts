@@ -135,7 +135,7 @@ export const mockPatientDirectory: PatientDirectoryService = {
       nextAppointment: null,
       assignedDoctor: registeringDoctor,
       status: 'active',
-      riskLevel: 'low',
+      riskLevel: 'not-assessed',
       chronicConditions: [],
       allergies: [],
       hasSevereAllergy: false,

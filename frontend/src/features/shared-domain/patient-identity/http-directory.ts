@@ -45,7 +45,7 @@ const STATUSES: readonly PatientStatus[] = [
   'follow-up',
   'discharged',
 ];
-const RISKS: readonly RiskLevel[] = ['low', 'medium', 'high', 'critical'];
+const RISKS: readonly RiskLevel[] = ['not-assessed', 'low', 'medium', 'high', 'critical'];
 const GENDERS: readonly Gender[] = ['female', 'male'];
 const BLOOD_TYPES: readonly BloodType[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 

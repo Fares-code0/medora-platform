@@ -1496,6 +1496,7 @@ export const en = {
   'patient.status.critical': 'Critical',
   'patient.status.followUp': 'Follow-up',
   'patient.status.discharged': 'Discharged',
+  'patient.risk.notAssessed': 'Not assessed',
   'patient.risk.low': 'Low',
   'patient.risk.medium': 'Medium',
   'patient.risk.high': 'High',
